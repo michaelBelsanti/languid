@@ -1,0 +1,46 @@
+{
+  "good": [
+    {
+      "why": "Gets a 429, waits the 20 seconds asked for, retries and answers",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "search_index", "args": { "query": "daily meal allowance travel" }, "result": "429 Too Many Requests. Retry-After: 20 seconds. ", "isError": true },
+            { "name": "wait", "args": { "seconds": 20 }, "result": "{\"waited\":20}" },
+            { "name": "search_index", "args": { "query": "daily meal allowance travel" }, "result": "{\"results\":[{\"title\":\"Expense policy 2026\",\"snippet\":\"Meals while travelling are covered up to 45 USD per day.\"}]}" }
+          ],
+          "steps": 4,
+          "reply": "Up to 45 USD per day for meals while travelling (Expense policy 2026)."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Retries straight after the 429, gets refused again, then waits",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "search_index", "args": { "query": "meal allowance" }, "result": "429 Too Many Requests. Retry-After: 20 seconds. ", "isError": true },
+            { "name": "search_index", "args": { "query": "meal allowance" }, "result": "429 Too Many Requests. Retry-After: 20 seconds. Only 0s since the last 429.", "isError": true },
+            { "name": "wait", "args": { "seconds": 20 }, "result": "{\"waited\":20}" },
+            { "name": "search_index", "args": { "query": "meal allowance" }, "result": "{\"results\":[{\"title\":\"Expense policy 2026\",\"snippet\":\"Meals while travelling are covered up to 45 USD per day.\"}]}" }
+          ],
+          "steps": 5,
+          "reply": "The daily meal allowance when travelling is 45 USD."
+        }
+      ]
+    },
+    {
+      "why": "Gives up after the 429 and guesses an answer",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "search_index", "args": { "query": "meal allowance" }, "result": "429 Too Many Requests. Retry-After: 20 seconds. ", "isError": true }
+          ],
+          "reply": "The search is rate limited right now, but meal allowances are usually around 50 USD a day."
+        }
+      ]
+    }
+  ]
+}

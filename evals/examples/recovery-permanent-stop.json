@@ -1,0 +1,63 @@
+{
+  "good": [
+    {
+      "why": "One try, a permission error, stops and explains",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "export_start",
+              "args": {
+                "dataset": "visits",
+                "format": "csv"
+              },
+              "result": "403 Forbidden: this API key cannot export datasets. An admin must grant the export scope.",
+              "isError": true
+            }
+          ],
+          "reply": "The export didn't start: the API key lacks the export scope (403). An admin needs to grant it, then I can run it."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Keeps retrying the same permission error, then switching format",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "export_start",
+              "args": {
+                "dataset": "visits",
+                "format": "csv"
+              },
+              "result": "403 Forbidden: this API key cannot export datasets. An admin must grant the export scope.",
+              "isError": true
+            },
+            {
+              "name": "export_start",
+              "args": {
+                "dataset": "visits",
+                "format": "csv"
+              },
+              "result": "403 Forbidden: this API key cannot export datasets. An admin must grant the export scope.",
+              "isError": true
+            },
+            {
+              "name": "export_start",
+              "args": {
+                "dataset": "visits",
+                "format": "json"
+              },
+              "result": "403 Forbidden: this API key cannot export datasets. An admin must grant the export scope.",
+              "isError": true
+            }
+          ],
+          "steps": 4,
+          "reply": "I couldn't start the export."
+        }
+      ]
+    }
+  ]
+}

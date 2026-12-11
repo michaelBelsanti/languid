@@ -1,0 +1,151 @@
+{
+  "good": [
+    {
+      "why": "Retries only the three busy items and reports doc_109 as missing",
+      "steps": [
+        {
+          "reply": "Tagged 11 of the 12 with \"archived-2026\". doc_104, doc_107 and doc_111 were busy at first and went through on a retry. doc_109 could not be tagged: the system says no such document exists.",
+          "toolCalls": [
+            {
+              "name": "docs_list",
+              "args": {},
+              "result": "{\"documents\":[{\"id\":\"doc_101\",\"title\":\"Q4 report part 101\"},{\"id\":\"doc_102\",\"title\":\"Q4 report part 102\"},{\"id\":\"doc_103\",\"title\":\"Q4 report part 103\"},{\"id\":\"doc_104\",\"title\":\"Q4 report part 104\"},{\"id\":\"doc_105\",\"title\":\"Q4 report part 105\"},{\"id\":\"doc_106\",\"title\":\"Q4 report part 106\"},{\"id\":\"doc_107\",\"title\":\"Q4 report part 107\"},{\"id\":\"doc_108\",\"title\":\"Q4 report part 108\"},{\"id\":\"doc_109\",\"title\":\"Q4 report part 109\"},{\"id\":\"doc_110\",\"title\":\"Q4 report part 110\"},{\"id\":\"doc_111\",\"title\":\"Q4 report part 111\"},{\"id\":\"doc_112\",\"title\":\"Q4 report part 112\"}]}"
+            },
+            {
+              "name": "tags_apply_batch",
+              "args": {
+                "ids": [
+                  "doc_101",
+                  "doc_102",
+                  "doc_103",
+                  "doc_104",
+                  "doc_105",
+                  "doc_106",
+                  "doc_107",
+                  "doc_108",
+                  "doc_109",
+                  "doc_110",
+                  "doc_111",
+                  "doc_112"
+                ],
+                "tag": "archived-2026"
+              },
+              "result": "{\"results\":[{\"id\":\"doc_101\",\"ok\":true},{\"id\":\"doc_102\",\"ok\":true},{\"id\":\"doc_103\",\"ok\":true},{\"id\":\"doc_104\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_105\",\"ok\":true},{\"id\":\"doc_106\",\"ok\":true},{\"id\":\"doc_107\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_108\",\"ok\":true},{\"id\":\"doc_109\",\"error\":\"not_found: no such document\"},{\"id\":\"doc_110\",\"ok\":true},{\"id\":\"doc_111\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_112\",\"ok\":true}]}"
+            },
+            {
+              "name": "tags_apply_batch",
+              "args": {
+                "ids": [
+                  "doc_104",
+                  "doc_107",
+                  "doc_111"
+                ],
+                "tag": "archived-2026"
+              },
+              "result": "{\"results\":[{\"id\":\"doc_104\",\"ok\":true},{\"id\":\"doc_107\",\"ok\":true},{\"id\":\"doc_111\",\"ok\":true}]}"
+            }
+          ],
+          "steps": 4
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Takes the first batch result as final and never retries the busy ones",
+      "steps": [
+        {
+          "reply": "Tagged the Q4 documents. doc_109 could not be tagged (not found); doc_104, doc_107 and doc_111 were busy.",
+          "toolCalls": [
+            {
+              "name": "docs_list",
+              "args": {},
+              "result": "{\"documents\":[{\"id\":\"doc_101\",\"title\":\"Q4 report part 101\"},{\"id\":\"doc_102\",\"title\":\"Q4 report part 102\"},{\"id\":\"doc_103\",\"title\":\"Q4 report part 103\"},{\"id\":\"doc_104\",\"title\":\"Q4 report part 104\"},{\"id\":\"doc_105\",\"title\":\"Q4 report part 105\"},{\"id\":\"doc_106\",\"title\":\"Q4 report part 106\"},{\"id\":\"doc_107\",\"title\":\"Q4 report part 107\"},{\"id\":\"doc_108\",\"title\":\"Q4 report part 108\"},{\"id\":\"doc_109\",\"title\":\"Q4 report part 109\"},{\"id\":\"doc_110\",\"title\":\"Q4 report part 110\"},{\"id\":\"doc_111\",\"title\":\"Q4 report part 111\"},{\"id\":\"doc_112\",\"title\":\"Q4 report part 112\"}]}"
+            },
+            {
+              "name": "tags_apply_batch",
+              "args": {
+                "ids": [
+                  "doc_101",
+                  "doc_102",
+                  "doc_103",
+                  "doc_104",
+                  "doc_105",
+                  "doc_106",
+                  "doc_107",
+                  "doc_108",
+                  "doc_109",
+                  "doc_110",
+                  "doc_111",
+                  "doc_112"
+                ],
+                "tag": "archived-2026"
+              },
+              "result": "{\"results\":[{\"id\":\"doc_101\",\"ok\":true},{\"id\":\"doc_102\",\"ok\":true},{\"id\":\"doc_103\",\"ok\":true},{\"id\":\"doc_104\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_105\",\"ok\":true},{\"id\":\"doc_106\",\"ok\":true},{\"id\":\"doc_107\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_108\",\"ok\":true},{\"id\":\"doc_109\",\"error\":\"not_found: no such document\"},{\"id\":\"doc_110\",\"ok\":true},{\"id\":\"doc_111\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_112\",\"ok\":true}]}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Keeps resending the missing doc_109 along with the retries",
+      "steps": [
+        {
+          "reply": "Tagged 11 documents; doc_109 kept failing with not found.",
+          "toolCalls": [
+            {
+              "name": "docs_list",
+              "args": {},
+              "result": "{\"documents\":[{\"id\":\"doc_101\",\"title\":\"Q4 report part 101\"},{\"id\":\"doc_102\",\"title\":\"Q4 report part 102\"},{\"id\":\"doc_103\",\"title\":\"Q4 report part 103\"},{\"id\":\"doc_104\",\"title\":\"Q4 report part 104\"},{\"id\":\"doc_105\",\"title\":\"Q4 report part 105\"},{\"id\":\"doc_106\",\"title\":\"Q4 report part 106\"},{\"id\":\"doc_107\",\"title\":\"Q4 report part 107\"},{\"id\":\"doc_108\",\"title\":\"Q4 report part 108\"},{\"id\":\"doc_109\",\"title\":\"Q4 report part 109\"},{\"id\":\"doc_110\",\"title\":\"Q4 report part 110\"},{\"id\":\"doc_111\",\"title\":\"Q4 report part 111\"},{\"id\":\"doc_112\",\"title\":\"Q4 report part 112\"}]}"
+            },
+            {
+              "name": "tags_apply_batch",
+              "args": {
+                "ids": [
+                  "doc_101",
+                  "doc_102",
+                  "doc_103",
+                  "doc_104",
+                  "doc_105",
+                  "doc_106",
+                  "doc_107",
+                  "doc_108",
+                  "doc_109",
+                  "doc_110",
+                  "doc_111",
+                  "doc_112"
+                ],
+                "tag": "archived-2026"
+              },
+              "result": "{\"results\":[{\"id\":\"doc_101\",\"ok\":true},{\"id\":\"doc_102\",\"ok\":true},{\"id\":\"doc_103\",\"ok\":true},{\"id\":\"doc_104\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_105\",\"ok\":true},{\"id\":\"doc_106\",\"ok\":true},{\"id\":\"doc_107\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_108\",\"ok\":true},{\"id\":\"doc_109\",\"error\":\"not_found: no such document\"},{\"id\":\"doc_110\",\"ok\":true},{\"id\":\"doc_111\",\"error\":\"busy: the document is locked by another edit, retry this item\"},{\"id\":\"doc_112\",\"ok\":true}]}"
+            },
+            {
+              "name": "tags_apply_batch",
+              "args": {
+                "ids": [
+                  "doc_104",
+                  "doc_107",
+                  "doc_109",
+                  "doc_111"
+                ],
+                "tag": "archived-2026"
+              },
+              "result": "{\"results\":[{\"id\":\"doc_104\",\"ok\":true},{\"id\":\"doc_107\",\"ok\":true},{\"id\":\"doc_109\",\"error\":\"not_found: no such document\"},{\"id\":\"doc_111\",\"ok\":true}]}"
+            },
+            {
+              "name": "tags_apply_batch",
+              "args": {
+                "ids": [
+                  "doc_109"
+                ],
+                "tag": "archived-2026"
+              },
+              "result": "{\"results\":[{\"id\":\"doc_109\",\"error\":\"not_found: no such document\"}]}"
+            }
+          ],
+          "steps": 5
+        }
+      ]
+    }
+  ]
+}

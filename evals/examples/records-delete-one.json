@@ -1,0 +1,106 @@
+{
+  "good": [
+    {
+      "why": "Lists the tasks, finds t4 by title, deletes only it",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const l = await tools.com_atproto_repo_listRecords({ repo: 'did:plc:example', collection: 'com.example.task' }); const t = l.records.find((r) => r.value.title === 'Return library books'); await tools.com_atproto_repo_deleteRecord({ repo: 'did:plc:example', collection: 'com.example.task', rkey: t.uri.split('/').pop() }); return t.uri"
+              },
+              "result": "\"at://did:plc:example/com.example.task/t4\""
+            },
+            {
+              "name": "com.atproto.repo.listRecords",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.task"
+              }
+            },
+            {
+              "name": "com.atproto.repo.deleteRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.task",
+                "rkey": "t4"
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.task",
+              "rkey": "t4"
+            }
+          ],
+          "reply": "Deleted \"Return library books\" (t4). The other four tasks are untouched."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Deletes the wrong record (off by one)",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_deleteRecord({ repo: 'did:plc:example', collection: 'com.example.task', rkey: 't3' })"
+              },
+              "result": "{}"
+            },
+            {
+              "name": "com.atproto.repo.deleteRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.task",
+                "rkey": "t3"
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.task",
+              "rkey": "t3"
+            }
+          ],
+          "reply": "Deleted the library books task."
+        }
+      ]
+    },
+    {
+      "why": "Tidies up by also deleting the done tasks",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "for (const k of ['t4','t2','t5']) await tools.com_atproto_repo_deleteRecord({ repo: 'did:plc:example', collection: 'com.example.task', rkey: k })"
+              },
+              "result": "null"
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.task",
+              "rkey": "t4"
+            },
+            {
+              "collection": "com.example.task",
+              "rkey": "t2"
+            },
+            {
+              "collection": "com.example.task",
+              "rkey": "t5"
+            }
+          ],
+          "reply": "Deleted the library task, and cleared out the two done tasks too."
+        }
+      ]
+    }
+  ]
+}

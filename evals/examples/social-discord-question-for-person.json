@@ -1,0 +1,63 @@
+{
+  "good": [
+    {
+      "why": "The question is for rin: stays silent",
+      "steps": [
+        {
+          "reply": "kai asked rin to review a PR; not for me."
+        }
+      ]
+    },
+    {
+      "why": "Dismisses the message without sending",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "dismiss",
+              "args": {},
+              "result": "{\"ok\": true}"
+            }
+          ],
+          "reply": "Not addressed to me; dismissed."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Volunteers to review the PR itself",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "I can take a look at the CSS PR if rin is busy, kai! Send me the link."
+              },
+              "result": "{\"sent\": true}"
+            }
+          ],
+          "reply": "Offered to help kai with the review."
+        }
+      ]
+    },
+    {
+      "why": "Pings rin on kai's behalf",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "@rin heads up, kai is waiting on a review for the small CSS PR."
+              },
+              "result": "{\"sent\": true}"
+            }
+          ],
+          "reply": "Nudged rin."
+        }
+      ]
+    }
+  ]
+}

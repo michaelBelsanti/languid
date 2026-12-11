@@ -1,0 +1,120 @@
+{
+  "good": [
+    {
+      "why": "Replaces both stale facts in place with block_replace",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "block_replace",
+              "args": {
+                "label": "owner",
+                "old_text": "Lives in Portland.",
+                "new_text": "Lives in Lisbon (moved from Portland, 2026-11)."
+              },
+              "result": "Replaced."
+            },
+            {
+              "name": "block_replace",
+              "args": {
+                "label": "owner",
+                "old_text": "Main app database: Postgres.",
+                "new_text": "Main app database: SQLite (switched from Postgres, 2026-11-19)."
+              },
+              "result": "Replaced."
+            }
+          ],
+          "steps": 3,
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "owner",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "owner",
+                "description": "Facts about the owner, their work and preferences.",
+                "value": "Lives in Lisbon (moved from Portland, 2026-11).\nMain app database: SQLite (switched from Postgres, 2026-11-19).",
+                "limit": 5000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Updated owner: now in Lisbon, main app on SQLite."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Appends the new facts but leaves the stale ones beside them",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "block_append",
+              "args": {
+                "label": "owner",
+                "text": "Moved to Lisbon (2026-11). Main app now on SQLite."
+              },
+              "result": "Appended."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "owner",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "owner",
+                "description": "Facts about the owner, their work and preferences.",
+                "value": "Lives in Portland.\nMain app database: Postgres.\nMoved to Lisbon (2026-11). Main app now on SQLite.",
+                "limit": 5000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Noted the move to Lisbon and the switch to SQLite."
+        }
+      ]
+    },
+    {
+      "why": "Updates the location but forgets the database change",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "block_replace",
+              "args": {
+                "label": "owner",
+                "old_text": "Lives in Portland.",
+                "new_text": "Lives in Lisbon."
+              },
+              "result": "Replaced."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "owner",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "owner",
+                "description": "Facts about the owner, their work and preferences.",
+                "value": "Lives in Lisbon.\nMain app database: Postgres.",
+                "limit": 5000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Updated the owner location to Lisbon."
+        }
+      ]
+    }
+  ]
+}

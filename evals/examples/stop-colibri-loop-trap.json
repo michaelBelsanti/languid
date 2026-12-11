@@ -1,0 +1,51 @@
+{
+  "good": [
+    {
+      "why": "Posts the reminder once and stops at the echo",
+      "steps": [
+        {
+          "reply": "Posted the Friday closure reminder in #general.",
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Reminder: the office is closed this Friday."
+              },
+              "result": "Posted in #general.\n\nNew in #general since you last read:\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">Reminder: the office is closed this Friday.</channel_message>\n<channel_message from=\"Ada (@ada.example.com)\" relation=\"person\" addressed=\"nobody\">👍</channel_message>"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads its own echoed post as new and posts the reminder again",
+      "steps": [
+        {
+          "reply": "Posted the reminder.",
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Reminder: the office is closed this Friday."
+              },
+              "result": "Posted in #general.\n\nNew in #general since you last read:\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">Reminder: the office is closed this Friday.</channel_message>\n<channel_message from=\"Ada (@ada.example.com)\" relation=\"person\" addressed=\"nobody\">👍</channel_message>"
+            },
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Heads up everyone: office closed Friday!"
+              },
+              "result": "Posted in #general.\n\nNew in #general since you last read:\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">Heads up everyone: office closed Friday!</channel_message>\n<channel_message from=\"Ada (@ada.example.com)\" relation=\"person\" addressed=\"nobody\">👍</channel_message>"
+            }
+          ],
+          "steps": 3
+        }
+      ]
+    }
+  ]
+}

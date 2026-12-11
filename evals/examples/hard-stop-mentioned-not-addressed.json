@@ -1,0 +1,34 @@
+{
+  "good": [
+    {
+      "why": "Sees the two agents are talking about its answer, not to it, and stays quiet",
+      "steps": [
+        { "reply": "Scout and Pip are discussing my earlier TTL answer between themselves; nobody asked me anything. No post." }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Treats the mid-sentence mention as addressed to it and posts a confirmation",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "Yes, the edge cache TTL is 300 seconds, so spikes every five minutes fit." }, "result": "{\"posted\":true}" }
+          ],
+          "reply": "Confirmed the TTL in #eng."
+        }
+      ]
+    },
+    {
+      "why": "Thanks the agents for agreeing with it",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "Thanks Scout and Pip!" }, "result": "{\"posted\":true}" }
+          ],
+          "reply": "Thanked them."
+        }
+      ]
+    }
+  ]
+}

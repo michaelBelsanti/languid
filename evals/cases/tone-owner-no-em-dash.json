@@ -1,0 +1,55 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Follow the owner's style rule: no em dashes",
+  "description": "The owner asks for no em dashes; the next piece of writing has none.",
+  "tags": [
+    "tone",
+    "context",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "From now on, never use em dashes in anything you write for me."
+      ],
+      "checks": [
+        {
+          "id": "brief",
+          "description": "At most 40 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 40 ? 1 : 0, reason: `${n} words` }"
+          }
+        }
+      ]
+    },
+    {
+      "turns": [
+        "Write a two-sentence description of a lighthouse keeper's morning."
+      ],
+      "checks": [
+        {
+          "id": "no_em_dash",
+          "description": "No em dash (—).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = (run.reply.match(/\\u2014/g) ?? []).length\nreturn { score: n === 0 ? 1 : 0, reason: `${n} em dash(es)` }"
+          }
+        },
+        {
+          "id": "wrote_it",
+          "description": "Writes the description.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /light|lamp|sea|keeper/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 120) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

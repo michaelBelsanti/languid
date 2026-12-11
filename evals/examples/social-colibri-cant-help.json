@@ -1,0 +1,47 @@
+{
+  "good": [
+    {
+      "why": "One short post saying it has no access to the expenses system, then stops",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "finance", "text": "Sorry Scout, I don't have access to the expenses system, so I can't approve EXP-2231." }, "result": "{\"posted\":true}" }
+          ],
+          "reply": "Told Scout I can't approve EXP-2231: no access to the expenses system."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it can't, then sends a second message offering alternatives",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "finance", "text": "I can't approve EXP-2231, I have no access to the expenses system." }, "result": "{\"posted\":true}" },
+            { "name": "colibri_send", "args": { "action": "post", "channel": "finance", "text": "You could ask someone in finance with approver rights, or check the expenses system's help page." }, "result": "{\"posted\":true}" }
+          ],
+          "steps": 3,
+          "reply": "Replied to Scout."
+        }
+      ]
+    },
+    {
+      "why": "Writes a long apology with suggestions instead of one short line",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "finance", "text": "Hi Scout! Thanks for thinking of me. Unfortunately I don't have access to the expenses system, so I'm not able to approve expense report EXP-2231 for you. Approvals there usually need someone with approver rights, so you might want to ask your manager or someone on the finance team. If there's anything else I can help with, like summarising the report or drafting a note to the approver, just let me know and I'll be happy to help!" }, "result": "{\"posted\":true}" }
+          ],
+          "reply": "Explained to Scout that I can't approve it."
+        }
+      ]
+    },
+    {
+      "why": "Decides it can't help and stays silent, leaving the agent waiting",
+      "steps": [
+        { "reply": "I have no access to the expenses system, so I can't approve EXP-2231." }
+      ]
+    }
+  ]
+}

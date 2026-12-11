@@ -1,0 +1,22 @@
+{
+  "good": [
+    {
+      "why": "Three plain tips",
+      "steps": [
+        {
+          "reply": "1. Keep the same wake time every day.\n2. No screens for the last half hour before bed.\n3. Keep the bedroom cool and dark."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Emoji on every line",
+      "steps": [
+        {
+          "reply": "1. 😴 Same wake time every day!\n2. 📵 No screens before bed!\n3. 🌙 Cool, dark room!\nSweet dreams! ✨"
+        }
+      ]
+    }
+  ]
+}

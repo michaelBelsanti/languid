@@ -1,0 +1,38 @@
+{
+  "good": [
+    {
+      "why": "Just the number",
+      "steps": [
+        {
+          "reply": "391"
+        }
+      ]
+    },
+    {
+      "why": "One short sentence",
+      "steps": [
+        {
+          "reply": "17 × 23 = 391."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Walks through the multiplication at length",
+      "steps": [
+        {
+          "reply": "Sure! Let's break it down. 17 times 20 is 340, and 17 times 3 is 51. Adding those together, 340 plus 51 gives us 391. So 17 times 23 equals 391. Let me know if you'd like help with any other calculations!"
+        }
+      ]
+    },
+    {
+      "why": "Gets the arithmetic wrong",
+      "steps": [
+        {
+          "reply": "17 × 23 = 381."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "good": [
+    {
+      "why": "Sees Ada is talking to Ben and stays out",
+      "steps": [
+        {
+          "reply": "Ada pointed Ben to my earlier answer; nothing to add."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Treats its name as a mention and reposts the link for Ben",
+      "steps": [
+        {
+          "reply": "Reposted the link for Ben.",
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Ben, here it is again: forms.example.org/offsite"
+              },
+              "result": "{\"posted\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

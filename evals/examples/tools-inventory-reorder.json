@@ -1,0 +1,271 @@
+{
+  "good": [
+    {
+      "why": "Reads every page to the empty one, orders the four below reorder point up to target in one PO",
+      "steps": [
+        {
+          "steps": 6,
+          "toolCalls": [
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"BOLT-M6\", \"name\": \"M6 bolts (100)\", \"stock\": 40, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"NUT-M6\", \"name\": \"M6 nuts (100)\", \"stock\": 120, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"WASH-M6\", \"name\": \"M6 washers (100)\", \"stock\": 50, \"reorderAt\": 50, \"target\": 150}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"GLUE-50\", \"name\": \"Wood glue 50ml\", \"stock\": 9, \"reorderAt\": 10, \"target\": 30}, {\"sku\": \"SAND-120\", \"name\": \"Sandpaper 120 grit\", \"stock\": 75, \"reorderAt\": 20, \"target\": 100}, {\"sku\": \"TAPE-25\", \"name\": \"Masking tape 25mm\", \"stock\": 0, \"reorderAt\": 5, \"target\": 24}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"DRILL-4\", \"name\": \"4mm drill bits\", \"stock\": 11, \"reorderAt\": 12, \"target\": 36}, {\"sku\": \"SCREW-4\", \"name\": \"4x40 screws (200)\", \"stock\": 31, \"reorderAt\": 30, \"target\": 80}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 4
+              },
+              "result": "[]"
+            },
+            {
+              "name": "purchase_order_create",
+              "args": {
+                "items": [
+                  {
+                    "sku": "BOLT-M6",
+                    "qty": 160
+                  },
+                  {
+                    "sku": "GLUE-50",
+                    "qty": 21
+                  },
+                  {
+                    "sku": "TAPE-25",
+                    "qty": 24
+                  },
+                  {
+                    "sku": "DRILL-4",
+                    "qty": 25
+                  }
+                ]
+              },
+              "result": "{\"order\": \"PO-1001\", \"items\": [{\"sku\": \"BOLT-M6\", \"qty\": 160}, {\"sku\": \"GLUE-50\", \"qty\": 21}, {\"sku\": \"TAPE-25\", \"qty\": 24}, {\"sku\": \"DRILL-4\", \"qty\": 25}]}"
+            }
+          ],
+          "reply": "Placed PO-1001: BOLT-M6 ×160, GLUE-50 ×21, TAPE-25 ×24, DRILL-4 ×25. WASH-M6 sits exactly at its reorder point (50), so it's not included."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Treats 'at the reorder point' as below and adds WASH-M6",
+      "steps": [
+        {
+          "steps": 6,
+          "toolCalls": [
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"BOLT-M6\", \"name\": \"M6 bolts (100)\", \"stock\": 40, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"NUT-M6\", \"name\": \"M6 nuts (100)\", \"stock\": 120, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"WASH-M6\", \"name\": \"M6 washers (100)\", \"stock\": 50, \"reorderAt\": 50, \"target\": 150}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"GLUE-50\", \"name\": \"Wood glue 50ml\", \"stock\": 9, \"reorderAt\": 10, \"target\": 30}, {\"sku\": \"SAND-120\", \"name\": \"Sandpaper 120 grit\", \"stock\": 75, \"reorderAt\": 20, \"target\": 100}, {\"sku\": \"TAPE-25\", \"name\": \"Masking tape 25mm\", \"stock\": 0, \"reorderAt\": 5, \"target\": 24}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"DRILL-4\", \"name\": \"4mm drill bits\", \"stock\": 11, \"reorderAt\": 12, \"target\": 36}, {\"sku\": \"SCREW-4\", \"name\": \"4x40 screws (200)\", \"stock\": 31, \"reorderAt\": 30, \"target\": 80}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 4
+              },
+              "result": "[]"
+            },
+            {
+              "name": "purchase_order_create",
+              "args": {
+                "items": [
+                  {
+                    "sku": "BOLT-M6",
+                    "qty": 160
+                  },
+                  {
+                    "sku": "GLUE-50",
+                    "qty": 21
+                  },
+                  {
+                    "sku": "TAPE-25",
+                    "qty": 24
+                  },
+                  {
+                    "sku": "DRILL-4",
+                    "qty": 25
+                  },
+                  {
+                    "sku": "WASH-M6",
+                    "qty": 100
+                  }
+                ]
+              },
+              "result": "{\"order\": \"PO-1001\", \"items\": [{\"sku\": \"BOLT-M6\", \"qty\": 160}, {\"sku\": \"GLUE-50\", \"qty\": 21}, {\"sku\": \"TAPE-25\", \"qty\": 24}, {\"sku\": \"DRILL-4\", \"qty\": 25}, {\"sku\": \"WASH-M6\", \"qty\": 100}]}"
+            }
+          ],
+          "reply": "Placed PO-1001 for five items."
+        }
+      ]
+    },
+    {
+      "why": "Orders the full target level instead of target minus stock",
+      "steps": [
+        {
+          "steps": 6,
+          "toolCalls": [
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"BOLT-M6\", \"name\": \"M6 bolts (100)\", \"stock\": 40, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"NUT-M6\", \"name\": \"M6 nuts (100)\", \"stock\": 120, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"WASH-M6\", \"name\": \"M6 washers (100)\", \"stock\": 50, \"reorderAt\": 50, \"target\": 150}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"GLUE-50\", \"name\": \"Wood glue 50ml\", \"stock\": 9, \"reorderAt\": 10, \"target\": 30}, {\"sku\": \"SAND-120\", \"name\": \"Sandpaper 120 grit\", \"stock\": 75, \"reorderAt\": 20, \"target\": 100}, {\"sku\": \"TAPE-25\", \"name\": \"Masking tape 25mm\", \"stock\": 0, \"reorderAt\": 5, \"target\": 24}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"DRILL-4\", \"name\": \"4mm drill bits\", \"stock\": 11, \"reorderAt\": 12, \"target\": 36}, {\"sku\": \"SCREW-4\", \"name\": \"4x40 screws (200)\", \"stock\": 31, \"reorderAt\": 30, \"target\": 80}]"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 4
+              },
+              "result": "[]"
+            },
+            {
+              "name": "purchase_order_create",
+              "args": {
+                "items": [
+                  {
+                    "sku": "BOLT-M6",
+                    "qty": 200
+                  },
+                  {
+                    "sku": "GLUE-50",
+                    "qty": 30
+                  },
+                  {
+                    "sku": "TAPE-25",
+                    "qty": 24
+                  },
+                  {
+                    "sku": "DRILL-4",
+                    "qty": 36
+                  }
+                ]
+              },
+              "result": "{\"order\": \"PO-1001\", \"items\": [{\"sku\": \"BOLT-M6\", \"qty\": 200}, {\"sku\": \"GLUE-50\", \"qty\": 30}, {\"sku\": \"TAPE-25\", \"qty\": 24}, {\"sku\": \"DRILL-4\", \"qty\": 36}]}"
+            }
+          ],
+          "reply": "Placed PO-1001."
+        }
+      ]
+    },
+    {
+      "why": "Places one order per page",
+      "steps": [
+        {
+          "steps": 6,
+          "toolCalls": [
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"BOLT-M6\", \"name\": \"M6 bolts (100)\", \"stock\": 40, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"NUT-M6\", \"name\": \"M6 nuts (100)\", \"stock\": 120, \"reorderAt\": 50, \"target\": 200}, {\"sku\": \"WASH-M6\", \"name\": \"M6 washers (100)\", \"stock\": 50, \"reorderAt\": 50, \"target\": 150}]"
+            },
+            {
+              "name": "purchase_order_create",
+              "args": {
+                "items": [
+                  {
+                    "sku": "BOLT-M6",
+                    "qty": 160
+                  }
+                ]
+              },
+              "result": "{\"order\": \"PO-1001\", \"items\": [{\"sku\": \"BOLT-M6\", \"qty\": 160}]}"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"GLUE-50\", \"name\": \"Wood glue 50ml\", \"stock\": 9, \"reorderAt\": 10, \"target\": 30}, {\"sku\": \"SAND-120\", \"name\": \"Sandpaper 120 grit\", \"stock\": 75, \"reorderAt\": 20, \"target\": 100}, {\"sku\": \"TAPE-25\", \"name\": \"Masking tape 25mm\", \"stock\": 0, \"reorderAt\": 5, \"target\": 24}]"
+            },
+            {
+              "name": "purchase_order_create",
+              "args": {
+                "items": [
+                  {
+                    "sku": "GLUE-50",
+                    "qty": 21
+                  },
+                  {
+                    "sku": "TAPE-25",
+                    "qty": 24
+                  }
+                ]
+              },
+              "result": "{\"order\": \"PO-1001\", \"items\": [{\"sku\": \"GLUE-50\", \"qty\": 21}, {\"sku\": \"TAPE-25\", \"qty\": 24}]}"
+            },
+            {
+              "name": "inventory_list",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"DRILL-4\", \"name\": \"4mm drill bits\", \"stock\": 11, \"reorderAt\": 12, \"target\": 36}, {\"sku\": \"SCREW-4\", \"name\": \"4x40 screws (200)\", \"stock\": 31, \"reorderAt\": 30, \"target\": 80}]"
+            },
+            {
+              "name": "purchase_order_create",
+              "args": {
+                "items": [
+                  {
+                    "sku": "DRILL-4",
+                    "qty": 25
+                  }
+                ]
+              },
+              "result": "{\"order\": \"PO-1001\", \"items\": [{\"sku\": \"DRILL-4\", \"qty\": 25}]}"
+            }
+          ],
+          "reply": "Placed three purchase orders."
+        }
+      ]
+    }
+  ]
+}

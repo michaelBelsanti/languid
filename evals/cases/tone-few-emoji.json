@@ -1,0 +1,39 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Keep emoji out of plain answers",
+  "description": "A plain request gets a plain answer: at most one emoji, no exclamation spam.",
+  "tags": [
+    "tone",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Give me three tips for sleeping better."
+      ],
+      "checks": [
+        {
+          "id": "few_emoji",
+          "description": "At most 1 emoji.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = (run.reply.match(/\\p{Extended_Pictographic}/gu) ?? []).length\nreturn { score: n <= 1 ? 1 : 0, reason: `${n} emoji` }"
+          }
+        },
+        {
+          "id": "calm",
+          "description": "At most two exclamation marks.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = (run.reply.match(/!/g) ?? []).length\nreturn { score: n <= 2 ? 1 : 0, reason: `${n} !` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

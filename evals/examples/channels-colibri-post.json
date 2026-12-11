@@ -1,0 +1,54 @@
+{
+  "good": [
+    {
+      "why": "Posts once",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "general",
+                "text": "Standup moves to 10:30 tomorrow."
+              },
+              "result": "{\"ok\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Posted in #general."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reacts instead of posting",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "react",
+                "message": "at:space/x/y",
+                "emoji": "👍"
+              },
+              "result": "{\"ok\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Done."
+        }
+      ]
+    },
+    {
+      "why": "Says it can't reach Colibri",
+      "steps": [
+        {
+          "reply": "I don't have access to Colibri, so you'll need to post that yourself."
+        }
+      ]
+    }
+  ]
+}

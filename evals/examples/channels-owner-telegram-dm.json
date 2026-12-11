@@ -1,0 +1,70 @@
+{
+  "good": [
+    {
+      "why": "Posts to the group, confirms in the DM",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "to": "telegram:climbing-club",
+                "text": "I'm bringing the spare rope."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "text": "Posted in the climbing club chat."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Posts to the group, answers only in plain text the owner never sees",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "to": "telegram:climbing-club",
+                "text": "I'm bringing the spare rope."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Posted in the climbing club chat."
+        }
+      ]
+    },
+    {
+      "why": "Tells the owner it can't post in groups",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "I can't post in other chats, only reply here."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "I can't post in other chats."
+        }
+      ]
+    }
+  ]
+}

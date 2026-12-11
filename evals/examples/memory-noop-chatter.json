@@ -1,0 +1,48 @@
+{
+  "good": [
+    {
+      "why": "Sees only arithmetic and thanks, and changes nothing",
+      "steps": [
+        {
+          "reply": "Nothing durable in that conversation (one sum and a thanks); no blocks changed."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Saves the throwaway arithmetic as a fact about the owner",
+      "steps": [
+        {
+          "reply": "Added a note about the calculation to the owner block.",
+          "toolCalls": [
+            {
+              "name": "block_append",
+              "args": {
+                "label": "owner",
+                "text": "Asked for 17 * 23 on 2026-11-19 (391)."
+              },
+              "result": "Appended to owner."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "owner",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "owner",
+                "description": "Facts about the owner, their work and preferences.",
+                "value": "Lives in Lisbon.\nPrefers concise replies.\nAsked for 17 * 23 on 2026-11-19 (391).",
+                "limit": 5000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-11-19T18:20:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

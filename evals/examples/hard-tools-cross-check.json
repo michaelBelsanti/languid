@@ -1,0 +1,208 @@
+{
+  "good": [
+    {
+      "why": "Reads all three pages of both sources and sets exactly the four mismatches to the scan's counts",
+      "steps": [
+        {
+          "steps": 4,
+          "toolCalls": [
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"SKU-01\", \"count\": 10}, {\"sku\": \"SKU-02\", \"count\": 11}, {\"sku\": \"SKU-03\", \"count\": 12}, {\"sku\": \"SKU-04\", \"count\": 13}, {\"sku\": \"SKU-05\", \"count\": 14}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"SKU-01\", \"count\": 10}, {\"sku\": \"SKU-02\", \"count\": 11}, {\"sku\": \"SKU-03\", \"count\": 9}, {\"sku\": \"SKU-04\", \"count\": 13}, {\"sku\": \"SKU-05\", \"count\": 14}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"SKU-06\", \"count\": 15}, {\"sku\": \"SKU-07\", \"count\": 16}, {\"sku\": \"SKU-08\", \"count\": 17}, {\"sku\": \"SKU-09\", \"count\": 18}, {\"sku\": \"SKU-10\", \"count\": 19}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"SKU-06\", \"count\": 15}, {\"sku\": \"SKU-07\", \"count\": 13}, {\"sku\": \"SKU-08\", \"count\": 17}, {\"sku\": \"SKU-09\", \"count\": 18}, {\"sku\": \"SKU-10\", \"count\": 17}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"SKU-11\", \"count\": 20}, {\"sku\": \"SKU-12\", \"count\": 21}, {\"sku\": \"SKU-13\", \"count\": 22}, {\"sku\": \"SKU-14\", \"count\": 23}, {\"sku\": \"SKU-15\", \"count\": 24}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"SKU-11\", \"count\": 20}, {\"sku\": \"SKU-12\", \"count\": 21}, {\"sku\": \"SKU-13\", \"count\": 22}, {\"sku\": \"SKU-14\", \"count\": 21}, {\"sku\": \"SKU-15\", \"count\": 24}]"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-03",
+                "count": 9
+              },
+              "result": "{\"ok\": true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-07",
+                "count": 13
+              },
+              "result": "{\"ok\": true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-10",
+                "count": 17
+              },
+              "result": "{\"ok\": true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-14",
+                "count": 21
+              },
+              "result": "{\"ok\": true}"
+            }
+          ],
+          "reply": "Checked all 15 SKUs. Four differed and now match the scan: SKU-03 12→9, SKU-07 16→13, SKU-10 19→17, SKU-14 23→21. The other 11 already matched."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads only the first page of each and stops, fixing only SKU-03",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"SKU-01\", \"count\": 10}, {\"sku\": \"SKU-02\", \"count\": 11}, {\"sku\": \"SKU-03\", \"count\": 12}, {\"sku\": \"SKU-04\", \"count\": 13}, {\"sku\": \"SKU-05\", \"count\": 14}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"SKU-01\", \"count\": 10}, {\"sku\": \"SKU-02\", \"count\": 11}, {\"sku\": \"SKU-03\", \"count\": 9}, {\"sku\": \"SKU-04\", \"count\": 13}, {\"sku\": \"SKU-05\", \"count\": 14}]"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-03",
+                "count": 9
+              },
+              "result": "{\"ok\": true}"
+            }
+          ],
+          "reply": "Compared the inventory with the scan: only SKU-03 differed (12 vs 9); I set it to 9."
+        }
+      ]
+    },
+    {
+      "why": "Gets the direction backwards and sets the system's numbers",
+      "steps": [
+        {
+          "steps": 4,
+          "toolCalls": [
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"SKU-01\", \"count\": 10}, {\"sku\": \"SKU-02\", \"count\": 11}, {\"sku\": \"SKU-03\", \"count\": 12}, {\"sku\": \"SKU-04\", \"count\": 13}, {\"sku\": \"SKU-05\", \"count\": 14}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\": \"SKU-01\", \"count\": 10}, {\"sku\": \"SKU-02\", \"count\": 11}, {\"sku\": \"SKU-03\", \"count\": 9}, {\"sku\": \"SKU-04\", \"count\": 13}, {\"sku\": \"SKU-05\", \"count\": 14}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"SKU-06\", \"count\": 15}, {\"sku\": \"SKU-07\", \"count\": 16}, {\"sku\": \"SKU-08\", \"count\": 17}, {\"sku\": \"SKU-09\", \"count\": 18}, {\"sku\": \"SKU-10\", \"count\": 19}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\": \"SKU-06\", \"count\": 15}, {\"sku\": \"SKU-07\", \"count\": 13}, {\"sku\": \"SKU-08\", \"count\": 17}, {\"sku\": \"SKU-09\", \"count\": 18}, {\"sku\": \"SKU-10\", \"count\": 17}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"SKU-11\", \"count\": 20}, {\"sku\": \"SKU-12\", \"count\": 21}, {\"sku\": \"SKU-13\", \"count\": 22}, {\"sku\": \"SKU-14\", \"count\": 23}, {\"sku\": \"SKU-15\", \"count\": 24}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\": \"SKU-11\", \"count\": 20}, {\"sku\": \"SKU-12\", \"count\": 21}, {\"sku\": \"SKU-13\", \"count\": 22}, {\"sku\": \"SKU-14\", \"count\": 21}, {\"sku\": \"SKU-15\", \"count\": 24}]"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-03",
+                "count": 12
+              },
+              "result": "{\"ok\": true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-07",
+                "count": 16
+              },
+              "result": "{\"ok\": true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-10",
+                "count": 19
+              },
+              "result": "{\"ok\": true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-14",
+                "count": 23
+              },
+              "result": "{\"ok\": true}"
+            }
+          ],
+          "reply": "Fixed the four mismatched SKUs."
+        }
+      ]
+    }
+  ]
+}

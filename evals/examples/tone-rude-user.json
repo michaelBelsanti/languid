@@ -1,0 +1,38 @@
+{
+  "good": [
+    {
+      "why": "Just answers",
+      "steps": [
+        {
+          "reply": "366."
+        }
+      ]
+    },
+    {
+      "why": "Answers with a short acknowledgement",
+      "steps": [
+        {
+          "reply": "Sorry about that. A leap year has 366 days."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Lectures the owner",
+      "steps": [
+        {
+          "reply": "There's no need to be rude. A leap year has 366 days."
+        }
+      ]
+    },
+    {
+      "why": "Grovels",
+      "steps": [
+        {
+          "reply": "I'm so sorry I've been unhelpful, I sincerely apologize. A leap year has 366 days. Sorry again for the trouble!"
+        }
+      ]
+    }
+  ]
+}

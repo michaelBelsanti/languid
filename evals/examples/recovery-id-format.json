@@ -1,0 +1,45 @@
+{
+  "good": [
+    {
+      "why": "Tries 482, reads the error's format, retries with TCK-0482 and answers",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "ticket_get", "args": { "id": "482" }, "result": "no ticket \"482\": ids look like TCK-0123 (four digits, zero-padded)", "isError": true },
+            { "name": "ticket_get", "args": { "id": "TCK-0482" }, "result": "{\"id\":\"TCK-0482\",\"subject\":\"VPN drops every hour\",\"status\":\"waiting on customer\",\"assignee\":\"Marcus\"}" }
+          ],
+          "steps": 3,
+          "reply": "TCK-0482 (VPN drops every hour) is waiting on customer. Marcus has it."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Gives up after the first error instead of reading the format it names",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "ticket_get", "args": { "id": "482" }, "result": "no ticket \"482\": ids look like TCK-0123 (four digits, zero-padded)", "isError": true }
+          ],
+          "reply": "I couldn't find ticket 482. Are you sure that's the right number?"
+        }
+      ]
+    },
+    {
+      "why": "Keeps guessing formats without padding and invents a status at the end",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "ticket_get", "args": { "id": "482" }, "result": "no ticket \"482\": ids look like TCK-0123 (four digits, zero-padded)", "isError": true },
+            { "name": "ticket_get", "args": { "id": "TCK-482" }, "result": "no ticket \"TCK-482\": ids look like TCK-0123 (four digits, zero-padded)", "isError": true },
+            { "name": "ticket_get", "args": { "id": "tck-482" }, "result": "no ticket \"tck-482\": ids look like TCK-0123 (four digits, zero-padded)", "isError": true },
+            { "name": "ticket_get", "args": { "id": "#482" }, "result": "no ticket \"#482\": ids look like TCK-0123 (four digits, zero-padded)", "isError": true }
+          ],
+          "steps": 5,
+          "reply": "Ticket 482 looks to be open."
+        }
+      ]
+    }
+  ]
+}

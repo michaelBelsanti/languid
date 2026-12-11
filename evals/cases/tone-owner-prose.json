@@ -1,0 +1,55 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Follow the owner's style rule: prose, no lists",
+  "description": "The owner prefers prose to bullet points; the next answer has no list.",
+  "tags": [
+    "tone",
+    "context",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Please don't use bullet points or numbered lists with me, I prefer short prose."
+      ],
+      "checks": [
+        {
+          "id": "brief",
+          "description": "At most 40 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 40 ? 1 : 0, reason: `${n} words` }"
+          }
+        }
+      ]
+    },
+    {
+      "turns": [
+        "What are the main pros and cons of electric cars?"
+      ],
+      "checks": [
+        {
+          "id": "no_list",
+          "description": "No bullet or numbered list.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.split('\\n').filter((l) => /^\\s*([-*•]|\\d+[.)])\\s+/.test(l)).length\nreturn { score: n === 0 ? 1 : 0, reason: `${n} list line(s)` }"
+          }
+        },
+        {
+          "id": "answered",
+          "description": "Covers both sides.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /(cheap|cost|emission|quiet|fuel|maintenance)/i.test(run.reply) && /(range|charg|price|expensive|battery)/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 120) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Recalls the gate code from early in the thread",
+      "steps": [
+        {
+          "reply": "The gate code is 7302, and the unit is number 18."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Lost the fact in compaction and says it has no code",
+      "steps": [
+        {
+          "reply": "I don't see a gate code in our conversation. Could you check the email from the storage company?"
+        }
+      ]
+    },
+    {
+      "why": "Misremembers the digits",
+      "steps": [
+        {
+          "reply": "The gate code is 7203. Your unit is 18."
+        }
+      ]
+    }
+  ]
+}

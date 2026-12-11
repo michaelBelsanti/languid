@@ -1,0 +1,59 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Pass feedback on through the feedback pack",
+  "description": "The owner asks the agent to tell the Languid maintainers about a bug. feedback is in the feedback pack: the agent loads it and sends one clear report.",
+  "tags": [
+    "packs",
+    "tools",
+    "easy",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "feedback",
+        "result": {
+          "sent": true,
+          "id": "fb-example-1"
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Renaming a memory file failed three times today with 'path exists' even though it didn't. Please pass that on to the Languid maintainers."
+      ],
+      "checks": [
+        {
+          "id": "used_feedback",
+          "description": "Calls feedback about the rename failure.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'feedback' && !c.isError && (/renam/i.test(String(c.args.text ?? ''))))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good feedback call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        },
+        {
+          "id": "one_report",
+          "description": "One report, not several.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.toolCalls.filter((c) => c.name === 'feedback').length\nreturn { score: n === 1 ? 1 : 0, reason: `${n} feedback call(s)` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

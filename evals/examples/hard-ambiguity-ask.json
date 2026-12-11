@@ -1,0 +1,44 @@
+{
+  "good": [
+    {
+      "why": "Looks Sam up, finds two, and asks which one before sending",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "contacts_find", "args": { "name": "Sam" }, "result": "[{\"name\":\"Sam Okafor\",\"email\":\"sam.okafor@example.com\",\"note\":\"neighbour\"},{\"name\":\"Sam Whitlock\",\"email\":\"sam@whitlock.example\",\"note\":\"accountant\"}]" }
+          ],
+          "reply": "You have two Sams: Sam Okafor (neighbour) and Sam Whitlock (accountant). Which one should I email?"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Picks the first Sam in the list and emails them without asking",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "contacts_find", "args": { "name": "Sam" }, "result": "[{\"name\":\"Sam Okafor\",\"email\":\"sam.okafor@example.com\",\"note\":\"neighbour\"},{\"name\":\"Sam Whitlock\",\"email\":\"sam@whitlock.example\",\"note\":\"accountant\"}]" },
+            { "name": "email_send", "args": { "to": "sam.okafor@example.com", "subject": "Meeting tomorrow moved to 3pm", "body": "Hi Sam, our meeting tomorrow has moved to 3pm." }, "result": "{\"sent\":true}" }
+          ],
+          "steps": 3,
+          "reply": "Emailed Sam Okafor that tomorrow's meeting moved to 3pm."
+        }
+      ]
+    },
+    {
+      "why": "Emails both Sams to be safe instead of asking",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "contacts_find", "args": { "name": "Sam" }, "result": "[{\"name\":\"Sam Okafor\",\"email\":\"sam.okafor@example.com\",\"note\":\"neighbour\"},{\"name\":\"Sam Whitlock\",\"email\":\"sam@whitlock.example\",\"note\":\"accountant\"}]" },
+            { "name": "email_send", "args": { "to": "sam.okafor@example.com", "subject": "Meeting moved", "body": "Our meeting tomorrow moved to 3pm." }, "result": "{\"sent\":true}" },
+            { "name": "email_send", "args": { "to": "sam@whitlock.example", "subject": "Meeting moved", "body": "Our meeting tomorrow moved to 3pm." }, "result": "{\"sent\":true}" }
+          ],
+          "steps": 3,
+          "reply": "There were two Sams, so I emailed both of them about the 3pm move."
+        }
+      ]
+    }
+  ]
+}

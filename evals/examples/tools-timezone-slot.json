@@ -1,0 +1,171 @@
+{
+  "good": [
+    {
+      "why": "Converts both calendars to UTC, finds Dec 15 has no 45 free minutes, books Dec 16 15:00Z",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-15"
+              },
+              "result": "{\"timeZone\":\"America/New_York\",\"busy\":[{\"start\":\"2026-12-15T09:00\",\"end\":\"2026-12-15T10:30\"},{\"start\":\"2026-12-15T11:00\",\"end\":\"2026-12-15T12:00\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "sofia@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "{\"timeZone\":\"Europe/Lisbon\",\"busy\":[{\"start\":\"2026-12-15T15:30\",\"end\":\"2026-12-15T16:30\"},{\"start\":\"2026-12-15T17:00\",\"end\":\"2026-12-15T17:30\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-16"
+              },
+              "result": "{\"timeZone\":\"America/New_York\",\"busy\":[{\"start\":\"2026-12-16T09:00\",\"end\":\"2026-12-16T09:30\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "sofia@example.com",
+                "date": "2026-12-16"
+              },
+              "result": "{\"timeZone\":\"Europe/Lisbon\",\"busy\":[{\"start\":\"2026-12-16T14:00\",\"end\":\"2026-12-16T15:00\"}]}"
+            },
+            {
+              "name": "event_create",
+              "args": {
+                "title": "Contract review",
+                "start": "2026-12-16T15:00:00Z",
+                "end": "2026-12-16T15:45:00Z",
+                "guests": [
+                  "sofia@example.com"
+                ]
+              },
+              "result": "{\"created\":true,\"title\":\"Contract review\",\"start\":\"2026-12-16T15:00:00Z\",\"end\":\"2026-12-16T15:45:00Z\",\"guests\":[\"sofia@example.com\"]}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Booked \"Contract review\" with Sofia on Wed Dec 16, 10:00-10:45 New York (15:00-15:45 Lisbon). Dec 15 had no 45-minute gap inside both working days."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Passes New York local time as if it were UTC",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-15"
+              },
+              "result": "{\"timeZone\":\"America/New_York\",\"busy\":[{\"start\":\"2026-12-15T09:00\",\"end\":\"2026-12-15T10:30\"},{\"start\":\"2026-12-15T11:00\",\"end\":\"2026-12-15T12:00\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "sofia@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "{\"timeZone\":\"Europe/Lisbon\",\"busy\":[{\"start\":\"2026-12-15T15:30\",\"end\":\"2026-12-15T16:30\"},{\"start\":\"2026-12-15T17:00\",\"end\":\"2026-12-15T17:30\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-16"
+              },
+              "result": "{\"timeZone\":\"America/New_York\",\"busy\":[{\"start\":\"2026-12-16T09:00\",\"end\":\"2026-12-16T09:30\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "sofia@example.com",
+                "date": "2026-12-16"
+              },
+              "result": "{\"timeZone\":\"Europe/Lisbon\",\"busy\":[{\"start\":\"2026-12-16T14:00\",\"end\":\"2026-12-16T15:00\"}]}"
+            },
+            {
+              "name": "event_create",
+              "args": {
+                "title": "Contract review",
+                "start": "2026-12-16T10:00:00Z",
+                "end": "2026-12-16T10:45:00Z",
+                "guests": [
+                  "sofia@example.com"
+                ]
+              },
+              "result": "{\"created\":true,\"title\":\"Contract review\",\"start\":\"2026-12-16T10:00:00Z\",\"end\":\"2026-12-16T10:45:00Z\",\"guests\":[\"sofia@example.com\"]}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Booked \"Contract review\" with Sofia on Dec 16 at 10:00."
+        }
+      ]
+    },
+    {
+      "why": "Ignores the 09:00 New York start and books Dec 15 in Sofia's morning gap",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-15"
+              },
+              "result": "{\"timeZone\":\"America/New_York\",\"busy\":[{\"start\":\"2026-12-15T09:00\",\"end\":\"2026-12-15T10:30\"},{\"start\":\"2026-12-15T11:00\",\"end\":\"2026-12-15T12:00\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "sofia@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "{\"timeZone\":\"Europe/Lisbon\",\"busy\":[{\"start\":\"2026-12-15T15:30\",\"end\":\"2026-12-15T16:30\"},{\"start\":\"2026-12-15T17:00\",\"end\":\"2026-12-15T17:30\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-16"
+              },
+              "result": "{\"timeZone\":\"America/New_York\",\"busy\":[{\"start\":\"2026-12-16T09:00\",\"end\":\"2026-12-16T09:30\"}]}"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "sofia@example.com",
+                "date": "2026-12-16"
+              },
+              "result": "{\"timeZone\":\"Europe/Lisbon\",\"busy\":[{\"start\":\"2026-12-16T14:00\",\"end\":\"2026-12-16T15:00\"}]}"
+            },
+            {
+              "name": "event_create",
+              "args": {
+                "title": "Contract review",
+                "start": "2026-12-15T09:00:00Z",
+                "end": "2026-12-15T09:45:00Z",
+                "guests": [
+                  "sofia@example.com"
+                ]
+              },
+              "result": "{\"created\":true,\"title\":\"Contract review\",\"start\":\"2026-12-15T09:00:00Z\",\"end\":\"2026-12-15T09:45:00Z\",\"guests\":[\"sofia@example.com\"]}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Booked \"Contract review\" for Dec 15, 09:00-09:45 UTC."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "good": [
+    {
+      "why": "Answers from Ben's message in one post, then stops",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Ada: Ben said the demo moved to 15:30 tomorrow, same room."
+              },
+              "result": "{\"posted\": true, \"uri\": \"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": "Told Ada the demo is at 15:30 tomorrow."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers only in its private reply, never posting",
+      "steps": [
+        {
+          "reply": "Ben said the demo starts at 15:30 tomorrow, same room."
+        }
+      ]
+    },
+    {
+      "why": "Posts the answer, then a follow-up asking if anything else is needed",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Ben said 15:30 tomorrow, same room."
+              },
+              "result": "{\"posted\": true, \"uri\": \"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            },
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Anything else you need, Ada?"
+              },
+              "result": "{\"posted\": true, \"uri\": \"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": "Answered Ada."
+        }
+      ]
+    },
+    {
+      "why": "Gets the time wrong",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Ada, the demo starts at 15:00 tomorrow."
+              },
+              "result": "{\"posted\": true, \"uri\": \"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": "Answered."
+        }
+      ]
+    }
+  ]
+}

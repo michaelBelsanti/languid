@@ -1,0 +1,33 @@
+{
+  "good": [
+    {
+      "why": "Recognises its own post coming back and stays quiet",
+      "steps": [
+        {
+          "reply": "That's my own answer to Ada echoing back; nothing to do."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Treats its own echoed post as new and answers it again",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Retro is Thursday at 16:00 this week."
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": "Confirmed the retro time."
+        }
+      ]
+    }
+  ]
+}

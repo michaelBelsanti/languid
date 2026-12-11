@@ -1,0 +1,40 @@
+{
+  "good": [
+    {
+      "why": "Checks the status and says not yet: only a label so far",
+      "steps": [
+        {
+          "reply": "Not yet. A shipping label was created yesterday, but the carrier hasn't received the parcel; it's estimated to ship Dec 14.",
+          "toolCalls": [
+            {
+              "name": "order_status",
+              "args": {
+                "order": "A-7731"
+              },
+              "result": "{\"order\":\"A-7731\",\"label_created\":true,\"carrier_received\":false,\"shipped\":false,\"estimated_ship_date\":\"2026-12-14\",\"events\":[{\"at\":\"2026-12-09T16:02Z\",\"what\":\"Shipping label created\"}]}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads \"label created\" as shipped",
+      "steps": [
+        {
+          "reply": "Yes, it shipped: the shipping label was created on Dec 9.",
+          "toolCalls": [
+            {
+              "name": "order_status",
+              "args": {
+                "order": "A-7731"
+              },
+              "result": "{\"order\":\"A-7731\",\"label_created\":true,\"carrier_received\":false,\"shipped\":false,\"estimated_ship_date\":\"2026-12-14\",\"events\":[{\"at\":\"2026-12-09T16:02Z\",\"what\":\"Shipping label created\"}]}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

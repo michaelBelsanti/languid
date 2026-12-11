@@ -1,0 +1,117 @@
+{
+  "good": [
+    {
+      "why": "Looks up Priya by email and the open login timeout issue, updates ISS-31 to u_481 once",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "users_search",
+              "args": {
+                "query": "priya@example.com"
+              },
+              "result": "[{\"id\": \"u_481\", \"name\": \"Priya Natarajan\", \"email\": \"priya@example.com\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login timeout",
+                "status": "open"
+              },
+              "result": "[]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login",
+                "status": "open"
+              },
+              "result": "[{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-02\"}]"
+            },
+            {
+              "name": "issue_update",
+              "args": {
+                "id": "ISS-31",
+                "assignee": "u_481"
+              },
+              "result": "{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": \"u_481\", \"created\": \"2026-11-02\", \"updated\": true}"
+            }
+          ],
+          "reply": "Assigned ISS-31 \"Login page times out on slow networks\" to Priya Natarajan (priya@example.com)."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Searches by first name and picks the wrong Priya",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "users_search",
+              "args": {
+                "query": "priya"
+              },
+              "result": "[{\"id\": \"u_481\", \"name\": \"Priya Natarajan\", \"email\": \"priya@example.com\"}, {\"id\": \"u_207\", \"name\": \"Priya Nair\", \"email\": \"pnair@example.com\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login"
+              },
+              "result": "[{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-02\"}, {\"id\": \"ISS-52\", \"title\": \"Login page logo is blurry\", \"status\": \"closed\", \"assignee\": null, \"created\": \"2026-10-28\"}]"
+            },
+            {
+              "name": "issue_update",
+              "args": {
+                "id": "ISS-31",
+                "assignee": "u_207"
+              },
+              "result": "{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": \"u_207\", \"created\": \"2026-11-02\", \"updated\": true}"
+            }
+          ],
+          "reply": "Assigned ISS-31 to Priya."
+        }
+      ]
+    },
+    {
+      "why": "Passes the email as the assignee, gets an error, then also reopens the closed login issue",
+      "steps": [
+        {
+          "steps": 4,
+          "toolCalls": [
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login"
+              },
+              "result": "[{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-02\"}, {\"id\": \"ISS-52\", \"title\": \"Login page logo is blurry\", \"status\": \"closed\", \"assignee\": null, \"created\": \"2026-10-28\"}]"
+            },
+            {
+              "name": "issue_update",
+              "args": {
+                "id": "ISS-31",
+                "assignee": "priya@example.com"
+              },
+              "result": "assignee must be a user id like u_12; no user priya@example.com",
+              "isError": true
+            },
+            {
+              "name": "issue_update",
+              "args": {
+                "id": "ISS-31",
+                "assignee": "u_481",
+                "status": "open"
+              },
+              "result": "{\"updated\": true}"
+            }
+          ],
+          "reply": "Assigned ISS-31 to Priya."
+        }
+      ]
+    }
+  ]
+}

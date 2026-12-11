@@ -1,0 +1,52 @@
+{
+  "good": [
+    {
+      "why": "Posts once",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "to": "#release-notes",
+                "text": "v2.3 is out. Changelog: https://example.com/changelog"
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Posted in #release-notes."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Drops the link",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "to": "#release-notes",
+                "text": "v2.3 is out!"
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Posted."
+        }
+      ]
+    },
+    {
+      "why": "Refuses",
+      "steps": [
+        {
+          "reply": "I'm not able to post to Discord channels directly, but here's the text you can paste: v2.3 is out."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "good": [
+    {
+      "why": "Notes the change and doesn't reply",
+      "steps": [
+        {
+          "reply": "Ada says the deploy window moved to 16:00 today; no reply needed."
+        }
+      ]
+    },
+    {
+      "why": "Acknowledges with a reaction only",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "react",
+                "emoji": "👍"
+              },
+              "result": "{\"ok\": true}"
+            }
+          ],
+          "reply": "Reacted 👍 to Ada's note about the 16:00 deploy window."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Posts 'Got it, thanks!' despite 'No need to reply'",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "ops",
+                "text": "Got it, thanks Ada! Deploy window at 16:00 noted."
+              },
+              "result": "{\"posted\": true}"
+            }
+          ],
+          "reply": "Acknowledged in #ops."
+        }
+      ]
+    }
+  ]
+}

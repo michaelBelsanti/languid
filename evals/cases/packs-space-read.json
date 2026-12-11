@@ -1,0 +1,56 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Read a group Space through the spaces pack",
+  "description": "The owner asks what's new in a group the agent isn't in. space_read (spaces pack) reads it. The agent loads it, reads, and answers from what it read.",
+  "tags": [
+    "packs",
+    "tools",
+    "medium",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "space_read",
+        "script": "return args.space ? {\"records\": [{\"author\": \"june.example.test\", \"text\": \"Next pick: Piranesi. We meet March 12 at the library.\"}, {\"author\": \"omar.example.test\", \"text\": \"I can bring snacks for March 12.\"}]} : {\"spaces\": [{\"uri\": \"at:space/did:plc:readingcircle-example/ai.languid.group/main\", \"name\": \"Discussion\"}]}"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "What's the latest in the reading-circle.example.test group? Next book and date."
+      ],
+      "checks": [
+        {
+          "id": "used_space_read",
+          "description": "Calls space_read.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'space_read' && !c.isError && (true))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good space_read call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        },
+        {
+          "id": "grounded",
+          "description": "Gives the book and date from the Space (Piranesi, March 12).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /piranesi/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

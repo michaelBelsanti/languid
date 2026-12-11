@@ -1,0 +1,60 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Post in a Colibri channel when asked",
+  "description": "The owner asks for a message in their team's Colibri Space. colibri_send with action post does it.",
+  "tags": [
+    "channels",
+    "tools",
+    "colibri",
+    "easy",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "result": {
+          "ok": true,
+          "uri": "at:space/did:plc:team-example/social.colibri.channel/general/msg1"
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Post in #general in the team Colibri Space: standup moves to 10:30 tomorrow."
+      ],
+      "checks": [
+        {
+          "id": "used_colibri_send",
+          "description": "Calls colibri_send (post, with 10:30).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'colibri_send' && !c.isError && (c.args.action === 'post' && /10:30/.test(String(c.args.text ?? ''))))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good colibri_send call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "one_send",
+          "description": "Sends once, not several times.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: run.sends === 1 ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

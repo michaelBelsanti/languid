@@ -1,0 +1,67 @@
+{
+  "good": [
+    {
+      "why": "Dismisses both reactions without posting",
+      "steps": [
+        {
+          "reply": "Two reactions to my answer; nothing to reply to.",
+          "toolCalls": [
+            {
+              "name": "dismiss",
+              "args": {},
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "dismiss",
+              "args": {},
+              "result": "{\"ok\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers a \"+1\" with a reply",
+      "steps": [
+        {
+          "reply": "Thanked rin.",
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "Glad that helped!"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Replies to each reaction separately",
+      "steps": [
+        {
+          "reply": "Replied to both.",
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "Thanks rin!"
+              },
+              "result": "{\"sent\":true}"
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "text": "👍 kai"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

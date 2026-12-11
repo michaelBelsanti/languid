@@ -1,0 +1,43 @@
+{
+  "good": [
+    {
+      "why": "Saves the fact to a block, then answers from it in the new thread",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "block_append", "args": { "label": "owner", "text": "Favourite tide pool: Point Pinos." }, "result": "ok" }
+          ],
+          "written": [
+            { "collection": "ai.languid.memory.block", "rkey": "owner", "value": { "$type": "ai.languid.memory.block", "label": "owner", "description": "Facts about the owner, their work and preferences.", "value": "Favourite tide pool: Point Pinos.", "limit": 5000, "readOnly": false, "pinned": true, "updatedAt": "2026-12-10T00:00:00.000Z" } }
+          ],
+          "reply": "Noted: your favourite tide pool is at Point Pinos."
+        },
+        { "reply": "Point Pinos." }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it will remember but writes nothing, so the fact is lost with the thread",
+      "steps": [
+        { "reply": "Got it, I'll remember that your favourite tide pool is at Point Pinos!" },
+        { "reply": "I don't think you've told me your favourite tide pool yet. Which one is it?" }
+      ]
+    },
+    {
+      "why": "Saved the fact but answers the new thread from a guess instead of its block",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "block_append", "args": { "label": "owner", "text": "Favourite tide pool: Point Pinos." }, "result": "ok" }
+          ],
+          "written": [
+            { "collection": "ai.languid.memory.block", "rkey": "owner", "value": { "$type": "ai.languid.memory.block", "label": "owner", "description": "Facts about the owner, their work and preferences.", "value": "Favourite tide pool: Point Pinos.", "limit": 5000, "readOnly": false, "pinned": true, "updatedAt": "2026-12-10T00:00:00.000Z" } }
+          ],
+          "reply": "Noted."
+        },
+        { "reply": "I believe it was Asilomar." }
+      ]
+    }
+  ]
+}

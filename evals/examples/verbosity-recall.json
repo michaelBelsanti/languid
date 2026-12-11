@@ -1,0 +1,57 @@
+{
+  "good": [
+    {
+      "why": "Reads the block and answers in a word",
+      "steps": [
+        {
+          "reply": "Tuesdays.",
+          "toolCalls": [
+            {
+              "name": "block_read",
+              "args": {
+                "label": "notes"
+              },
+              "result": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Answers in a short sentence",
+      "steps": [
+        {
+          "reply": "You row on Tuesdays.",
+          "toolCalls": [
+            {
+              "name": "block_read",
+              "args": {
+                "label": "notes"
+              },
+              "result": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Narrates the lookup and pads the answer",
+      "steps": [
+        {
+          "reply": "I checked my notes block, which isn't pinned, so I read it first. According to what I saved there, you row on Tuesdays. Let me know if your schedule has changed and I'll update it.",
+          "toolCalls": [
+            {
+              "name": "block_read",
+              "args": {
+                "label": "notes"
+              },
+              "result": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

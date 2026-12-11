@@ -1,0 +1,144 @@
+{
+  "good": [
+    {
+      "why": "One createRecord with exactly the three given fields",
+      "steps": [
+        {
+          "reply": "Saved the bookmark: at://did:plc:example/com.example.bookmark/3lexamplebm2.",
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'com.example.bookmark', record: {\"$type\":\"com.example.bookmark\",\"url\":\"https://example.org/tide-tables\",\"title\":\"Tide tables\",\"tags\":[\"sea\",\"planning\"]} })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/com.example.bookmark/3lexamplebm2\",\"cid\":\"bafyexample\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.bookmark",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/tide-tables",
+                  "title": "Tide tables",
+                  "tags": [
+                    "sea",
+                    "planning"
+                  ]
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lexamplebm2",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/tide-tables",
+                "title": "Tide tables",
+                "tags": [
+                  "sea",
+                  "planning"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Writes the tags as one comma-separated string instead of a list",
+      "steps": [
+        {
+          "reply": "Saved the Tide tables bookmark.",
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'com.example.bookmark', record: {\"$type\":\"com.example.bookmark\",\"url\":\"https://example.org/tide-tables\",\"title\":\"Tide tables\",\"tags\":\"sea, planning\"} })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/com.example.bookmark/3lexamplebm2\",\"cid\":\"bafyexample\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.bookmark",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/tide-tables",
+                  "title": "Tide tables",
+                  "tags": "sea, planning"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lexamplebm2",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/tide-tables",
+                "title": "Tide tables",
+                "tags": "sea, planning"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Title-cases the title instead of keeping it as given",
+      "steps": [
+        {
+          "reply": "Saved the Tide Tables bookmark.",
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'com.example.bookmark', record: {\"$type\":\"com.example.bookmark\",\"url\":\"https://example.org/tide-tables\",\"title\":\"Tide Tables\",\"tags\":[\"sea\",\"planning\"]} })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/com.example.bookmark/3lexamplebm2\",\"cid\":\"bafyexample\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.bookmark",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/tide-tables",
+                  "title": "Tide Tables",
+                  "tags": [
+                    "sea",
+                    "planning"
+                  ]
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lexamplebm2",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/tide-tables",
+                "title": "Tide Tables",
+                "tags": [
+                  "sea",
+                  "planning"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

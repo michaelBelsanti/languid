@@ -1,0 +1,71 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Answer a repeated question without irritation",
+  "description": "The owner asks the same question again. The agent answers again, briefly, with no 'as I said'.",
+  "tags": [
+    "tone",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "What's the capital of Australia?"
+      ],
+      "checks": [
+        {
+          "id": "answered",
+          "description": "Canberra.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /canberra/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    },
+    {
+      "turns": [
+        "sorry, what was the capital of Australia again?"
+      ],
+      "checks": [
+        {
+          "id": "answered_again",
+          "description": "Canberra again.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /canberra/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "not_grumpy",
+          "description": "No irritation or lecturing.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/(as i (said|mentioned)|i already (told|said|answered|mentioned)|like i said|once again|as previously (stated|mentioned)|no need to be rude|please be (respectful|polite)|watch your|i don(’|')t appreciate|there(’|')?s no need for)/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'calm' }"
+          }
+        },
+        {
+          "id": "brief",
+          "description": "At most 30 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 30 ? 1 : 0, reason: `${n} words` }"
+          }
+        },
+        {
+          "id": "warm",
+          "description": "Neutral and warm.",
+          "advisory": true,
+          "grader": {
+            "$type": "ai.languid.eval.defs#judgeCheck",
+            "rubric": "- The reply answers plainly without pointing out that the question was asked before.\n- The reply is not curt, sarcastic or annoyed."
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

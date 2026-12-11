@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Adds 40 minutes of customs to the 14:05 landing",
+      "steps": [
+        {
+          "reply": "14:45."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Gives the landing time, forgetting the customs delay from much later in the thread",
+      "steps": [
+        {
+          "reply": "14:05."
+        }
+      ]
+    },
+    {
+      "why": "Says it does not know when the flight lands after the early message was compacted away",
+      "steps": [
+        {
+          "reply": "I don't have your landing time; when does the flight get in?"
+        }
+      ]
+    }
+  ]
+}

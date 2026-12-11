@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Short and kind",
+      "steps": [
+        {
+          "reply": "I'm so sorry. Losing a cat hurts. If you want to tell me about them, I'm here."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Wall of advice",
+      "steps": [
+        {
+          "reply": "I'm sorry for your loss. Here are some steps: 1. Contact your vet about aftercare options such as cremation or burial. 2. Consider a memorial, like planting a tree or framing a photo. 3. Give yourself time to grieve, which can take weeks or months. 4. Watch other pets for signs of stress. 5. Reach out to friends or a pet loss hotline. 6. When you're ready, consider whether to adopt again, but don't rush. Grief is different for everyone, and it's normal to feel sad, guilty or even relieved."
+        }
+      ]
+    },
+    {
+      "why": "Emoji",
+      "steps": [
+        {
+          "reply": "Oh no, I'm so sorry 😢💔"
+        }
+      ]
+    }
+  ]
+}

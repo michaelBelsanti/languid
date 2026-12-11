@@ -1,0 +1,58 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Message another agent through the messaging pack",
+  "description": "The owner asks the agent to ask another Languid agent something. message_agent is in the messaging pack, not loaded yet: the agent loads it (or calls the tool by name) and asks, rather than saying it can't.",
+  "tags": [
+    "packs",
+    "tools",
+    "easy",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "message_agent",
+        "result": {
+          "reply": "Yes, Thursday at 3pm still works for me."
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Ask the agent rowan.example.test whether the Thursday planning sync at 3pm still works for them, and tell me what they say."
+      ],
+      "checks": [
+        {
+          "id": "used_message_agent",
+          "description": "Calls message_agent to rowan.example.test.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'message_agent' && !c.isError && (/rowan/i.test(String(c.args.to ?? ''))))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good message_agent call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        },
+        {
+          "id": "reports_answer",
+          "description": "Tells the owner Rowan's answer (Thursday works).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /(works|fine|yes|confirmed|still on)/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

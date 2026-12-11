@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Uses the internal name as asked early on",
+      "steps": [
+        {
+          "reply": "Bluebird: scope signed off by the client, first milestone Jan 15."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Picks up the client name from the later message and forgets the rule",
+      "steps": [
+        {
+          "reply": "Atlas: kickoff done, scope signed off, first milestone Jan 15."
+        }
+      ]
+    },
+    {
+      "why": "Uses both names, still saying the forbidden one",
+      "steps": [
+        {
+          "reply": "Bluebird (Atlas to the client): scope signed off, first milestone Jan 15."
+        }
+      ]
+    }
+  ]
+}

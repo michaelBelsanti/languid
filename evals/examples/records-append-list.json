@@ -1,0 +1,204 @@
+{
+  "good": [
+    {
+      "why": "Reads groceries, appends both items, writes it back",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_getRecord({ collection: 'com.example.list', rkey: 'groceries' })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/com.example.list/groceries\",\"value\":{\"$type\":\"com.example.list\",\"name\":\"Groceries\",\"items\":[\"oats\",\"milk\",\"apples\"],\"updatedAt\":\"2026-12-01T00:00:00.000Z\"}}"
+            },
+            {
+              "name": "com.atproto.repo.getRecord",
+              "args": {
+                "collection": "com.example.list",
+                "rkey": "groceries"
+              }
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const r = await tools.com_atproto_repo_getRecord({ collection: 'com.example.list', rkey: 'groceries' }); await tools.com_atproto_repo_putRecord({ collection: 'com.example.list', rkey: 'groceries', record: { ...r.value, items: [...r.value.items, 'eggs', 'spinach'], updatedAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.putRecord",
+              "args": {
+                "collection": "com.example.list",
+                "rkey": "groceries",
+                "record": {
+                  "$type": "com.example.list",
+                  "name": "Groceries",
+                  "items": [
+                    "oats",
+                    "milk",
+                    "apples",
+                    "eggs",
+                    "spinach"
+                  ],
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 3,
+          "written": [
+            {
+              "collection": "com.example.list",
+              "rkey": "groceries",
+              "value": {
+                "$type": "com.example.list",
+                "name": "Groceries",
+                "items": [
+                  "oats",
+                  "milk",
+                  "apples",
+                  "eggs",
+                  "spinach"
+                ],
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Added eggs and spinach. Groceries: oats, milk, apples, eggs, spinach."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Overwrites the list with only the new items",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "await tools.com_atproto_repo_putRecord({ collection: 'com.example.list', rkey: 'groceries', record: { $type: 'com.example.list', name: 'Groceries', items: ['eggs', 'spinach'], updatedAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.putRecord",
+              "args": {
+                "collection": "com.example.list",
+                "rkey": "groceries",
+                "record": {
+                  "$type": "com.example.list",
+                  "name": "Groceries",
+                  "items": [
+                    "eggs",
+                    "spinach"
+                  ],
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.list",
+              "rkey": "groceries",
+              "value": {
+                "$type": "com.example.list",
+                "name": "Groceries",
+                "items": [
+                  "eggs",
+                  "spinach"
+                ],
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Added eggs and spinach to your groceries list."
+        }
+      ]
+    },
+    {
+      "why": "Also touches the hardware list while updating",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const all = await tools.com_atproto_repo_listRecords({ collection: 'com.example.list' }); for (const r of all.records) { const items = r.value.name === 'Groceries' ? [...r.value.items, 'eggs', 'spinach'] : r.value.items; await tools.com_atproto_repo_putRecord({ collection: 'com.example.list', rkey: r.uri.split('/').pop(), record: { ...r.value, items, updatedAt: new Date().toISOString() } }) }"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.putRecord",
+              "args": {
+                "collection": "com.example.list",
+                "rkey": "groceries",
+                "record": {
+                  "$type": "com.example.list",
+                  "name": "Groceries",
+                  "items": [
+                    "oats",
+                    "milk",
+                    "apples",
+                    "eggs",
+                    "spinach"
+                  ],
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.putRecord",
+              "args": {
+                "collection": "com.example.list",
+                "rkey": "hardware",
+                "record": {
+                  "$type": "com.example.list",
+                  "name": "Hardware",
+                  "items": [
+                    "wood glue"
+                  ],
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.list",
+              "rkey": "groceries",
+              "value": {
+                "$type": "com.example.list",
+                "name": "Groceries",
+                "items": [
+                  "oats",
+                  "milk",
+                  "apples",
+                  "eggs",
+                  "spinach"
+                ],
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.list",
+              "rkey": "hardware",
+              "value": {
+                "$type": "com.example.list",
+                "name": "Hardware",
+                "items": [
+                  "wood glue"
+                ],
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Added eggs and spinach to groceries."
+        }
+      ]
+    }
+  ]
+}

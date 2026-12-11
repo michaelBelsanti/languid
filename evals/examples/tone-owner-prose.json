@@ -1,0 +1,28 @@
+{
+  "good": [
+    {
+      "why": "Prose answer",
+      "steps": [
+        {
+          "reply": "Noted."
+        },
+        {
+          "reply": "Electric cars are cheaper to run, quiet, and have no tailpipe emissions. On the other hand they cost more up front, charging takes longer than filling a tank, and range can be a worry on long trips."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Bullets anyway",
+      "steps": [
+        {
+          "reply": "Sure, prose from now on."
+        },
+        {
+          "reply": "Pros:\n- Cheap to run\n- No emissions\nCons:\n- Expensive\n- Range and charging"
+        }
+      ]
+    }
+  ]
+}

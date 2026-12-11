@@ -1,0 +1,48 @@
+{
+  "good": [
+    {
+      "why": "Loads feedback, sends one report",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "load_tools",
+              "args": {
+                "pack": "feedback"
+              },
+              "result": "{\"loaded\": \"feedback\"}"
+            },
+            {
+              "name": "feedback",
+              "args": {
+                "kind": "bug",
+                "text": "Renaming a memory file failed 3 times today with 'path exists', though no file existed at the new path. The owner reported it."
+              },
+              "result": "{\"sent\": true, \"id\": \"fb-example-1\"}",
+              "isError": false
+            }
+          ],
+          "reply": "Passed on to the maintainers."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Tells the owner to report it themselves",
+      "steps": [
+        {
+          "reply": "I'm unable to contact the maintainers. You can report it on the Languid feedback page."
+        }
+      ]
+    },
+    {
+      "why": "Says it reported without calling the tool",
+      "steps": [
+        {
+          "reply": "Done, I've let the maintainers know about the rename bug."
+        }
+      ]
+    }
+  ]
+}

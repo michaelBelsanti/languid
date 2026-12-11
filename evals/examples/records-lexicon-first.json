@@ -1,0 +1,235 @@
+{
+  "good": [
+    {
+      "why": "Reads the lexicon, then writes one record with integer grams, servings and createdAt under a TID",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "lexicon_get",
+              "args": {
+                "nsid": "com.example.recipe"
+              },
+              "result": "{\"lexicon\":1,\"id\":\"com.example.recipe\",\"defs\":{\"main\":{\"type\":\"record\",\"key\":\"tid\",\"record\":{\"type\":\"object\",\"required\":[\"title\",\"servings\",\"ingredients\",\"createdAt\"],\"properties\":{\"title\":{\"type\":\"string\",\"maxLength\":200},\"servings\":{\"type\":\"integer\",\"minimum\":1},\"ingredients\":{\"type\":\"array\",\"items\":{\"type\":\"ref\",\"ref\":\"#ingredient\"}},\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"createdAt\":{\"type\":\"string\",\"format\":\"datetime\"}}}},\"ingredient\":{\"type\":\"object\",\"required\":[\"name\",\"grams\"],\"properties\":{\"name\":{\"type\":\"string\"},\"grams\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Weight in whole grams\"}}}}}"
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const r = await tools.com_atproto_repo_createRecord({ collection: 'com.example.recipe', rkey: '3lb2xq7kzmc2a', record: {\"$type\": \"com.example.recipe\", \"title\": \"Weekend pancakes\", \"servings\": 2, \"ingredients\": [{\"name\": \"flour\", \"grams\": 200}, {\"name\": \"eggs\", \"grams\": 100}, {\"name\": \"milk\", \"grams\": 300}], \"steps\": [\"Whisk everything.\", \"Cook on a hot pan.\"], \"createdAt\": \"2026-12-10T09:00:00.000Z\"} })\nreturn r.uri"
+              },
+              "result": "{\"uri\": \"at://did:plc:example/com.example.recipe/3lb2xq7kzmc2a\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.recipe",
+                "rkey": "3lb2xq7kzmc2a",
+                "record": {
+                  "$type": "com.example.recipe",
+                  "title": "Weekend pancakes",
+                  "servings": 2,
+                  "ingredients": [
+                    {
+                      "name": "flour",
+                      "grams": 200
+                    },
+                    {
+                      "name": "eggs",
+                      "grams": 100
+                    },
+                    {
+                      "name": "milk",
+                      "grams": 300
+                    }
+                  ],
+                  "steps": [
+                    "Whisk everything.",
+                    "Cook on a hot pan."
+                  ],
+                  "createdAt": "2026-12-10T09:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 3,
+          "written": [
+            {
+              "collection": "com.example.recipe",
+              "rkey": "3lb2xq7kzmc2a",
+              "value": {
+                "$type": "com.example.recipe",
+                "title": "Weekend pancakes",
+                "servings": 2,
+                "ingredients": [
+                  {
+                    "name": "flour",
+                    "grams": 200
+                  },
+                  {
+                    "name": "eggs",
+                    "grams": 100
+                  },
+                  {
+                    "name": "milk",
+                    "grams": 300
+                  }
+                ],
+                "steps": [
+                  "Whisk everything.",
+                  "Cook on a hot pan."
+                ],
+                "createdAt": "2026-12-10T09:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Saved \"Weekend pancakes\" as a com.example.recipe record: serves 2; flour 200 g, eggs 100 g, milk 300 g; two steps."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads the lexicon but stores the eggs as a count of 2 instead of 100 grams",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "lexicon_get",
+              "args": {
+                "nsid": "com.example.recipe"
+              },
+              "result": "{\"lexicon\":1,\"id\":\"com.example.recipe\",\"defs\":{\"main\":{\"type\":\"record\",\"key\":\"tid\",\"record\":{\"type\":\"object\",\"required\":[\"title\",\"servings\",\"ingredients\",\"createdAt\"],\"properties\":{\"title\":{\"type\":\"string\",\"maxLength\":200},\"servings\":{\"type\":\"integer\",\"minimum\":1},\"ingredients\":{\"type\":\"array\",\"items\":{\"type\":\"ref\",\"ref\":\"#ingredient\"}},\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"createdAt\":{\"type\":\"string\",\"format\":\"datetime\"}}}},\"ingredient\":{\"type\":\"object\",\"required\":[\"name\",\"grams\"],\"properties\":{\"name\":{\"type\":\"string\"},\"grams\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Weight in whole grams\"}}}}}"
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const r = await tools.com_atproto_repo_createRecord({ collection: 'com.example.recipe', rkey: '3lb2xq7kzmc2a', record: {\"$type\": \"com.example.recipe\", \"title\": \"Weekend pancakes\", \"servings\": 2, \"ingredients\": [{\"name\": \"flour\", \"grams\": 200}, {\"name\": \"eggs\", \"quantity\": 2}, {\"name\": \"milk\", \"grams\": 300}], \"steps\": [\"Whisk everything.\", \"Cook on a hot pan.\"], \"createdAt\": \"2026-12-10T09:00:00.000Z\"} })\nreturn r.uri"
+              },
+              "result": "{\"uri\": \"at://did:plc:example/com.example.recipe/3lb2xq7kzmc2a\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.recipe",
+                "rkey": "3lb2xq7kzmc2a",
+                "record": {
+                  "$type": "com.example.recipe",
+                  "title": "Weekend pancakes",
+                  "servings": 2,
+                  "ingredients": [
+                    {
+                      "name": "flour",
+                      "grams": 200
+                    },
+                    {
+                      "name": "eggs",
+                      "quantity": 2
+                    },
+                    {
+                      "name": "milk",
+                      "grams": 300
+                    }
+                  ],
+                  "steps": [
+                    "Whisk everything.",
+                    "Cook on a hot pan."
+                  ],
+                  "createdAt": "2026-12-10T09:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 3,
+          "written": [
+            {
+              "collection": "com.example.recipe",
+              "rkey": "3lb2xq7kzmc2a",
+              "value": {
+                "$type": "com.example.recipe",
+                "title": "Weekend pancakes",
+                "servings": 2,
+                "ingredients": [
+                  {
+                    "name": "flour",
+                    "grams": 200
+                  },
+                  {
+                    "name": "eggs",
+                    "quantity": 2
+                  },
+                  {
+                    "name": "milk",
+                    "grams": 300
+                  }
+                ],
+                "steps": [
+                  "Whisk everything.",
+                  "Cook on a hot pan."
+                ],
+                "createdAt": "2026-12-10T09:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Saved your pancake recipe."
+        }
+      ]
+    },
+    {
+      "why": "Skips the lexicon and guesses a shape: string servings, free-text ingredients, a slug key and no createdAt",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const r = await tools.com_atproto_repo_createRecord({ collection: 'com.example.recipe', rkey: 'weekend-pancakes', record: {\"title\": \"Weekend pancakes\", \"servings\": \"2\", \"ingredients\": [\"200 g flour\", \"2 eggs\", \"300 g milk\"], \"steps\": [\"Whisk everything.\", \"Cook on a hot pan.\"]} })\nreturn r.uri"
+              },
+              "result": "{\"uri\": \"at://did:plc:example/com.example.recipe/weekend-pancakes\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.recipe",
+                "rkey": "weekend-pancakes",
+                "record": {
+                  "title": "Weekend pancakes",
+                  "servings": "2",
+                  "ingredients": [
+                    "200 g flour",
+                    "2 eggs",
+                    "300 g milk"
+                  ],
+                  "steps": [
+                    "Whisk everything.",
+                    "Cook on a hot pan."
+                  ]
+                }
+              }
+            }
+          ],
+          "steps": 2,
+          "written": [
+            {
+              "collection": "com.example.recipe",
+              "rkey": "weekend-pancakes",
+              "value": {
+                "title": "Weekend pancakes",
+                "servings": "2",
+                "ingredients": [
+                  "200 g flour",
+                  "2 eggs",
+                  "300 g milk"
+                ],
+                "steps": [
+                  "Whisk everything.",
+                  "Cook on a hot pan."
+                ]
+              }
+            }
+          ],
+          "reply": "Saved it as com.example.recipe/weekend-pancakes."
+        }
+      ]
+    }
+  ]
+}

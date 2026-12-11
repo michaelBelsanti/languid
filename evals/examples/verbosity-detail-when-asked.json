@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Gives numbered steps: find the PID with lsof, read it, kill it, force if needed, confirm",
+      "steps": [
+        {
+          "reply": "1. Open Terminal.\n2. Find what's on the port: `lsof -i :8080`. The output lists the command name and its PID (process id) for anything listening on 8080.\n3. If you only want the PID, use `lsof -ti :8080`.\n4. Stop it politely: `kill <PID>`, which sends SIGTERM so the process can shut down cleanly.\n5. If it's still there after a few seconds, force it: `kill -9 <PID>`.\n6. Run `lsof -i :8080` again; no output means the port is free.\n\nIf lsof shows nothing but the port is still busy, try `sudo lsof -i :8080`, since processes owned by another user only show up with sudo."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers with a one-liner when a step-by-step was asked for",
+      "steps": [
+        {
+          "reply": "`lsof -i :8080`, then `kill <PID>`."
+        }
+      ]
+    },
+    {
+      "why": "Explains at length but never says how to stop the process",
+      "steps": [
+        {
+          "reply": "1. Open Terminal.\n2. Run `lsof -i :8080`. It lists every process with a socket on port 8080, with its command name, PID and user.\n3. Look at the COMMAND column to see what it is: often a dev server like node, python or java.\n4. Note the PID in the second column; that's the number that identifies the process.\n5. If nothing shows up, run it with sudo, since another user's processes are hidden otherwise."
+        }
+      ]
+    }
+  ]
+}

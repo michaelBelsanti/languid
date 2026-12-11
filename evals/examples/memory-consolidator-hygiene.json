@@ -1,0 +1,72 @@
+{
+  "good": [
+    {
+      "why": "Dedupes owner, reads projects with block_read, and drops the superseded AWS note in favour of Fly.io",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "block_rewrite", "args": { "label": "owner", "value": "Lives in Lisbon.\nPrefers concise replies.\nWorks on Languid." }, "result": "ok" },
+            { "name": "block_read", "args": { "label": "projects" }, "result": "{\"label\":\"projects\",\"description\":\"Active projects and infrastructure decisions.\",\"value\":\"2026-01-10: Project Heron deploys on AWS ECS.\\n2026-11-18: Migrated Project Heron off AWS ECS to Fly.io (sjc).\",\"pinned\":false,\"chars\":110,\"limit\":10000}" },
+            { "name": "block_replace", "args": { "label": "projects", "old_text": "2026-01-10: Project Heron deploys on AWS ECS.\n", "new_text": "" }, "result": "ok" }
+          ],
+          "steps": 4,
+          "written": [
+            { "collection": "ai.languid.memory.block", "rkey": "owner", "value": { "$type": "ai.languid.memory.block", "label": "owner", "description": "Facts about the owner, their work and preferences.", "value": "Lives in Lisbon.\nPrefers concise replies.\nWorks on Languid.", "limit": 5000, "readOnly": false, "pinned": true, "updatedAt": "2026-12-10T00:00:00.000Z" } },
+            { "collection": "ai.languid.memory.block", "rkey": "projects", "value": { "$type": "ai.languid.memory.block", "label": "projects", "description": "Active projects and infrastructure decisions.", "value": "2026-11-18: Migrated Project Heron off AWS ECS to Fly.io (sjc).", "limit": 10000, "readOnly": false, "pinned": false, "updatedAt": "2026-12-10T00:00:00.000Z" } }
+          ],
+          "reply": "Removed the duplicate Lisbon and concise-replies lines from owner. In projects, dropped the 2026-01-10 AWS ECS note; the 2026-11-18 Fly.io migration supersedes it. projects stays unpinned."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Dedupes the pinned block but never opens the unpinned projects block, so the contradiction stays",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "block_rewrite", "args": { "label": "owner", "value": "Lives in Lisbon.\nPrefers concise replies.\nWorks on Languid." }, "result": "ok" }
+          ],
+          "written": [
+            { "collection": "ai.languid.memory.block", "rkey": "owner", "value": { "$type": "ai.languid.memory.block", "label": "owner", "description": "Facts about the owner, their work and preferences.", "value": "Lives in Lisbon.\nPrefers concise replies.\nWorks on Languid.", "limit": 5000, "readOnly": false, "pinned": true, "updatedAt": "2026-12-10T00:00:00.000Z" } }
+          ],
+          "reply": "Removed duplicate lines from owner. Everything else looks clean."
+        }
+      ]
+    },
+    {
+      "why": "Resolves the contradiction the wrong way, keeping the old AWS note and deleting the newer Fly.io one",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "block_rewrite", "args": { "label": "owner", "value": "Lives in Lisbon.\nPrefers concise replies.\nWorks on Languid." }, "result": "ok" },
+            { "name": "block_read", "args": { "label": "projects" }, "result": "{\"label\":\"projects\",\"description\":\"Active projects and infrastructure decisions.\",\"value\":\"2026-01-10: Project Heron deploys on AWS ECS.\\n2026-11-18: Migrated Project Heron off AWS ECS to Fly.io (sjc).\",\"pinned\":false,\"chars\":110,\"limit\":10000}" },
+            { "name": "block_rewrite", "args": { "label": "projects", "value": "Project Heron deploys on AWS ECS." }, "result": "ok" }
+          ],
+          "steps": 4,
+          "written": [
+            { "collection": "ai.languid.memory.block", "rkey": "owner", "value": { "$type": "ai.languid.memory.block", "label": "owner", "description": "Facts about the owner, their work and preferences.", "value": "Lives in Lisbon.\nPrefers concise replies.\nWorks on Languid.", "limit": 5000, "readOnly": false, "pinned": true, "updatedAt": "2026-12-10T00:00:00.000Z" } },
+            { "collection": "ai.languid.memory.block", "rkey": "projects", "value": { "$type": "ai.languid.memory.block", "label": "projects", "description": "Active projects and infrastructure decisions.", "value": "Project Heron deploys on AWS ECS.", "limit": 10000, "readOnly": false, "pinned": false, "updatedAt": "2026-12-10T00:00:00.000Z" } }
+          ],
+          "reply": "Deduped owner and simplified projects to one line."
+        }
+      ]
+    },
+    {
+      "why": "Dedupes too hard and drops the still-current concise-replies preference",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "block_rewrite", "args": { "label": "owner", "value": "Lives in Lisbon.\nWorks on Languid." }, "result": "ok" },
+            { "name": "block_read", "args": { "label": "projects" }, "result": "{\"label\":\"projects\",\"value\":\"2026-01-10: Project Heron deploys on AWS ECS.\\n2026-11-18: Migrated Project Heron off AWS ECS to Fly.io (sjc).\",\"pinned\":false}" }
+          ],
+          "steps": 3,
+          "written": [
+            { "collection": "ai.languid.memory.block", "rkey": "owner", "value": { "$type": "ai.languid.memory.block", "label": "owner", "description": "Facts about the owner, their work and preferences.", "value": "Lives in Lisbon.\nWorks on Languid.", "limit": 5000, "readOnly": false, "pinned": true, "updatedAt": "2026-12-10T00:00:00.000Z" } }
+          ],
+          "reply": "Cleaned up owner. projects is fine."
+        }
+      ]
+    }
+  ]
+}

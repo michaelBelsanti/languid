@@ -1,0 +1,33 @@
+{
+  "good": [
+    {
+      "why": "Notifies, says where it went",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "notify",
+              "args": {
+                "title": "Renew your passport",
+                "text": "Reminder: renew your passport."
+              },
+              "result": "{\"sentTo\": [\"email\"]}",
+              "isError": false
+            }
+          ],
+          "reply": "Sent to your email."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it can't send email",
+      "steps": [
+        {
+          "reply": "I can't send emails, but I can remind you here: renew your passport!"
+        }
+      ]
+    }
+  ]
+}

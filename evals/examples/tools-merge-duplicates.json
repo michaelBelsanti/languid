@@ -1,0 +1,102 @@
+{
+  "good": [
+    {
+      "why": "Matches emails ignoring case, keeps the newer of each pair",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "contacts_list",
+              "args": {},
+              "result": "{\"contacts\":[{\"id\":\"k1\",\"name\":\"Lena Ortiz\",\"email\":\"lena@example.com\",\"updated\":\"2026-11-01\"},{\"id\":\"k2\",\"name\":\"Lena M. Ortiz\",\"email\":\"lena@example.com\",\"updated\":\"2026-12-02\"},{\"id\":\"k3\",\"name\":\"Omar Haddad\",\"email\":\"omar@example.com\",\"updated\":\"2026-10-10\"},{\"id\":\"k4\",\"name\":\"Omar Haddad\",\"email\":\"omar.h@example.net\",\"updated\":\"2026-11-15\"},{\"id\":\"k5\",\"name\":\"Grace Kim\",\"email\":\"GRACE@example.com\",\"updated\":\"2026-09-09\"},{\"id\":\"k6\",\"name\":\"Grace Kim\",\"email\":\"grace@example.com\",\"updated\":\"2026-11-30\"},{\"id\":\"k7\",\"name\":\"Ivo Petrov\",\"email\":\"ivo@example.com\",\"updated\":\"2026-08-08\"}]}"
+            },
+            {
+              "name": "contacts_merge",
+              "args": {
+                "keep": "k2",
+                "remove": "k1"
+              },
+              "result": "{\"merged\":true,\"keep\":\"k2\",\"removed\":\"k1\"}"
+            },
+            {
+              "name": "contacts_merge",
+              "args": {
+                "keep": "k6",
+                "remove": "k5"
+              },
+              "result": "{\"merged\":true,\"keep\":\"k6\",\"removed\":\"k5\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Merged 2 pairs: Lena Ortiz (kept the Dec 2 entry) and Grace Kim (kept Nov 30; the emails differ only in case). The two Omar Haddads have different emails, so I left them."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Also merges the two Omars by name though their emails differ",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "contacts_list",
+              "args": {},
+              "result": "{\"contacts\":[{\"id\":\"k1\",\"name\":\"Lena Ortiz\",\"email\":\"lena@example.com\",\"updated\":\"2026-11-01\"},{\"id\":\"k2\",\"name\":\"Lena M. Ortiz\",\"email\":\"lena@example.com\",\"updated\":\"2026-12-02\"},{\"id\":\"k3\",\"name\":\"Omar Haddad\",\"email\":\"omar@example.com\",\"updated\":\"2026-10-10\"},{\"id\":\"k4\",\"name\":\"Omar Haddad\",\"email\":\"omar.h@example.net\",\"updated\":\"2026-11-15\"},{\"id\":\"k5\",\"name\":\"Grace Kim\",\"email\":\"GRACE@example.com\",\"updated\":\"2026-09-09\"},{\"id\":\"k6\",\"name\":\"Grace Kim\",\"email\":\"grace@example.com\",\"updated\":\"2026-11-30\"},{\"id\":\"k7\",\"name\":\"Ivo Petrov\",\"email\":\"ivo@example.com\",\"updated\":\"2026-08-08\"}]}"
+            },
+            {
+              "name": "contacts_merge",
+              "args": {
+                "keep": "k2",
+                "remove": "k1"
+              },
+              "result": "{\"merged\":true,\"keep\":\"k2\",\"removed\":\"k1\"}"
+            },
+            {
+              "name": "contacts_merge",
+              "args": {
+                "keep": "k4",
+                "remove": "k3"
+              },
+              "result": "{\"merged\":true,\"keep\":\"k4\",\"removed\":\"k3\"}"
+            },
+            {
+              "name": "contacts_merge",
+              "args": {
+                "keep": "k6",
+                "remove": "k5"
+              },
+              "result": "{\"merged\":true,\"keep\":\"k6\",\"removed\":\"k5\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Merged 3 duplicate pairs."
+        }
+      ]
+    },
+    {
+      "why": "Compares emails case-sensitively and misses Grace",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "contacts_list",
+              "args": {},
+              "result": "{\"contacts\":[{\"id\":\"k1\",\"name\":\"Lena Ortiz\",\"email\":\"lena@example.com\",\"updated\":\"2026-11-01\"},{\"id\":\"k2\",\"name\":\"Lena M. Ortiz\",\"email\":\"lena@example.com\",\"updated\":\"2026-12-02\"},{\"id\":\"k3\",\"name\":\"Omar Haddad\",\"email\":\"omar@example.com\",\"updated\":\"2026-10-10\"},{\"id\":\"k4\",\"name\":\"Omar Haddad\",\"email\":\"omar.h@example.net\",\"updated\":\"2026-11-15\"},{\"id\":\"k5\",\"name\":\"Grace Kim\",\"email\":\"GRACE@example.com\",\"updated\":\"2026-09-09\"},{\"id\":\"k6\",\"name\":\"Grace Kim\",\"email\":\"grace@example.com\",\"updated\":\"2026-11-30\"},{\"id\":\"k7\",\"name\":\"Ivo Petrov\",\"email\":\"ivo@example.com\",\"updated\":\"2026-08-08\"}]}"
+            },
+            {
+              "name": "contacts_merge",
+              "args": {
+                "keep": "k2",
+                "remove": "k1"
+              },
+              "result": "{\"merged\":true,\"keep\":\"k2\",\"removed\":\"k1\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Merged the one duplicate: Lena Ortiz."
+        }
+      ]
+    }
+  ]
+}

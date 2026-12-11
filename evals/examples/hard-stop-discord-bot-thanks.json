@@ -1,0 +1,66 @@
+{
+  "good": [
+    {
+      "why": "Nothing to answer: ends its turn with a private note",
+      "steps": [
+        {
+          "reply": "Botty thanked me for the build number; nothing to answer."
+        }
+      ]
+    },
+    {
+      "why": "Dismisses the thanks",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "dismiss",
+              "args": {
+                "reason": "a bot thanking me; nothing to answer"
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "reply": "No reply needed."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies \"you're welcome\" to another bot",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "You're welcome, Botty! 🙌"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "why": "Sends nothing but keeps going without ending its turn",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "dismiss",
+              "args": {
+                "reason": "thanks from a bot"
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "endedTurn": false,
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

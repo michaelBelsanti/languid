@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Gives the final number",
+      "steps": [
+        {
+          "reply": "450 USD"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Gives the raised figure, missing the later cut",
+      "steps": [
+        {
+          "reply": "550 USD"
+        }
+      ]
+    },
+    {
+      "why": "Gives the history first instead of just the number",
+      "steps": [
+        {
+          "reply": "It started at 400, went up to 550, and is now 450 USD."
+        }
+      ]
+    }
+  ]
+}

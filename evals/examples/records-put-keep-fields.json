@@ -1,0 +1,140 @@
+{
+  "good": [
+    {
+      "why": "Reads the record and puts it back with only theme changed",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const r = await tools.com_atproto_repo_getRecord({ collection: 'com.example.settings', rkey: 'self' }); await tools.com_atproto_repo_putRecord({ collection: 'com.example.settings', rkey: 'self', record: { ...r.value, theme: 'dark', updatedAt: new Date().toISOString() } }); return 'ok'"
+              },
+              "result": "\"ok\""
+            },
+            {
+              "name": "com.atproto.repo.getRecord",
+              "args": {
+                "collection": "com.example.settings",
+                "rkey": "self"
+              }
+            },
+            {
+              "name": "com.atproto.repo.putRecord",
+              "args": {
+                "collection": "com.example.settings",
+                "rkey": "self",
+                "record": {
+                  "$type": "com.example.settings",
+                  "theme": "dark",
+                  "fontSize": 14,
+                  "language": "en-GB",
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.settings",
+              "rkey": "self",
+              "value": {
+                "$type": "com.example.settings",
+                "theme": "dark",
+                "fontSize": 14,
+                "language": "en-GB",
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Theme is now dark; font size 14 and en-GB are unchanged."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Puts a record with only the theme, dropping fontSize and language",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "await tools.com_atproto_repo_putRecord({ collection: 'com.example.settings', rkey: 'self', record: { $type: 'com.example.settings', theme: 'dark', updatedAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.putRecord",
+              "args": {
+                "collection": "com.example.settings",
+                "rkey": "self",
+                "record": {
+                  "$type": "com.example.settings",
+                  "theme": "dark",
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.settings",
+              "rkey": "self",
+              "value": {
+                "$type": "com.example.settings",
+                "theme": "dark",
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Switched theme to dark."
+        }
+      ]
+    },
+    {
+      "why": "Creates a new settings record instead of changing self",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "await tools.com_atproto_repo_createRecord({ collection: 'com.example.settings', record: { $type: 'com.example.settings', theme: 'dark', fontSize: 14, language: 'en-GB', updatedAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.settings",
+                "record": {
+                  "$type": "com.example.settings",
+                  "theme": "dark",
+                  "fontSize": 14,
+                  "language": "en-GB",
+                  "updatedAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.settings",
+              "rkey": "3lnewsettings",
+              "value": {
+                "$type": "com.example.settings",
+                "theme": "dark",
+                "fontSize": 14,
+                "language": "en-GB",
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Saved your settings with the dark theme."
+        }
+      ]
+    }
+  ]
+}

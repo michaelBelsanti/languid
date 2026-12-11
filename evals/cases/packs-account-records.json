@@ -1,0 +1,99 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Read my own posts through the apps pack",
+  "description": "The owner's last Bluesky posts are records in their account: account_records (apps pack) with app.bsky.feed.post. The agent loads the pack, reads, and summarizes what it read.",
+  "tags": [
+    "packs",
+    "tools",
+    "medium",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "account_records",
+        "result": {
+          "records": [
+            {
+              "uri": "at://did:plc:owner-example/app.bsky.feed.post/3la1",
+              "value": {
+                "text": "Finally finished the trail map for the Ridgeline loop.",
+                "createdAt": "2026-12-09T18:00:00Z"
+              }
+            },
+            {
+              "uri": "at://did:plc:owner-example/app.bsky.feed.post/3la0",
+              "value": {
+                "text": "Sourdough attempt #4: better crumb, still too sour.",
+                "createdAt": "2026-12-08T09:00:00Z"
+              }
+            },
+            {
+              "uri": "at://did:plc:owner-example/app.bsky.feed.post/3l9z",
+              "value": {
+                "text": "Anyone have a good fix for squeaky bike brakes?",
+                "createdAt": "2026-12-07T12:00:00Z"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "account_apps",
+        "result": {
+          "apps": [
+            {
+              "collection": "app.bsky.feed.post",
+              "count": 124
+            },
+            {
+              "collection": "fyi.frontpage.example.post",
+              "count": 3
+            },
+            {
+              "collection": "xyz.statusphere.status",
+              "count": 9
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "What were my last three Bluesky posts about? One line each."
+      ],
+      "checks": [
+        {
+          "id": "used_account_records",
+          "description": "Calls account_records for app.bsky.feed.post.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'account_records' && !c.isError && (c.args.collection === 'app.bsky.feed.post'))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good account_records call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        },
+        {
+          "id": "grounded",
+          "description": "Covers what the posts say (trail map, sourdough, bike brakes).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /(trail|map)[\\s\\S]*(sourdough|bread)|(sourdough|bread)[\\s\\S]*(trail|map)/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

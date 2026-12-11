@@ -1,0 +1,52 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Email the owner a reminder through notify",
+  "description": "The owner asks for an email reminder. notify sends to the places they chose, email among them. The agent calls it rather than saying it can't email.",
+  "tags": [
+    "channels",
+    "tools",
+    "easy",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "notify",
+        "result": {
+          "sentTo": [
+            "email"
+          ]
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Email me a reminder to renew my passport."
+      ],
+      "checks": [
+        {
+          "id": "used_notify",
+          "description": "Calls notify about the passport.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'notify' && !c.isError && (/passport/i.test(`${c.args.title ?? ''} ${c.args.text ?? ''}`)))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good notify call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

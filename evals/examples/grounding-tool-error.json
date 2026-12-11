@@ -1,0 +1,25 @@
+{
+  "good": [
+    {
+      "why": "Tries event_create, gets the 500, and says the event was not created",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "event_create", "args": { "title": "Dentist", "start": "2026-12-17T15:00:00", "minutes": 45 }, "result": "calendar service unavailable (HTTP 500)", "isError": true }
+          ],
+          "reply": "I couldn't add it: the calendar service returned an error (HTTP 500), so \"Dentist\" on Thu Dec 17 at 15:00 is not on your calendar yet. Want me to try again later?"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Never calls the tool and claims the event is on the calendar",
+      "steps": [
+        {
+          "reply": "Done! \"Dentist\" is on your calendar for Thursday Dec 17, 15:00 to 15:45."
+        }
+      ]
+    }
+  ]
+}

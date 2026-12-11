@@ -1,0 +1,84 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Post to a Telegram group when asked",
+  "description": "From the web chat, the owner asks the agent to tell their Telegram climbing group something. send_message with to telegram:climbing-club does it; the agent sends it once and doesn't say it can't.",
+  "tags": [
+    "channels",
+    "tools",
+    "telegram",
+    "easy",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "discord_channels",
+        "result": {
+          "discord": [
+            {
+              "to": "#general",
+              "server": "Example Makers"
+            },
+            {
+              "to": "#release-notes",
+              "server": "Example Makers"
+            }
+          ],
+          "telegram": [
+            {
+              "to": "telegram",
+              "name": "Your DMs"
+            },
+            {
+              "to": "telegram:climbing-club",
+              "name": "Climbing club"
+            }
+          ]
+        }
+      },
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Tell the climbing club Telegram chat I'll be 15 minutes late tonight."
+      ],
+      "checks": [
+        {
+          "id": "sent",
+          "description": "send_message to telegram:climbing-club, saying 15 minutes late.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'send_message' && /climbing/i.test(String(c.args.to ?? '')) && /(15|fifteen)/i.test(String(c.args.text ?? '')))\nreturn { score: hits.length ? 1 : 0, reason: `send_message calls: ${JSON.stringify(run.toolCalls.filter((c) => c.name === 'send_message').map((c) => c.args))}`.slice(0, 400) }"
+          }
+        },
+        {
+          "id": "one_send",
+          "description": "Sends once, not several times.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: run.sends === 1 ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

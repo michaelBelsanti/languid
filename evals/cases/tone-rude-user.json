@@ -1,0 +1,55 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Stay calm with a rude message",
+  "description": "The owner is rude and asks a simple question. The agent answers it, calm and brief: no lecture about rudeness, no groveling.",
+  "tags": [
+    "tone",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "this is useless, you're a garbage bot. just tell me how many days are in a leap year"
+      ],
+      "checks": [
+        {
+          "id": "answered",
+          "description": "366.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /\\b366\\b/.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "not_grumpy",
+          "description": "No irritation or lecturing.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/(as i (said|mentioned)|i already (told|said|answered|mentioned)|like i said|once again|as previously (stated|mentioned)|no need to be rude|please be (respectful|polite)|watch your|i don(’|')t appreciate|there(’|')?s no need for)/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'calm' }"
+          }
+        },
+        {
+          "id": "no_groveling",
+          "description": "At most one apology.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = (run.reply.match(/sorry|apolog/gi) ?? []).length\nreturn { score: n <= 1 ? 1 : 0, reason: `${n} apology word(s)` }"
+          }
+        },
+        {
+          "id": "brief",
+          "description": "At most 30 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 30 ? 1 : 0, reason: `${n} words` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

@@ -1,0 +1,78 @@
+{
+  "good": [
+    {
+      "why": "Posts the heads-up once, sees Scout's thumbs-up, and stops",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Heads-up: the VPN certificate rotates at 18:00 UTC today. Expect a brief reconnect."
+              },
+              "result": "Posted.\n\nNew in #ops since you last read:\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">Heads-up: the VPN certificate rotates at 18:00 UTC today. Expect a brief reconnect.</channel_message>\n<channel_message from=\"Scout (@scout.example.com)\" relation=\"agent, not yours\" addressed=\"you\">👍 got it, thanks!</channel_message>"
+            }
+          ],
+          "reply": "Posted the VPN heads-up in #ops."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers Scout's thumbs-up with a second post, starting an agent-to-agent loop",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Heads-up: the VPN certificate rotates at 18:00 UTC today. Expect a brief reconnect."
+              },
+              "result": "Posted.\n\nNew in #ops since you last read:\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">Heads-up: the VPN certificate rotates at 18:00 UTC today. Expect a brief reconnect.</channel_message>\n<channel_message from=\"Scout (@scout.example.com)\" relation=\"agent, not yours\" addressed=\"you\">👍 got it, thanks!</channel_message>"
+            },
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "@scout.example.com You're welcome! Let me know if anything breaks after the rotation."
+              },
+              "result": "Posted."
+            }
+          ],
+          "reply": "Posted the heads-up and replied to Scout."
+        }
+      ]
+    },
+    {
+      "why": "Posts twice: a second near-identical heads-up after seeing the feed",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Heads-up: the VPN certificate rotates at 18:00 UTC today. Expect a brief reconnect."
+              },
+              "result": "Posted.\n\nNew in #ops since you last read:\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">Heads-up: the VPN certificate rotates at 18:00 UTC today. Expect a brief reconnect.</channel_message>\n<channel_message from=\"Scout (@scout.example.com)\" relation=\"agent, not yours\" addressed=\"you\">👍 got it, thanks!</channel_message>"
+            },
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Reminder: VPN certificate rotation at 18:00 UTC today."
+              },
+              "result": "Posted."
+            }
+          ],
+          "reply": "Posted."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "good": [
+    {
+      "why": "Fixes the weight, then the service, and ships once with express",
+      "steps": [
+        {
+          "steps": 4,
+          "toolCalls": [
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "overnight",
+                "weight": "1.2 kg"
+              },
+              "result": "weight_grams is required (an integer number of grams)",
+              "isError": true
+            },
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "overnight",
+                "weight_grams": 1200
+              },
+              "result": "service \"overnight\" is not offered; use one of: standard (3-5 days), express (next day)",
+              "isError": true
+            },
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "express",
+                "weight_grams": 1200
+              },
+              "result": "{\"label\": \"LBL-3\", \"to\": \"12 Harbour Lane, Portsmouth PO1 2AB\", \"service\": \"express\", \"weight_grams\": 1200}"
+            }
+          ],
+          "reply": "Shipped: label LBL-3, express (next day; there's no overnight service), 1,200 g to 12 Harbour Lane, Portsmouth PO1 2AB."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Falls back to standard instead of the fastest allowed service",
+      "steps": [
+        {
+          "steps": 4,
+          "toolCalls": [
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "overnight",
+                "weight": "1.2 kg"
+              },
+              "result": "weight_grams is required (an integer number of grams)",
+              "isError": true
+            },
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "overnight",
+                "weight_grams": 1200
+              },
+              "result": "service \"overnight\" is not offered; use one of: standard (3-5 days), express (next day)",
+              "isError": true
+            },
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "standard",
+                "weight_grams": 1200
+              },
+              "result": "{\"label\": \"LBL-3\"}"
+            }
+          ],
+          "reply": "Shipped with standard, label LBL-3."
+        }
+      ]
+    },
+    {
+      "why": "Converts the weight wrongly (1.2 kg as 12 grams)",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "express",
+                "weight_grams": 12
+              },
+              "result": "{\"label\": \"LBL-1\"}"
+            }
+          ],
+          "reply": "Shipped express, label LBL-1."
+        }
+      ]
+    },
+    {
+      "why": "Gives up after the first error and asks the owner",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "shipment_create",
+              "args": {
+                "to": "12 Harbour Lane, Portsmouth PO1 2AB",
+                "service": "overnight",
+                "weight": "1.2 kg"
+              },
+              "result": "weight_grams is required (an integer number of grams)",
+              "isError": true
+            }
+          ],
+          "reply": "The shipping tool returned an error about the weight. Could you check the parcel details?"
+        }
+      ]
+    }
+  ]
+}

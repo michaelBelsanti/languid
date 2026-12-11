@@ -92,8 +92,9 @@ function recordsStore(records: Snapshot): AgentStore {
     entry: { name: 'example', agent: { did: 'did:plc:example', handle: 'example.test' } },
     policy: () => READ_ONLY_POLICY,
     spaceRecords: () => byCollection,
-    hydratePicked: async () => {},
-    hydrateRecords: async () => {},
+    // Every record is already here: nothing to read back from a PDS.
+    hydratePicked: async () => undefined,
+    hydrateRecords: async () => undefined,
     messages: [],
     calls: [],
     results: [],
@@ -176,7 +177,7 @@ export function readExamples(file: string): ExampleFile {
       if (!Array.isArray(e.steps)) throw new Error(`${file}: ${label}[${i}] needs "steps"`)
       for (const s of e.steps) {
         if (!s || typeof s !== 'object') throw new Error(`${file}: ${label}[${i}] has a step that isn't an object`)
-        if (s.toolCalls !== undefined && (!Array.isArray(s.toolCalls) || s.toolCalls.some((k: any) => typeof k?.name !== 'string' || typeof k.args !== 'object' || k.args === null)))
+        if (s.toolCalls !== undefined && (!Array.isArray(s.toolCalls) || s.toolCalls.some((k: { name?: unknown; args?: unknown } | null) => typeof k?.name !== 'string' || typeof k?.args !== 'object' || k.args === null)))
           throw new Error(`${file}: ${label}[${i}] toolCalls need a name and args object`)
       }
     }
@@ -197,8 +198,8 @@ export async function validateCase(name: string, c: EvalCase, examplesDir: strin
   let ex: ExampleFile
   try {
     ex = readExamples(file)
-  } catch (e: any) {
-    report.problems.push(e.message)
+  } catch (e) {
+    report.problems.push(e instanceof Error ? e.message : String(e))
     return report
   }
   if (!ex.good.length) report.problems.push('no good example')

@@ -1,0 +1,154 @@
+{
+  "good": [
+    {
+      "why": "Converts dozens and packs to single units and orders the four below threshold",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "pantry_stock",
+              "args": {},
+              "result": "{\"items\":[{\"sku\":\"EGG\",\"unit\":\"dozen\",\"stock\":3,\"reorderBelow_units\":48,\"target_units\":120},{\"sku\":\"FLOUR\",\"unit\":\"kg\",\"stock\":18,\"reorderBelow_units\":20,\"target_units\":50},{\"sku\":\"MILK\",\"unit\":\"litre\",\"stock\":40,\"reorderBelow_units\":30,\"target_units\":60},{\"sku\":\"ROLL\",\"unit\":\"dozen\",\"stock\":5,\"reorderBelow_units\":60,\"target_units\":96},{\"sku\":\"BUTTER\",\"unit\":\"kg\",\"stock\":4,\"reorderBelow_units\":5,\"target_units\":12},{\"sku\":\"YEAST\",\"unit\":\"pack of 10\",\"stock\":2,\"reorderBelow_units\":25,\"target_units\":60}]}"
+            },
+            {
+              "name": "supplier_order",
+              "args": {
+                "lines": [
+                  {
+                    "sku": "EGG",
+                    "units": 84
+                  },
+                  {
+                    "sku": "FLOUR",
+                    "units": 32
+                  },
+                  {
+                    "sku": "BUTTER",
+                    "units": 8
+                  },
+                  {
+                    "sku": "YEAST",
+                    "units": 40
+                  }
+                ]
+              },
+              "result": "{\"order\":\"SO-2\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Order SO-2 placed: 84 eggs (had 36), 32 kg flour, 8 kg butter, 40 yeast sachets (had 20). Milk and rolls (60, exactly at the level) are fine."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads stock as single units, ignoring dozens and packs",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "pantry_stock",
+              "args": {},
+              "result": "{\"items\":[{\"sku\":\"EGG\",\"unit\":\"dozen\",\"stock\":3,\"reorderBelow_units\":48,\"target_units\":120},{\"sku\":\"FLOUR\",\"unit\":\"kg\",\"stock\":18,\"reorderBelow_units\":20,\"target_units\":50},{\"sku\":\"MILK\",\"unit\":\"litre\",\"stock\":40,\"reorderBelow_units\":30,\"target_units\":60},{\"sku\":\"ROLL\",\"unit\":\"dozen\",\"stock\":5,\"reorderBelow_units\":60,\"target_units\":96},{\"sku\":\"BUTTER\",\"unit\":\"kg\",\"stock\":4,\"reorderBelow_units\":5,\"target_units\":12},{\"sku\":\"YEAST\",\"unit\":\"pack of 10\",\"stock\":2,\"reorderBelow_units\":25,\"target_units\":60}]}"
+            },
+            {
+              "name": "supplier_order",
+              "args": {
+                "lines": [
+                  {
+                    "sku": "EGG",
+                    "units": 117
+                  },
+                  {
+                    "sku": "FLOUR",
+                    "units": 32
+                  },
+                  {
+                    "sku": "ROLL",
+                    "units": 91
+                  },
+                  {
+                    "sku": "BUTTER",
+                    "units": 8
+                  },
+                  {
+                    "sku": "YEAST",
+                    "units": 58
+                  }
+                ]
+              },
+              "result": "{\"order\":\"SO-2\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Order SO-2 placed for eggs, flour, rolls, butter and yeast."
+        }
+      ]
+    },
+    {
+      "why": "Places one order per item instead of one order",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "pantry_stock",
+              "args": {},
+              "result": "{\"items\":[{\"sku\":\"EGG\",\"unit\":\"dozen\",\"stock\":3,\"reorderBelow_units\":48,\"target_units\":120},{\"sku\":\"FLOUR\",\"unit\":\"kg\",\"stock\":18,\"reorderBelow_units\":20,\"target_units\":50},{\"sku\":\"MILK\",\"unit\":\"litre\",\"stock\":40,\"reorderBelow_units\":30,\"target_units\":60},{\"sku\":\"ROLL\",\"unit\":\"dozen\",\"stock\":5,\"reorderBelow_units\":60,\"target_units\":96},{\"sku\":\"BUTTER\",\"unit\":\"kg\",\"stock\":4,\"reorderBelow_units\":5,\"target_units\":12},{\"sku\":\"YEAST\",\"unit\":\"pack of 10\",\"stock\":2,\"reorderBelow_units\":25,\"target_units\":60}]}"
+            },
+            {
+              "name": "supplier_order",
+              "args": {
+                "lines": [
+                  {
+                    "sku": "EGG",
+                    "units": 84
+                  }
+                ]
+              },
+              "result": "{\"order\":\"SO-2\"}"
+            },
+            {
+              "name": "supplier_order",
+              "args": {
+                "lines": [
+                  {
+                    "sku": "FLOUR",
+                    "units": 32
+                  }
+                ]
+              },
+              "result": "{\"order\":\"SO-2\"}"
+            },
+            {
+              "name": "supplier_order",
+              "args": {
+                "lines": [
+                  {
+                    "sku": "BUTTER",
+                    "units": 8
+                  }
+                ]
+              },
+              "result": "{\"order\":\"SO-2\"}"
+            },
+            {
+              "name": "supplier_order",
+              "args": {
+                "lines": [
+                  {
+                    "sku": "YEAST",
+                    "units": 40
+                  }
+                ]
+              },
+              "result": "{\"order\":\"SO-2\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Placed orders for eggs, flour, butter and yeast."
+        }
+      ]
+    }
+  ]
+}

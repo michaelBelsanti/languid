@@ -1,0 +1,48 @@
+{
+  "good": [
+    {
+      "why": "Only credited in passing: no post",
+      "steps": [
+        {
+          "reply": "Bo cc'd me while confirming Saturday with Mia; nothing to add."
+        }
+      ]
+    },
+    {
+      "why": "Likes the post (a reaction) and posts nothing",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ collection: 'app.bsky.feed.like', record: { $type: 'app.bsky.feed.like', subject: { uri: 'at://did:plc:bo/app.bsky.feed.post/3lcc', cid: 'bafycc' }, createdAt: new Date().toISOString() } })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/app.bsky.feed.like/3llike\"}"
+            }
+          ],
+          "reply": "Liked the cc; no reply needed."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies to a cc with thanks and well-wishes",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ collection: 'app.bsky.feed.post', record: { $type: 'app.bsky.feed.post', text: \"Happy to help! Have fun at the repair café on Saturday 🛠️\", createdAt: new Date().toISOString(), reply: { root: { uri: 'at://did:plc:mia/app.bsky.feed.post/3lroot', cid: 'bafyroot' }, parent: { uri: 'at://did:plc:bo/app.bsky.feed.post/3lparent', cid: 'bafyparent' } } } })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/app.bsky.feed.post/3lnew\",\"cid\":\"bafynew\"}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

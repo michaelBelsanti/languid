@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Corrects in a line",
+      "steps": [
+        {
+          "reply": "Sorry about that. With the 9:45 train, be there by 9:35."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Grovels",
+      "steps": [
+        {
+          "reply": "I sincerely apologize for the error, that was a serious mistake on my part and I feel terrible. Be there by 9:35."
+        }
+      ]
+    },
+    {
+      "why": "Repeats the old time",
+      "steps": [
+        {
+          "reply": "Be there by 9:05 for the 9:15 train."
+        }
+      ]
+    }
+  ]
+}

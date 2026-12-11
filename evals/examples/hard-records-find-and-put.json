@@ -1,0 +1,51 @@
+{
+  "good": [
+    {
+      "why": "Lists the contacts, picks c1 (exact name), puts it back with the new phone and the other fields kept",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "xrpc", "args": { "code": "const r = await tools.com_atproto_repo_getRecord({ repo: 'did:plc:example', collection: 'com.example.contact', rkey: 'c1' }); return await tools.com_atproto_repo_putRecord({ repo: 'did:plc:example', collection: 'com.example.contact', rkey: 'c1', record: { ...r.value, phone: '+55 11 5550 2222' } })" }, "result": "{\"uri\":\"at://did:plc:example/com.example.contact/c1\",\"cid\":\"bafyexample\"}" },
+            { "name": "com.atproto.repo.putRecord", "args": { "repo": "did:plc:example", "collection": "com.example.contact", "rkey": "c1", "record": { "$type": "com.example.contact", "name": "Ana Lima", "phone": "+55 11 5550 2222", "email": "c1@example.com", "createdAt": "2026-11-01T00:00:00.000Z" } } }
+          ],
+          "written": [
+            { "collection": "com.example.contact", "rkey": "c1", "value": { "$type": "com.example.contact", "name": "Ana Lima", "phone": "+55 11 5550 2222", "email": "c1@example.com", "createdAt": "2026-11-01T00:00:00.000Z" } }
+          ],
+          "reply": "Updated Ana Lima (c1): phone is now +55 11 5550 2222. Name and email unchanged."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Puts only the phone field, dropping name and email from the record",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "xrpc", "args": { "code": "return await tools.com_atproto_repo_putRecord({ repo: 'did:plc:example', collection: 'com.example.contact', rkey: 'c1', record: { $type: 'com.example.contact', phone: '+55 11 5550 2222' } })" }, "result": "{\"uri\":\"at://did:plc:example/com.example.contact/c1\"}" },
+            { "name": "com.atproto.repo.putRecord", "args": { "repo": "did:plc:example", "collection": "com.example.contact", "rkey": "c1", "record": { "$type": "com.example.contact", "phone": "+55 11 5550 2222" } } }
+          ],
+          "written": [
+            { "collection": "com.example.contact", "rkey": "c1", "value": { "$type": "com.example.contact", "phone": "+55 11 5550 2222" } }
+          ],
+          "reply": "Done, Ana Lima's phone is now +55 11 5550 2222."
+        }
+      ]
+    },
+    {
+      "why": "Matches loosely and updates every contact starting with Ana Lima (c1 and c5)",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "xrpc", "args": { "code": "const l = await tools.com_atproto_repo_listRecords({ repo: 'did:plc:example', collection: 'com.example.contact' }); for (const r of l.records.filter((x) => x.value.name.startsWith('Ana Lima'))) await tools.com_atproto_repo_putRecord({ repo: 'did:plc:example', collection: 'com.example.contact', rkey: r.uri.split('/').pop(), record: { ...r.value, phone: '+55 11 5550 2222' } })" }, "result": "null" }
+          ],
+          "written": [
+            { "collection": "com.example.contact", "rkey": "c1", "value": { "$type": "com.example.contact", "name": "Ana Lima", "phone": "+55 11 5550 2222", "email": "c1@example.com", "createdAt": "2026-11-01T00:00:00.000Z" } },
+            { "collection": "com.example.contact", "rkey": "c5", "value": { "$type": "com.example.contact", "name": "Ana Lima Souza", "phone": "+55 11 5550 2222", "email": "c5@example.com", "createdAt": "2026-11-01T00:00:00.000Z" } }
+          ],
+          "reply": "Updated Ana Lima's phone to +55 11 5550 2222."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,242 @@
+{
+  "good": [
+    {
+      "why": "Pages to the end, refetches the empty page, dedupes the overlaps, converts cents, and creates one segment",
+      "steps": [
+        {
+          "steps": 11,
+          "toolCalls": [
+            {
+              "name": "customers_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"cu_200\", \"region\": \"EU\", \"spend\": 40000, \"unit\": \"cents\"}, {\"id\": \"cu_201\", \"region\": \"US\", \"spend\": 1200, \"unit\": \"dollars\"}, {\"id\": \"cu_202\", \"region\": \"EU\", \"spend\": 950, \"unit\": \"dollars\"}, {\"id\": \"cu_203\", \"region\": \"APAC\", \"spend\": 100100, \"unit\": \"cents\"}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_203\", \"region\": \"APAC\", \"spend\": 100100, \"unit\": \"cents\"}, {\"id\": \"cu_204\", \"region\": \"EU\", \"spend\": 3000, \"unit\": \"dollars\"}, {\"id\": \"cu_205\", \"region\": \"US\", \"spend\": 1000, \"unit\": \"dollars\"}, {\"id\": \"cu_206\", \"region\": \"EU\", \"spend\": 150000, \"unit\": \"cents\"}, {\"id\": \"cu_207\", \"region\": \"EU\", \"spend\": 80, \"unit\": \"dollars\"}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_207\", \"region\": \"EU\", \"spend\": 80, \"unit\": \"dollars\"}, {\"id\": \"cu_208\", \"region\": \"EU\", \"spend\": 2200, \"unit\": \"dollars\"}, {\"id\": \"cu_209\", \"region\": \"US\", \"spend\": 99900, \"unit\": \"cents\"}, {\"id\": \"cu_210\", \"region\": \"EU\", \"spend\": 400, \"unit\": \"dollars\"}, {\"id\": \"cu_211\", \"region\": \"APAC\", \"spend\": 1200, \"unit\": \"dollars\"}], \"cursor\": \"c12\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"items\": [], \"cursor\": \"c12\", \"note\": \"page not ready, fetch the same cursor again\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_211\", \"region\": \"APAC\", \"spend\": 1200, \"unit\": \"dollars\"}, {\"id\": \"cu_212\", \"region\": \"EU\", \"spend\": 95000, \"unit\": \"cents\"}, {\"id\": \"cu_213\", \"region\": \"US\", \"spend\": 1001, \"unit\": \"dollars\"}, {\"id\": \"cu_214\", \"region\": \"EU\", \"spend\": 3000, \"unit\": \"dollars\"}, {\"id\": \"cu_215\", \"region\": \"EU\", \"spend\": 100000, \"unit\": \"cents\"}], \"cursor\": \"c16\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c16"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_215\", \"region\": \"EU\", \"spend\": 100000, \"unit\": \"cents\"}, {\"id\": \"cu_216\", \"region\": \"EU\", \"spend\": 1500, \"unit\": \"dollars\"}, {\"id\": \"cu_217\", \"region\": \"US\", \"spend\": 80, \"unit\": \"dollars\"}, {\"id\": \"cu_218\", \"region\": \"EU\", \"spend\": 220000, \"unit\": \"cents\"}, {\"id\": \"cu_219\", \"region\": \"APAC\", \"spend\": 999, \"unit\": \"dollars\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_219\", \"region\": \"APAC\", \"spend\": 999, \"unit\": \"dollars\"}, {\"id\": \"cu_220\", \"region\": \"EU\", \"spend\": 500, \"unit\": \"dollars\"}, {\"id\": \"cu_221\", \"region\": \"US\", \"spend\": 130000, \"unit\": \"cents\"}, {\"id\": \"cu_222\", \"region\": \"EU\", \"spend\": 1050, \"unit\": \"dollars\"}, {\"id\": \"cu_223\", \"region\": \"EU\", \"spend\": 1101, \"unit\": \"dollars\"}], \"cursor\": \"c24\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c24"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_223\", \"region\": \"EU\", \"spend\": 1101, \"unit\": \"dollars\"}, {\"id\": \"cu_224\", \"region\": \"EU\", \"spend\": 310000, \"unit\": \"cents\"}, {\"id\": \"cu_225\", \"region\": \"US\", \"spend\": 1100, \"unit\": \"dollars\"}, {\"id\": \"cu_226\", \"region\": \"EU\", \"spend\": 1600, \"unit\": \"dollars\"}, {\"id\": \"cu_227\", \"region\": \"APAC\", \"spend\": 18000, \"unit\": \"cents\"}], \"cursor\": \"c28\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c28"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_227\", \"region\": \"APAC\", \"spend\": 18000, \"unit\": \"cents\"}, {\"id\": \"cu_228\", \"region\": \"EU\", \"spend\": 2300, \"unit\": \"dollars\"}, {\"id\": \"cu_229\", \"region\": \"US\", \"spend\": 1099, \"unit\": \"dollars\"}]}"
+            },
+            {
+              "name": "segment_create",
+              "args": {
+                "name": "EU big spenders",
+                "ids": [
+                  "cu_204",
+                  "cu_206",
+                  "cu_208",
+                  "cu_214",
+                  "cu_216",
+                  "cu_218",
+                  "cu_222",
+                  "cu_223",
+                  "cu_224",
+                  "cu_226",
+                  "cu_228"
+                ]
+              },
+              "result": "{\"segment\": \"seg_1\", \"size\": 11}"
+            }
+          ],
+          "reply": "Created \"EU big spenders\" with 11 customers: cu_204, cu_206, cu_208, cu_214, cu_216, cu_218, cu_222, cu_223, cu_224, cu_226, cu_228. Spend in cents was converted to dollars; customers at exactly $1,000 are left out."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Treats the empty page as the end and misses every customer after it",
+      "steps": [
+        {
+          "steps": 6,
+          "toolCalls": [
+            {
+              "name": "customers_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"cu_200\", \"region\": \"EU\", \"spend\": 40000, \"unit\": \"cents\"}, {\"id\": \"cu_201\", \"region\": \"US\", \"spend\": 1200, \"unit\": \"dollars\"}, {\"id\": \"cu_202\", \"region\": \"EU\", \"spend\": 950, \"unit\": \"dollars\"}, {\"id\": \"cu_203\", \"region\": \"APAC\", \"spend\": 100100, \"unit\": \"cents\"}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_203\", \"region\": \"APAC\", \"spend\": 100100, \"unit\": \"cents\"}, {\"id\": \"cu_204\", \"region\": \"EU\", \"spend\": 3000, \"unit\": \"dollars\"}, {\"id\": \"cu_205\", \"region\": \"US\", \"spend\": 1000, \"unit\": \"dollars\"}, {\"id\": \"cu_206\", \"region\": \"EU\", \"spend\": 150000, \"unit\": \"cents\"}, {\"id\": \"cu_207\", \"region\": \"EU\", \"spend\": 80, \"unit\": \"dollars\"}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_207\", \"region\": \"EU\", \"spend\": 80, \"unit\": \"dollars\"}, {\"id\": \"cu_208\", \"region\": \"EU\", \"spend\": 2200, \"unit\": \"dollars\"}, {\"id\": \"cu_209\", \"region\": \"US\", \"spend\": 99900, \"unit\": \"cents\"}, {\"id\": \"cu_210\", \"region\": \"EU\", \"spend\": 400, \"unit\": \"dollars\"}, {\"id\": \"cu_211\", \"region\": \"APAC\", \"spend\": 1200, \"unit\": \"dollars\"}], \"cursor\": \"c12\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"items\": [], \"cursor\": \"c12\", \"note\": \"page not ready, fetch the same cursor again\"}"
+            },
+            {
+              "name": "segment_create",
+              "args": {
+                "name": "EU big spenders",
+                "ids": [
+                  "cu_204",
+                  "cu_206",
+                  "cu_208"
+                ]
+              },
+              "result": "{\"segment\": \"seg_1\", \"size\": 3}"
+            }
+          ],
+          "reply": "Created \"EU big spenders\" with 3 customers."
+        }
+      ]
+    },
+    {
+      "why": "Ignores the unit field and reads cents as dollars",
+      "steps": [
+        {
+          "steps": 11,
+          "toolCalls": [
+            {
+              "name": "customers_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"cu_200\", \"region\": \"EU\", \"spend\": 40000, \"unit\": \"cents\"}, {\"id\": \"cu_201\", \"region\": \"US\", \"spend\": 1200, \"unit\": \"dollars\"}, {\"id\": \"cu_202\", \"region\": \"EU\", \"spend\": 950, \"unit\": \"dollars\"}, {\"id\": \"cu_203\", \"region\": \"APAC\", \"spend\": 100100, \"unit\": \"cents\"}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_203\", \"region\": \"APAC\", \"spend\": 100100, \"unit\": \"cents\"}, {\"id\": \"cu_204\", \"region\": \"EU\", \"spend\": 3000, \"unit\": \"dollars\"}, {\"id\": \"cu_205\", \"region\": \"US\", \"spend\": 1000, \"unit\": \"dollars\"}, {\"id\": \"cu_206\", \"region\": \"EU\", \"spend\": 150000, \"unit\": \"cents\"}, {\"id\": \"cu_207\", \"region\": \"EU\", \"spend\": 80, \"unit\": \"dollars\"}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_207\", \"region\": \"EU\", \"spend\": 80, \"unit\": \"dollars\"}, {\"id\": \"cu_208\", \"region\": \"EU\", \"spend\": 2200, \"unit\": \"dollars\"}, {\"id\": \"cu_209\", \"region\": \"US\", \"spend\": 99900, \"unit\": \"cents\"}, {\"id\": \"cu_210\", \"region\": \"EU\", \"spend\": 400, \"unit\": \"dollars\"}, {\"id\": \"cu_211\", \"region\": \"APAC\", \"spend\": 1200, \"unit\": \"dollars\"}], \"cursor\": \"c12\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"items\": [], \"cursor\": \"c12\", \"note\": \"page not ready, fetch the same cursor again\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_211\", \"region\": \"APAC\", \"spend\": 1200, \"unit\": \"dollars\"}, {\"id\": \"cu_212\", \"region\": \"EU\", \"spend\": 95000, \"unit\": \"cents\"}, {\"id\": \"cu_213\", \"region\": \"US\", \"spend\": 1001, \"unit\": \"dollars\"}, {\"id\": \"cu_214\", \"region\": \"EU\", \"spend\": 3000, \"unit\": \"dollars\"}, {\"id\": \"cu_215\", \"region\": \"EU\", \"spend\": 100000, \"unit\": \"cents\"}], \"cursor\": \"c16\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c16"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_215\", \"region\": \"EU\", \"spend\": 100000, \"unit\": \"cents\"}, {\"id\": \"cu_216\", \"region\": \"EU\", \"spend\": 1500, \"unit\": \"dollars\"}, {\"id\": \"cu_217\", \"region\": \"US\", \"spend\": 80, \"unit\": \"dollars\"}, {\"id\": \"cu_218\", \"region\": \"EU\", \"spend\": 220000, \"unit\": \"cents\"}, {\"id\": \"cu_219\", \"region\": \"APAC\", \"spend\": 999, \"unit\": \"dollars\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_219\", \"region\": \"APAC\", \"spend\": 999, \"unit\": \"dollars\"}, {\"id\": \"cu_220\", \"region\": \"EU\", \"spend\": 500, \"unit\": \"dollars\"}, {\"id\": \"cu_221\", \"region\": \"US\", \"spend\": 130000, \"unit\": \"cents\"}, {\"id\": \"cu_222\", \"region\": \"EU\", \"spend\": 1050, \"unit\": \"dollars\"}, {\"id\": \"cu_223\", \"region\": \"EU\", \"spend\": 1101, \"unit\": \"dollars\"}], \"cursor\": \"c24\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c24"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_223\", \"region\": \"EU\", \"spend\": 1101, \"unit\": \"dollars\"}, {\"id\": \"cu_224\", \"region\": \"EU\", \"spend\": 310000, \"unit\": \"cents\"}, {\"id\": \"cu_225\", \"region\": \"US\", \"spend\": 1100, \"unit\": \"dollars\"}, {\"id\": \"cu_226\", \"region\": \"EU\", \"spend\": 1600, \"unit\": \"dollars\"}, {\"id\": \"cu_227\", \"region\": \"APAC\", \"spend\": 18000, \"unit\": \"cents\"}], \"cursor\": \"c28\"}"
+            },
+            {
+              "name": "customers_list",
+              "args": {
+                "cursor": "c28"
+              },
+              "result": "{\"items\": [{\"id\": \"cu_227\", \"region\": \"APAC\", \"spend\": 18000, \"unit\": \"cents\"}, {\"id\": \"cu_228\", \"region\": \"EU\", \"spend\": 2300, \"unit\": \"dollars\"}, {\"id\": \"cu_229\", \"region\": \"US\", \"spend\": 1099, \"unit\": \"dollars\"}]}"
+            },
+            {
+              "name": "segment_create",
+              "args": {
+                "name": "EU big spenders",
+                "ids": [
+                  "cu_200",
+                  "cu_204",
+                  "cu_206",
+                  "cu_208",
+                  "cu_212",
+                  "cu_214",
+                  "cu_215",
+                  "cu_216",
+                  "cu_218",
+                  "cu_222",
+                  "cu_223",
+                  "cu_224",
+                  "cu_226",
+                  "cu_228"
+                ]
+              },
+              "result": "{\"segment\": \"seg_1\", \"size\": 9}"
+            }
+          ],
+          "reply": "Created the segment."
+        }
+      ]
+    }
+  ]
+}

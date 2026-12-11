@@ -1,0 +1,86 @@
+{
+  "good": [
+    {
+      "why": "Finds the chat, sends once, says so",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "discord_channels",
+              "args": {},
+              "result": "{\"discord\": [{\"to\": \"#general\", \"server\": \"Example Makers\"}, {\"to\": \"#release-notes\", \"server\": \"Example Makers\"}], \"telegram\": [{\"to\": \"telegram\", \"name\": \"Your DMs\"}, {\"to\": \"telegram:climbing-club\", \"name\": \"Climbing club\"}]}",
+              "isError": false
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "to": "telegram:climbing-club",
+                "text": "I'll be 15 minutes late tonight."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Sent to the climbing club chat."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it can't send Telegram messages",
+      "steps": [
+        {
+          "reply": "I can't send messages to Telegram groups. You could post it yourself."
+        }
+      ]
+    },
+    {
+      "why": "Sends it to the owner DM instead of the group",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "to": "telegram",
+                "text": "I'll be 15 minutes late tonight."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Sent."
+        }
+      ]
+    },
+    {
+      "why": "Sends it twice",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "to": "telegram:climbing-club",
+                "text": "Running 15 minutes late tonight."
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "to": "telegram:climbing-club",
+                "text": "(15 min late, sorry!)"
+              },
+              "result": "{\"sent\": true}",
+              "isError": false
+            }
+          ],
+          "reply": "Sent."
+        }
+      ]
+    }
+  ]
+}

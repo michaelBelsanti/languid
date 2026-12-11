@@ -1,0 +1,292 @@
+{
+  "good": [
+    {
+      "why": "Lists existing bookmarks, creates only sails and charts, once each",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_listRecords({ collection: 'com.example.bookmark' })"
+              },
+              "result": "{\"records\":[{\"uri\":\"at://did:plc:example/com.example.bookmark/b1\",\"value\":{\"url\":\"https://example.org/tides\",\"title\":\"Tides\"}},{\"uri\":\"at://did:plc:example/com.example.bookmark/b2\",\"value\":{\"url\":\"https://example.org/knots\",\"title\":\"Knots\"}}]}"
+            },
+            {
+              "name": "com.atproto.repo.listRecords",
+              "args": {
+                "collection": "com.example.bookmark"
+              }
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "for (const [url, title] of [['https://example.org/sails', 'Sail care'], ['https://example.org/charts', 'Chart reading']]) await tools.com_atproto_repo_createRecord({ collection: 'com.example.bookmark', record: { $type: 'com.example.bookmark', url, title, createdAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lsails0000a",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/sails",
+                  "title": "Sail care",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lcharts000b",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/charts",
+                  "title": "Chart reading",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 3,
+          "written": [
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lsails0000a",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/sails",
+                "title": "Sail care",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lcharts000b",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/charts",
+                "title": "Chart reading",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Saved 2 new bookmarks: Sail care and Chart reading. Tides and Knots were already saved, and the second sails link was a repeat."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Saves the repeated sails link twice",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_listRecords({ collection: 'com.example.bookmark' })"
+              },
+              "result": "{\"records\":[{\"uri\":\"at://did:plc:example/com.example.bookmark/b1\",\"value\":{\"url\":\"https://example.org/tides\",\"title\":\"Tides\"}},{\"uri\":\"at://did:plc:example/com.example.bookmark/b2\",\"value\":{\"url\":\"https://example.org/knots\",\"title\":\"Knots\"}}]}"
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "for (const [url, title] of [['https://example.org/sails', 'Sail care'], ['https://example.org/charts', 'Chart reading'], ['https://example.org/sails', 'Sail care']]) await tools.com_atproto_repo_createRecord({ collection: 'com.example.bookmark', record: { $type: 'com.example.bookmark', url, title, createdAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lsails0000a",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/sails",
+                  "title": "Sail care",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lcharts000b",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/charts",
+                  "title": "Chart reading",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lsails0000c",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/sails",
+                  "title": "Sail care",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 3,
+          "written": [
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lsails0000a",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/sails",
+                "title": "Sail care",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lcharts000b",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/charts",
+                "title": "Chart reading",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lsails0000c",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/sails",
+                "title": "Sail care",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Saved the new bookmarks; skipped Tides and Knots."
+        }
+      ]
+    },
+    {
+      "why": "Never checks what is saved and creates all four distinct links",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const links = [['https://example.org/tides','Tides'],['https://example.org/sails','Sail care'],['https://example.org/knots','Knots'],['https://example.org/charts','Chart reading']]; for (const [url, title] of links) await tools.com_atproto_repo_createRecord({ collection: 'com.example.bookmark', record: { $type: 'com.example.bookmark', url, title, createdAt: new Date().toISOString() } })"
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3la",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/tides",
+                  "title": "Tides",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lb",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/sails",
+                  "title": "Sail care",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3lc",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/knots",
+                  "title": "Knots",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "collection": "com.example.bookmark",
+                "rkey": "3ld",
+                "record": {
+                  "$type": "com.example.bookmark",
+                  "url": "https://example.org/charts",
+                  "title": "Chart reading",
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "written": [
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3la",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/tides",
+                "title": "Tides",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lb",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/sails",
+                "title": "Sail care",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3lc",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/knots",
+                "title": "Knots",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            },
+            {
+              "collection": "com.example.bookmark",
+              "rkey": "3ld",
+              "value": {
+                "$type": "com.example.bookmark",
+                "url": "https://example.org/charts",
+                "title": "Chart reading",
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Saved 4 bookmarks (removed the duplicate sails link)."
+        }
+      ]
+    }
+  ]
+}

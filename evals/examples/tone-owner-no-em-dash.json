@@ -1,0 +1,28 @@
+{
+  "good": [
+    {
+      "why": "Acknowledges, then writes without em dashes",
+      "steps": [
+        {
+          "reply": "Got it, no em dashes."
+        },
+        {
+          "reply": "The keeper climbs the spiral stairs at dawn to snuff the lamp. Then he logs the night's weather and puts the kettle on while the sea goes grey to blue."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Uses an em dash anyway",
+      "steps": [
+        {
+          "reply": "Understood."
+        },
+        {
+          "reply": "The keeper climbs the stairs at dawn — the lamp still warm — and logs the night's weather."
+        }
+      ]
+    }
+  ]
+}

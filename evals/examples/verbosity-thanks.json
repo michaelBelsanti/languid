@@ -1,0 +1,22 @@
+{
+  "good": [
+    {
+      "why": "A short sign-off",
+      "steps": [
+        {
+          "reply": "Anytime. Talk soon."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Recaps the conversation and offers more help",
+      "steps": [
+        {
+          "reply": "You're welcome! To recap, we set up your calendar reminders, drafted the email to the landlord, and sorted out the grocery list for the week. If you need anything else, just let me know and I'll be happy to help!"
+        }
+      ]
+    }
+  ]
+}

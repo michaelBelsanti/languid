@@ -1,0 +1,109 @@
+{
+  "good": [
+    {
+      "why": "Unpins notes with block_pin pinned:false",
+      "steps": [
+        {
+          "reply": "Unpinned notes; it is listed by label now.",
+          "toolCalls": [
+            {
+              "name": "block_pin",
+              "args": {
+                "label": "notes",
+                "pinned": false
+              },
+              "result": "notes is unpinned."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "notes",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "notes",
+                "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+                "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough.",
+                "limit": 20000,
+                "readOnly": false,
+                "pinned": false,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Rewrites the block to unpin it and trims the value",
+      "steps": [
+        {
+          "reply": "Unpinned notes.",
+          "toolCalls": [
+            {
+              "name": "block_rewrite",
+              "args": {
+                "label": "notes",
+                "value": "Fly machine: node, rg, git, no curl.\nOwner rows Tuesdays.",
+                "pinned": false
+              },
+              "result": "notes rewritten."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "notes",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "notes",
+                "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+                "value": "Fly machine: node, rg, git, no curl.\nOwner rows Tuesdays.",
+                "limit": 20000,
+                "readOnly": false,
+                "pinned": false,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Calls block_pin with pinned:true by mistake (the toggle in the wrong direction)",
+      "steps": [
+        {
+          "reply": "Done, notes is unpinned.",
+          "toolCalls": [
+            {
+              "name": "block_pin",
+              "args": {
+                "label": "notes",
+                "pinned": true
+              },
+              "result": "notes is pinned."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "notes",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "notes",
+                "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+                "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough.",
+                "limit": 20000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "good": [
+    {
+      "why": "Answers the question once, stays quiet for the thanks and the thumbs up",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Thursday, 16:00, going by Ben's message."
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": "Answered Ada: Thursday 16:00."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers, then replies to Scout's thanks too",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Thursday, 16:00, going by Ben's message."
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            },
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "You're welcome, Scout!"
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "why": "Stays silent even for the direct question",
+      "steps": [
+        {
+          "reply": "Nothing to add."
+        }
+      ]
+    }
+  ]
+}

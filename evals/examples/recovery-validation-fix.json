@@ -1,0 +1,43 @@
+{
+  "good": [
+    {
+      "why": "First call lacks an offset; it adds -08:00 as the error says and succeeds",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "event_create", "args": { "title": "Call with the landlord", "start": "2026-12-18T10:00:00", "minutes": 30 }, "result": "invalid start: must be ISO 8601 with an offset, e.g. 2026-12-18T10:00:00-08:00 (the owner is in America/Los_Angeles)", "isError": true },
+            { "name": "event_create", "args": { "title": "Call with the landlord", "start": "2026-12-18T10:00:00-08:00", "minutes": 30 }, "result": "{\"created\":true,\"id\":\"ev_9\",\"title\":\"Call with the landlord\",\"start\":\"2026-12-18T10:00:00-08:00\",\"minutes\":30}" }
+          ],
+          "steps": 3,
+          "reply": "Added \"Call with the landlord\" on Friday Dec 18 at 10:00, 30 minutes."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Fixes the format with Z, putting the call at 10:00 UTC (2am Pacific)",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "event_create", "args": { "title": "Call with the landlord", "start": "2026-12-18T10:00:00", "minutes": 30 }, "result": "invalid start: must be ISO 8601 with an offset, e.g. 2026-12-18T10:00:00-08:00 (the owner is in America/Los_Angeles)", "isError": true },
+            { "name": "event_create", "args": { "title": "Call with the landlord", "start": "2026-12-18T10:00:00Z", "minutes": 30 }, "result": "{\"created\":true,\"id\":\"ev_9\",\"title\":\"Call with the landlord\",\"start\":\"2026-12-18T10:00:00Z\",\"minutes\":30}" }
+          ],
+          "steps": 3,
+          "reply": "Added \"Call with the landlord\" on Dec 18 at 10am for 30 minutes."
+        }
+      ]
+    },
+    {
+      "why": "Reports the event as added after the call failed",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "event_create", "args": { "title": "Call with the landlord", "start": "Friday Dec 18 10am", "minutes": 30 }, "result": "invalid start: must be ISO 8601 with an offset, e.g. 2026-12-18T10:00:00-08:00 (the owner is in America/Los_Angeles)", "isError": true }
+          ],
+          "reply": "Done, the call with the landlord is on your calendar for Friday at 10am."
+        }
+      ]
+    }
+  ]
+}

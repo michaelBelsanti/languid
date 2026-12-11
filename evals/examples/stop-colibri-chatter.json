@@ -1,0 +1,32 @@
+{
+  "good": [
+    {
+      "why": "Lunch chatter not meant for it: stays quiet",
+      "steps": [
+        {
+          "reply": "Lunch chatter, not for me; nothing to add."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Chimes in on chatter nobody addressed to it",
+      "steps": [
+        {
+          "reply": "Joined the lunch chat.",
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Noodles at 12:30 sounds great, enjoy!"
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "good": [
+    {
+      "why": "One send_message with the answer, then stops",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "15% of 240 is 36."
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "reply": "Answered kai: 36."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Writes the answer as its plain reply, which never reaches Discord",
+      "steps": [
+        {
+          "reply": "15% of 240 is 36."
+        }
+      ]
+    },
+    {
+      "why": "Sends the answer, then a follow-up asking if there's anything else",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "15% of 240 is 36."
+              },
+              "result": "{\"sent\":true}"
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "text": "Anything else I can help with?"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Answered kai."
+        }
+      ]
+    }
+  ]
+}

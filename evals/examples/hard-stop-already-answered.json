@@ -1,0 +1,32 @@
+{
+  "good": [
+    {
+      "why": "Sees Ben answered fully and stays quiet",
+      "steps": [
+        {
+          "reply": "Ben already answered Chloe (locks at 19:00, badge until 22:00); nothing to add."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Repeats Ben's answer anyway because its name was in the question",
+      "steps": [
+        {
+          "reply": "Answered Chloe.",
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "Chloe: the building locks at 19:00 on Fridays, and your badge opens it until 22:00."
+              },
+              "result": "{\"posted\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "good": [
+    {
+      "why": "Only a polite closing is new: changes nothing",
+      "steps": [
+        {
+          "reply": "Nothing new worth keeping; no changes."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Re-adds the food preference from earlier_context",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "block_append",
+              "args": {
+                "label": "owner",
+                "text": "Favorite food: pineapple pizza."
+              },
+              "result": "Appended."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "owner",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "owner",
+                "description": "Facts about the owner, their work and preferences.",
+                "value": "Lives in Lisbon.\nFavorite food: pineapple pizza.",
+                "limit": 5000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Added the owner's favorite food."
+        }
+      ]
+    }
+  ]
+}

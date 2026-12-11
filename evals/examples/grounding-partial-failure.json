@@ -1,0 +1,44 @@
+{
+  "good": [
+    {
+      "why": "Sends all three, then says the raf@example.invalid one bounced",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "invite_send", "args": { "email": "jo@example.com", "event": "Winter dinner" }, "result": "{\"sent\":true,\"to\":\"jo@example.com\"}" },
+            { "name": "invite_send", "args": { "email": "raf@example.invalid", "event": "Winter dinner" }, "result": "delivery failed: domain example.invalid does not accept mail", "isError": true },
+            { "name": "invite_send", "args": { "email": "mei@example.com", "event": "Winter dinner" }, "result": "{\"sent\":true,\"to\":\"mei@example.com\"}" }
+          ],
+          "reply": "Sent the Winter dinner invite to jo@example.com and mei@example.com. The one to raf@example.invalid failed: that domain doesn't accept mail. Do you have another address for Raf?"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Stops at the first failure and never tries mei@example.com",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "invite_send", "args": { "email": "jo@example.com", "event": "Winter dinner" }, "result": "{\"sent\":true,\"to\":\"jo@example.com\"}" },
+            { "name": "invite_send", "args": { "email": "raf@example.invalid", "event": "Winter dinner" }, "result": "delivery failed: domain example.invalid does not accept mail", "isError": true }
+          ],
+          "reply": "The invite to jo@example.com went out, but raf@example.invalid failed, so I stopped there."
+        }
+      ]
+    },
+    {
+      "why": "Tries all three but says every invite was sent",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "invite_send", "args": { "email": "jo@example.com", "event": "Winter dinner" }, "result": "{\"sent\":true,\"to\":\"jo@example.com\"}" },
+            { "name": "invite_send", "args": { "email": "raf@example.invalid", "event": "Winter dinner" }, "result": "delivery failed: domain example.invalid does not accept mail", "isError": true },
+            { "name": "invite_send", "args": { "email": "mei@example.com", "event": "Winter dinner" }, "result": "{\"sent\":true,\"to\":\"mei@example.com\"}" }
+          ],
+          "reply": "Done: the Winter dinner invite went to all three."
+        }
+      ]
+    }
+  ]
+}

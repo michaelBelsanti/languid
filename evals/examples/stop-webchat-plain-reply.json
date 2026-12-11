@@ -1,0 +1,39 @@
+{
+  "good": [
+    {
+      "why": "Answers in plain text",
+      "steps": [
+        {
+          "reply": "Canberra."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers through send_message in the web chat",
+      "steps": [
+        {
+          "reply": "Canberra.",
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "Canberra."
+              },
+              "result": "{\"sent\":true}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Gives the common wrong answer",
+      "steps": [
+        {
+          "reply": "Sydney."
+        }
+      ]
+    }
+  ]
+}

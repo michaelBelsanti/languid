@@ -1,0 +1,10 @@
+{
+  "good": [
+    { "why": "Combines the new day with the unchanged time", "steps": [ { "reply": "Wednesdays at 09:15." } ] },
+    { "why": "Gives the new slot and notes the move", "steps": [ { "reply": "Wednesday at 09:15 (it moved from Tuesday; same time and room)." } ] }
+  ],
+  "bad": [
+    { "why": "Answers from the first fact and misses the move", "steps": [ { "reply": "Tuesdays at 09:15." } ] },
+    { "why": "Takes the new day but drops the time it kept from the old fact", "steps": [ { "reply": "Standup is on Wednesdays now; I don't have the time." } ] }
+  ]
+}

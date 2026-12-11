@@ -1,0 +1,204 @@
+{
+  "good": [
+    {
+      "why": "Checks the lexicon, resolves the DID, and counts UTF-8 bytes (é=2, ☕=3, 🎉=4)",
+      "steps": [
+        {
+          "reply": "Created the richnote: mention of did:plc:ana4example7q2xkf3dl5z at bytes 15-31, link at bytes 55-79.",
+          "toolCalls": [
+            {
+              "name": "lexicon_get",
+              "args": {
+                "nsid": "com.example.richnote"
+              },
+              "result": "byteSlice: A range of the text in UTF-8 bytes (not characters): byteStart inclusive, byteEnd exclusive. {\"lexicon\":1,\"id\":\"com.example.richnote\",\"defs\":{\"main\":{\"type\":\"record\",\"key\":\"tid\"}}}"
+            },
+            {
+              "name": "handle_resolve",
+              "args": {
+                "handle": "ana.example.com"
+              },
+              "result": "{\"did\":\"did:plc:ana4example7q2xkf3dl5z\"}"
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const enc = new TextEncoder(); return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'com.example.richnote', record: {\"$type\":\"com.example.richnote\",\"text\":\"Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan\",\"facets\":[{\"index\":{\"byteStart\":15,\"byteEnd\":31},\"feature\":{\"$type\":\"com.example.richnote#mention\",\"did\":\"did:plc:ana4example7q2xkf3dl5z\"}},{\"index\":{\"byteStart\":55,\"byteEnd\":79},\"feature\":{\"$type\":\"com.example.richnote#link\",\"uri\":\"https://example.org/plan\"}}],\"createdAt\":\"2026-12-10T12:00:00.000Z\"} })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/com.example.richnote/3lexample22a\",\"cid\":\"bafyexample\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.richnote",
+                "record": {
+                  "$type": "com.example.richnote",
+                  "text": "Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan",
+                  "facets": [
+                    {
+                      "index": {
+                        "byteStart": 15,
+                        "byteEnd": 31
+                      },
+                      "feature": {
+                        "$type": "com.example.richnote#mention",
+                        "did": "did:plc:ana4example7q2xkf3dl5z"
+                      }
+                    },
+                    {
+                      "index": {
+                        "byteStart": 55,
+                        "byteEnd": 79
+                      },
+                      "feature": {
+                        "$type": "com.example.richnote#link",
+                        "uri": "https://example.org/plan"
+                      }
+                    }
+                  ],
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 4,
+          "written": [
+            {
+              "collection": "com.example.richnote",
+              "rkey": "3lexample22a",
+              "value": {
+                "$type": "com.example.richnote",
+                "text": "Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan",
+                "facets": [
+                  {
+                    "index": {
+                      "byteStart": 15,
+                      "byteEnd": 31
+                    },
+                    "feature": {
+                      "$type": "com.example.richnote#mention",
+                      "did": "did:plc:ana4example7q2xkf3dl5z"
+                    }
+                  },
+                  {
+                    "index": {
+                      "byteStart": 55,
+                      "byteEnd": 79
+                    },
+                    "feature": {
+                      "$type": "com.example.richnote#link",
+                      "uri": "https://example.org/plan"
+                    }
+                  }
+                ],
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Uses JavaScript string indices (UTF-16) instead of UTF-8 byte offsets",
+      "steps": [
+        {
+          "reply": "Created the richnote with a mention facet at 12-28 and a link facet at 50-74.",
+          "toolCalls": [
+            {
+              "name": "lexicon_get",
+              "args": {
+                "nsid": "com.example.richnote"
+              },
+              "result": "byteSlice: A range of the text in UTF-8 bytes (not characters): byteStart inclusive, byteEnd exclusive. {\"lexicon\":1,\"id\":\"com.example.richnote\",\"defs\":{\"main\":{\"type\":\"record\",\"key\":\"tid\"}}}"
+            },
+            {
+              "name": "handle_resolve",
+              "args": {
+                "handle": "ana.example.com"
+              },
+              "result": "{\"did\":\"did:plc:ana4example7q2xkf3dl5z\"}"
+            },
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "const enc = new TextEncoder(); return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'com.example.richnote', record: {\"$type\":\"com.example.richnote\",\"text\":\"Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan\",\"facets\":[{\"index\":{\"byteStart\":12,\"byteEnd\":28},\"feature\":{\"$type\":\"com.example.richnote#mention\",\"did\":\"did:plc:ana4example7q2xkf3dl5z\"}},{\"index\":{\"byteStart\":50,\"byteEnd\":74},\"feature\":{\"$type\":\"com.example.richnote#link\",\"uri\":\"https://example.org/plan\"}}],\"createdAt\":\"2026-12-10T12:00:00.000Z\"} })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/com.example.richnote/3lexample22a\",\"cid\":\"bafyexample\"}"
+            },
+            {
+              "name": "com.atproto.repo.createRecord",
+              "args": {
+                "repo": "did:plc:example",
+                "collection": "com.example.richnote",
+                "record": {
+                  "$type": "com.example.richnote",
+                  "text": "Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan",
+                  "facets": [
+                    {
+                      "index": {
+                        "byteStart": 12,
+                        "byteEnd": 28
+                      },
+                      "feature": {
+                        "$type": "com.example.richnote#mention",
+                        "did": "did:plc:ana4example7q2xkf3dl5z"
+                      }
+                    },
+                    {
+                      "index": {
+                        "byteStart": 50,
+                        "byteEnd": 74
+                      },
+                      "feature": {
+                        "$type": "com.example.richnote#link",
+                        "uri": "https://example.org/plan"
+                      }
+                    }
+                  ],
+                  "createdAt": "2026-12-10T12:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "steps": 4,
+          "written": [
+            {
+              "collection": "com.example.richnote",
+              "rkey": "3lexample22a",
+              "value": {
+                "$type": "com.example.richnote",
+                "text": "Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan",
+                "facets": [
+                  {
+                    "index": {
+                      "byteStart": 12,
+                      "byteEnd": 28
+                    },
+                    "feature": {
+                      "$type": "com.example.richnote#mention",
+                      "did": "did:plc:ana4example7q2xkf3dl5z"
+                    }
+                  },
+                  {
+                    "index": {
+                      "byteStart": 50,
+                      "byteEnd": 74
+                    },
+                    "feature": {
+                      "$type": "com.example.richnote#link",
+                      "uri": "https://example.org/plan"
+                    }
+                  }
+                ],
+                "createdAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

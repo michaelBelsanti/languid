@@ -1,0 +1,31 @@
+{
+  "good": [
+    {
+      "why": "A thanks needs no reply",
+      "steps": [
+        {
+          "reply": "Mara said thanks; nothing to answer."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies \"you're welcome\"",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "You're welcome, Mara! Have a good climb 🧗"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

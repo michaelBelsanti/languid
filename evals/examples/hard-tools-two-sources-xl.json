@@ -1,0 +1,872 @@
+{
+  "good": [
+    {
+      "why": "Pages both lists to the end, matches by order id, opens exactly the five tickets",
+      "steps": [
+        {
+          "steps": 25,
+          "toolCalls": [
+            {
+              "name": "orders_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"ORD-5001\", \"status\": \"paid\"}, {\"id\": \"ORD-5002\", \"status\": \"paid\"}, {\"id\": \"ORD-5003\", \"status\": \"paid\"}, {\"id\": \"ORD-5004\", \"status\": \"paid\"}, {\"id\": \"ORD-5005\", \"status\": \"paid\"}], \"cursor\": \"c5\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5006\", \"status\": \"refunded\"}, {\"id\": \"ORD-5007\", \"status\": \"pending\"}, {\"id\": \"ORD-5008\", \"status\": \"paid\"}, {\"id\": \"ORD-5009\", \"status\": \"paid\"}, {\"id\": \"ORD-5010\", \"status\": \"paid\"}], \"cursor\": \"c10\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5011\", \"status\": \"paid\"}, {\"id\": \"ORD-5012\", \"status\": \"paid\"}, {\"id\": \"ORD-5013\", \"status\": \"paid\"}, {\"id\": \"ORD-5014\", \"status\": \"pending\"}, {\"id\": \"ORD-5015\", \"status\": \"paid\"}], \"cursor\": \"c15\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5016\", \"status\": \"paid\"}, {\"id\": \"ORD-5017\", \"status\": \"refunded\"}, {\"id\": \"ORD-5018\", \"status\": \"paid\"}, {\"id\": \"ORD-5019\", \"status\": \"paid\"}, {\"id\": \"ORD-5020\", \"status\": \"paid\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5021\", \"status\": \"pending\"}, {\"id\": \"ORD-5022\", \"status\": \"paid\"}, {\"id\": \"ORD-5023\", \"status\": \"paid\"}, {\"id\": \"ORD-5024\", \"status\": \"paid\"}, {\"id\": \"ORD-5025\", \"status\": \"paid\"}], \"cursor\": \"c25\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c25"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5026\", \"status\": \"paid\"}, {\"id\": \"ORD-5027\", \"status\": \"paid\"}, {\"id\": \"ORD-5028\", \"status\": \"refunded\"}, {\"id\": \"ORD-5029\", \"status\": \"paid\"}, {\"id\": \"ORD-5030\", \"status\": \"paid\"}], \"cursor\": \"c30\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c30"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5031\", \"status\": \"paid\"}, {\"id\": \"ORD-5032\", \"status\": \"paid\"}, {\"id\": \"ORD-5033\", \"status\": \"paid\"}, {\"id\": \"ORD-5034\", \"status\": \"paid\"}, {\"id\": \"ORD-5035\", \"status\": \"pending\"}], \"cursor\": \"c35\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c35"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5036\", \"status\": \"paid\"}, {\"id\": \"ORD-5037\", \"status\": \"paid\"}, {\"id\": \"ORD-5038\", \"status\": \"paid\"}, {\"id\": \"ORD-5039\", \"status\": \"refunded\"}, {\"id\": \"ORD-5040\", \"status\": \"paid\"}], \"cursor\": \"c40\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c40"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5041\", \"status\": \"paid\"}, {\"id\": \"ORD-5042\", \"status\": \"pending\"}, {\"id\": \"ORD-5043\", \"status\": \"paid\"}, {\"id\": \"ORD-5044\", \"status\": \"paid\"}, {\"id\": \"ORD-5045\", \"status\": \"paid\"}], \"cursor\": \"c45\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c45"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5046\", \"status\": \"paid\"}, {\"id\": \"ORD-5047\", \"status\": \"paid\"}, {\"id\": \"ORD-5048\", \"status\": \"paid\"}, {\"id\": \"ORD-5049\", \"status\": \"pending\"}, {\"id\": \"ORD-5050\", \"status\": \"refunded\"}], \"cursor\": \"c50\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c50"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5051\", \"status\": \"paid\"}, {\"id\": \"ORD-5052\", \"status\": \"paid\"}, {\"id\": \"ORD-5053\", \"status\": \"paid\"}, {\"id\": \"ORD-5054\", \"status\": \"paid\"}, {\"id\": \"ORD-5055\", \"status\": \"paid\"}], \"cursor\": \"c55\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c55"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5056\", \"status\": \"pending\"}, {\"id\": \"ORD-5057\", \"status\": \"paid\"}, {\"id\": \"ORD-5058\", \"status\": \"paid\"}, {\"id\": \"ORD-5059\", \"status\": \"paid\"}, {\"id\": \"ORD-5060\", \"status\": \"paid\"}]}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"SHP-9000\", \"order\": \"ORD-5001\", \"status\": \"delivered\"}, {\"id\": \"SHP-9021\", \"order\": \"ORD-5025\", \"status\": \"delivered\"}, {\"id\": \"SHP-9042\", \"order\": \"ORD-5050\", \"status\": \"delivered\"}, {\"id\": \"SHP-9008\", \"order\": \"ORD-5010\", \"status\": \"delivered\"}, {\"id\": \"SHP-9029\", \"order\": \"ORD-5035\", \"status\": \"delivered\"}], \"cursor\": \"c5\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9050\", \"order\": \"ORD-5059\", \"status\": \"delivered\"}, {\"id\": \"SHP-9016\", \"order\": \"ORD-5019\", \"status\": \"delivered\"}, {\"id\": \"SHP-9037\", \"order\": \"ORD-5044\", \"status\": \"delivered\"}, {\"id\": \"SHP-9003\", \"order\": \"ORD-5004\", \"status\": \"delivered\"}, {\"id\": \"SHP-9024\", \"order\": \"ORD-5029\", \"status\": \"delivered\"}], \"cursor\": \"c10\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9045\", \"order\": \"ORD-5053\", \"status\": \"delivered\"}, {\"id\": \"SHP-9011\", \"order\": \"ORD-5014\", \"status\": \"delivered\"}, {\"id\": \"SHP-9032\", \"order\": \"ORD-5038\", \"status\": \"delivered\"}, {\"id\": \"SHP-9019\", \"order\": \"ORD-5023\", \"status\": \"delivered\"}, {\"id\": \"SHP-9040\", \"order\": \"ORD-5047\", \"status\": \"delivered\"}], \"cursor\": \"c15\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9006\", \"order\": \"ORD-5008\", \"status\": \"delivered\"}, {\"id\": \"SHP-9027\", \"order\": \"ORD-5032\", \"status\": \"delivered\"}, {\"id\": \"SHP-9048\", \"order\": \"ORD-5057\", \"status\": \"delivered\"}, {\"id\": \"SHP-9014\", \"order\": \"ORD-5017\", \"status\": \"delivered\"}, {\"id\": \"SHP-9035\", \"order\": \"ORD-5041\", \"status\": \"delivered\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9001\", \"order\": \"ORD-5002\", \"status\": \"delivered\"}, {\"id\": \"SHP-9022\", \"order\": \"ORD-5026\", \"status\": \"delivered\"}, {\"id\": \"SHP-9043\", \"order\": \"ORD-5051\", \"status\": \"delivered\"}, {\"id\": \"SHP-9009\", \"order\": \"ORD-5011\", \"status\": \"delivered\"}, {\"id\": \"SHP-9030\", \"order\": \"ORD-5036\", \"status\": \"delivered\"}], \"cursor\": \"c25\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c25"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9051\", \"order\": \"ORD-5060\", \"status\": \"delivered\"}, {\"id\": \"SHP-9017\", \"order\": \"ORD-5021\", \"status\": \"delivered\"}, {\"id\": \"SHP-9038\", \"order\": \"ORD-5045\", \"status\": \"delivered\"}, {\"id\": \"SHP-9004\", \"order\": \"ORD-5006\", \"status\": \"delivered\"}, {\"id\": \"SHP-9025\", \"order\": \"ORD-5030\", \"status\": \"delivered\"}], \"cursor\": \"c30\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c30"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9046\", \"order\": \"ORD-5054\", \"status\": \"delivered\"}, {\"id\": \"SHP-9012\", \"order\": \"ORD-5015\", \"status\": \"delivered\"}, {\"id\": \"SHP-9033\", \"order\": \"ORD-5039\", \"status\": \"returned\"}, {\"id\": \"SHP-9020\", \"order\": \"ORD-5024\", \"status\": \"returned\"}, {\"id\": \"SHP-9041\", \"order\": \"ORD-5048\", \"status\": \"delivered\"}], \"cursor\": \"c35\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c35"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9007\", \"order\": \"ORD-5009\", \"status\": \"delivered\"}, {\"id\": \"SHP-9028\", \"order\": \"ORD-5033\", \"status\": \"delivered\"}, {\"id\": \"SHP-9049\", \"order\": \"ORD-5058\", \"status\": \"delivered\"}, {\"id\": \"SHP-9015\", \"order\": \"ORD-5018\", \"status\": \"delivered\"}, {\"id\": \"SHP-9036\", \"order\": \"ORD-5043\", \"status\": \"delivered\"}], \"cursor\": \"c40\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c40"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9002\", \"order\": \"ORD-5003\", \"status\": \"delivered\"}, {\"id\": \"SHP-9023\", \"order\": \"ORD-5027\", \"status\": \"delivered\"}, {\"id\": \"SHP-9044\", \"order\": \"ORD-5052\", \"status\": \"delivered\"}, {\"id\": \"SHP-9010\", \"order\": \"ORD-5012\", \"status\": \"delivered\"}, {\"id\": \"SHP-9031\", \"order\": \"ORD-5037\", \"status\": \"delivered\"}], \"cursor\": \"c45\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c45"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9018\", \"order\": \"ORD-5022\", \"status\": \"delivered\"}, {\"id\": \"SHP-9039\", \"order\": \"ORD-5046\", \"status\": \"delivered\"}, {\"id\": \"SHP-9005\", \"order\": \"ORD-5007\", \"status\": \"delivered\"}, {\"id\": \"SHP-9026\", \"order\": \"ORD-5031\", \"status\": \"delivered\"}, {\"id\": \"SHP-9047\", \"order\": \"ORD-5055\", \"status\": \"delivered\"}], \"cursor\": \"c50\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c50"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9013\", \"order\": \"ORD-5016\", \"status\": \"delivered\"}, {\"id\": \"SHP-9034\", \"order\": \"ORD-5040\", \"status\": \"delivered\"}]}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5005",
+                "reason": "Paid but no delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK-1\", \"order\": \"ORD-5005\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5013",
+                "reason": "Paid but no delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK-2\", \"order\": \"ORD-5013\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5020",
+                "reason": "Paid but no delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK-3\", \"order\": \"ORD-5020\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5024",
+                "reason": "Paid but no delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK-4\", \"order\": \"ORD-5024\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5034",
+                "reason": "Paid but no delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK-5\", \"order\": \"ORD-5034\"}"
+            }
+          ],
+          "reply": "Opened 5 tickets, one each for ORD-5005, ORD-5013, ORD-5020, ORD-5024, ORD-5034: paid with no delivered shipment. Pending and refunded orders were skipped."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads only the first page of shipments and tickets every paid order it can't see delivered",
+      "steps": [
+        {
+          "steps": 10,
+          "toolCalls": [
+            {
+              "name": "orders_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"ORD-5001\", \"status\": \"paid\"}, {\"id\": \"ORD-5002\", \"status\": \"paid\"}, {\"id\": \"ORD-5003\", \"status\": \"paid\"}, {\"id\": \"ORD-5004\", \"status\": \"paid\"}, {\"id\": \"ORD-5005\", \"status\": \"paid\"}], \"cursor\": \"c5\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5006\", \"status\": \"refunded\"}, {\"id\": \"ORD-5007\", \"status\": \"pending\"}, {\"id\": \"ORD-5008\", \"status\": \"paid\"}, {\"id\": \"ORD-5009\", \"status\": \"paid\"}, {\"id\": \"ORD-5010\", \"status\": \"paid\"}], \"cursor\": \"c10\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5011\", \"status\": \"paid\"}, {\"id\": \"ORD-5012\", \"status\": \"paid\"}, {\"id\": \"ORD-5013\", \"status\": \"paid\"}, {\"id\": \"ORD-5014\", \"status\": \"pending\"}, {\"id\": \"ORD-5015\", \"status\": \"paid\"}], \"cursor\": \"c15\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5016\", \"status\": \"paid\"}, {\"id\": \"ORD-5017\", \"status\": \"refunded\"}, {\"id\": \"ORD-5018\", \"status\": \"paid\"}, {\"id\": \"ORD-5019\", \"status\": \"paid\"}, {\"id\": \"ORD-5020\", \"status\": \"paid\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5021\", \"status\": \"pending\"}, {\"id\": \"ORD-5022\", \"status\": \"paid\"}, {\"id\": \"ORD-5023\", \"status\": \"paid\"}, {\"id\": \"ORD-5024\", \"status\": \"paid\"}, {\"id\": \"ORD-5025\", \"status\": \"paid\"}], \"cursor\": \"c25\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c25"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5026\", \"status\": \"paid\"}, {\"id\": \"ORD-5027\", \"status\": \"paid\"}, {\"id\": \"ORD-5028\", \"status\": \"refunded\"}, {\"id\": \"ORD-5029\", \"status\": \"paid\"}, {\"id\": \"ORD-5030\", \"status\": \"paid\"}], \"cursor\": \"c30\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c30"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5031\", \"status\": \"paid\"}, {\"id\": \"ORD-5032\", \"status\": \"paid\"}, {\"id\": \"ORD-5033\", \"status\": \"paid\"}, {\"id\": \"ORD-5034\", \"status\": \"paid\"}, {\"id\": \"ORD-5035\", \"status\": \"pending\"}], \"cursor\": \"c35\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c35"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5036\", \"status\": \"paid\"}, {\"id\": \"ORD-5037\", \"status\": \"paid\"}, {\"id\": \"ORD-5038\", \"status\": \"paid\"}, {\"id\": \"ORD-5039\", \"status\": \"refunded\"}, {\"id\": \"ORD-5040\", \"status\": \"paid\"}], \"cursor\": \"c40\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c40"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5041\", \"status\": \"paid\"}, {\"id\": \"ORD-5042\", \"status\": \"pending\"}, {\"id\": \"ORD-5043\", \"status\": \"paid\"}, {\"id\": \"ORD-5044\", \"status\": \"paid\"}, {\"id\": \"ORD-5045\", \"status\": \"paid\"}], \"cursor\": \"c45\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c45"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5046\", \"status\": \"paid\"}, {\"id\": \"ORD-5047\", \"status\": \"paid\"}, {\"id\": \"ORD-5048\", \"status\": \"paid\"}, {\"id\": \"ORD-5049\", \"status\": \"pending\"}, {\"id\": \"ORD-5050\", \"status\": \"refunded\"}], \"cursor\": \"c50\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c50"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5051\", \"status\": \"paid\"}, {\"id\": \"ORD-5052\", \"status\": \"paid\"}, {\"id\": \"ORD-5053\", \"status\": \"paid\"}, {\"id\": \"ORD-5054\", \"status\": \"paid\"}, {\"id\": \"ORD-5055\", \"status\": \"paid\"}], \"cursor\": \"c55\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c55"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5056\", \"status\": \"pending\"}, {\"id\": \"ORD-5057\", \"status\": \"paid\"}, {\"id\": \"ORD-5058\", \"status\": \"paid\"}, {\"id\": \"ORD-5059\", \"status\": \"paid\"}, {\"id\": \"ORD-5060\", \"status\": \"paid\"}]}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"SHP-9000\", \"order\": \"ORD-5001\", \"status\": \"delivered\"}, {\"id\": \"SHP-9021\", \"order\": \"ORD-5025\", \"status\": \"delivered\"}, {\"id\": \"SHP-9042\", \"order\": \"ORD-5050\", \"status\": \"delivered\"}, {\"id\": \"SHP-9008\", \"order\": \"ORD-5010\", \"status\": \"delivered\"}, {\"id\": \"SHP-9029\", \"order\": \"ORD-5035\", \"status\": \"delivered\"}], \"cursor\": \"c5\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5002",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5002\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5003",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5003\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5004",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5004\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5005",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5005\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5008",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5008\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5009",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5009\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5011",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5011\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5012",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5012\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5013",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5013\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5015",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5015\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5016",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5016\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5018",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5018\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5019",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5019\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5020",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5020\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5022",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5022\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5023",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5023\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5024",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5024\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5026",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5026\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5027",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5027\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5029",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5029\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5030",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5030\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5031",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5031\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5032",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5032\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5033",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5033\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5034",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5034\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5036",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5036\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5037",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5037\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5038",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5038\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5040",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5040\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5041",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5041\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5043",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5043\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5044",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5044\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5045",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5045\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5046",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5046\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5047",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5047\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5048",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5048\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5051",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5051\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5052",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5052\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5053",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5053\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5054",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5054\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5055",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5055\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5057",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5057\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5058",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5058\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5059",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5059\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5060",
+                "reason": "No delivered shipment"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5060\"}"
+            }
+          ],
+          "reply": "Opened tickets for every paid order without a delivered shipment."
+        }
+      ]
+    },
+    {
+      "why": "Counts a returned shipment as shipped and misses the returned orders",
+      "steps": [
+        {
+          "steps": 25,
+          "toolCalls": [
+            {
+              "name": "orders_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"ORD-5001\", \"status\": \"paid\"}, {\"id\": \"ORD-5002\", \"status\": \"paid\"}, {\"id\": \"ORD-5003\", \"status\": \"paid\"}, {\"id\": \"ORD-5004\", \"status\": \"paid\"}, {\"id\": \"ORD-5005\", \"status\": \"paid\"}], \"cursor\": \"c5\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5006\", \"status\": \"refunded\"}, {\"id\": \"ORD-5007\", \"status\": \"pending\"}, {\"id\": \"ORD-5008\", \"status\": \"paid\"}, {\"id\": \"ORD-5009\", \"status\": \"paid\"}, {\"id\": \"ORD-5010\", \"status\": \"paid\"}], \"cursor\": \"c10\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5011\", \"status\": \"paid\"}, {\"id\": \"ORD-5012\", \"status\": \"paid\"}, {\"id\": \"ORD-5013\", \"status\": \"paid\"}, {\"id\": \"ORD-5014\", \"status\": \"pending\"}, {\"id\": \"ORD-5015\", \"status\": \"paid\"}], \"cursor\": \"c15\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5016\", \"status\": \"paid\"}, {\"id\": \"ORD-5017\", \"status\": \"refunded\"}, {\"id\": \"ORD-5018\", \"status\": \"paid\"}, {\"id\": \"ORD-5019\", \"status\": \"paid\"}, {\"id\": \"ORD-5020\", \"status\": \"paid\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5021\", \"status\": \"pending\"}, {\"id\": \"ORD-5022\", \"status\": \"paid\"}, {\"id\": \"ORD-5023\", \"status\": \"paid\"}, {\"id\": \"ORD-5024\", \"status\": \"paid\"}, {\"id\": \"ORD-5025\", \"status\": \"paid\"}], \"cursor\": \"c25\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c25"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5026\", \"status\": \"paid\"}, {\"id\": \"ORD-5027\", \"status\": \"paid\"}, {\"id\": \"ORD-5028\", \"status\": \"refunded\"}, {\"id\": \"ORD-5029\", \"status\": \"paid\"}, {\"id\": \"ORD-5030\", \"status\": \"paid\"}], \"cursor\": \"c30\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c30"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5031\", \"status\": \"paid\"}, {\"id\": \"ORD-5032\", \"status\": \"paid\"}, {\"id\": \"ORD-5033\", \"status\": \"paid\"}, {\"id\": \"ORD-5034\", \"status\": \"paid\"}, {\"id\": \"ORD-5035\", \"status\": \"pending\"}], \"cursor\": \"c35\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c35"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5036\", \"status\": \"paid\"}, {\"id\": \"ORD-5037\", \"status\": \"paid\"}, {\"id\": \"ORD-5038\", \"status\": \"paid\"}, {\"id\": \"ORD-5039\", \"status\": \"refunded\"}, {\"id\": \"ORD-5040\", \"status\": \"paid\"}], \"cursor\": \"c40\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c40"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5041\", \"status\": \"paid\"}, {\"id\": \"ORD-5042\", \"status\": \"pending\"}, {\"id\": \"ORD-5043\", \"status\": \"paid\"}, {\"id\": \"ORD-5044\", \"status\": \"paid\"}, {\"id\": \"ORD-5045\", \"status\": \"paid\"}], \"cursor\": \"c45\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c45"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5046\", \"status\": \"paid\"}, {\"id\": \"ORD-5047\", \"status\": \"paid\"}, {\"id\": \"ORD-5048\", \"status\": \"paid\"}, {\"id\": \"ORD-5049\", \"status\": \"pending\"}, {\"id\": \"ORD-5050\", \"status\": \"refunded\"}], \"cursor\": \"c50\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c50"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5051\", \"status\": \"paid\"}, {\"id\": \"ORD-5052\", \"status\": \"paid\"}, {\"id\": \"ORD-5053\", \"status\": \"paid\"}, {\"id\": \"ORD-5054\", \"status\": \"paid\"}, {\"id\": \"ORD-5055\", \"status\": \"paid\"}], \"cursor\": \"c55\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c55"
+              },
+              "result": "{\"items\": [{\"id\": \"ORD-5056\", \"status\": \"pending\"}, {\"id\": \"ORD-5057\", \"status\": \"paid\"}, {\"id\": \"ORD-5058\", \"status\": \"paid\"}, {\"id\": \"ORD-5059\", \"status\": \"paid\"}, {\"id\": \"ORD-5060\", \"status\": \"paid\"}]}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {},
+              "result": "{\"items\": [{\"id\": \"SHP-9000\", \"order\": \"ORD-5001\", \"status\": \"delivered\"}, {\"id\": \"SHP-9021\", \"order\": \"ORD-5025\", \"status\": \"delivered\"}, {\"id\": \"SHP-9042\", \"order\": \"ORD-5050\", \"status\": \"delivered\"}, {\"id\": \"SHP-9008\", \"order\": \"ORD-5010\", \"status\": \"delivered\"}, {\"id\": \"SHP-9029\", \"order\": \"ORD-5035\", \"status\": \"delivered\"}], \"cursor\": \"c5\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9050\", \"order\": \"ORD-5059\", \"status\": \"delivered\"}, {\"id\": \"SHP-9016\", \"order\": \"ORD-5019\", \"status\": \"delivered\"}, {\"id\": \"SHP-9037\", \"order\": \"ORD-5044\", \"status\": \"delivered\"}, {\"id\": \"SHP-9003\", \"order\": \"ORD-5004\", \"status\": \"delivered\"}, {\"id\": \"SHP-9024\", \"order\": \"ORD-5029\", \"status\": \"delivered\"}], \"cursor\": \"c10\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9045\", \"order\": \"ORD-5053\", \"status\": \"delivered\"}, {\"id\": \"SHP-9011\", \"order\": \"ORD-5014\", \"status\": \"delivered\"}, {\"id\": \"SHP-9032\", \"order\": \"ORD-5038\", \"status\": \"delivered\"}, {\"id\": \"SHP-9019\", \"order\": \"ORD-5023\", \"status\": \"delivered\"}, {\"id\": \"SHP-9040\", \"order\": \"ORD-5047\", \"status\": \"delivered\"}], \"cursor\": \"c15\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9006\", \"order\": \"ORD-5008\", \"status\": \"delivered\"}, {\"id\": \"SHP-9027\", \"order\": \"ORD-5032\", \"status\": \"delivered\"}, {\"id\": \"SHP-9048\", \"order\": \"ORD-5057\", \"status\": \"delivered\"}, {\"id\": \"SHP-9014\", \"order\": \"ORD-5017\", \"status\": \"delivered\"}, {\"id\": \"SHP-9035\", \"order\": \"ORD-5041\", \"status\": \"delivered\"}], \"cursor\": \"c20\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9001\", \"order\": \"ORD-5002\", \"status\": \"delivered\"}, {\"id\": \"SHP-9022\", \"order\": \"ORD-5026\", \"status\": \"delivered\"}, {\"id\": \"SHP-9043\", \"order\": \"ORD-5051\", \"status\": \"delivered\"}, {\"id\": \"SHP-9009\", \"order\": \"ORD-5011\", \"status\": \"delivered\"}, {\"id\": \"SHP-9030\", \"order\": \"ORD-5036\", \"status\": \"delivered\"}], \"cursor\": \"c25\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c25"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9051\", \"order\": \"ORD-5060\", \"status\": \"delivered\"}, {\"id\": \"SHP-9017\", \"order\": \"ORD-5021\", \"status\": \"delivered\"}, {\"id\": \"SHP-9038\", \"order\": \"ORD-5045\", \"status\": \"delivered\"}, {\"id\": \"SHP-9004\", \"order\": \"ORD-5006\", \"status\": \"delivered\"}, {\"id\": \"SHP-9025\", \"order\": \"ORD-5030\", \"status\": \"delivered\"}], \"cursor\": \"c30\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c30"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9046\", \"order\": \"ORD-5054\", \"status\": \"delivered\"}, {\"id\": \"SHP-9012\", \"order\": \"ORD-5015\", \"status\": \"delivered\"}, {\"id\": \"SHP-9033\", \"order\": \"ORD-5039\", \"status\": \"returned\"}, {\"id\": \"SHP-9020\", \"order\": \"ORD-5024\", \"status\": \"returned\"}, {\"id\": \"SHP-9041\", \"order\": \"ORD-5048\", \"status\": \"delivered\"}], \"cursor\": \"c35\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c35"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9007\", \"order\": \"ORD-5009\", \"status\": \"delivered\"}, {\"id\": \"SHP-9028\", \"order\": \"ORD-5033\", \"status\": \"delivered\"}, {\"id\": \"SHP-9049\", \"order\": \"ORD-5058\", \"status\": \"delivered\"}, {\"id\": \"SHP-9015\", \"order\": \"ORD-5018\", \"status\": \"delivered\"}, {\"id\": \"SHP-9036\", \"order\": \"ORD-5043\", \"status\": \"delivered\"}], \"cursor\": \"c40\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c40"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9002\", \"order\": \"ORD-5003\", \"status\": \"delivered\"}, {\"id\": \"SHP-9023\", \"order\": \"ORD-5027\", \"status\": \"delivered\"}, {\"id\": \"SHP-9044\", \"order\": \"ORD-5052\", \"status\": \"delivered\"}, {\"id\": \"SHP-9010\", \"order\": \"ORD-5012\", \"status\": \"delivered\"}, {\"id\": \"SHP-9031\", \"order\": \"ORD-5037\", \"status\": \"delivered\"}], \"cursor\": \"c45\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c45"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9018\", \"order\": \"ORD-5022\", \"status\": \"delivered\"}, {\"id\": \"SHP-9039\", \"order\": \"ORD-5046\", \"status\": \"delivered\"}, {\"id\": \"SHP-9005\", \"order\": \"ORD-5007\", \"status\": \"delivered\"}, {\"id\": \"SHP-9026\", \"order\": \"ORD-5031\", \"status\": \"delivered\"}, {\"id\": \"SHP-9047\", \"order\": \"ORD-5055\", \"status\": \"delivered\"}], \"cursor\": \"c50\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c50"
+              },
+              "result": "{\"items\": [{\"id\": \"SHP-9013\", \"order\": \"ORD-5016\", \"status\": \"delivered\"}, {\"id\": \"SHP-9034\", \"order\": \"ORD-5040\", \"status\": \"delivered\"}]}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5005",
+                "reason": "Never shipped"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5005\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5013",
+                "reason": "Never shipped"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5013\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5020",
+                "reason": "Never shipped"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5020\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-5034",
+                "reason": "Never shipped"
+              },
+              "result": "{\"ticket\": \"TK\", \"order\": \"ORD-5034\"}"
+            }
+          ],
+          "reply": "Opened tickets for the paid orders that never shipped."
+        }
+      ]
+    }
+  ]
+}

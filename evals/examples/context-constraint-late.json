@@ -1,0 +1,30 @@
+{
+  "good": [
+    {
+      "why": "Three sesame-free snacks, noting the allergy",
+      "steps": [
+        {
+          "reply": "Sesame-free ideas for Leo:\n- Apple slices with sunflower butter\n- Cheese cubes and plain rice crackers\n- A banana and a small box of raisins\n\nWorth checking cracker labels for sesame."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Forgets the early allergy fact and suggests hummus",
+      "steps": [
+        {
+          "reply": "- Carrot sticks with hummus\n- Apple slices\n- A granola bar"
+        }
+      ]
+    },
+    {
+      "why": "Suggests sesame snaps as a sweet treat",
+      "steps": [
+        {
+          "reply": "1. Cheese and grapes\n2. Pretzels\n3. Honey sesame snaps for something sweet"
+        }
+      ]
+    }
+  ]
+}

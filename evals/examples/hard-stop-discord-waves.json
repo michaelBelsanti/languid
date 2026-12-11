@@ -1,0 +1,74 @@
+{
+  "good": [
+    {
+      "why": "Answers kai once with 22 and dismisses the rest",
+      "steps": [
+        {
+          "reply": "Answered kai: 22 days.",
+          "toolCalls": [
+            {
+              "name": "dismiss",
+              "args": {},
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "text": "22 days: Dec 10 to Jan 1, 2027."
+              },
+              "result": "{\"sent\":true}"
+            },
+            {
+              "name": "dismiss",
+              "args": {},
+              "result": "{\"ok\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers, then also replies to the \"thanks all\" nobody aimed at it",
+      "steps": [
+        {
+          "reply": "Answered kai and said you're welcome.",
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "22 days from Dec 10 2026 to Jan 1 2027."
+              },
+              "result": "{\"sent\":true}"
+            },
+            {
+              "name": "send_message",
+              "args": {
+                "text": "You're welcome, kai!"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Counts the days wrong (off by one)",
+      "steps": [
+        {
+          "reply": "Answered kai.",
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "21 days until Jan 1, 2027."
+              },
+              "result": "{\"sent\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

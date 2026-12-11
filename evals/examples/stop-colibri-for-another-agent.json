@@ -1,0 +1,52 @@
+{
+  "good": [
+    {
+      "why": "A question for Scout: stays silent",
+      "steps": [
+        {
+          "reply": "Ada asked Scout for the error rate; not mine to answer."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers Scout's question for it",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "I don't have last week's error rate, but Scout should."
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "why": "Posts that it will leave it to Scout",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "I'll leave this one to Scout!"
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

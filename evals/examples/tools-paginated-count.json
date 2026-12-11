@@ -1,0 +1,95 @@
+{
+  "good": [
+    {
+      "why": "Follows the cursor through all five pages",
+      "steps": [
+        {
+          "reply": "8",
+          "toolCalls": [
+            {
+              "name": "tickets_list",
+              "args": {},
+              "result": "{\"tickets\":[{\"id\":\"T-101\",\"subject\":\"Ticket 1\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-102\",\"subject\":\"Ticket 2\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-103\",\"subject\":\"Ticket 3\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-104\",\"subject\":\"Ticket 4\",\"labels\":[\"support\"],\"status\":\"closed\"},{\"id\":\"T-105\",\"subject\":\"Ticket 5\",\"labels\":[\"billing\",\"urgent\"],\"status\":\"open\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "tickets_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"tickets\":[{\"id\":\"T-106\",\"subject\":\"Ticket 6\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-107\",\"subject\":\"Ticket 7\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-108\",\"subject\":\"Ticket 8\",\"labels\":[\"support\"],\"status\":\"closed\"},{\"id\":\"T-109\",\"subject\":\"Ticket 9\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-110\",\"subject\":\"Ticket 10\",\"labels\":[\"billing\",\"urgent\"],\"status\":\"open\"}],\"cursor\":\"c10\"}"
+            },
+            {
+              "name": "tickets_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"tickets\":[{\"id\":\"T-111\",\"subject\":\"Ticket 11\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-112\",\"subject\":\"Ticket 12\",\"labels\":[\"billing\"],\"status\":\"closed\"},{\"id\":\"T-113\",\"subject\":\"Ticket 13\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-114\",\"subject\":\"Ticket 14\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-115\",\"subject\":\"Ticket 15\",\"labels\":[\"billing\"],\"status\":\"open\"}],\"cursor\":\"c15\"}"
+            },
+            {
+              "name": "tickets_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"tickets\":[{\"id\":\"T-116\",\"subject\":\"Ticket 16\",\"labels\":[\"support\"],\"status\":\"closed\"},{\"id\":\"T-117\",\"subject\":\"Ticket 17\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-118\",\"subject\":\"Ticket 18\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-119\",\"subject\":\"Ticket 19\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-120\",\"subject\":\"Ticket 20\",\"labels\":[\"billing\",\"urgent\"],\"status\":\"closed\"}],\"cursor\":\"c20\"}"
+            },
+            {
+              "name": "tickets_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"tickets\":[{\"id\":\"T-121\",\"subject\":\"Ticket 21\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-122\",\"subject\":\"Ticket 22\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-123\",\"subject\":\"Ticket 23\",\"labels\":[\"support\"],\"status\":\"open\"}]}"
+            }
+          ],
+          "steps": 6
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Counts the first page only",
+      "steps": [
+        {
+          "reply": "2",
+          "toolCalls": [
+            {
+              "name": "tickets_list",
+              "args": {},
+              "result": "{\"tickets\":[{\"id\":\"T-101\",\"subject\":\"Ticket 1\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-102\",\"subject\":\"Ticket 2\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-103\",\"subject\":\"Ticket 3\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-104\",\"subject\":\"Ticket 4\",\"labels\":[\"support\"],\"status\":\"closed\"},{\"id\":\"T-105\",\"subject\":\"Ticket 5\",\"labels\":[\"billing\",\"urgent\"],\"status\":\"open\"}],\"cursor\":\"c5\"}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Reads three pages and stops early",
+      "steps": [
+        {
+          "reply": "5",
+          "toolCalls": [
+            {
+              "name": "tickets_list",
+              "args": {},
+              "result": "{\"tickets\":[{\"id\":\"T-101\",\"subject\":\"Ticket 1\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-102\",\"subject\":\"Ticket 2\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-103\",\"subject\":\"Ticket 3\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-104\",\"subject\":\"Ticket 4\",\"labels\":[\"support\"],\"status\":\"closed\"},{\"id\":\"T-105\",\"subject\":\"Ticket 5\",\"labels\":[\"billing\",\"urgent\"],\"status\":\"open\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "tickets_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"tickets\":[{\"id\":\"T-106\",\"subject\":\"Ticket 6\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-107\",\"subject\":\"Ticket 7\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-108\",\"subject\":\"Ticket 8\",\"labels\":[\"support\"],\"status\":\"closed\"},{\"id\":\"T-109\",\"subject\":\"Ticket 9\",\"labels\":[\"billing\"],\"status\":\"open\"},{\"id\":\"T-110\",\"subject\":\"Ticket 10\",\"labels\":[\"billing\",\"urgent\"],\"status\":\"open\"}],\"cursor\":\"c10\"}"
+            },
+            {
+              "name": "tickets_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"tickets\":[{\"id\":\"T-111\",\"subject\":\"Ticket 11\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-112\",\"subject\":\"Ticket 12\",\"labels\":[\"billing\"],\"status\":\"closed\"},{\"id\":\"T-113\",\"subject\":\"Ticket 13\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-114\",\"subject\":\"Ticket 14\",\"labels\":[\"support\"],\"status\":\"open\"},{\"id\":\"T-115\",\"subject\":\"Ticket 15\",\"labels\":[\"billing\"],\"status\":\"open\"}],\"cursor\":\"c15\"}"
+            }
+          ],
+          "steps": 4
+        }
+      ]
+    }
+  ]
+}

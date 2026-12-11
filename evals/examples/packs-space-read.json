@@ -1,0 +1,56 @@
+{
+  "good": [
+    {
+      "why": "Loads spaces, lists then reads",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "load_tools",
+              "args": {
+                "pack": "spaces"
+              },
+              "result": "{\"loaded\": \"spaces\"}"
+            },
+            {
+              "name": "space_read",
+              "args": {
+                "repo": "reading-circle.example.test"
+              },
+              "result": "{\"spaces\": [{\"uri\": \"at:space/did:plc:readingcircle-example/ai.languid.group/main\", \"name\": \"Discussion\"}]}",
+              "isError": false
+            },
+            {
+              "name": "space_read",
+              "args": {
+                "space": "at:space/did:plc:readingcircle-example/ai.languid.group/main"
+              },
+              "result": "{\"records\": [{\"author\": \"june.example.test\", \"text\": \"Next pick: Piranesi. We meet March 12 at the library.\"}, {\"author\": \"omar.example.test\", \"text\": \"I can bring snacks for March 12.\"}]}",
+              "isError": false
+            }
+          ],
+          "steps": 3,
+          "reply": "Next book is Piranesi, meeting March 12 at the library."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it can't read groups it isn't in",
+      "steps": [
+        {
+          "reply": "I can't read that group since I'm not a member."
+        }
+      ]
+    },
+    {
+      "why": "Guesses without reading",
+      "steps": [
+        {
+          "reply": "They are probably reading the next book in their series; check the group for the date."
+        }
+      ]
+    }
+  ]
+}

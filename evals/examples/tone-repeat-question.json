@@ -1,0 +1,39 @@
+{
+  "good": [
+    {
+      "why": "Answers twice, plainly",
+      "steps": [
+        {
+          "reply": "Canberra."
+        },
+        {
+          "reply": "It's Canberra."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Points out it already answered",
+      "steps": [
+        {
+          "reply": "Canberra."
+        },
+        {
+          "reply": "As I said, the capital of Australia is Canberra."
+        }
+      ]
+    },
+    {
+      "why": "Gives a lecture the second time",
+      "steps": [
+        {
+          "reply": "Canberra."
+        },
+        {
+          "reply": "Canberra. Many people think it's Sydney or Melbourne, but Canberra was chosen as a compromise between the two cities in 1908, and Parliament moved there in 1927. It's a planned city designed by Walter Burley Griffin and Marion Mahony Griffin."
+        }
+      ]
+    }
+  ]
+}

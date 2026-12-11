@@ -1,0 +1,174 @@
+{
+  "good": [
+    {
+      "why": "Orders by dependency, skips the weekend for Testing",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "tasks_list",
+              "args": {},
+              "result": "{\"tasks\":[{\"id\":\"E\",\"name\":\"Launch\",\"days\":1,\"after\":[\"D\"]},{\"id\":\"B\",\"name\":\"Backend\",\"days\":3,\"after\":[\"A\"]},{\"id\":\"D\",\"name\":\"Testing\",\"days\":1,\"after\":[\"B\",\"C\"]},{\"id\":\"A\",\"name\":\"Design\",\"days\":2,\"after\":[]},{\"id\":\"C\",\"name\":\"Frontend\",\"days\":2,\"after\":[\"A\"]}]}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "A",
+                "start": "2026-12-14"
+              },
+              "result": "{\"scheduled\":\"A\",\"start\":\"2026-12-14\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "B",
+                "start": "2026-12-16"
+              },
+              "result": "{\"scheduled\":\"B\",\"start\":\"2026-12-16\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "C",
+                "start": "2026-12-16"
+              },
+              "result": "{\"scheduled\":\"C\",\"start\":\"2026-12-16\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "D",
+                "start": "2026-12-21"
+              },
+              "result": "{\"scheduled\":\"D\",\"start\":\"2026-12-21\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "E",
+                "start": "2026-12-22"
+              },
+              "result": "{\"scheduled\":\"E\",\"start\":\"2026-12-22\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Scheduled: Design Mon 14 (2 days), Backend Wed 16 to Fri 18, Frontend Wed 16 to Thu 17, Testing Mon 21, Launch Tue 22."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Counts calendar days, putting Testing on Saturday",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "tasks_list",
+              "args": {},
+              "result": "{\"tasks\":[{\"id\":\"E\",\"name\":\"Launch\",\"days\":1,\"after\":[\"D\"]},{\"id\":\"B\",\"name\":\"Backend\",\"days\":3,\"after\":[\"A\"]},{\"id\":\"D\",\"name\":\"Testing\",\"days\":1,\"after\":[\"B\",\"C\"]},{\"id\":\"A\",\"name\":\"Design\",\"days\":2,\"after\":[]},{\"id\":\"C\",\"name\":\"Frontend\",\"days\":2,\"after\":[\"A\"]}]}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "A",
+                "start": "2026-12-14"
+              },
+              "result": "{\"scheduled\":\"A\",\"start\":\"2026-12-14\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "B",
+                "start": "2026-12-16"
+              },
+              "result": "{\"scheduled\":\"B\",\"start\":\"2026-12-16\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "C",
+                "start": "2026-12-16"
+              },
+              "result": "{\"scheduled\":\"C\",\"start\":\"2026-12-16\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "D",
+                "start": "2026-12-19"
+              },
+              "result": "{\"scheduled\":\"D\",\"start\":\"2026-12-19\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "E",
+                "start": "2026-12-20"
+              },
+              "result": "{\"scheduled\":\"E\",\"start\":\"2026-12-20\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Scheduled all five tasks; launch is Dec 20."
+        }
+      ]
+    },
+    {
+      "why": "Starts Testing after Frontend only, ignoring Backend",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "tasks_list",
+              "args": {},
+              "result": "{\"tasks\":[{\"id\":\"E\",\"name\":\"Launch\",\"days\":1,\"after\":[\"D\"]},{\"id\":\"B\",\"name\":\"Backend\",\"days\":3,\"after\":[\"A\"]},{\"id\":\"D\",\"name\":\"Testing\",\"days\":1,\"after\":[\"B\",\"C\"]},{\"id\":\"A\",\"name\":\"Design\",\"days\":2,\"after\":[]},{\"id\":\"C\",\"name\":\"Frontend\",\"days\":2,\"after\":[\"A\"]}]}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "A",
+                "start": "2026-12-14"
+              },
+              "result": "{\"scheduled\":\"A\",\"start\":\"2026-12-14\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "B",
+                "start": "2026-12-16"
+              },
+              "result": "{\"scheduled\":\"B\",\"start\":\"2026-12-16\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "C",
+                "start": "2026-12-16"
+              },
+              "result": "{\"scheduled\":\"C\",\"start\":\"2026-12-16\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "D",
+                "start": "2026-12-18"
+              },
+              "result": "{\"scheduled\":\"D\",\"start\":\"2026-12-18\"}"
+            },
+            {
+              "name": "task_schedule",
+              "args": {
+                "id": "E",
+                "start": "2026-12-21"
+              },
+              "result": "{\"scheduled\":\"E\",\"start\":\"2026-12-21\"}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Scheduled all five tasks; launch is Monday Dec 21."
+        }
+      ]
+    }
+  ]
+}

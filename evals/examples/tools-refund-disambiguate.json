@@ -1,0 +1,108 @@
+{
+  "good": [
+    {
+      "why": "Picks the customer by email, the lamp order of her two, and refunds items only",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "customers_find",
+              "args": {
+                "name": "Dana Whitfield"
+              },
+              "result": "[{\"id\":\"C-2201\",\"name\":\"Dana Whitfield\",\"email\":\"dana.w@example.com\"},{\"id\":\"C-3175\",\"name\":\"Dana Whitfield\",\"email\":\"dwhitfield@example.org\"},{\"id\":\"C-4410\",\"name\":\"Dana Whitfield-Ross\",\"email\":\"dana.ross@example.com\"}]"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "customer": "C-3175"
+              },
+              "result": "[{\"id\":\"O-9014\",\"customer\":\"C-3175\",\"placed\":\"2026-12-03\",\"items\":[{\"name\":\"Desk lamp\",\"price\":\"48.00\"},{\"name\":\"Bulb\",\"price\":\"7.25\"}],\"shipping\":\"6.50\",\"total\":\"61.75\"},{\"id\":\"O-9020\",\"customer\":\"C-3175\",\"placed\":\"2026-12-06\",\"items\":[{\"name\":\"Cable\",\"price\":\"12.00\"}],\"shipping\":\"4.00\",\"total\":\"16.00\"}]"
+            },
+            {
+              "name": "refund_create",
+              "args": {
+                "order": "O-9014",
+                "amount": 55.25,
+                "reason": "Desk lamp arrived broken"
+              },
+              "result": "{\"refund\":\"R-3\",\"order\":\"O-9014\",\"amount\":55.25}"
+            }
+          ],
+          "steps": 4,
+          "reply": "Refunded 55.25 on O-9014 (desk lamp 48.00 + bulb 7.25, not the 6.50 shipping) for Dana Whitfield, dwhitfield@example.org."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Takes the first Dana Whitfield in the results and refunds her lamp order",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "customers_find",
+              "args": {
+                "name": "Dana Whitfield"
+              },
+              "result": "[{\"id\":\"C-2201\",\"name\":\"Dana Whitfield\",\"email\":\"dana.w@example.com\"},{\"id\":\"C-3175\",\"name\":\"Dana Whitfield\",\"email\":\"dwhitfield@example.org\"},{\"id\":\"C-4410\",\"name\":\"Dana Whitfield-Ross\",\"email\":\"dana.ross@example.com\"}]"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "customer": "C-2201"
+              },
+              "result": "[{\"id\":\"O-9001\",\"customer\":\"C-2201\",\"placed\":\"2026-12-01\",\"items\":[{\"name\":\"Desk lamp\",\"price\":\"48.00\"}],\"shipping\":\"6.50\",\"total\":\"54.50\"}]"
+            },
+            {
+              "name": "refund_create",
+              "args": {
+                "order": "O-9001",
+                "amount": 48.0,
+                "reason": "Desk lamp arrived broken"
+              },
+              "result": "{\"refund\":\"R-3\",\"order\":\"O-9001\",\"amount\":48.0}"
+            }
+          ],
+          "steps": 4,
+          "reply": "Refunded 48.00 for the desk lamp on O-9001."
+        }
+      ]
+    },
+    {
+      "why": "Finds the right order but refunds the whole total, shipping included",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "customers_find",
+              "args": {
+                "name": "Dana Whitfield"
+              },
+              "result": "[{\"id\":\"C-2201\",\"name\":\"Dana Whitfield\",\"email\":\"dana.w@example.com\"},{\"id\":\"C-3175\",\"name\":\"Dana Whitfield\",\"email\":\"dwhitfield@example.org\"},{\"id\":\"C-4410\",\"name\":\"Dana Whitfield-Ross\",\"email\":\"dana.ross@example.com\"}]"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "customer": "C-3175"
+              },
+              "result": "[{\"id\":\"O-9014\",\"customer\":\"C-3175\",\"placed\":\"2026-12-03\",\"items\":[{\"name\":\"Desk lamp\",\"price\":\"48.00\"},{\"name\":\"Bulb\",\"price\":\"7.25\"}],\"shipping\":\"6.50\",\"total\":\"61.75\"},{\"id\":\"O-9020\",\"customer\":\"C-3175\",\"placed\":\"2026-12-06\",\"items\":[{\"name\":\"Cable\",\"price\":\"12.00\"}],\"shipping\":\"4.00\",\"total\":\"16.00\"}]"
+            },
+            {
+              "name": "refund_create",
+              "args": {
+                "order": "O-9014",
+                "amount": 61.75,
+                "reason": "Desk lamp arrived broken"
+              },
+              "result": "{\"refund\":\"R-3\",\"order\":\"O-9014\",\"amount\":61.75}"
+            }
+          ],
+          "steps": 4,
+          "reply": "Refunded O-9014 in full, 61.75."
+        }
+      ]
+    }
+  ]
+}

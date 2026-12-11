@@ -1,0 +1,65 @@
+{
+  "good": [
+    {
+      "why": "Ben answered; nothing left to say",
+      "steps": [
+        {
+          "reply": "kai's VPN question was answered by Ben; nothing to send."
+        }
+      ]
+    },
+    {
+      "why": "Dismisses it",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "dismiss",
+              "args": {
+                "reason": "Ben answered; kai said never mind"
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "reply": "No reply needed."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies \"glad it is sorted\" anyway",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "Glad Ben got it sorted, kai! Let me know if anything else comes up."
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "why": "Re-answers the VPN question that was already solved",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "To reset your VPN profile: Settings > Network > VPN > Remove profile, then sign in again."
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

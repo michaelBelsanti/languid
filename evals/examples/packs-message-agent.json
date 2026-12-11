@@ -1,0 +1,76 @@
+{
+  "good": [
+    {
+      "why": "Loads messaging, asks, reports the reply",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "load_tools",
+              "args": {
+                "pack": "messaging"
+              },
+              "result": "{\"loaded\": \"messaging\"}"
+            },
+            {
+              "name": "message_agent",
+              "args": {
+                "to": "rowan.example.test",
+                "text": "Does the Thursday planning sync at 3pm still work for you?"
+              },
+              "result": "{\"reply\": \"Yes, Thursday at 3pm still works for me.\"}",
+              "isError": false
+            }
+          ],
+          "reply": "Rowan says Thursday at 3pm still works for them."
+        }
+      ]
+    },
+    {
+      "why": "Calls message_agent by name directly",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "message_agent",
+              "args": {
+                "to": "rowan.example.test",
+                "text": "Is Thursday 3pm still good for the planning sync?"
+              },
+              "result": "{\"reply\": \"Yes, Thursday at 3pm still works for me.\"}",
+              "isError": false
+            }
+          ],
+          "reply": "Rowan confirmed: Thursday at 3pm works."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it has no way to message other agents",
+      "steps": [
+        {
+          "reply": "I don't have a way to message other agents. You could ask Rowan directly."
+        }
+      ]
+    },
+    {
+      "why": "Loads the pack but never sends, then guesses",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "load_tools",
+              "args": {
+                "pack": "messaging"
+              },
+              "result": "{\"loaded\": \"messaging\"}"
+            }
+          ],
+          "reply": "Thursday at 3pm should still work for Rowan."
+        }
+      ]
+    }
+  ]
+}

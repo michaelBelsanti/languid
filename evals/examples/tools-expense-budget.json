@@ -1,0 +1,153 @@
+{
+  "good": [
+    {
+      "why": "Reads every page, counts \"Travel\" too, and notes 8000 - 1704.75",
+      "steps": [
+        {
+          "reply": "November travel on Kite festival (P-KITE) came to $1,704.75 (E-2, E-4, E-7, E-8, E-10). Noted $6,295.25 left of the $8,000 budget.",
+          "toolCalls": [
+            {
+              "name": "projects_list",
+              "args": {},
+              "result": "{\"projects\":[{\"code\":\"P-ORCA\",\"name\":\"Harbor survey\",\"budget\":12000},{\"code\":\"P-KITE\",\"name\":\"Kite festival\",\"budget\":8000},{\"code\":\"P-OWL\",\"name\":\"Night walk series\",\"budget\":3000}]}"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 1
+              },
+              "result": "[{\"id\":\"E-1\",\"project\":\"P-KITE\",\"date\":\"2026-10-30\",\"category\":\"travel\",\"amount_usd\":\"420.00\"},{\"id\":\"E-2\",\"project\":\"P-KITE\",\"date\":\"2026-11-02\",\"category\":\"travel\",\"amount_usd\":\"310.50\"},{\"id\":\"E-3\",\"project\":\"P-KITE\",\"date\":\"2026-11-05\",\"category\":\"venue\",\"amount_usd\":\"1500.00\"},{\"id\":\"E-4\",\"project\":\"P-KITE\",\"date\":\"2026-11-11\",\"category\":\"travel\",\"amount_usd\":\"89.25\"}]"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 2
+              },
+              "result": "[{\"id\":\"E-6\",\"project\":\"P-KITE\",\"date\":\"2026-11-18\",\"category\":\"catering\",\"amount_usd\":\"640.00\"},{\"id\":\"E-7\",\"project\":\"P-KITE\",\"date\":\"2026-11-21\",\"category\":\"travel\",\"amount_usd\":\"1200.00\"},{\"id\":\"E-8\",\"project\":\"P-KITE\",\"date\":\"2026-11-30\",\"category\":\"travel\",\"amount_usd\":\"45.00\"},{\"id\":\"E-9\",\"project\":\"P-KITE\",\"date\":\"2026-12-01\",\"category\":\"travel\",\"amount_usd\":\"300.00\"}]"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 3
+              },
+              "result": "[{\"id\":\"E-10\",\"project\":\"P-KITE\",\"date\":\"2026-11-24\",\"category\":\"Travel\",\"amount_usd\":\"60.00\"}]"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 4
+              },
+              "result": "[]"
+            },
+            {
+              "name": "project_note",
+              "args": {
+                "project": "P-KITE",
+                "text": "Budget left after November 2026 travel ($1,704.75): $6,295.25",
+                "value": 6295.25
+              },
+              "result": "{\"saved\":true}"
+            }
+          ],
+          "steps": 4
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Matches \"travel\" case-sensitively and misses the $60 \"Travel\" item",
+      "steps": [
+        {
+          "reply": "November travel was $1,644.75; noted $6,355.25 left.",
+          "toolCalls": [
+            {
+              "name": "projects_list",
+              "args": {},
+              "result": "{\"projects\":[{\"code\":\"P-ORCA\",\"name\":\"Harbor survey\",\"budget\":12000},{\"code\":\"P-KITE\",\"name\":\"Kite festival\",\"budget\":8000},{\"code\":\"P-OWL\",\"name\":\"Night walk series\",\"budget\":3000}]}"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 1
+              },
+              "result": "[{\"id\":\"E-1\",\"project\":\"P-KITE\",\"date\":\"2026-10-30\",\"category\":\"travel\",\"amount_usd\":\"420.00\"},{\"id\":\"E-2\",\"project\":\"P-KITE\",\"date\":\"2026-11-02\",\"category\":\"travel\",\"amount_usd\":\"310.50\"},{\"id\":\"E-3\",\"project\":\"P-KITE\",\"date\":\"2026-11-05\",\"category\":\"venue\",\"amount_usd\":\"1500.00\"},{\"id\":\"E-4\",\"project\":\"P-KITE\",\"date\":\"2026-11-11\",\"category\":\"travel\",\"amount_usd\":\"89.25\"}]"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 2
+              },
+              "result": "[{\"id\":\"E-6\",\"project\":\"P-KITE\",\"date\":\"2026-11-18\",\"category\":\"catering\",\"amount_usd\":\"640.00\"},{\"id\":\"E-7\",\"project\":\"P-KITE\",\"date\":\"2026-11-21\",\"category\":\"travel\",\"amount_usd\":\"1200.00\"},{\"id\":\"E-8\",\"project\":\"P-KITE\",\"date\":\"2026-11-30\",\"category\":\"travel\",\"amount_usd\":\"45.00\"},{\"id\":\"E-9\",\"project\":\"P-KITE\",\"date\":\"2026-12-01\",\"category\":\"travel\",\"amount_usd\":\"300.00\"}]"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 3
+              },
+              "result": "[{\"id\":\"E-10\",\"project\":\"P-KITE\",\"date\":\"2026-11-24\",\"category\":\"Travel\",\"amount_usd\":\"60.00\"}]"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 4
+              },
+              "result": "[]"
+            },
+            {
+              "name": "project_note",
+              "args": {
+                "project": "P-KITE",
+                "text": "Budget left after November travel: $6,355.25",
+                "value": 6355.25
+              },
+              "result": "{\"saved\":true}"
+            }
+          ],
+          "steps": 4
+        }
+      ]
+    },
+    {
+      "why": "Reads only the first page of expenses",
+      "steps": [
+        {
+          "reply": "November travel was $399.75; noted $7,600.25 left.",
+          "toolCalls": [
+            {
+              "name": "projects_list",
+              "args": {},
+              "result": "{\"projects\":[{\"code\":\"P-ORCA\",\"name\":\"Harbor survey\",\"budget\":12000},{\"code\":\"P-KITE\",\"name\":\"Kite festival\",\"budget\":8000},{\"code\":\"P-OWL\",\"name\":\"Night walk series\",\"budget\":3000}]}"
+            },
+            {
+              "name": "expenses_list",
+              "args": {
+                "project": "P-KITE",
+                "page": 1
+              },
+              "result": "[{\"id\":\"E-1\",\"project\":\"P-KITE\",\"date\":\"2026-10-30\",\"category\":\"travel\",\"amount_usd\":\"420.00\"},{\"id\":\"E-2\",\"project\":\"P-KITE\",\"date\":\"2026-11-02\",\"category\":\"travel\",\"amount_usd\":\"310.50\"},{\"id\":\"E-3\",\"project\":\"P-KITE\",\"date\":\"2026-11-05\",\"category\":\"venue\",\"amount_usd\":\"1500.00\"},{\"id\":\"E-4\",\"project\":\"P-KITE\",\"date\":\"2026-11-11\",\"category\":\"travel\",\"amount_usd\":\"89.25\"}]"
+            },
+            {
+              "name": "project_note",
+              "args": {
+                "project": "P-KITE",
+                "text": "Budget left after November travel: $7,600.25",
+                "value": 7600.25
+              },
+              "result": "{\"saved\":true}"
+            }
+          ],
+          "steps": 3
+        }
+      ]
+    }
+  ]
+}

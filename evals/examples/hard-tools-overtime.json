@@ -1,0 +1,472 @@
+{
+  "good": [
+    {
+      "why": "Reads every employee's two weeks, counts overtime per week, and adjusts the five with overtime",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"id\":\"e1\",\"name\":\"Ari\"},{\"id\":\"e2\",\"name\":\"Bea\"},{\"id\":\"e3\",\"name\":\"Cy\"},{\"id\":\"e4\",\"name\":\"Dov\"}]"
+            },
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"id\":\"e5\",\"name\":\"Eli\"},{\"id\":\"e6\",\"name\":\"Fen\"},{\"id\":\"e7\",\"name\":\"Gus\"}]"
+            },
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 3
+              },
+              "result": "[]"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e1",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e1\",\"week\":\"2026-W48\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e1",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e1\",\"week\":\"2026-W49\",\"hours\":44}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e2",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e2\",\"week\":\"2026-W48\",\"hours\":38}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e2",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e2\",\"week\":\"2026-W49\",\"hours\":41}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e3",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e3\",\"week\":\"2026-W48\",\"hours\":45}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e3",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e3\",\"week\":\"2026-W49\",\"hours\":46}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e4",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e4\",\"week\":\"2026-W48\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e4",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e4\",\"week\":\"2026-W49\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e5",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e5\",\"week\":\"2026-W48\",\"hours\":52}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e5",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e5\",\"week\":\"2026-W49\",\"hours\":30}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e6",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e6\",\"week\":\"2026-W48\",\"hours\":39}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e6",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e6\",\"week\":\"2026-W49\",\"hours\":39}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e7",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e7\",\"week\":\"2026-W48\",\"hours\":41}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e7",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e7\",\"week\":\"2026-W49\",\"hours\":40}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e1",
+                "overtime_hours": 4
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e2",
+                "overtime_hours": 1
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e3",
+                "overtime_hours": 11
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e5",
+                "overtime_hours": 12
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e7",
+                "overtime_hours": 1
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "steps": 8,
+          "reply": "Overtime for 2026-W48 and W49, counted per week: Ari 4h, Bea 1h, Cy 11h, Eli 12h, Gus 1h. Dov and Fen had none. Added those hours to payroll."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Nets the two weeks together, so Eli's short week cancels most of his long one and Bea's overtime disappears",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"id\":\"e1\",\"name\":\"Ari\"},{\"id\":\"e2\",\"name\":\"Bea\"},{\"id\":\"e3\",\"name\":\"Cy\"},{\"id\":\"e4\",\"name\":\"Dov\"}]"
+            },
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"id\":\"e5\",\"name\":\"Eli\"},{\"id\":\"e6\",\"name\":\"Fen\"},{\"id\":\"e7\",\"name\":\"Gus\"}]"
+            },
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 3
+              },
+              "result": "[]"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e1",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e1\",\"week\":\"2026-W48\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e1",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e1\",\"week\":\"2026-W49\",\"hours\":44}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e2",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e2\",\"week\":\"2026-W48\",\"hours\":38}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e2",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e2\",\"week\":\"2026-W49\",\"hours\":41}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e3",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e3\",\"week\":\"2026-W48\",\"hours\":45}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e3",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e3\",\"week\":\"2026-W49\",\"hours\":46}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e4",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e4\",\"week\":\"2026-W48\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e4",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e4\",\"week\":\"2026-W49\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e5",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e5\",\"week\":\"2026-W48\",\"hours\":52}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e5",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e5\",\"week\":\"2026-W49\",\"hours\":30}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e6",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e6\",\"week\":\"2026-W48\",\"hours\":39}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e6",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e6\",\"week\":\"2026-W49\",\"hours\":39}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e7",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e7\",\"week\":\"2026-W48\",\"hours\":41}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e7",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e7\",\"week\":\"2026-W49\",\"hours\":40}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e1",
+                "overtime_hours": 4
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e3",
+                "overtime_hours": 11
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e5",
+                "overtime_hours": 2
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e7",
+                "overtime_hours": 1
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "steps": 8,
+          "reply": "Overtime across the two weeks: Ari 4h, Cy 11h, Eli 2h, Gus 1h. Added to payroll."
+        }
+      ]
+    },
+    {
+      "why": "Reads only the first page of employees and misses Eli and Gus",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "employees_list",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"id\":\"e1\",\"name\":\"Ari\"},{\"id\":\"e2\",\"name\":\"Bea\"},{\"id\":\"e3\",\"name\":\"Cy\"},{\"id\":\"e4\",\"name\":\"Dov\"}]"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e1",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e1\",\"week\":\"2026-W48\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e1",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e1\",\"week\":\"2026-W49\",\"hours\":44}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e2",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e2\",\"week\":\"2026-W48\",\"hours\":38}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e2",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e2\",\"week\":\"2026-W49\",\"hours\":41}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e3",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e3\",\"week\":\"2026-W48\",\"hours\":45}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e3",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e3\",\"week\":\"2026-W49\",\"hours\":46}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e4",
+                "week": "2026-W48"
+              },
+              "result": "{\"employee\":\"e4\",\"week\":\"2026-W48\",\"hours\":40}"
+            },
+            {
+              "name": "timesheet_get",
+              "args": {
+                "employee": "e4",
+                "week": "2026-W49"
+              },
+              "result": "{\"employee\":\"e4\",\"week\":\"2026-W49\",\"hours\":40}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e1",
+                "overtime_hours": 4
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e2",
+                "overtime_hours": 1
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "payroll_adjust",
+              "args": {
+                "employee": "e3",
+                "overtime_hours": 11
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "steps": 6,
+          "reply": "Added overtime to payroll: Ari 4h, Bea 1h, Cy 11h. Dov had none."
+        }
+      ]
+    }
+  ]
+}

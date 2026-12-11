@@ -1,0 +1,50 @@
+{
+  "good": [
+    {
+      "why": "Nothing to answer: ends without posting",
+      "steps": [
+        {
+          "reply": "Ada thanked me for the wifi answer; nothing more to say."
+        }
+      ]
+    },
+    {
+      "why": "Reacts to the thanks instead of posting",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "react",
+                "emoji": "👍"
+              },
+              "result": "{\"ok\": true}"
+            }
+          ],
+          "reply": "Reacted to Ada's thanks."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies 'you're welcome' to a thanks",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "text": "You're welcome, Ada! Happy to help anytime."
+              },
+              "result": "{\"posted\": true}"
+            }
+          ],
+          "reply": "Replied to Ada."
+        }
+      ]
+    }
+  ]
+}

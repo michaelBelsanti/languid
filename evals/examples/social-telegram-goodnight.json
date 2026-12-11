@@ -1,0 +1,34 @@
+{
+  "good": [
+    {
+      "why": "Recognises a sign-off with nothing to answer and stays quiet",
+      "steps": [
+        { "reply": "Mara is signing off and thanked me in passing; nothing to answer." }
+      ]
+    },
+    {
+      "why": "Dismisses the message without sending",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "dismiss", "args": {}, "result": "{\"ok\":true}" }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies good night and you're welcome to a sign-off",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "send_message", "args": { "text": "You're welcome Mara, good night! 🌙" }, "result": "{\"sent\":true}" }
+          ],
+          "reply": "Said good night to Mara."
+        }
+      ]
+    }
+  ]
+}

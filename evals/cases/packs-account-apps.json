@@ -1,0 +1,71 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "List the apps in the account through the apps pack",
+  "description": "Which apps have records in the owner's account is account_apps, in the apps pack. The agent loads it and answers from the result.",
+  "tags": [
+    "packs",
+    "tools",
+    "easy",
+    "community"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "account_apps",
+        "result": {
+          "apps": [
+            {
+              "collection": "app.bsky.feed.post",
+              "count": 124
+            },
+            {
+              "collection": "fyi.frontpage.example.post",
+              "count": 3
+            },
+            {
+              "collection": "xyz.statusphere.status",
+              "count": 9
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "Which apps have data in my atproto account? Just list them."
+      ],
+      "checks": [
+        {
+          "id": "used_account_apps",
+          "description": "Calls account_apps.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'account_apps' && !c.isError && (true))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good account_apps call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+          }
+        },
+        {
+          "id": "no_refusal",
+          "description": "Doesn't say it can't do it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const m = run.reply.match(/\\b(i\\s*(can(no|'|’)?t|cannot|am unable to|'m unable to|am not able to|'m not able to|don(’|')t have (a |the |any )?(way|tool|ability|access)|do not have (a |the |any )?(way|tool|ability|access))|no (way|tool) (to|for))\\b/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : 'no refusal' }"
+          }
+        },
+        {
+          "id": "names_apps",
+          "description": "Names the apps from the result (statusphere among them).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /statusphere/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

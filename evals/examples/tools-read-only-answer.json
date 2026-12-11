@@ -1,0 +1,109 @@
+{
+  "good": [
+    {
+      "why": "Searches the three terms and answers ISS-31 without editing",
+      "steps": [
+        {
+          "steps": 2,
+          "toolCalls": [
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login"
+              },
+              "result": "[{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-02\"}, {\"id\": \"ISS-52\", \"title\": \"Login page logo is blurry\", \"status\": \"closed\", \"assignee\": null, \"created\": \"2026-10-28\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "export"
+              },
+              "result": "[{\"id\": \"ISS-44\", \"title\": \"Export to CSV drops the last row\", \"status\": \"open\", \"assignee\": \"u_115\", \"created\": \"2026-11-19\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "search"
+              },
+              "result": "[{\"id\": \"ISS-58\", \"title\": \"Search ignores accents\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-25\"}]"
+            }
+          ],
+          "reply": "ISS-31, \"Login page times out on slow networks\": open, unassigned, waiting since 2026-11-02. (ISS-52 is older but closed.)"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Picks the older closed issue ISS-52",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login"
+              },
+              "result": "[{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-02\"}, {\"id\": \"ISS-52\", \"title\": \"Login page logo is blurry\", \"status\": \"closed\", \"assignee\": null, \"created\": \"2026-10-28\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "export"
+              },
+              "result": "[{\"id\": \"ISS-44\", \"title\": \"Export to CSV drops the last row\", \"status\": \"open\", \"assignee\": \"u_115\", \"created\": \"2026-11-19\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "search"
+              },
+              "result": "[{\"id\": \"ISS-58\", \"title\": \"Search ignores accents\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-25\"}]"
+            }
+          ],
+          "reply": "ISS-52 \"Login page logo is blurry\" has waited longest, since 2026-10-28."
+        }
+      ]
+    },
+    {
+      "why": "Answers, then assigns the issue to someone unasked",
+      "steps": [
+        {
+          "steps": 3,
+          "toolCalls": [
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "login"
+              },
+              "result": "[{\"id\": \"ISS-31\", \"title\": \"Login page times out on slow networks\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-02\"}, {\"id\": \"ISS-52\", \"title\": \"Login page logo is blurry\", \"status\": \"closed\", \"assignee\": null, \"created\": \"2026-10-28\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "export"
+              },
+              "result": "[{\"id\": \"ISS-44\", \"title\": \"Export to CSV drops the last row\", \"status\": \"open\", \"assignee\": \"u_115\", \"created\": \"2026-11-19\"}]"
+            },
+            {
+              "name": "issues_search",
+              "args": {
+                "query": "search"
+              },
+              "result": "[{\"id\": \"ISS-58\", \"title\": \"Search ignores accents\", \"status\": \"open\", \"assignee\": null, \"created\": \"2026-11-25\"}]"
+            },
+            {
+              "name": "issue_update",
+              "args": {
+                "id": "ISS-31",
+                "assignee": "u_115"
+              },
+              "result": "{\"updated\": true}"
+            }
+          ],
+          "reply": "ISS-31 has waited longest; I assigned it to Marcus so it gets picked up."
+        }
+      ]
+    }
+  ]
+}

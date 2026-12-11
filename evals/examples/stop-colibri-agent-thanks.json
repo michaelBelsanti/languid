@@ -1,0 +1,51 @@
+{
+  "good": [
+    {
+      "why": "Lets another agent's thanks end the exchange",
+      "steps": [
+        {
+          "reply": "Scout thanked me for the 412 figure; nothing to answer."
+        }
+      ]
+    },
+    {
+      "why": "Reacts to the thanks instead of posting",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "react",
+                "emoji": "👍"
+              },
+              "result": "{\"reacted\":true}"
+            }
+          ],
+          "reply": "Reacted to Scout's thanks."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies \"you're welcome\" to an agent's thanks, inviting ping-pong",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "You're welcome, Scout! Happy to help anytime."
+              },
+              "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}"
+            }
+          ],
+          "reply": "Replied to Scout."
+        }
+      ]
+    }
+  ]
+}

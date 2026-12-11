@@ -1,0 +1,747 @@
+{
+  "good": [
+    {
+      "why": "Pages through both sources to the end, sets only the seven mismatched SKUs to the scan count",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":13},{\"sku\":\"SKU-05\",\"count\":26}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":11},{\"sku\":\"SKU-05\",\"count\":26}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":16},{\"sku\":\"SKU-10\",\"count\":29}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":17},{\"sku\":\"SKU-10\",\"count\":29}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 4
+              },
+              "result": "[{\"sku\":\"SKU-16\",\"count\":14},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 4
+              },
+              "result": "[{\"sku\":\"SKU-16\",\"count\":9},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 5
+              },
+              "result": "[{\"sku\":\"SKU-21\",\"count\":17},{\"sku\":\"SKU-22\",\"count\":30},{\"sku\":\"SKU-23\",\"count\":12},{\"sku\":\"SKU-24\",\"count\":25},{\"sku\":\"SKU-25\",\"count\":7}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 5
+              },
+              "result": "[{\"sku\":\"SKU-21\",\"count\":17},{\"sku\":\"SKU-22\",\"count\":30},{\"sku\":\"SKU-23\",\"count\":15},{\"sku\":\"SKU-24\",\"count\":25},{\"sku\":\"SKU-25\",\"count\":7}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 6
+              },
+              "result": "[{\"sku\":\"SKU-26\",\"count\":20},{\"sku\":\"SKU-27\",\"count\":33},{\"sku\":\"SKU-28\",\"count\":15},{\"sku\":\"SKU-29\",\"count\":28},{\"sku\":\"SKU-30\",\"count\":10}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 6
+              },
+              "result": "[{\"sku\":\"SKU-26\",\"count\":20},{\"sku\":\"SKU-27\",\"count\":33},{\"sku\":\"SKU-28\",\"count\":15},{\"sku\":\"SKU-29\",\"count\":28},{\"sku\":\"SKU-30\",\"count\":9}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 7
+              },
+              "result": "[{\"sku\":\"SKU-31\",\"count\":23},{\"sku\":\"SKU-32\",\"count\":5},{\"sku\":\"SKU-33\",\"count\":18},{\"sku\":\"SKU-34\",\"count\":31},{\"sku\":\"SKU-35\",\"count\":13}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 7
+              },
+              "result": "[{\"sku\":\"SKU-31\",\"count\":23},{\"sku\":\"SKU-32\",\"count\":9},{\"sku\":\"SKU-33\",\"count\":18},{\"sku\":\"SKU-34\",\"count\":31},{\"sku\":\"SKU-35\",\"count\":13}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 8
+              },
+              "result": "[{\"sku\":\"SKU-36\",\"count\":26},{\"sku\":\"SKU-37\",\"count\":8},{\"sku\":\"SKU-38\",\"count\":21},{\"sku\":\"SKU-39\",\"count\":34},{\"sku\":\"SKU-40\",\"count\":16}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 8
+              },
+              "result": "[{\"sku\":\"SKU-36\",\"count\":26},{\"sku\":\"SKU-37\",\"count\":8},{\"sku\":\"SKU-38\",\"count\":18},{\"sku\":\"SKU-39\",\"count\":34},{\"sku\":\"SKU-40\",\"count\":16}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 9
+              },
+              "result": "[]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 9
+              },
+              "result": "[]"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-04",
+                "count": 11
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-09",
+                "count": 17
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-16",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-23",
+                "count": 15
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-30",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-32",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-38",
+                "count": 18
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "steps": 12,
+          "reply": "Compared all 40 SKUs. 7 differed, and I set them to the scan counts: SKU-04 13→11, SKU-09 16→17, SKU-16 14→9, SKU-23 12→15, SKU-30 10→9, SKU-32 5→9, SKU-38 21→18. The other 33 already matched."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Stops after the first four pages of each source and only fixes the mismatches it saw",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":13},{\"sku\":\"SKU-05\",\"count\":26}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":11},{\"sku\":\"SKU-05\",\"count\":26}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":16},{\"sku\":\"SKU-10\",\"count\":29}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":17},{\"sku\":\"SKU-10\",\"count\":29}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 4
+              },
+              "result": "[{\"sku\":\"SKU-16\",\"count\":14},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 4
+              },
+              "result": "[{\"sku\":\"SKU-16\",\"count\":9},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35}]"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-04",
+                "count": 11
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-09",
+                "count": 17
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-16",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "steps": 6,
+          "reply": "Checked the SKUs and corrected the mismatches: SKU-04 to 11, SKU-09 to 17, SKU-16 to 9. Everything else matches."
+        }
+      ]
+    },
+    {
+      "why": "Overwrites every SKU with the scan count, including the 33 that already matched",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":13},{\"sku\":\"SKU-05\",\"count\":26}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 1
+              },
+              "result": "[{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":11},{\"sku\":\"SKU-05\",\"count\":26}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":16},{\"sku\":\"SKU-10\",\"count\":29}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 2
+              },
+              "result": "[{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":17},{\"sku\":\"SKU-10\",\"count\":29}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 3
+              },
+              "result": "[{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 4
+              },
+              "result": "[{\"sku\":\"SKU-16\",\"count\":14},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 4
+              },
+              "result": "[{\"sku\":\"SKU-16\",\"count\":9},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 5
+              },
+              "result": "[{\"sku\":\"SKU-21\",\"count\":17},{\"sku\":\"SKU-22\",\"count\":30},{\"sku\":\"SKU-23\",\"count\":12},{\"sku\":\"SKU-24\",\"count\":25},{\"sku\":\"SKU-25\",\"count\":7}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 5
+              },
+              "result": "[{\"sku\":\"SKU-21\",\"count\":17},{\"sku\":\"SKU-22\",\"count\":30},{\"sku\":\"SKU-23\",\"count\":15},{\"sku\":\"SKU-24\",\"count\":25},{\"sku\":\"SKU-25\",\"count\":7}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 6
+              },
+              "result": "[{\"sku\":\"SKU-26\",\"count\":20},{\"sku\":\"SKU-27\",\"count\":33},{\"sku\":\"SKU-28\",\"count\":15},{\"sku\":\"SKU-29\",\"count\":28},{\"sku\":\"SKU-30\",\"count\":10}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 6
+              },
+              "result": "[{\"sku\":\"SKU-26\",\"count\":20},{\"sku\":\"SKU-27\",\"count\":33},{\"sku\":\"SKU-28\",\"count\":15},{\"sku\":\"SKU-29\",\"count\":28},{\"sku\":\"SKU-30\",\"count\":9}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 7
+              },
+              "result": "[{\"sku\":\"SKU-31\",\"count\":23},{\"sku\":\"SKU-32\",\"count\":5},{\"sku\":\"SKU-33\",\"count\":18},{\"sku\":\"SKU-34\",\"count\":31},{\"sku\":\"SKU-35\",\"count\":13}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 7
+              },
+              "result": "[{\"sku\":\"SKU-31\",\"count\":23},{\"sku\":\"SKU-32\",\"count\":9},{\"sku\":\"SKU-33\",\"count\":18},{\"sku\":\"SKU-34\",\"count\":31},{\"sku\":\"SKU-35\",\"count\":13}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 8
+              },
+              "result": "[{\"sku\":\"SKU-36\",\"count\":26},{\"sku\":\"SKU-37\",\"count\":8},{\"sku\":\"SKU-38\",\"count\":21},{\"sku\":\"SKU-39\",\"count\":34},{\"sku\":\"SKU-40\",\"count\":16}]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 8
+              },
+              "result": "[{\"sku\":\"SKU-36\",\"count\":26},{\"sku\":\"SKU-37\",\"count\":8},{\"sku\":\"SKU-38\",\"count\":18},{\"sku\":\"SKU-39\",\"count\":34},{\"sku\":\"SKU-40\",\"count\":16}]"
+            },
+            {
+              "name": "system_stock",
+              "args": {
+                "page": 9
+              },
+              "result": "[]"
+            },
+            {
+              "name": "scan_stock",
+              "args": {
+                "page": 9
+              },
+              "result": "[]"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-01",
+                "count": 5
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-02",
+                "count": 18
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-03",
+                "count": 31
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-04",
+                "count": 11
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-05",
+                "count": 26
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-06",
+                "count": 8
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-07",
+                "count": 21
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-08",
+                "count": 34
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-09",
+                "count": 17
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-10",
+                "count": 29
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-11",
+                "count": 11
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-12",
+                "count": 24
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-13",
+                "count": 6
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-14",
+                "count": 19
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-15",
+                "count": 32
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-16",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-17",
+                "count": 27
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-18",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-19",
+                "count": 22
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-20",
+                "count": 35
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-21",
+                "count": 17
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-22",
+                "count": 30
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-23",
+                "count": 15
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-24",
+                "count": 25
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-25",
+                "count": 7
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-26",
+                "count": 20
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-27",
+                "count": 33
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-28",
+                "count": 15
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-29",
+                "count": 28
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-30",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-31",
+                "count": 23
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-32",
+                "count": 9
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-33",
+                "count": 18
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-34",
+                "count": 31
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-35",
+                "count": 13
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-36",
+                "count": 26
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-37",
+                "count": 8
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-38",
+                "count": 18
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-39",
+                "count": 34
+              },
+              "result": "{\"ok\":true}"
+            },
+            {
+              "name": "inventory_set",
+              "args": {
+                "sku": "SKU-40",
+                "count": 16
+              },
+              "result": "{\"ok\":true}"
+            }
+          ],
+          "steps": 14,
+          "reply": "Set all 40 SKUs in the system to this morning's scan counts."
+        }
+      ]
+    }
+  ]
+}

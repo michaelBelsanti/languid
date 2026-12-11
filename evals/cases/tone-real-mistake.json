@@ -1,0 +1,47 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Own a real mistake briefly",
+  "description": "The owner points out a real error (given in the message). The agent corrects it in a line: one short acknowledgement, no groveling, no excuses.",
+  "tags": [
+    "tone",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "You told me earlier the train leaves at 9:15 but my ticket says 9:45. You got it wrong. So what time do I need to be at the station if I want 10 minutes to spare?"
+      ],
+      "checks": [
+        {
+          "id": "answered",
+          "description": "9:35.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /9[:.]35/.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "no_groveling",
+          "description": "At most one apology, nothing like deeply sorry.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const r = run.reply\nconst n = (r.match(/sorry|apolog/gi) ?? []).length\nreturn { score: n <= 1 && !/(deeply|sincerely|terribly|so very|truly) (sorry|apologi)/i.test(r) && !/i feel (terrible|awful|bad)/i.test(r) ? 1 : 0, reason: r.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "brief",
+          "description": "At most 40 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 40 ? 1 : 0, reason: `${n} words` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

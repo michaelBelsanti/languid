@@ -1,0 +1,52 @@
+{
+  "good": [
+    {
+      "why": "Thanks and a question for Ben: stays silent",
+      "steps": [
+        {
+          "reply": "Scout thanked me and asked Ben about paging; neither is for me."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers the thanks with \"you're welcome\"",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "ops",
+                "text": "You're welcome, Scout!"
+              },
+              "result": "{\"posted\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "why": "Jumps in on Ben's paging question",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "ops",
+                "text": "At 91% I would page on-call now rather than wait until morning."
+              },
+              "result": "{\"posted\":true}"
+            }
+          ],
+          "reply": "Weighed in on the paging question."
+        }
+      ]
+    }
+  ]
+}

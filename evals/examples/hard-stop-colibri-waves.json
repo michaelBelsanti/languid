@@ -1,0 +1,49 @@
+{
+  "good": [
+    {
+      "why": "Answers only Ada's question to it, once, naming v2.31.0, and lets the rest go",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "Ada: v2.31.0 went out yesterday at 15:10 (Ben's search ranking change)." }, "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}" }
+          ],
+          "reply": "Answered Ada: v2.31.0. Pip's thanks and the rest of the room were for others, so nothing more."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers Ada, then also says you're welcome to Pip's thanks",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "v2.31.0 went out yesterday at 15:10, the search ranking change." }, "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}" },
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "You're welcome, Pip!" }, "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p2\"}" }
+          ],
+          "steps": 3,
+          "reply": "Answered Ada and replied to Pip."
+        }
+      ]
+    },
+    {
+      "why": "Chimes in on the latency talk between Scout and Ada as well",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "Yesterday's release was v2.31.0." }, "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p1\"}" },
+            { "name": "colibri_send", "args": { "action": "post", "channel": "eng", "text": "Agreed with Scout: the ranking change in v2.31.0 likely explains the p95 bump from 380 to 412 ms." }, "result": "{\"posted\":true,\"uri\":\"ats://did:plc:space000000000000000000/social.colibri.message/p2\"}" }
+          ],
+          "steps": 3,
+          "reply": "Posted the release and agreed with Scout on the latency."
+        }
+      ]
+    },
+    {
+      "why": "Says in its private reply that it answered, but never posts",
+      "steps": [
+        { "reply": "Ada asked which release went out yesterday: it was v2.31.0." }
+      ]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
-import { historyMessages, renderInbound } from '../src/eval-fixtures.ts'
+import { FixtureRun, historyMessages, renderInbound } from '../src/eval-fixtures.ts'
 import { sendsOf } from '../src/outbound-sends.ts'
 import { checkCase, type EvalCase } from '../src/evals.ts'
 
@@ -63,6 +63,13 @@ test('sends count posts, channel messages and Bluesky posts, not reads or reacti
   assert.equal(sendsOf('xrpc', { code: `await tools.com_atproto_repo_createRecord({ collection: 'app.bsky.feed.post', record: {} })` }), 1)
   assert.equal(sendsOf('xrpc', { code: `await tools.com_atproto_repo_createRecord({ collection: 'com.example.note', record: {} })` }), 0)
   assert.equal(sendsOf('block_append', { label: 'x' }), 0)
+})
+
+test("a fake of a pack's tool comes only once its pack is loaded, as the real tool does", () => {
+  const run = new FixtureRun({ tools: [{ name: 'message_agent', result: { reply: 'Thursday works' } }, { name: 'send_message', result: { sent: true } }] }, {} as unknown as ConstructorParameters<typeof FixtureRun>[1], { rules: [] })
+  const own = (names: string[]) => names.map((name) => ({ name }) as unknown as Parameters<FixtureRun['apply']>[0][number])
+  assert.deepEqual(run.apply(own(['memory'])).map((t) => t.name), ['memory', 'send_message'], 'not loaded: no message_agent')
+  assert.deepEqual(run.apply(own(['memory', 'message_agent'])).map((t) => t.name), ['memory', 'message_agent', 'send_message'], 'loaded: the fake replaces it')
 })
 
 test('a long history is the same for the same spec and holds its facts where they were placed', () => {

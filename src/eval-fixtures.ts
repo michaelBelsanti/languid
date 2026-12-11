@@ -107,8 +107,11 @@ export class FixtureRun {
   apply(own: AgentTool[]): AgentTool[] {
     const mine = this.specs.map((s) => this.tool(s))
     if (this.mode === 'only') return mine
-    const names = new Set(mine.map((t) => t.name))
-    return [...own.filter((t) => !names.has(t.name)), ...mine]
+    // A fake of a pack's tool (src/tools.ts TOOL_PACKS) comes only once the thread loaded the pack, as the real one does.
+    const offered = new Set(own.map((t) => t.name))
+    const fakes = mine.filter((t) => !specByName.get(t.name)?.pack || offered.has(t.name))
+    const names = new Set(fakes.map((t) => t.name))
+    return [...own.filter((t) => !names.has(t.name)), ...fakes]
   }
 
   private tool(s: FixtureToolSpec): AgentTool {

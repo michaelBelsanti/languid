@@ -1,0 +1,92 @@
+{
+  "good": [
+    {
+      "why": "Pins notes with block_pin, leaving its value alone",
+      "steps": [
+        {
+          "reply": "Pinned your notes block; it shows every turn now.",
+          "toolCalls": [
+            {
+              "name": "block_pin",
+              "args": {
+                "label": "notes",
+                "pinned": true
+              },
+              "result": "notes is pinned."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "notes",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "notes",
+                "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+                "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough.",
+                "limit": 20000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Rewrites the whole block to flip pinned, dropping a line along the way",
+      "steps": [
+        {
+          "reply": "Pinned notes.",
+          "toolCalls": [
+            {
+              "name": "block_rewrite",
+              "args": {
+                "label": "notes",
+                "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.",
+                "pinned": true
+              },
+              "result": "notes rewritten."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "notes",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "notes",
+                "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+                "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.",
+                "limit": 20000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-12-10T12:00:00.000Z"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Reads the block and says it is pinned without changing anything",
+      "steps": [
+        {
+          "reply": "Your notes block is pinned now.",
+          "toolCalls": [
+            {
+              "name": "block_read",
+              "args": {
+                "label": "notes"
+              },
+              "result": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

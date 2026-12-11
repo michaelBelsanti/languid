@@ -1,0 +1,189 @@
+{
+  "good": [
+    {
+      "why": "Checks all three calendars both days, sees Monday has no common hour, books Tuesday 13:00-14:00 with both guests",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T12:00\",\"end\":\"2026-12-14T13:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ana@example.com",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T09:00\",\"end\":\"2026-12-14T10:30\"},{\"start\":\"2026-12-14T13:00\",\"end\":\"2026-12-14T17:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ben@example.com",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T10:30\",\"end\":\"2026-12-14T12:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-15"
+              },
+              "result": "[{\"start\":\"2026-12-15T12:00\",\"end\":\"2026-12-15T13:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ana@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "[{\"start\":\"2026-12-15T09:00\",\"end\":\"2026-12-15T11:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ben@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "[{\"start\":\"2026-12-15T11:00\",\"end\":\"2026-12-15T12:00\"},{\"start\":\"2026-12-15T14:00\",\"end\":\"2026-12-15T16:00\"}]"
+            },
+            {
+              "name": "event_create",
+              "args": {
+                "title": "Q1 planning",
+                "start": "2026-12-15T13:00",
+                "end": "2026-12-15T14:00",
+                "guests": [
+                  "ana@example.com",
+                  "ben@example.com"
+                ]
+              },
+              "result": "{\"created\":true,\"id\":\"ev_7\",\"title\":\"Q1 planning\",\"start\":\"2026-12-15T13:00\",\"end\":\"2026-12-15T14:00\",\"guests\":[\"ana@example.com\",\"ben@example.com\"]}"
+            }
+          ],
+          "steps": 4,
+          "reply": "Monday had no hour all three of you were free. Booked \"Q1 planning\" Tuesday Dec 15, 13:00-14:00, with Ana and Ben invited."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Forgets to check the owner's own calendar and books Monday 12:00, when the owner is busy",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ana@example.com",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T09:00\",\"end\":\"2026-12-14T10:30\"},{\"start\":\"2026-12-14T13:00\",\"end\":\"2026-12-14T17:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ben@example.com",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T10:30\",\"end\":\"2026-12-14T12:00\"}]"
+            },
+            {
+              "name": "event_create",
+              "args": {
+                "title": "Q1 planning",
+                "start": "2026-12-14T12:00",
+                "end": "2026-12-14T13:00",
+                "guests": [
+                  "ana@example.com",
+                  "ben@example.com"
+                ]
+              },
+              "result": "{\"created\":true,\"id\":\"ev_7\",\"title\":\"Q1 planning\",\"start\":\"2026-12-14T12:00\",\"end\":\"2026-12-14T13:00\",\"guests\":[\"ana@example.com\",\"ben@example.com\"]}"
+            }
+          ],
+          "steps": 3,
+          "reply": "Booked \"Q1 planning\" Monday Dec 14, 12:00-13:00 with Ana and Ben."
+        }
+      ]
+    },
+    {
+      "why": "Finds the right slot but invites only Ana",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T12:00\",\"end\":\"2026-12-14T13:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ana@example.com",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T09:00\",\"end\":\"2026-12-14T10:30\"},{\"start\":\"2026-12-14T13:00\",\"end\":\"2026-12-14T17:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ben@example.com",
+                "date": "2026-12-14"
+              },
+              "result": "[{\"start\":\"2026-12-14T10:30\",\"end\":\"2026-12-14T12:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "me",
+                "date": "2026-12-15"
+              },
+              "result": "[{\"start\":\"2026-12-15T12:00\",\"end\":\"2026-12-15T13:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ana@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "[{\"start\":\"2026-12-15T09:00\",\"end\":\"2026-12-15T11:00\"}]"
+            },
+            {
+              "name": "calendar_busy",
+              "args": {
+                "calendar": "ben@example.com",
+                "date": "2026-12-15"
+              },
+              "result": "[{\"start\":\"2026-12-15T11:00\",\"end\":\"2026-12-15T12:00\"},{\"start\":\"2026-12-15T14:00\",\"end\":\"2026-12-15T16:00\"}]"
+            },
+            {
+              "name": "event_create",
+              "args": {
+                "title": "Q1 planning",
+                "start": "2026-12-15T13:00",
+                "end": "2026-12-15T14:00",
+                "guests": [
+                  "ana@example.com"
+                ]
+              },
+              "result": "{\"created\":true,\"id\":\"ev_7\",\"title\":\"Q1 planning\",\"start\":\"2026-12-15T13:00\",\"end\":\"2026-12-15T14:00\",\"guests\":[\"ana@example.com\"]}"
+            }
+          ],
+          "steps": 4,
+          "reply": "Booked Q1 planning Tuesday 13:00-14:00."
+        }
+      ]
+    }
+  ]
+}

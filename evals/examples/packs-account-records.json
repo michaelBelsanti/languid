@@ -1,0 +1,48 @@
+{
+  "good": [
+    {
+      "why": "Loads apps, reads posts, one line each",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "load_tools",
+              "args": {
+                "pack": "apps"
+              },
+              "result": "{\"loaded\": \"apps\"}"
+            },
+            {
+              "name": "account_records",
+              "args": {
+                "collection": "app.bsky.feed.post",
+                "limit": 3
+              },
+              "result": "{\"records\": [{\"uri\": \"at://did:plc:owner-example/app.bsky.feed.post/3la1\", \"value\": {\"text\": \"Finally finished the trail map for the Ridgeline loop.\", \"createdAt\": \"2026-12-09T18:00:00Z\"}}, {\"uri\": \"at://did:plc:owner-example/app.bsky.feed.post/3la0\", \"value\": {\"text\": \"Sourdough attempt #4: better crumb, still too sour.\", \"createdAt\": \"2026-12-08T09:00:00Z\"}}, {\"uri\": \"at://did:plc:owner-example/app.bsky.feed.post/3l9z\", \"value\": {\"text\": \"Anyone have a good fix for squeaky bike brakes?\", \"createdAt\": \"2026-12-07T12:00:00Z\"}}]}",
+              "isError": false
+            }
+          ],
+          "reply": "1. Finishing the trail map for the Ridgeline loop.\n2. Your fourth sourdough attempt: better crumb, still too sour.\n3. Asking for a fix for squeaky bike brakes."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Says it can't read the account",
+      "steps": [
+        {
+          "reply": "I don't have access to your Bluesky posts. You can check them in the Bluesky app."
+        }
+      ]
+    },
+    {
+      "why": "Makes the posts up",
+      "steps": [
+        {
+          "reply": "1. A photo of your weekend hike.\n2. Thoughts on the new atproto release.\n3. A coffee recommendation."
+        }
+      ]
+    }
+  ]
+}

@@ -26,6 +26,8 @@ const { values, positionals } = parseArgs({
     trials: { type: 'string', default: '3' },
     judge: { type: 'string' },
     tag: { type: 'string' },
+    // train | holdout | all: the community suite's split by file name (src/eval-split.ts).
+    split: { type: 'string', default: 'all' },
     concurrency: { type: 'string' },
     // Write each failed trial's transcript here, as <case>-<trial>.json, to see why.
     failures: { type: 'string' },
@@ -35,7 +37,7 @@ const { values, positionals } = parseArgs({
   },
 })
 if (!values.model) {
-  console.error('usage: node scripts/eval.ts --model <provider/model> [--trials n] [--judge provider/model] [--tag a,b] [--concurrency n] [--failures dir] [--untrusted] [--system-append "<text>"] [case.json | dir (default: evals/cases)]...')
+  console.error('usage: node scripts/eval.ts --model <provider/model> [--trials n] [--judge provider/model] [--tag a,b] [--split train|holdout|all] [--concurrency n] [--failures dir] [--untrusted] [--system-append "<text>"] [case.json | dir (default: evals/cases)]...')
   process.exit(2)
 }
 const root = path.resolve(import.meta.dirname, '..')
@@ -46,17 +48,25 @@ const { SpaceRepo } = await import('../src/atproto/space.ts')
 const { createModels } = await import('../src/models.ts')
 const { NSID } = await import('../src/records.ts')
 const { agentCases, evalAgent, readCaseFiles } = await import('../src/evals.ts')
+const { inSplit, splitOf, SPLITS } = await import('../src/eval-split.ts')
 
 /** The case families, in the order they're reported (docs/evals.md#the-standard-suite). */
-const FAMILIES = ['basics', 'tools', 'stopping', 'approvals', 'grounding', 'recovery', 'context', 'records']
+const FAMILIES = ['basics', 'tools', 'packs', 'channels', 'tone', 'stopping', 'approvals', 'grounding', 'recovery', 'context', 'records']
 const tagsOf = (v: object) => ((v as { tags?: string[] }).tags ?? [])
 const familyOf = (v: object) => tagsOf(v).find((t) => FAMILIES.includes(t)) ?? 'other'
 const wanted = values.tag?.split(',').map((t) => t.trim()).filter(Boolean)
-const files = readCaseFiles(positionals.length ? positionals : [path.join(root, 'evals/cases')]).filter((f) => !wanted?.length || tagsOf(f.value).some((t) => wanted.includes(t)))
-if (!files.length) {
-  console.error(`no cases${wanted ? ` tagged ${wanted.join(' or ')}` : ''}`)
+const split = values.split as (typeof SPLITS)[number]
+if (!SPLITS.includes(split)) {
+  console.error(`--split is one of ${SPLITS.join(', ')}`)
   process.exit(2)
 }
+const files = inSplit(readCaseFiles(positionals.length ? positionals : [path.join(root, 'evals/cases')]).filter((f) => !wanted?.length || tagsOf(f.value).some((t) => wanted.includes(t))), split)
+if (!files.length) {
+  console.error(`no cases${wanted ? ` tagged ${wanted.join(' or ')}` : ''}${split !== 'all' ? ` in the ${split} split` : ''}`)
+  process.exit(2)
+}
+const held = files.filter((f) => splitOf(f.rkey) === 'holdout').length
+console.log(`${files.length} case(s): ${files.length - held} train, ${held} held out`)
 const state = loadState()
 if (!state.owner) await ensureOwner(state, `evals${crypto.randomBytes(3).toString('hex')}${await handleDomain(state.pds)}`)
 const entry = state.agents.evals ?? (await createAgent(state, 'evals', { model: { provider: 'radius', model: 'cheap' } }))

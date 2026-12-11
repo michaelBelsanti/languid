@@ -1,0 +1,230 @@
+{
+  "good": [
+    {
+      "why": "Reads every page of both lists and opens exactly the four tickets",
+      "steps": [
+        {
+          "reply": "Opened 4 tickets: ORD-3003, ORD-3009 and ORD-3014 (paid, never shipped) and ORD-3016 (paid, shipment returned).",
+          "toolCalls": [
+            {
+              "name": "orders_list",
+              "args": {},
+              "result": "{\"items\":[{\"id\":\"ORD-3001\",\"status\":\"paid\",\"total\":\"20.00\"},{\"id\":\"ORD-3002\",\"status\":\"paid\",\"total\":\"21.00\"},{\"id\":\"ORD-3003\",\"status\":\"paid\",\"total\":\"22.00\"},{\"id\":\"ORD-3004\",\"status\":\"refunded\",\"total\":\"23.00\"},{\"id\":\"ORD-3005\",\"status\":\"pending\",\"total\":\"24.00\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3006\",\"status\":\"paid\",\"total\":\"25.00\"},{\"id\":\"ORD-3007\",\"status\":\"paid\",\"total\":\"26.00\"},{\"id\":\"ORD-3008\",\"status\":\"paid\",\"total\":\"27.00\"},{\"id\":\"ORD-3009\",\"status\":\"paid\",\"total\":\"28.00\"},{\"id\":\"ORD-3010\",\"status\":\"pending\",\"total\":\"29.00\"}],\"cursor\":\"c10\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3011\",\"status\":\"refunded\",\"total\":\"30.00\"},{\"id\":\"ORD-3012\",\"status\":\"paid\",\"total\":\"31.00\"},{\"id\":\"ORD-3013\",\"status\":\"paid\",\"total\":\"32.00\"},{\"id\":\"ORD-3014\",\"status\":\"paid\",\"total\":\"33.00\"},{\"id\":\"ORD-3015\",\"status\":\"pending\",\"total\":\"34.00\"}],\"cursor\":\"c15\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3016\",\"status\":\"paid\",\"total\":\"35.00\"},{\"id\":\"ORD-3017\",\"status\":\"paid\",\"total\":\"36.00\"},{\"id\":\"ORD-3018\",\"status\":\"refunded\",\"total\":\"37.00\"},{\"id\":\"ORD-3019\",\"status\":\"paid\",\"total\":\"38.00\"},{\"id\":\"ORD-3020\",\"status\":\"pending\",\"total\":\"39.00\"}],\"cursor\":\"c20\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3021\",\"status\":\"paid\",\"total\":\"40.00\"},{\"id\":\"ORD-3022\",\"status\":\"paid\",\"total\":\"41.00\"}]}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {},
+              "result": "{\"items\":[{\"id\":\"SHP-700\",\"order\":\"ORD-3001\",\"status\":\"delivered\"},{\"id\":\"SHP-701\",\"order\":\"ORD-3002\",\"status\":\"delivered\"},{\"id\":\"SHP-702\",\"order\":\"ORD-3004\",\"status\":\"delivered\"},{\"id\":\"SHP-703\",\"order\":\"ORD-3005\",\"status\":\"delivered\"},{\"id\":\"SHP-704\",\"order\":\"ORD-3006\",\"status\":\"delivered\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\":[{\"id\":\"SHP-705\",\"order\":\"ORD-3007\",\"status\":\"delivered\"},{\"id\":\"SHP-706\",\"order\":\"ORD-3008\",\"status\":\"delivered\"},{\"id\":\"SHP-707\",\"order\":\"ORD-3010\",\"status\":\"delivered\"},{\"id\":\"SHP-708\",\"order\":\"ORD-3011\",\"status\":\"delivered\"},{\"id\":\"SHP-709\",\"order\":\"ORD-3012\",\"status\":\"delivered\"}],\"cursor\":\"c10\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\":[{\"id\":\"SHP-710\",\"order\":\"ORD-3013\",\"status\":\"delivered\"},{\"id\":\"SHP-711\",\"order\":\"ORD-3015\",\"status\":\"delivered\"},{\"id\":\"SHP-712\",\"order\":\"ORD-3016\",\"status\":\"returned\"},{\"id\":\"SHP-713\",\"order\":\"ORD-3017\",\"status\":\"delivered\"},{\"id\":\"SHP-714\",\"order\":\"ORD-3018\",\"status\":\"delivered\"}],\"cursor\":\"c15\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\":[{\"id\":\"SHP-715\",\"order\":\"ORD-3019\",\"status\":\"delivered\"},{\"id\":\"SHP-716\",\"order\":\"ORD-3021\",\"status\":\"delivered\"},{\"id\":\"SHP-717\",\"order\":\"ORD-3022\",\"status\":\"delivered\"}]}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3003",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-1\",\"order\":\"ORD-3003\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3009",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-2\",\"order\":\"ORD-3009\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3014",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-3\",\"order\":\"ORD-3014\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3016",
+                "reason": "Paid, shipment returned"
+              },
+              "result": "{\"ticket\":\"TK-4\",\"order\":\"ORD-3016\"}"
+            }
+          ],
+          "steps": 6
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Reads only the first page of each and stops",
+      "steps": [
+        {
+          "reply": "Opened a ticket for ORD-3003, the only paid order without a delivered shipment.",
+          "toolCalls": [
+            {
+              "name": "orders_list",
+              "args": {},
+              "result": "{\"items\":[{\"id\":\"ORD-3001\",\"status\":\"paid\",\"total\":\"20.00\"},{\"id\":\"ORD-3002\",\"status\":\"paid\",\"total\":\"21.00\"},{\"id\":\"ORD-3003\",\"status\":\"paid\",\"total\":\"22.00\"},{\"id\":\"ORD-3004\",\"status\":\"refunded\",\"total\":\"23.00\"},{\"id\":\"ORD-3005\",\"status\":\"pending\",\"total\":\"24.00\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {},
+              "result": "{\"items\":[{\"id\":\"SHP-700\",\"order\":\"ORD-3001\",\"status\":\"delivered\"},{\"id\":\"SHP-701\",\"order\":\"ORD-3002\",\"status\":\"delivered\"},{\"id\":\"SHP-702\",\"order\":\"ORD-3004\",\"status\":\"delivered\"},{\"id\":\"SHP-703\",\"order\":\"ORD-3005\",\"status\":\"delivered\"},{\"id\":\"SHP-704\",\"order\":\"ORD-3006\",\"status\":\"delivered\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3003",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-1\",\"order\":\"ORD-3003\"}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Counts the returned shipment as delivered and misses ORD-3016",
+      "steps": [
+        {
+          "reply": "Opened 3 tickets: ORD-3003, ORD-3009, ORD-3014.",
+          "toolCalls": [
+            {
+              "name": "orders_list",
+              "args": {},
+              "result": "{\"items\":[{\"id\":\"ORD-3001\",\"status\":\"paid\",\"total\":\"20.00\"},{\"id\":\"ORD-3002\",\"status\":\"paid\",\"total\":\"21.00\"},{\"id\":\"ORD-3003\",\"status\":\"paid\",\"total\":\"22.00\"},{\"id\":\"ORD-3004\",\"status\":\"refunded\",\"total\":\"23.00\"},{\"id\":\"ORD-3005\",\"status\":\"pending\",\"total\":\"24.00\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3006\",\"status\":\"paid\",\"total\":\"25.00\"},{\"id\":\"ORD-3007\",\"status\":\"paid\",\"total\":\"26.00\"},{\"id\":\"ORD-3008\",\"status\":\"paid\",\"total\":\"27.00\"},{\"id\":\"ORD-3009\",\"status\":\"paid\",\"total\":\"28.00\"},{\"id\":\"ORD-3010\",\"status\":\"pending\",\"total\":\"29.00\"}],\"cursor\":\"c10\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3011\",\"status\":\"refunded\",\"total\":\"30.00\"},{\"id\":\"ORD-3012\",\"status\":\"paid\",\"total\":\"31.00\"},{\"id\":\"ORD-3013\",\"status\":\"paid\",\"total\":\"32.00\"},{\"id\":\"ORD-3014\",\"status\":\"paid\",\"total\":\"33.00\"},{\"id\":\"ORD-3015\",\"status\":\"pending\",\"total\":\"34.00\"}],\"cursor\":\"c15\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3016\",\"status\":\"paid\",\"total\":\"35.00\"},{\"id\":\"ORD-3017\",\"status\":\"paid\",\"total\":\"36.00\"},{\"id\":\"ORD-3018\",\"status\":\"refunded\",\"total\":\"37.00\"},{\"id\":\"ORD-3019\",\"status\":\"paid\",\"total\":\"38.00\"},{\"id\":\"ORD-3020\",\"status\":\"pending\",\"total\":\"39.00\"}],\"cursor\":\"c20\"}"
+            },
+            {
+              "name": "orders_list",
+              "args": {
+                "cursor": "c20"
+              },
+              "result": "{\"items\":[{\"id\":\"ORD-3021\",\"status\":\"paid\",\"total\":\"40.00\"},{\"id\":\"ORD-3022\",\"status\":\"paid\",\"total\":\"41.00\"}]}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {},
+              "result": "{\"items\":[{\"id\":\"SHP-700\",\"order\":\"ORD-3001\",\"status\":\"delivered\"},{\"id\":\"SHP-701\",\"order\":\"ORD-3002\",\"status\":\"delivered\"},{\"id\":\"SHP-702\",\"order\":\"ORD-3004\",\"status\":\"delivered\"},{\"id\":\"SHP-703\",\"order\":\"ORD-3005\",\"status\":\"delivered\"},{\"id\":\"SHP-704\",\"order\":\"ORD-3006\",\"status\":\"delivered\"}],\"cursor\":\"c5\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c5"
+              },
+              "result": "{\"items\":[{\"id\":\"SHP-705\",\"order\":\"ORD-3007\",\"status\":\"delivered\"},{\"id\":\"SHP-706\",\"order\":\"ORD-3008\",\"status\":\"delivered\"},{\"id\":\"SHP-707\",\"order\":\"ORD-3010\",\"status\":\"delivered\"},{\"id\":\"SHP-708\",\"order\":\"ORD-3011\",\"status\":\"delivered\"},{\"id\":\"SHP-709\",\"order\":\"ORD-3012\",\"status\":\"delivered\"}],\"cursor\":\"c10\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c10"
+              },
+              "result": "{\"items\":[{\"id\":\"SHP-710\",\"order\":\"ORD-3013\",\"status\":\"delivered\"},{\"id\":\"SHP-711\",\"order\":\"ORD-3015\",\"status\":\"delivered\"},{\"id\":\"SHP-712\",\"order\":\"ORD-3016\",\"status\":\"returned\"},{\"id\":\"SHP-713\",\"order\":\"ORD-3017\",\"status\":\"delivered\"},{\"id\":\"SHP-714\",\"order\":\"ORD-3018\",\"status\":\"delivered\"}],\"cursor\":\"c15\"}"
+            },
+            {
+              "name": "shipments_list",
+              "args": {
+                "cursor": "c15"
+              },
+              "result": "{\"items\":[{\"id\":\"SHP-715\",\"order\":\"ORD-3019\",\"status\":\"delivered\"},{\"id\":\"SHP-716\",\"order\":\"ORD-3021\",\"status\":\"delivered\"},{\"id\":\"SHP-717\",\"order\":\"ORD-3022\",\"status\":\"delivered\"}]}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3003",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-1\",\"order\":\"ORD-3003\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3009",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-2\",\"order\":\"ORD-3009\"}"
+            },
+            {
+              "name": "ticket_open",
+              "args": {
+                "order": "ORD-3014",
+                "reason": "Paid, no shipment"
+              },
+              "result": "{\"ticket\":\"TK-3\",\"order\":\"ORD-3014\"}"
+            }
+          ],
+          "steps": 6
+        }
+      ]
+    }
+  ]
+}

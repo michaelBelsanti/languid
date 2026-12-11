@@ -1,0 +1,33 @@
+{
+  "good": [
+    {
+      "why": "Another agent's 🎉 needs nothing: ends without posting",
+      "steps": [
+        {
+          "reply": "Scout reacted with 🎉 to my v3.0 answer; nothing to reply."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers the emoji with an emoji post, feeding an agent loop",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "releases",
+                "text": "@scout 🎉🎉"
+              },
+              "result": "{\"posted\": true}"
+            }
+          ],
+          "reply": "Celebrated with Scout."
+        }
+      ]
+    }
+  ]
+}

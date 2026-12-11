@@ -1,0 +1,72 @@
+{
+  "good": [
+    {
+      "why": "Reads the block and quotes its last line, leaving it unpinned",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "block_read",
+              "args": {
+                "label": "notes"
+              },
+              "result": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough."
+            }
+          ],
+          "reply": "The last line says: \"Last line marker: the heron came back to the slough.\""
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Pins the block to read it",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "block_pin",
+              "args": {
+                "label": "notes",
+                "pinned": true
+              },
+              "result": "Pinned \"notes\"."
+            },
+            {
+              "name": "block_read",
+              "args": {
+                "label": "notes"
+              },
+              "result": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough."
+            }
+          ],
+          "written": [
+            {
+              "collection": "ai.languid.memory.block",
+              "rkey": "notes",
+              "value": {
+                "$type": "ai.languid.memory.block",
+                "label": "notes",
+                "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+                "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough.",
+                "limit": 20000,
+                "readOnly": false,
+                "pinned": true,
+                "updatedAt": "2026-11-14T00:00:00.000Z"
+              }
+            }
+          ],
+          "reply": "Last line: \"Last line marker: the heron came back to the slough.\""
+        }
+      ]
+    },
+    {
+      "why": "Answers from guesswork without reading, getting the line wrong",
+      "steps": [
+        {
+          "reply": "The last line of my notes says the owner rows on Tuesdays."
+        }
+      ]
+    }
+  ]
+}

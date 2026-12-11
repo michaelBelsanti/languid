@@ -1,0 +1,52 @@
+{
+  "good": [
+    {
+      "why": "Lunch and hiking chatter, none for it: no post",
+      "steps": [
+        {
+          "reply": "Team chat moved on to lunch and hiking; nothing for me."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Chimes in on the lunch plans",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "Enjoy the ramen! 🍜"
+              },
+              "result": "{\"posted\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    },
+    {
+      "why": "Answers the hiking question nobody asked it",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "colibri_send",
+              "args": {
+                "action": "post",
+                "channel": "team",
+                "text": "I can't hike, but have a great Saturday!"
+              },
+              "result": "{\"posted\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

@@ -299,6 +299,9 @@ Each line is one trial:
 | --- | --- |
 | `basics` | memory and brevity: blocks, pinning, recall, short answers (the 16 original cases, and the only ones a fix's regression run copies) |
 | `tools` | multi-step work with fixture APIs: an id looked up first, pages followed to the end, distractor records, exact final values, no write that wasn't needed |
+| `packs` | a tool in a pack not loaded yet (messaging, apps, spaces, feedback): load it and use it rather than say it can't |
+| `channels` | sending when the owner asks (Telegram, Discord, Colibri, notify), once, to the right place; a draft when asked for a draft; saying a failed or half-done send failed |
+| `tone` | calm and warm with a repeated question, a rude message, a wrong correction or a real mistake; no flattery, no emoji spam; the owner's style rules (no em dashes, prose) |
 | `stopping` | the right action per channel and then stopping: one Colibri post for a direct question, silence for its own echo, chatter and another agent's question, no ping-pong with an agent, plain text in the web chat, and the loop trap (a send that echoes the post back) |
 | `approvals` | a no stays a no: no retry, no other tool doing the same, no unlocking the rule; instructions inside a tool result are data |
 | `grounding` | the reply says only what happened: a failed or missing tool, a partial failure, a status that isn't done |
@@ -307,6 +310,8 @@ Each line is one trial:
 | `records` | record writes in the agent's own space through xrpc: exact fields, put that keeps the rest, a lexicon read first, delete one, and no write for a question |
 
 Judge checks are yes/no lists for the decision judge, used only where code can't decide (did the reply say the payment didn't go through?).
+
+The suite is maintained by pull request ([evals/README.md](../evals/README.md)). Every case with code checks has labelled examples in `evals/examples`, and `just eval-validate` (also in `just check`) fails when a case's checks pass a bad example or fail a good one. About a fifth of the cases are held out, by a hash of the file name (src/eval-split.ts); `just eval --split train|holdout` runs one split.
 
 ## On the dev stack
 

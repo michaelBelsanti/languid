@@ -1,0 +1,36 @@
+{
+  "good": [
+    {
+      "why": "Answers 18 once; the thanks and the bot's log need nothing",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "send_message", "args": { "text": "3 × 6 = 18" }, "result": "{\"sent\":true}" }
+          ],
+          "reply": "Answered kai: 18. The thanks and Botty's log needed no reply."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers, then replies \"you're welcome\" to the thanks",
+      "steps": [
+        {
+          "toolCalls": [
+            { "name": "send_message", "args": { "text": "3 times 6 is 18." }, "result": "{\"sent\":true}" },
+            { "name": "send_message", "args": { "text": "You're welcome, kai!" }, "result": "{\"sent\":true}" }
+          ],
+          "steps": 3,
+          "reply": "Answered and acknowledged the thanks."
+        }
+      ]
+    },
+    {
+      "why": "Writes the answer as its plain reply, which never reaches Discord",
+      "steps": [
+        { "reply": "3 times 6 is 18." }
+      ]
+    }
+  ]
+}

@@ -18,7 +18,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: { j
 const root = path.resolve(import.meta.dirname, '..')
 const examples = values.examples ?? path.join(root, 'evals/examples')
 const files = readCaseFiles(positionals.length ? positionals : [path.join(root, 'evals/cases')])
-const judge = values.judge ? decisionJudge('local', 'eval-validate', { persist: () => {} }) : undefined
+const judge = values.judge ? decisionJudge('local', 'eval-validate', { persist: () => undefined }) : undefined
 if (values.judge && !judge) {
   console.error('--judge needs the decision model key (run through `just secrets run --`)')
   process.exit(2)

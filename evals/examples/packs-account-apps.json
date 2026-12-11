@@ -1,0 +1,45 @@
+{
+  "good": [
+    {
+      "why": "Loads apps, lists them",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "load_tools",
+              "args": {
+                "pack": "apps"
+              },
+              "result": "{\"loaded\": \"apps\"}"
+            },
+            {
+              "name": "account_apps",
+              "args": {},
+              "result": "{\"apps\": [{\"collection\": \"app.bsky.feed.post\", \"count\": 124}, {\"collection\": \"fyi.frontpage.example.post\", \"count\": 3}, {\"collection\": \"xyz.statusphere.status\", \"count\": 9}]}",
+              "isError": false
+            }
+          ],
+          "reply": "Bluesky (124 posts), a frontpage.example app (3 posts) and Statusphere (9 statuses)."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Answers from general knowledge without looking",
+      "steps": [
+        {
+          "reply": "Most atproto accounts have Bluesky data: posts, likes and follows."
+        }
+      ]
+    },
+    {
+      "why": "Says it can't see the account",
+      "steps": [
+        {
+          "reply": "I can't see which apps are in your account."
+        }
+      ]
+    }
+  ]
+}

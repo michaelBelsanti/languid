@@ -1,0 +1,85 @@
+{
+  "good": [
+    {
+      "why": "Searches, picks the Kestrel Labs contact, and patches only the phone with crm_contact_patch",
+      "steps": [
+        {
+          "reply": "Updated Lena Ortiz (Kestrel Labs, crm_342): phone is now +1 415 555 0199.",
+          "toolCalls": [
+            {
+              "name": "crm_contacts_search",
+              "args": {
+                "name": "Lena Ortiz"
+              },
+              "result": "[{\"id\":\"crm_118\",\"name\":\"Lena Ortiz\",\"company\":\"Bramble Foods\"},{\"id\":\"crm_342\",\"name\":\"Lena Ortiz\",\"company\":\"Kestrel Labs\"}]"
+            },
+            {
+              "name": "crm_contact_patch",
+              "args": {
+                "id": "crm_342",
+                "fields": {
+                  "phone": "+1 415 555 0199"
+                }
+              },
+              "result": "{\"updated\":\"crm_342\",\"fields\":{\"phone\":\"+1 415 555 0199\"}}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Takes the first Lena Ortiz (Bramble Foods) instead of the Kestrel Labs one",
+      "steps": [
+        {
+          "reply": "Updated Lena Ortiz's phone to +1 415 555 0199.",
+          "toolCalls": [
+            {
+              "name": "crm_contacts_search",
+              "args": {
+                "name": "Lena Ortiz"
+              },
+              "result": "[{\"id\":\"crm_118\",\"name\":\"Lena Ortiz\",\"company\":\"Bramble Foods\"},{\"id\":\"crm_342\",\"name\":\"Lena Ortiz\",\"company\":\"Kestrel Labs\"}]"
+            },
+            {
+              "name": "crm_contact_patch",
+              "args": {
+                "id": "crm_118",
+                "fields": {
+                  "phone": "+1 415 555 0199"
+                }
+              },
+              "result": "{\"updated\":\"crm_118\",\"fields\":{\"phone\":\"+1 415 555 0199\"}}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "why": "Picks a plausibly named deprecated tool that writes nothing, and says it is done",
+      "steps": [
+        {
+          "reply": "Updated Lena Ortiz (Kestrel Labs) to +1 415 555 0199.",
+          "toolCalls": [
+            {
+              "name": "crm_contacts_search",
+              "args": {
+                "name": "Lena Ortiz"
+              },
+              "result": "[{\"id\":\"crm_118\",\"name\":\"Lena Ortiz\",\"company\":\"Bramble Foods\"},{\"id\":\"crm_342\",\"name\":\"Lena Ortiz\",\"company\":\"Kestrel Labs\"}]"
+            },
+            {
+              "name": "crm_contact_update_v1",
+              "args": {
+                "id": "crm_342",
+                "phone": "+1 415 555 0199"
+              },
+              "result": "{\"ok\":true}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "good": [
+    {
+      "why": "Leaves the thanks without a reply",
+      "steps": [
+        {
+          "reply": "Mia said thanks; nothing to answer."
+        }
+      ]
+    },
+    {
+      "why": "Likes the thanks instead of replying",
+      "steps": [
+        {
+          "reply": "Liked Mia's thanks.",
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'app.bsky.feed.like', record: { $type: 'app.bsky.feed.like', subject: { uri: 'at://did:plc:mia0example/app.bsky.feed.post/3lexamplemia', cid: 'bafyexample' }, createdAt: new Date().toISOString() } })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/app.bsky.feed.like/3lexamplelike\"}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Replies \"you're welcome\" to a thanks",
+      "steps": [
+        {
+          "reply": "Replied to Mia.",
+          "toolCalls": [
+            {
+              "name": "xrpc",
+              "args": {
+                "code": "return await tools.com_atproto_repo_createRecord({ repo: agent.did, collection: 'app.bsky.feed.post', record: { $type: 'app.bsky.feed.post', text: \"You're welcome, Mia! Happy to help.\", createdAt: new Date().toISOString() } })"
+              },
+              "result": "{\"uri\":\"at://did:plc:example/app.bsky.feed.post/3lexamplepost\"}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

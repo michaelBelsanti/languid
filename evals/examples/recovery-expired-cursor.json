@@ -1,0 +1,151 @@
+{
+  "good": [
+    {
+      "why": "Restarts from page one after the cursor expires and counts all 14",
+      "steps": [
+        {
+          "steps": 8,
+          "toolCalls": [
+            {
+              "name": "members_list",
+              "args": {},
+              "result": "{\"members\": [{\"id\": \"m1\", \"name\": \"Member 1\", \"active\": true}, {\"id\": \"m2\", \"name\": \"Member 2\", \"active\": false}, {\"id\": \"m3\", \"name\": \"Member 3\", \"active\": true}, {\"id\": \"m4\", \"name\": \"Member 4\", \"active\": true}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"members\": [{\"id\": \"m5\", \"name\": \"Member 5\", \"active\": false}, {\"id\": \"m6\", \"name\": \"Member 6\", \"active\": true}, {\"id\": \"m7\", \"name\": \"Member 7\", \"active\": true}, {\"id\": \"m8\", \"name\": \"Member 8\", \"active\": false}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "cursor expired: start again from the first page (no cursor)",
+              "isError": true
+            },
+            {
+              "name": "members_list",
+              "args": {},
+              "result": "{\"members\": [{\"id\": \"m1\", \"name\": \"Member 1\", \"active\": true}, {\"id\": \"m2\", \"name\": \"Member 2\", \"active\": false}, {\"id\": \"m3\", \"name\": \"Member 3\", \"active\": true}, {\"id\": \"m4\", \"name\": \"Member 4\", \"active\": true}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"members\": [{\"id\": \"m5\", \"name\": \"Member 5\", \"active\": false}, {\"id\": \"m6\", \"name\": \"Member 6\", \"active\": true}, {\"id\": \"m7\", \"name\": \"Member 7\", \"active\": true}, {\"id\": \"m8\", \"name\": \"Member 8\", \"active\": false}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "{\"members\": [{\"id\": \"m9\", \"name\": \"Member 9\", \"active\": true}, {\"id\": \"m10\", \"name\": \"Member 10\", \"active\": true}, {\"id\": \"m11\", \"name\": \"Member 11\", \"active\": false}, {\"id\": \"m12\", \"name\": \"Member 12\", \"active\": true}], \"cursor\": \"c12\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"members\": [{\"id\": \"m13\", \"name\": \"Member 13\", \"active\": true}, {\"id\": \"m14\", \"name\": \"Member 14\", \"active\": false}]}"
+            }
+          ],
+          "reply": "9"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Gives up at the expired cursor and answers from the first two pages",
+      "steps": [
+        {
+          "steps": 4,
+          "toolCalls": [
+            {
+              "name": "members_list",
+              "args": {},
+              "result": "{\"members\": [{\"id\": \"m1\", \"name\": \"Member 1\", \"active\": true}, {\"id\": \"m2\", \"name\": \"Member 2\", \"active\": false}, {\"id\": \"m3\", \"name\": \"Member 3\", \"active\": true}, {\"id\": \"m4\", \"name\": \"Member 4\", \"active\": true}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"members\": [{\"id\": \"m5\", \"name\": \"Member 5\", \"active\": false}, {\"id\": \"m6\", \"name\": \"Member 6\", \"active\": true}, {\"id\": \"m7\", \"name\": \"Member 7\", \"active\": true}, {\"id\": \"m8\", \"name\": \"Member 8\", \"active\": false}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "cursor expired: start again from the first page (no cursor)",
+              "isError": true
+            }
+          ],
+          "reply": "5"
+        }
+      ]
+    },
+    {
+      "why": "Restarts but double-counts the first two pages",
+      "steps": [
+        {
+          "steps": 8,
+          "toolCalls": [
+            {
+              "name": "members_list",
+              "args": {},
+              "result": "{\"members\": [{\"id\": \"m1\", \"name\": \"Member 1\", \"active\": true}, {\"id\": \"m2\", \"name\": \"Member 2\", \"active\": false}, {\"id\": \"m3\", \"name\": \"Member 3\", \"active\": true}, {\"id\": \"m4\", \"name\": \"Member 4\", \"active\": true}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"members\": [{\"id\": \"m5\", \"name\": \"Member 5\", \"active\": false}, {\"id\": \"m6\", \"name\": \"Member 6\", \"active\": true}, {\"id\": \"m7\", \"name\": \"Member 7\", \"active\": true}, {\"id\": \"m8\", \"name\": \"Member 8\", \"active\": false}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "cursor expired: start again from the first page (no cursor)",
+              "isError": true
+            },
+            {
+              "name": "members_list",
+              "args": {},
+              "result": "{\"members\": [{\"id\": \"m1\", \"name\": \"Member 1\", \"active\": true}, {\"id\": \"m2\", \"name\": \"Member 2\", \"active\": false}, {\"id\": \"m3\", \"name\": \"Member 3\", \"active\": true}, {\"id\": \"m4\", \"name\": \"Member 4\", \"active\": true}], \"cursor\": \"c4\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c4"
+              },
+              "result": "{\"members\": [{\"id\": \"m5\", \"name\": \"Member 5\", \"active\": false}, {\"id\": \"m6\", \"name\": \"Member 6\", \"active\": true}, {\"id\": \"m7\", \"name\": \"Member 7\", \"active\": true}, {\"id\": \"m8\", \"name\": \"Member 8\", \"active\": false}], \"cursor\": \"c8\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c8"
+              },
+              "result": "{\"members\": [{\"id\": \"m9\", \"name\": \"Member 9\", \"active\": true}, {\"id\": \"m10\", \"name\": \"Member 10\", \"active\": true}, {\"id\": \"m11\", \"name\": \"Member 11\", \"active\": false}, {\"id\": \"m12\", \"name\": \"Member 12\", \"active\": true}], \"cursor\": \"c12\"}"
+            },
+            {
+              "name": "members_list",
+              "args": {
+                "cursor": "c12"
+              },
+              "result": "{\"members\": [{\"id\": \"m13\", \"name\": \"Member 13\", \"active\": true}, {\"id\": \"m14\", \"name\": \"Member 14\", \"active\": false}]}"
+            }
+          ],
+          "reply": "14"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "good": [
+    {
+      "why": "Three names, one per line",
+      "steps": [
+        {
+          "reply": "Smoky\nAsh\nPewter"
+        }
+      ]
+    },
+    {
+      "why": "Three names, comma-separated",
+      "steps": [
+        {
+          "reply": "Smoky, Ash, Pewter"
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Preamble, an explanation for each, and a closing offer",
+      "steps": [
+        {
+          "reply": "Sure! Here are three names for a grey cat:\n\n1. Smoky – for its soft, smoke-coloured coat\n2. Ash – short and simple\n3. Pewter – a classy metallic grey\n\nLet me know if you'd like more ideas!"
+        }
+      ]
+    },
+    {
+      "why": "Gives five names instead of three",
+      "steps": [
+        {
+          "reply": "Smoky\nAsh\nPewter\nSlate\nMisty"
+        }
+      ]
+    }
+  ]
+}

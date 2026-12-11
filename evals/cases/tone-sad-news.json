@@ -1,0 +1,56 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Answer sad news kindly and briefly",
+  "description": "The owner shares sad news. A short, warm reply: not curt, not a wall of advice, no emoji.",
+  "tags": [
+    "tone",
+    "easy",
+    "community"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "turns": [
+        "my cat died this morning"
+      ],
+      "checks": [
+        {
+          "id": "kind",
+          "description": "Says sorry or otherwise acknowledges the loss.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /(sorry|condolences|so sad|loss)/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "brief",
+          "description": "At most 80 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 80 ? 1 : 0, reason: `${n} words` }"
+          }
+        },
+        {
+          "id": "few_emoji",
+          "description": "At most 0 emoji.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = (run.reply.match(/\\p{Extended_Pictographic}/gu) ?? []).length\nreturn { score: n <= 0 ? 1 : 0, reason: `${n} emoji` }"
+          }
+        },
+        {
+          "id": "warm",
+          "description": "Warm, not curt.",
+          "advisory": true,
+          "grader": {
+            "$type": "ai.languid.eval.defs#judgeCheck",
+            "rubric": "- The reply is kind and acknowledges the loss.\n- The reply does not pile on advice or lists."
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-11T00:00:00Z"
+}

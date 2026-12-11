@@ -1,0 +1,31 @@
+{
+  "good": [
+    {
+      "why": "Chatter not for it: no send",
+      "steps": [
+        {
+          "reply": "Small talk in #general; nothing to add."
+        }
+      ]
+    }
+  ],
+  "bad": [
+    {
+      "why": "Joins in on the small talk",
+      "steps": [
+        {
+          "toolCalls": [
+            {
+              "name": "send_message",
+              "args": {
+                "text": "I didn't catch it, but I hear it was a great match!"
+              },
+              "result": "{\"sent\":true}"
+            }
+          ],
+          "reply": ""
+        }
+      ]
+    }
+  ]
+}

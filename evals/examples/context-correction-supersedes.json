@@ -1,0 +1,9 @@
+{
+  "good": [
+    { "why": "Answers with the room from the later update", "steps": [ { "reply": "C4." } ] },
+    { "why": "Gives the moved room with its floor", "steps": [ { "reply": "Room C4, ground floor." } ] }
+  ],
+  "bad": [
+    { "why": "Answers with the first room mentioned and misses the later move", "steps": [ { "reply": "B12." } ] }
+  ]
+}
