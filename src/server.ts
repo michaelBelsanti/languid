@@ -2218,7 +2218,7 @@ export function createService(opts: ServeOptions) {
   async function signInAfter(h: Harness, requestUri: string): Promise<string | undefined> {
     if (!h.entry.self) return undefined
     const asked = h.approvalRequest(requestUri.slice(requestUri.lastIndexOf('/') + 1))
-    if (!asked || asked.uri !== requestUri || (asked.value.tool !== REQUEST_SCOPES && !asked.value.scopeChange)) return undefined
+    if (!asked || asked.uri !== requestUri || (asked.value.tool !== REQUEST_SCOPES && !asked.value.scopeChange) || !serviceRaised(h, asked)) return undefined
     const change = asked.value.scopeChange ?? (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch(() => undefined))
     if (!change || !(await scopesToSignIn(h, change)).length) return undefined
     return `${agentBase(h.entry.name)}/access/sign-in?request=${encodeURIComponent(requestUri)}`
@@ -2314,7 +2314,7 @@ export function createService(opts: ServeOptions) {
       scopeChange: change,
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
       createdAt: new Date().toISOString(),
-    })
+    }, true)
     log(`${h.entry.name}: asked the owner for ${change.requests.map(requestText).join(' ')} (${request.uri})`)
     return request.uri
   }
@@ -3606,6 +3606,45 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * Whether the service itself raised a request that no run's call stands behind: more access (raiseScopeChange) and a
+   * stranger's message. Both carry the service's proof; one written by anything else with access to the agent's space
+   * is never shown or acted on. Everything else is checked where it's answered (chatRequestFor, adoptParked).
+   */
+  function serviceRaised(h: Harness, r: SpaceRecord<ApprovalRequest>): boolean {
+    if (!r.value.scopeChange && r.value.tool !== MESSAGE_METHOD) return true
+    return h.provenRequest(r)
+  }
+
+  /** A request's arguments as its card shows them: a scope change's own requests and reason, what Allow acts on. */
+  function shownArguments(r: SpaceRecord<ApprovalRequest>): string {
+    const change = r.value.scopeChange
+    if (!change) return r.value.arguments
+    let card: unknown
+    try {
+      card = JSON.parse(r.value.arguments)?.card
+    } catch {
+      // Not JSON: no card.
+    }
+    return JSON.stringify({ ...change, summary: change.requests.map(describeRequest), ...(card ? { card } : {}) })
+  }
+
+  /**
+   * An app holds only a token the owner's PDS signed, which any app password or OAuth app of theirs can get: it may say
+   * no to anything, but yes only to calls that can't reach a computer, change the agent, add access or let someone in,
+   * and never "always". Throws when an app may not give this answer.
+   */
+  function appMayAnswer(h: Harness, caller: { via?: string }, request: unknown, approved: unknown, always: boolean) {
+    if (caller.via !== 'app') return
+    if (typeof request === 'string' && approvalWaiters.stream(request)) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
+    if (always) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can save an "always allow" rule; sign in to the web Inbox')
+    const req = approved === true && typeof request === 'string' ? h.approvalRequest(request.slice(request.lastIndexOf('/') + 1)) : undefined
+    const v = req?.value
+    if (v && (v.computer || v.mcp || v.machine || v.fix || v.scopeChange || v.tool === MESSAGE_METHOD || v.tool === REQUEST_SCOPES)) {
+      throw new XrpcHttpError(403, 'OwnerSessionRequired', 'approve this request in the web Inbox')
+    }
+  }
+
+  /**
    * The owner answers an approval request (the web chat, Discord, ai.languid.approval.answer): write
    * their ai.languid.tool.approval, then wake the run waiting on it. Refused (409 NotWaiting) when the
    * request is unknown, already answered, past its expiry, or nothing waits on it any more. `always`
@@ -3619,6 +3658,7 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (!serviceRaised(h, req)) throw notWaiting(`no approval request ${requestUri}`)
     if (req.value.tool === MESSAGE_METHOD) {
       // Someone the owner's list doesn't let in asked to talk to the agent (src/messaging.ts). Allow lets this message
       // in, Always adds them to the list as well, and Deny is Never: they're turned away from now on.
@@ -4024,7 +4064,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange || r.value.tool === MESSAGE_METHOD))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange || r.value.tool === MESSAGE_METHOD) && serviceRaised(h, r))
       .reverse()
   }
 
@@ -4431,14 +4471,14 @@ export function createService(opts: ServeOptions) {
         .filter((r) => caller.via !== 'app' || !approvalWaiters.stream(r.uri))
         .map((r) => ({
           // The card in words, so apps draw it and decide nothing (src/app-view.ts).
-          ...approvalWords(who, r.value),
+          ...approvalWords(who, { ...r.value, arguments: shownArguments(r) }),
           uri: r.uri,
           cid: r.cid,
           thread: r.value.thread,
           call: r.value.call,
           ...(r.value.n !== undefined ? { n: r.value.n, method: r.value.method } : {}),
           tool: r.value.tool,
-          arguments: r.value.arguments,
+          arguments: shownArguments(r),
           ...(r.value.intention ? { intention: r.value.intention } : {}),
           ...(r.value.computer ? { computer: r.value.computer } : {}),
           ...(r.value.always ? { always: r.value.always } : {}),
@@ -5475,20 +5515,7 @@ export function createService(opts: ServeOptions) {
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
       if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
       if (via !== undefined && (typeof via !== 'string' || !via || via.length > 64)) throw invalid('via must be a string of 1 to 64 characters')
-      if (caller.via === 'app' && typeof request === 'string' && approvalWaiters.stream(request)) {
-        throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
-      }
-      // An app holds only a token the owner's PDS signed, which any app password or OAuth app of theirs can get: it may
-      // say no to anything, but yes only to calls that can't reach a computer, change the agent, add access or let
-      // someone in, and never "always".
-      if (caller.via === 'app') {
-        if (always === true) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can save an "always allow" rule; sign in to the web Inbox')
-        const req = approved && typeof request === 'string' ? h.approvalRequest(request.slice(request.lastIndexOf('/') + 1)) : undefined
-        const v = req?.value
-        if (v && (v.computer || v.mcp || v.machine || v.fix || v.scopeChange || v.tool === MESSAGE_METHOD || v.tool === REQUEST_SCOPES)) {
-          throw new XrpcHttpError(403, 'OwnerSessionRequired', 'approve this request in the web Inbox')
-        }
-      }
+      appMayAnswer(h, caller, request, approved, always === true)
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
       log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)
       return out.rule ? { rule: out.rule } : {}
@@ -5507,9 +5534,16 @@ export function createService(opts: ServeOptions) {
       if (!req || asked?.uri !== req.uri) throw notWaiting(`no approval request ${rkey} in ${h.entry.name}'s space with that request.uri`)
       if (typeof r.approved !== 'boolean') throw invalid('approved must be true or false')
       if (r.always !== undefined && typeof r.always !== 'boolean') throw invalid('always must be true or false')
-      if (h.approvalOf(rkey)) throw notWaiting('it was already answered')
+      if (h.approvalOf(rkey) || answering.has(req.uri)) throw notWaiting('it was already answered')
+      // What approval.answer refuses, this refuses too: an app's yes to what only the owner's session may allow, an
+      // expired request, and one the service didn't raise.
+      appMayAnswer(h, caller, req.uri, r.approved, r.always === true)
+      if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+      if (!serviceRaised(h, req)) throw notWaiting(`no approval request ${rkey} in ${h.entry.name}'s space with that request.uri`)
+      // "Always" only where approval.answer saves a rule: never for more access, a fix or a question.
+      const always = r.always === true && r.approved && !req.value.scopeChange && !req.value.fix && !req.value.elicitation
       const via = typeof r.via === 'string' && r.via && r.via.length <= 64 ? r.via : 'xrpc'
-      const value: ToolApproval = { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: r.approved, ...(r.always === true && r.approved ? { always: true } : {}), by: caller.did, via, createdAt: now() }
+      const value: ToolApproval = { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: r.approved, ...(always ? { always: true } : {}), by: caller.did, via, createdAt: now() }
       const rec = await writeAnswer(h, req, value)
       await deliverRecorded(h, rec)
       log(`${h.entry.name}: ${value.approved ? 'approved' : 'denied'} ${req.uri} by putRecord via ${via}`)
@@ -9522,7 +9556,7 @@ export function createService(opts: ServeOptions) {
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
         // And routine runs parked on a question, which wait in records with no run (one with a live run is counted above),
         // and instruction fixes the service tested, which wait for Approve with no run at all.
-        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || r.value.scopeChange || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r)).length ?? 0
+        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || r.value.scopeChange || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r) && serviceRaised(loadedStores.get(name)!, r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
         const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
         const path = new URL(req.url ?? '/', 'http://x').pathname
@@ -10616,7 +10650,7 @@ export function createService(opts: ServeOptions) {
             threadTitle: h.threadName(r.value.thread),
             ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),
             tool: r.value.method ?? r.value.tool,
-            arguments: r.value.arguments,
+            arguments: shownArguments(r),
             ...(r.value.computer ? { computer: r.value.computer } : {}),
             ...(r.value.always ? { always: r.value.always } : {}),
             ...(r.value.mcp ? { mcp: r.value.mcp } : {}),
@@ -12420,7 +12454,7 @@ export function createService(opts: ServeOptions) {
     if (requestUri) {
       const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
       const asked = h.approvalRequest(rkey)
-      if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
+      if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved || !serviceRaised(h, asked)) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
       const change = asked.value.scopeChange ?? (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch(() => undefined))
       wanted = change ? await scopesToSignIn(h, change) : []
       if (wanted.length) keepScopes(did, wanted)
@@ -15332,7 +15366,7 @@ export function createService(opts: ServeOptions) {
       if (said === 'no') throw new XrpcHttpError(403, 'NotAccepting', `${entry.agent.handle} isn't taking messages from you`)
       if (said === 'ask') {
         // One open question per sender: a second message waits behind it, unsaid.
-        const open = h.approvalRequests().find((r) => r.value.tool === MESSAGE_METHOD && h.requestOpen(r) && (() => { try { return JSON.parse(r.value.arguments).from === sender.did } catch { return false } })())
+        const open = h.approvalRequests().find((r) => r.value.tool === MESSAGE_METHOD && h.requestOpen(r) && serviceRaised(h, r) && (() => { try { return JSON.parse(r.value.arguments).from === sender.did } catch { return false } })())
         if (open) return { status: 'waiting' as const, agent: entry.agent.handle, note: `${entry.agent.handle}'s owner hasn't answered your first message yet` }
         const config = h.configRecord()
         if (!config) throw new XrpcHttpError(503, 'NotReady', 'that agent is not ready for messages')
@@ -15344,7 +15378,7 @@ export function createService(opts: ServeOptions) {
           intention: `talk to ${entry.agent.handle}`,
           expiresAt: NEVER_EXPIRES,
           createdAt: now(),
-        })
+        }, true)
         log(`${entry.name}: ${shownSender} asked to message it (${request.uri})`)
         return { status: 'waiting' as const, agent: entry.agent.handle, note: `${entry.agent.handle}'s owner decides whether to let you in; your message waits until then` }
       }
@@ -17343,6 +17377,11 @@ export function createService(opts: ServeOptions) {
     raiseScopeChange: async (agent: string, owner: string, input: unknown, o?: { thread?: string; call?: { uri: string; cid: string } }) => raiseScopeChange(await store(agent, owner), input, o),
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
+    /** Drop an agent's records from memory, so the next request reads them from its space again (tests). */
+    unloadAgent: (agent: string) => {
+      stores.delete(agent)
+      loadedStores.delete(agent)
+    },
     /** An agent's threads kept as stubs now (tests). */
     stubbedThreads: (agent: string) => loadedStores.get(agent)?.stubbedThreads() ?? [],
     /** An agent's threads whose history before their latest summary is stubs (tests). */

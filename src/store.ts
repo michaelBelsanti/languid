@@ -1704,6 +1704,11 @@ export class AgentStore {
     return validChatProof(this.chatProof, rec.collection, rec.rkey, rec.value)
   }
 
+  /** A record the service wrote itself: it carries the service's proof, or nothing here can prove one (local use, no key). */
+  provenRequest(rec: Rec<{ serviceProof?: string }>): boolean {
+    return !this.chatProof || this.authenticChatRecord(rec)
+  }
+
   protected async create<T extends object>(collection: string, value: T, attest = false): Promise<Rec<T>> {
     const rkey = tid()
     if (attest) value = this.attest(collection, rkey, value)
