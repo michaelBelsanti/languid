@@ -3,7 +3,7 @@ name = "languid-desktop"
 version = "0.0.1"
 edition = "2024"
 description = "Experimental native desktop client for Languid, built on GPUI"
-license = "AGPL-3.0-only"
+license = "MIT"
 publish = false
 
 [[bin]]

@@ -56,6 +56,10 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 - Security first for secrets and credentials (for example, encrypt tokens at rest).
 - Run anything that needs secrets through `just secrets run -- <cmd>` ([../hosting.md](../hosting.md#secrets)). Never print secret values or ask Cameron to paste keys into a chat.
 
+## License
+
+- Everything in the repo is MIT, the service included (Cameron, 2026-12-10: "I'd rather have mindshare than nothing"). New files need no header; don't add AGPL or split licenses back. See [decisions.md](../decisions.md).
+
 ## Showing Cameron results
 
 - Don't hand Cameron screenshots or local file paths to look at. For any UI result, build one self-contained HTML page (real rendered markup, variants side by side, light and dark, phone width when relevant) and give him a hosted link, for example a claude.ai artifact ("Show it to me as an artifact please", 2026-11-20). Screenshots are fine for your own checking.

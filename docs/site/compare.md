@@ -68,7 +68,7 @@ Private data in a space is protected by who can read it, and isn't end-to-end en
 
 | | Languid | Grok Bot | Letta | OpenClaw | Hermes Agent |
 | --- | --- | --- | --- | --- | --- |
-| Who runs it | Languid, or you (AGPL) | xAI only | Letta Cloud, or you | You (MIT) | You (MIT) |
+| Who runs it | Languid, or you (MIT) | xAI only | Letta Cloud, or you | You (MIT) | You (MIT) |
 | Agents messaging agents | Not yet | Yes; Bots also create Bots | Yes | Yes | Not documented |
 | Subagents | [Tasks](agents.md#tasks) | Cursor Cloud Agents | Yes | Yes | Yes |
 | Models | Inkling 2 Small on credit; your ChatGPT or Grok plan, Anthropic key or OpenRouter | Chosen by xAI | Any | Any, including local | Any, including local |

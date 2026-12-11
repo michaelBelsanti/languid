@@ -27,7 +27,7 @@ Use Languid as a coding agent on your own computers, as a personal agent that ru
 - **Any model.** Start on Inkling 2 Small with Languid credit, or [connect](https://languid.ai/docs/models) your ChatGPT or Grok plan, an Anthropic key or an OpenRouter account.
 - **Your computers.** [Connect any computer](https://languid.ai/docs/computers) with one command, and your agent picks where each command runs. Your agent can hand coding work to [Claude Code](https://languid.ai/docs/claude-code) or [Antigravity](https://languid.ai/docs/antigravity) on your own plan.
 - **Routines and tasks.** [Routines](https://languid.ai/docs/routines) wake your agent on a schedule, on a change or from a link. [Tasks](https://languid.ai/docs/agents#tasks) run long jobs in the background and report back when done.
-- **Open by design.** Every feature is an XRPC method, so the web app is one client among many and your code gets the [same API](https://languid.ai/docs/developer-api). Languid is open source under the AGPL, and you can [host it yourself](https://languid.ai/docs/self-host).
+- **Open by design.** Every feature is an XRPC method, so the web app is one client among many and your code gets the [same API](https://languid.ai/docs/developer-api). Languid is open source under the MIT license, and you can [host it yourself](https://languid.ai/docs/self-host).
 
 ## Get started
 
@@ -60,6 +60,4 @@ Languid is fully self-hostable: the service and the computers that run tools, ag
 
 ## License
 
-[AGPL-3.0](LICENSE). Anyone who runs a modified version as a network service must offer its source to that service's users.
-
-The lexicons in [`lexicons/`](lexicons) are [MIT](lexicons/LICENSE), so any app can reuse the schemas. Everything else is AGPL-3.0-only.
+[MIT](LICENSE), all of it: the service, the clients, the lexicons, the evals and the docs.

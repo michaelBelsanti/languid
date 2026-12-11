@@ -19,7 +19,7 @@
     "type": "git",
     "url": "https://tangled.org/cameron.stream/languid"
   },
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "packageManager": "pnpm@10.20.0",
   "dependencies": {
     "@agentclientprotocol/sdk": "2.12.0",

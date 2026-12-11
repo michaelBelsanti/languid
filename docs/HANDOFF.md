@@ -8,7 +8,7 @@ Read next: [AGENTS.md](../AGENTS.md) (deploy rules), [design.md](design.md) (how
 
 A stateful agent service on the AT Protocol, in the spirit of the original Letta server. Each agent is its own atproto account (`<name>.languid.ai`). Its memory blocks, threads, messages, tool calls and config are `ai.languid.*` records in a private Space owned by the owner's DID. Tool calls run on the owner's own computers through a runner that dials out to the service. Inference goes through the service on its own provider keys, metered per owner.
 
-Cameron is the only real user, plus a few invited people. Repo: `git@tangled.org:cameron.stream/languid` (Tangled, not GitHub). License AGPL. Public at https://languid.ai.
+Cameron is the only real user, plus a few invited people. Repo: `git@tangled.org:cameron.stream/languid` (Tangled, not GitHub). License MIT. Public at https://languid.ai.
 
 ## Working rules
 

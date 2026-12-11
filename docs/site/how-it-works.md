@@ -26,7 +26,7 @@ What runs underneath Languid, for developers deciding whether to trust or build 
 - **Every client is the same agent.** pi, the browser and [Discord](discord.md) read the same records: start a thread in one, continue in another.
 - **Records are the source of truth.** pi's session files and the service's memory are caches rebuilt from them.
 - **Threads run in parallel.** Each thread has one turn at a time; different threads run at once.
-- **You can leave.** Your agents' data sits under your own DID in a standard format. Languid is AGPL and [self-hostable](../self-hosting.md) end to end, and its lexicons are MIT, so any app can read and write the same records.
+- **You can leave.** Your agents' data sits under your own DID in a standard format. Languid is MIT licensed and [self-hostable](../self-hosting.md) end to end, so any app can read and write the same records.
 
 ## What Languid records about how you use it
 

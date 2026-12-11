@@ -22,7 +22,7 @@ RUN chmod +x /languid.sh && printf '#!/bin/sh\ncd /app && exec node src/cli.ts "
 ARG LANGUID_COMMIT=""
 LABEL org.opencontainers.image.source="https://tangled.org/cameron.stream/languid" \
       org.opencontainers.image.description="The Languid service, for self-hosting against your own PDS" \
-      org.opencontainers.image.licenses="AGPL-3.0-only"
+      org.opencontainers.image.licenses="MIT"
 ENV LANGUID_HOME=/var/lib/languid LANGUID_ROLE=host LANGUID_SELFHOST=1 LANGUID_COMMIT=$LANGUID_COMMIT
 EXPOSE 2590
 CMD ["/languid.sh"]

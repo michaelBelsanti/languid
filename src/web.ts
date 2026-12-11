@@ -2911,7 +2911,7 @@ export function landingPage(
         : '') +
       `<footer class="foot">${officialService() ? '' : `<p>A self-hosted install at ${esc(new URL(origin).host)}.</p>`}` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
-      (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
+      (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · MIT</span>` : '') +
       `</p></footer></div><script src="${DOCS_JS_HREF}" defer></script>`,
     { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE + LANDING_GARDEN_STYLE, script: 'signin' },
   )
@@ -2960,7 +2960,7 @@ const LANDING_POINTS: [art: string, title: string, text: string][] = [
   [
     '<path d="M18 84V48L50 22 82 48V84Z"/><path d="M18 60H82"/><path d="M34 35V60M66 35V60M50 22V60"/><path d="M44 84V68H56V84"/><path d="M28 84Q28 76 24 72M28 84Q30 76 34 74"/>',
     'Host Languid yourself',
-    'Open source under the AGPL.',
+    'Open source under the MIT license.',
   ],
 ]
 
@@ -3854,7 +3854,7 @@ export function signupGonePage(): Page {
   )
 }
 
-/** Where the source is published, linked from the landing page (the AGPL asks a network service to offer it). */
+/** Where the source is published, linked from the landing page. */
 export const SOURCE_URL: string | undefined = 'https://tangled.org/cameron.stream/languid'
 
 /**
