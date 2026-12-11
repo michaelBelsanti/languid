@@ -747,6 +747,8 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
     const cases = [...held, ...regression]
     const run = (changes?: import('../evals.ts').ForkChanges) => withSource('eval', () => evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, ...(changes ? { changes } : {}) }))
     const [base, cand] = await Promise.all([run(), run({ systemPrompt: after })])
+    // Arms cut short by a deploy or restart aren't a verdict: the fix is tried again on the next boot (pendingFixes).
+    if (stopping()) throw new Error('interrupted by the service stopping')
     invalidateWatch(h.entry.name, NSID.evalRun)
     const heldUris = new Set(held.map((c) => c.uri))
     const tally = (r: { results: { value: { case: { uri: string }; passed: boolean; status: string } }[] }) => fix.tally(r.results.map((x) => x.value), heldUris)
@@ -821,6 +823,8 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
     if (!(maxUsd > 0 && maxUsd <= 10)) throw invalid('maxUsd must be above 0 and at most 10')
     const key = tid()
     void startDurableFix({ key, name: h.entry.name, ownerDid: caller.did, sources, maxUsd, ...(input?.revert === true ? { revert: true } : {}) }).catch(async (e) => {
+      // Cut off by a deploy or restart: kept in pendingFixes, tried again on the next boot.
+      if (stopping()) return
       const why = e instanceof Error ? e.message : String(e)
       fixFailures.set(key, why)
       log(`fix ${key} for ${h.entry.name} failed: ${why}`)

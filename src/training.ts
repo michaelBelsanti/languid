@@ -874,6 +874,7 @@ export function failReason(s: Scores | undefined, now = Date.now()): string {
   if (s.status === 'running' && now - Date.parse(s.at) > SCORES_STALE_MS) return 'stopped by a restart'
   if (/Trials are paused/i.test(e)) return 'trials paused'
   if (/provider not answering/i.test(e)) return 'provider not answering'
+  if (/kept stopping the service/i.test(e)) return 'kept stopping the service'
   if (/restart|interrupted/i.test(e)) return 'stopped by a restart'
   if (/cap|max.?cost|spend/i.test(e)) return 'stopped at cap'
   if (/timed? ?out|timeout|aborted/i.test(e)) return 'timed out'

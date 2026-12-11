@@ -341,6 +341,19 @@ export interface ScoreDeps {
   resume?: ScoreProgress
   /** Keep progress as it goes (after the evals, then every few replays), so a restart resumes from it. */
   save?: (p: ScoreProgress) => Promise<void>
+  /**
+   * Whether the service is stopping (a deploy, a restart). A scoring that fails then was cut off, not failed: it keeps
+   * its progress and throws ScoringInterrupted without recording anything, so its job resumes it on the next boot.
+   */
+  interrupted?: () => boolean
+}
+
+/** A scoring cut off by the service stopping: its progress is kept and nothing is recorded; its job resumes it. */
+export class ScoringInterrupted extends Error {
+  constructor(cause: unknown) {
+    super(`interrupted by the service stopping (${cause instanceof Error ? cause.message : String(cause)})`.slice(0, 300))
+    this.name = 'ScoringInterrupted'
+  }
 }
 
 /** A scoring's progress: the held-out evals (once run) and the replays done, and what they cost. */
@@ -396,6 +409,8 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       if (fresh % SAVE_EVERY) await keep()
       return { evals, eps }
     })
+    // Replays that failed while the service was stopping were cut off by it, not by the model.
+    if (deps.interrupted?.() && results.some((r) => r.error)) throw new Error('replays cut off by the service stopping')
     // Stopped at the cap: what ran isn't a score to compare.
     if (results.length < expected) throw new Error(capped(spend!))
     const t = tallyEpisodes(results)
@@ -412,6 +427,14 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
     // Every replay failing to call the model is a failed evaluation, not a model that never stops.
     if (t.trials && t.errors === t.trials) scores = { status: 'failed', model, error: (results[0]?.error ?? 'the model calls failed').slice(0, 300), cost: before + tally.cost, at: at() }
   } catch (e) {
+    // Cut off by a deploy or restart (Cameron, 2026-12-11: void-topup-v2's evaluation ended "stopped by a restart"):
+    // what it did so far, and what that cost, are kept for the resume; the row stays running.
+    if (deps.interrupted?.()) {
+      // Replays whose model calls the stop cut off are run again, not kept as failures.
+      for (let i = done.length - 1; i >= 0; i--) if (done[i].error) done.splice(i, 1)
+      await keep()
+      throw new ScoringInterrupted(e)
+    }
     scores = { status: 'failed', model, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), cost: before + tally.cost, at: at() }
   }
   if (spend) spend.spent += before + tally.cost
