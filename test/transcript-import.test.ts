@@ -502,3 +502,31 @@ test('a dry run reads on this computer with the service\'s adapters and uploads 
   assert.match(r.stdout, /scout\.test would get 1 conversations: 4 messages, 2 tool calls/)
   assert.ok(!seen.some((p) => p.includes('importTranscripts') || p.includes('getImport')), seen.join(' '))
 })
+
+test('a big import goes as several jobs, each written before the next is sent', async () => {
+  const { importInJobs } = await import('../src/import-cli.ts')
+  const log: string[] = []
+  let jobs = 0
+  const done = new Set<string>()
+  const client = {
+    importTranscripts: async (b: Record<string, unknown>) => {
+      const job = typeof b.job === 'string' ? b.job : `j${++jobs}`
+      // A new job only once the one before it is written.
+      if (!b.job && jobs > 1) assert.ok(done.has(`j${jobs - 1}`), 'the next job waits for the last')
+      for (const i of (b.items as { transcript: string }[] | undefined) ?? []) log.push(`${job}:${i.transcript}`)
+      return { job, status: b.done ? 'queued' : 'uploading', chunks: 0 }
+    },
+    getImport: async (job: string) => {
+      done.add(job)
+      return { id: job, status: 'done', source: 'codex', agent: 'a', chunks: 1, bytes: 1, counts: { sessions: 1, written: 2 }, skipped: {}, errors: [] }
+    },
+  }
+  const list = async function* (): AsyncGenerator<LocalTranscript> {
+    for (const name of ['a', 'b', 'c', 'd', 'e']) yield { name, files: [{ name: `${name}.jsonl`, read: () => 'x'.repeat(400) }] }
+  }
+  const r = await importInJobs(client, 'codex', list(), { maxBytes: 1000 })
+  assert.equal(r.transcripts, 5)
+  assert.equal(r.jobs.length, 3)
+  assert.deepEqual([...new Set(log.map((l) => l.split(':')[1]))], ['a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(log.map((l) => l.split(':')[0]), ['j1', 'j1', 'j2', 'j2', 'j3'])
+})

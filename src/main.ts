@@ -2951,7 +2951,7 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { countTranscripts, dryRunTranscripts, isSource, localTranscripts, sizeText, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
+      const { countTranscripts, dryRunTranscripts, importInJobs, isSource, JOB_BYTES, localTranscripts, sizeText, statusLine, uploadTranscripts } = await import('./import-cli.ts')
       const [source] = rest
       // languid import <source> [path] [handle], or --agent <handle>: a positional that is one of your agents (and no
       // file or folder) is the agent.
@@ -3003,22 +3003,32 @@ async function main() {
         return
       }
       p.line(`Importing ${n(total)} ${tool} conversation${total === 1 ? '' : 's'} into ${handle}'s private history`)
-      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`) })
-      p.line(`uploaded ${n(up.transcripts)} conversations (${sizeText(up.bytes)}); job ${c.cyan(up.job)}`)
-      if (values['no-wait']) return console.log(c.dim(`follow it with: languid import status ${up.job}`))
-      const j = await waitForImport(client, up.job, () => undefined, (st) => p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}: ${n(st.counts.transcripts ?? 0)} of ${n(up.transcripts)} conversations read, ${n(st.counts.messages ?? 0)} messages, ${n(st.counts.calls ?? 0)} tool calls`))
+      if (values['no-wait']) {
+        // One job, left to run: only when it fits in one.
+        const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { maxBytes: JOB_BYTES, progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`) })
+        p.line(`uploaded ${n(up.transcripts)} conversations (${sizeText(up.bytes)}); job ${c.cyan(up.job)}`)
+        if (!up.done) console.log(c.dim(`that's as much as one import holds at a time; run it again without --no-wait for the rest`))
+        return console.log(c.dim(`follow it with: languid import status ${up.job}`))
+      }
+      // In jobs the service has room for, each written before the next is sent.
+      const r = await importInJobs(client, source, localTranscripts(source, where, filters), {
+        progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`),
+        each: (st, before) => p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}: ${n(before.transcripts + (st.counts.transcripts ?? 0))} of ${n(total)} conversations, ${n(st.counts.messages ?? 0)} messages so far in this part`),
+      })
       p.done()
-      if (j.status === 'failed') throw new Error(`import failed: ${j.error ?? 'unknown error'}`)
-      const k = j.counts
-      console.log(j.dryRun
-        ? `${handle} would get ${n(k.sessions ?? 0)} conversations: ${n(k.messages ?? 0)} messages, ${n(k.calls ?? 0)} tool calls`
-        : `${handle} has ${n(k.sessions ?? 0)} ${tool} conversations: ${n(k.messages ?? 0)} messages, ${n(k.calls ?? 0)} tool calls; ${n(k.written ?? 0)} records saved, ${n(k.unchanged ?? 0)} already there`)
-      if (j.errors.length) console.log(`${n(j.errors.length)} couldn't be read:`)
-      for (const e of j.errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
-      const skipped = Object.entries(j.skipped)
-      if (skipped.length) console.log(c.dim(`left out: ${skipped.map(([key, v]) => `${n(v)} ${key}`).join(', ')}`))
+      const sum = (key: string) => r.jobs.reduce((a, x) => a + (x.counts[key] ?? 0), 0)
+      const errors = r.jobs.flatMap((x) => x.errors)
+      const skipped: Record<string, number> = {}
+      for (const x of r.jobs) for (const [key, v] of Object.entries(x.skipped)) skipped[key] = (skipped[key] ?? 0) + v
+      const failed = r.jobs.find((x) => x.status === 'failed')
+      console.log(`${handle} has ${n(sum('sessions'))} ${tool} conversations from this import: ${n(sum('messages'))} messages, ${n(sum('calls'))} tool calls; ${n(sum('written'))} records saved, ${n(sum('unchanged'))} already there${r.jobs.length > 1 ? ` (in ${r.jobs.length} parts)` : ''}`)
+      if (errors.length) console.log(`${n(errors.length)} couldn't be read:`)
+      for (const e of errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
+      const left = Object.entries(skipped)
+      if (left.length) console.log(c.dim(`left out: ${left.map(([key, v]) => `${n(v)} ${key}`).join(', ')}`))
+      if (failed) throw new Error(`import stopped after ${n(r.transcripts)} of ${n(total)} conversations: ${failed.error ?? 'unknown error'}; run it again to go on (what's saved stays)`)
       const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
-      if (!j.dryRun && web) console.log(`see them: ${web}/agents/${encodeURIComponent(handle)}/threads?source=${source}`)
+      if (web) console.log(`see them: ${web}/agents/${encodeURIComponent(handle)}/threads?source=${source}`)
       return
     }
 

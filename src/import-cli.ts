@@ -320,13 +320,50 @@ export const isSource = (s: string | undefined): s is TranscriptSource => !!s &&
  * Upload every transcript as one job and queue it. Files bigger than a piece go in several items; items go in calls
  * of at most CALL_BYTES. Returns the job's id and how many transcripts went.
  */
-export async function uploadTranscripts(client: ImportClient, source: TranscriptSource, list: AsyncIterable<LocalTranscript>, opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number) => void } = {}): Promise<{ job: string; transcripts: number; bytes: number }> {
+/**
+ * Bytes of upload one job holds at most (as the service stores it: JSON). The service keeps an owner's uploads until
+ * they're read, at most 128 MB at a time (src/import-jobs.ts importLimits), so a bigger import goes as several jobs,
+ * each written before the next is sent.
+ */
+export const JOB_BYTES = 96 * 1024 * 1024
+
+type Item = { transcript: string; file: string; text: string }
+/** A transcript cut into upload items, and their size as the service stores them. */
+async function itemsOf(t: LocalTranscript): Promise<{ items: Item[]; json: number; chars: number }> {
+  const items: Item[] = []
+  let json = 0
+  let chars = 0
+  for (const f of t.files) {
+    const text = await readAll(f.read())
+    chars += text.length
+    for (let i = 0; i < Math.max(1, text.length); i += PIECE_CHARS) {
+      const item = { transcript: t.name, file: f.name, text: text.slice(i, i + PIECE_CHARS) }
+      json += Buffer.byteLength(JSON.stringify(item))
+      items.push(item)
+    }
+  }
+  return { items, json, chars }
+}
+
+/**
+ * Upload transcripts as one job and queue it: big files in pieces, calls of at most CALL_BYTES. With `next`, the
+ * transcripts come from that iterator and the job stops before one that would take it past `maxBytes`; that one is
+ * handed back as `left` for the next job. Returns the job's id and what went.
+ */
+export async function uploadTranscripts(
+  client: ImportClient,
+  source: TranscriptSource,
+  list: AsyncIterable<LocalTranscript> | AsyncIterator<LocalTranscript>,
+  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>> } = {},
+): Promise<{ job: string; transcripts: number; bytes: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean }> {
+  const it = Symbol.asyncIterator in list ? (list as AsyncIterable<LocalTranscript>)[Symbol.asyncIterator]() : (list as AsyncIterator<LocalTranscript>)
   let job: string | undefined
   let chunk = 0
-  let items: { transcript: string; file: string; text: string }[] = []
+  let items: Item[] = []
   let size = 0
   let transcripts = 0
   let bytes = 0
+  let held = 0
   const send = async (done: boolean) => {
     const body = { ...(job ? { job } : { source, ...(opts.dryRun ? { dryRun: true } : {}) }), ...(items.length ? { items, chunk } : {}), ...(done ? { done: true } : {}) }
     const r = await retrying(() => client.importTranscripts(body))
@@ -335,24 +372,60 @@ export async function uploadTranscripts(client: ImportClient, source: Transcript
     items = []
     size = 0
   }
-  for await (const t of list) {
-    transcripts++
-    for (const f of t.files) {
-      const text = await readAll(f.read())
-      bytes += text.length
-      for (let i = 0; i < Math.max(1, text.length); i += PIECE_CHARS) {
-        const item = { transcript: t.name, file: f.name, text: text.slice(i, i + PIECE_CHARS) }
-        const n = Buffer.byteLength(JSON.stringify(item))
-        if (items.length && (size + n > CALL_BYTES || items.length >= CALL_ITEMS)) await send(false)
-        items.push(item)
-        size += n
-      }
+  let next = opts.carry
+  for (;;) {
+    if (!next) {
+      const r = await it.next()
+      if (r.done) break
+      next = await itemsOf(r.value)
     }
+    // This one would take the job past its room: it starts the next job.
+    if (opts.maxBytes && transcripts && held + next.json > opts.maxBytes) {
+      await send(true)
+      return { job: job!, transcripts, bytes, left: next, done: false }
+    }
+    for (const item of next.items) {
+      const n = Buffer.byteLength(JSON.stringify(item))
+      if (items.length && (size + n > CALL_BYTES || items.length >= CALL_ITEMS)) await send(false)
+      items.push(item)
+      size += n
+    }
+    held += next.json
+    bytes += next.chars
+    transcripts++
+    next = undefined
     opts.progress?.(transcripts, bytes)
   }
   if (!transcripts) throw new Error('nothing to import there')
   await send(true)
-  return { job: job!, transcripts, bytes }
+  return { job: job!, transcripts, bytes, done: true }
+}
+
+/**
+ * Upload and write every transcript, as as many jobs as the service's room needs (JOB_BYTES each), each written
+ * before the next goes. Returns each job's end state.
+ */
+export async function importInJobs(
+  client: ImportClient,
+  source: TranscriptSource,
+  list: AsyncIterable<LocalTranscript>,
+  o: { progress?: (transcripts: number, bytes: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number } = {},
+): Promise<{ jobs: ImportStatus[]; transcripts: number; bytes: number }> {
+  const it = list[Symbol.asyncIterator]()
+  const jobs: ImportStatus[] = []
+  let transcripts = 0
+  let bytes = 0
+  let carry: Awaited<ReturnType<typeof itemsOf>> | undefined
+  for (;;) {
+    const before = { transcripts }
+    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), progress: (t, b) => o.progress?.(before.transcripts + t, bytes + b) })
+    transcripts += up.transcripts
+    bytes += up.bytes
+    const j = await waitForImport(client, up.job, () => undefined, (st) => o.each?.(st, before))
+    jobs.push(j)
+    if (j.status === 'failed' || up.done) return { jobs, transcripts, bytes }
+    carry = up.left
+  }
 }
 
 /** A size in KB or MB. */
