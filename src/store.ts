@@ -3097,7 +3097,9 @@ export class AgentStore {
       this.mcpApproved.add(toolCallId)
       return undefined
     }
-    if (rec && needsApproval(toolName) && approve) {
+    if (rec && needsApproval(toolName)) {
+      // Fail closed: a call that needs the owner's OK doesn't run where nobody can be asked.
+      if (!approve) return "this needs your owner's OK, and this session can't ask them"
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
     }

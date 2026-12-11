@@ -2069,7 +2069,11 @@ async function main() {
         approve: async (call) => {
           if (call.tool === 'feedback_share') return askShare(entry.name)
           // An xrpc script's method that asks (tool is its NSID) has no one to ask, --yes or not.
-          return values.yes && !call.tool.includes('.') ? true : values.yes ? 'needs interactive owner approval (not available in headless languid run)' : false
+          if (call.tool.includes('.')) return values.yes ? 'needs interactive owner approval (not available in headless languid run)' : false
+          // --yes answers what would ask; the owner's Never rules for this computer still refuse, as on the service.
+          const rule = harness.decideCall(call)
+          if (rule.effect === 'deny') return `not allowed: ${rule.reason}`
+          return values.yes
         },
       })
       harness.feedback = await cliFeedback(state, entry.name)

@@ -17360,6 +17360,10 @@ export function createService(opts: ServeOptions) {
       return send(500, { error: 'InternalServerError', message: 'internal server error' })
     }
   })
+  // Explicit limits on receiving a request (not on answering it: streams and SSE run as long as they need): its headers
+  // within 20 s, all of it within 5 minutes (an import part is the biggest). A slow client can't hold a socket open forever.
+  server.headersTimeout = 20_000
+  server.requestTimeout = 300_000
 
   return {
     server,
