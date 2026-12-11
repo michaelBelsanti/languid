@@ -10,7 +10,8 @@ import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage, type UsageSource } from './usage.ts'
 import { HOUSE_UPSTREAMS } from './model-aliases.ts'
 import { checkKey, KeyConnections, type KeyCheck } from './model-keys.ts'
-import { SAIL_PROVIDER } from './sail-models.ts'
+import { SAIL_PROVIDER, sailProviderEntry } from './sail-models.ts'
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
 
@@ -300,9 +301,31 @@ export const FLEX_ORPHAN_MS = 30 * 60_000
 /** Ask Sail whether a key works: list its models, which costs nothing. */
 export const checkSailKey = (key: string, fetcher: typeof fetch = fetch) => checkKey(`${SAIL_URL}/models`, { authorization: `Bearer ${key}` }, fetcher)
 
-/** Owners' own Sail keys: a key serves every `sail` model for them (src/sail-models.ts), billed to their Sail account. */
+/**
+ * Owners' own Sail keys: a key serves every `sail` model for them (src/sail-models.ts), billed to their Sail account.
+ * An owner's runtime has only pi's built-in providers (chatgpt.ts makes it without models.json), so `sail` is
+ * registered on it before its key is set: without that the key saved and no Sail model was listed (2026-12-11).
+ */
 export class SailConnections extends KeyConnections {
+  private registered = new WeakSet<object>()
   constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck>; fetcher?: typeof fetch } = {}) {
     super({ provider: SAIL_PROVIDER, vendor: 'Sail', prefix: 'sk_', pattern: /^sk_[A-Za-z0-9_-]{10,250}$/, check: (k) => checkSailKey(k, opts.fetcher) }, opts)
+  }
+
+  /** Sail's models on the owner's runtime, once. */
+  private register(runtime: ModelRuntime) {
+    if (this.registered.has(runtime)) return
+    if (!runtime.getProvider?.(SAIL_PROVIDER)) runtime.registerProvider(SAIL_PROVIDER, { name: 'Sail', ...(sailProviderEntry() as Parameters<ModelRuntime['registerProvider']>[1]) })
+    this.registered.add(runtime)
+  }
+
+  override async apply(did: string, runtime: ModelRuntime) {
+    if (this.has(did)) this.register(runtime)
+    return super.apply(did, runtime)
+  }
+
+  override async save(did: string, pasted: string, runtime: ModelRuntime) {
+    this.register(runtime)
+    return super.save(did, pasted, runtime)
   }
 }
