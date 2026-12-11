@@ -1528,7 +1528,7 @@ export function headers(formAction = "'self'", script: boolean | 'only' | 'signi
   }
 }
 
-export const DESCRIPTION = 'AI at a human pace. Every conversation is yours.'
+export const DESCRIPTION = 'AI at a human pace. Every conversation and memory in one place, on any model.'
 
 /**
  * The stylesheet every page shares, served as its own file (/static/app.<hash>.css, src/server.ts) so a browser

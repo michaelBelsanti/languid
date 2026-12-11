@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 459, date: '2026-12-11', title: 'Everything in one place', body: 'Under its heading, the home page now says “Every conversation and memory in one place, on any model.” The first of the three lines under it is now “Yours, wherever you go.”', href: '/docs' },
   { n: 458, date: '2026-12-11', title: 'Save correction says Saved', body: 'Saving a correction now keeps you on the page with what you wrote, the button says Saved, and Back to chat takes you back. Saving again after more edits updates the same correction. If it can\u2019t save, the reason shows on the page and your edit stays.', href: '/training' },
   { n: 457, date: '2026-12-11', title: 'Sign in with your Bluesky account', body: 'The sign-in box on the home page now says Sign in with your Bluesky or Atmosphere account, with you.bsky.social as the example handle. Your Bluesky handle works as it is.', href: '/docs/quickstart' },
   { n: 456, date: '2026-12-11', title: 'No theme conflict warning in pi', body: 'When you already have Languid\u2019s themes in your pi settings, languid chat now skips its bundled copy so pi opens without a theme conflict warning. Run languid update to get it.', href: '/docs/quickstart' },

@@ -206,7 +206,7 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     `<section class="hero" id="sign-in">${LANDING_GARDEN}<p class="lede">Your agent, everywhere.</p>` +
-      `<h1>AI at a human pace</h1>${form}` +
+      `<h1>AI at a human pace</h1><p class="sub">Every conversation and memory in one place, on any model.</p>${form}` +
       // Without open sign-in (a self-hosted install), a new person gets in with an invite link (src/server.ts signupRequest).
       (process.env.LANGUID_OPEN_SIGNIN !== '1' && 'origin' in signIn
         ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
@@ -233,7 +233,7 @@ export function landingPage(
 }
 
 /** Three short units under the hero (Cameron, 2026-12-07). */
-const LANDING_UNITS = ['Every conversation is yours.', 'Long and short term memory.', 'At home in every app.']
+const LANDING_UNITS = ['Yours, wherever you go.', 'Long and short term memory.', 'At home in every app.']
 
 /** What Languid does beyond the three units, one line each (Cameron, 2026-12-07). Icons on the Foot and shell grid. */
 const LANDING_POINTS: [art: string, title: string, text: string][] = [
@@ -299,6 +299,11 @@ const LANDING_STYLE = [
   '.hero{display:grid;justify-items:center;text-align:center;gap:var(--s-5);margin:clamp(2rem,min(10vw,9vh),7rem) 0 0}',
   '.hero .lede{margin:0 0 calc(var(--s-3) - var(--s-5));font-size:var(--t-lg);color:var(--ink2)}',
   `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,min(7vw,11vh),5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
+  // In a short window (a laptop, a zoomed browser) the hero tightens so Marshell stays on the first screen.
+  '@media (max-height:52rem) and (min-width:40.01rem){.hero{gap:var(--s-4)}.hero h1{font-size:clamp(2.5rem,min(7vw,9vh),5.25rem)}.hero .sub{margin-top:0}}',
+  '@media (max-height:40rem) and (min-width:40.01rem){.hero{gap:var(--s-3)}.hero h1{font-size:clamp(2.5rem,min(7vw,8vh),5.25rem)}.hero .sub{font-size:var(--t-md)}}',
+  // Portability under the heading (Cameron, 2026-12-11: "ship it").
+  '.hero .sub{margin:calc(var(--s-4) - var(--s-5)) 0 0;max-width:34ch;font-size:var(--t-lg);line-height:1.45;color:var(--ink2);text-wrap:balance}',
   // The sign-in block is one column: the field, Sign in (the one filled pill), Create an account (outline), all one width,
   // --s-2 apart; Forgot password? centered under them. A form's error or note sits at the top of the column.
   '.hero .auth{display:grid;gap:var(--s-2);width:100%;max-width:22rem;margin-top:var(--s-4);text-align:left}',
