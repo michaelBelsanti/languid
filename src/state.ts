@@ -68,6 +68,11 @@ export interface AgentEntry {
   bsky?: { listen?: true; since?: string; routes?: Record<string, string> }
   /** Delve wake-on-mention, as `bsky` (src/bsky-listen.ts): `listen` is on while Delve is connected (src/connections.ts). */
   delve?: { listen?: true; since?: string; routes?: Record<string, string> }
+  /**
+   * Tangled wakes (src/tangled-listen.ts), mirrored from the sealed config's `tangled` so the host-wide listener needn't load
+   * every agent; `routes` maps an issue's or pull request's at-uri to the thread it wakes the agent in (at most 300).
+   */
+  tangled?: { listen?: true; watch?: { did: string; kind: 'repo' | 'owner'; label: string }[]; who?: 'collaborators' | 'anyone' | 'me'; routes?: Record<string, string> }
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */

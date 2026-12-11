@@ -1,6 +1,6 @@
 // Settings → Apps: what an agent is connected to (Cameron, 2026-12-08: "apps is just MCP, we can do far better here";
 // direction A, "Three lists"). Apps are Atmosphere apps the agent uses as its own account, Tools are its MCP servers,
-// and the last list is where the owner talks to the agent from. Bluesky opens its own page (/settings/apps/bluesky, src/bluesky-page.ts).
+// and the last list is where the owner talks to the agent from. Bluesky and Tangled open their own pages (src/bluesky-page.ts, src/tangled-page.ts).
 // Forms post to the agent's own settings handlers with `to`, which sends the owner back here.
 
 import type { Choice } from './abilities.ts'
@@ -46,6 +46,8 @@ export interface AppsView {
     base: string
     /** What wakes the agent on Bluesky, in order: mention, reply, quote. */
     bluesky: { wake: ('mention' | 'reply' | 'quote')[]; post: Choice }
+    /** Tangled wakes (src/tangled-page.ts): on, and how many repositories or accounts it watches. */
+    tangled?: { on: boolean; watching: number }
     /** Colibri is on for this service; `spaces` whether the agent has joined one. */
     colibri?: { spaces: boolean }
     /** Apps the agent signs in to as its own account (CONNECT_APPS): connected once added. */
@@ -114,6 +116,15 @@ export function appsHubPage(v: AppsView): Page {
     const b = a.bluesky
     const appRows =
       linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)]), '', 'bluesky') +
+      (a.tangled
+        ? linkRow(
+            `/settings/apps/tangled#agent-${encodeURIComponent(a.name)}`,
+            'T',
+            a.tangled.on,
+            'Tangled',
+            a.tangled.on ? sub(['Wakes on mentions', a.tangled.watching ? `Watching ${a.tangled.watching}` : '']) : 'Off',
+          )
+        : '') +
       (a.colibri ? linkRow(`${a.base}/settings/colibri`, 'C', a.colibri.spaces, 'Colibri', a.colibri.spaces ? 'In a Space' : 'Join a Space') : '') +
       a.connect
         .map((c) =>

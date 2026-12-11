@@ -15,7 +15,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | [onboarding.md](onboarding.md) | Changing sign-up, the welcome flow, Home or first-agent setup. |
 | [analytics-dx.md](analytics-dx.md) | Changing Languid Analytics, product analytics for owners' apps (projects, capture API, browser script, the Languid Analytics docs pages): what mirrors PostHog and what differs. |
 | [ops.md](ops.md) | Logging, telemetry, feedback, admin pages, problem reports, health. |
-| [inbound.md](inbound.md) | Changing Discord, Telegram or Colibri: the shared inbound path (access, guest limits, rendering, routing, approval buttons) and what's left to move. |
+| [inbound.md](inbound.md) | Changing Discord, Telegram, Colibri or Tangled: the shared inbound path (access, guest limits, rendering, routing, approval buttons) and what's left to move. |
 | [git.md](git.md) | Agents and git (knotless): the decision to go through knotless's own service, and how an agent can sign in. |
 | [computers.md](computers.md) | Desktop apps, the runner, Linux/Windows/Mac trays, connecting computers. |
 | [copy.md](copy.md) | Writing any user-facing text: UI, docs, What's new, README, slides, marketing. |

@@ -4863,7 +4863,7 @@ export function sentPlace(output: string): string {
 /** Received: an arrow into a tray, over a post that came from a chat app. */
 const ICON_RECEIVED = ICON_NAV('<path d="M12 4.5v9M8 10l4 4 4-4"/><path d="M4.5 13.5v4.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4.5"/>')
 
-const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri' }
+const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', tangled: 'Tangled' }
 
 /** A post's time, in UTC until the page puts it in the viewer's zone. */
 const postTime = (iso: string) => `<time datetime="${esc(iso)}">${esc(iso.slice(0, 16).replace('T', ' '))} UTC</time>`

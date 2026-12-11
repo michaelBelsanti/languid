@@ -25,7 +25,7 @@ import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domain
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
-const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'group', 'message', 'atproto'])
+const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'tangled', 'group', 'message', 'atproto'])
 import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -249,6 +249,8 @@ import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
 import { blueskyRoutes } from './routes/bluesky.ts'
+import { tangledRoutes } from './routes/tangled.ts'
+import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -11867,6 +11869,108 @@ export function createService(opts: ServeOptions) {
     log,
   })
 
+  /**
+   * Tangled wakes (src/tangled-listen.ts): one host-wide Jetstream socket for Tangled's issues, pull requests, patch
+   * rounds and comments, open while any agent's owner turned it on (Settings → Apps → Tangled). A mention by someone the
+   * owner lets in, or anything new in a watched repository, is a run in the thread kept for that issue or pull request.
+   * Guest caps follow the agent's Limit guests switch (off by default); nothing is posted here.
+   */
+  const tangledInbound = new Inbound<{ agent: string; owner: string; author: string }>(
+    {
+      send: async (e, input, beforeRun) => {
+        if (e.author === e.owner) {
+          const retry = limit('model', e.owner)
+          if (retry) throw new Error(`rate limited for ${retry}s`)
+        }
+        const h = await store(e.agent, null)
+        let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+        thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
+        beforeRun?.(thread)
+        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'tangled', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'tangled', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
+      },
+      run: chatAppRun,
+      answer: async () => false,
+      limitGuests: chatAppLimited,
+      failed: inboundFailed,
+      log,
+    },
+    { limits: guestLimits },
+  )
+  const tangledApi = async (nsid: string, params: Record<string, string | number>): Promise<unknown> => {
+    const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))
+    const r = await fetch(`${TANGLED_API()}/xrpc/${nsid}?${q}`, { signal: AbortSignal.timeout(15_000), headers: { accept: 'application/json' } })
+    const text = await r.text()
+    if (text.length > 4 * 1024 * 1024) throw new Error(`${nsid}: answer too large`)
+    if (r.status === 404 || (r.status === 400 && /"error":"(RecordNotFound|NotFound)"/.test(text))) return undefined
+    if (!r.ok) throw new Error(`${nsid}: ${r.status} ${text.slice(0, 200)}`)
+    return JSON.parse(text) as unknown
+  }
+  const tangledListener = new TangledListener(
+    {
+      agents: () =>
+        Object.values(reads.view().agents)
+          .filter((a) => a.tangled?.listen)
+          .map((a) => ({
+            name: a.name,
+            did: a.agent.did,
+            ...(a.agent.handle ? { handle: a.agent.handle } : {}),
+            owner: a.owner ?? reads.installOwner() ?? '',
+            members: [] as string[],
+            watch: a.tangled?.watch ?? [],
+            who: a.tangled?.who ?? 'collaborators',
+          }))
+          .filter((a) => a.owner),
+      api: tangledApi,
+      // Members live in the sealed config, read when an event might wake the agent.
+      members: async (a) => (await store(a.name, null)).members(),
+      getRecord: async (repo, collection, rkey) => {
+        const pds = reads.view().pds
+        return callAuthenticatedXrpc({
+          // auth "none": a plain read from the repo's own PDS, sending no identity, so no session is used.
+          session: undefined as never,
+          localPds: pds,
+          nsid: 'com.atproto.repo.getRecord',
+          target: parseServiceTarget(`${repo}#atproto_pds`),
+          method: 'GET',
+          params: { repo, collection, rkey },
+          auth: 'none',
+          selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
+          signal: AbortSignal.timeout(15_000),
+        })
+      },
+      handles: async (dids) => new Map(await Promise.all(dids.map(async (d) => [d, await handleOfDid(d).catch(() => d)] as [string, string]))),
+      wake: async (a, w) => {
+        const h = await store(a.name, null)
+        if (!h.tangledSettings().on) return false
+        const owner = h.entry.owner ?? reads.installOwner()
+        if (!owner) throw new Error('the agent has no owner')
+        const self = h.entry.agent.did
+        const members = h.members()
+        const msg = tangledMessage(w, { agent: a.name, self, owner, members })
+        const repo = w.ticket.repo.slug || w.ticket.repo.did
+        const no = parseAtUri(w.ticket.uri)?.rkey ?? ''
+        const got = await tangledInbound.receive(msg, {
+          entry: { agent: a.name, owner, author: w.actor.did },
+          policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
+          routes: { get: (k) => h.entry.tangled?.routes?.[k], set: (k, thread) => h.setTangledRoute(k, thread) },
+          outlet: { limits: { maxLen: 65536, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined },
+          title: `Tangled: ${repo} #${no} ${w.ticket.title}`.slice(0, 120),
+          placeWords: `Tangled, ${w.ticket.targetBranch ? 'pull request' : 'issue'} ${w.ticket.uri}`,
+          render: () => tangledTurn(w),
+          silent: true,
+          reminder: () => '',
+          errorText: () => '',
+          buttonPrefix: 'g',
+          note: (t) => log(`tangled ${a.name}: ${t}`),
+        })
+        if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
+        return got.taken
+      },
+      log,
+    },
+    { file: path.join(home(), 'tangled-listen.json') },
+  )
+
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
     const state = reads.view()
@@ -14449,6 +14553,7 @@ export function createService(opts: ServeOptions) {
         handle: h.entry.agent.handle,
         base: agentBase(name),
         bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
+        tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
         ...(colibriEnabled() ? { colibri: { spaces: !!h.entry.colibri } } : {}),
         connect: CONNECT_APPS.map((app) => {
           const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')
@@ -16544,6 +16649,20 @@ export function createService(opts: ServeOptions) {
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
     ...blueskyRoutes(pageCtx, { store, withLock }),
+    ...tangledRoutes(pageCtx, {
+      store,
+      withLock,
+      api: tangledApi,
+      resolveHandle: (handle) =>
+        resolveRepo(handle, reads.view().pds, AbortSignal.timeout(8000)).then(
+          (r) => r.did,
+          (e: unknown) => {
+            log(`settings: Tangled watch ${scrub(handle, 80)} not found: ${e instanceof Error ? e.message : e}`)
+            return undefined
+          },
+        ),
+      changed: () => tangledListener.ensure(),
+    }),
     ...computersRoutes(pageCtx, {
       hub,
       agentsOf,
@@ -17258,6 +17377,7 @@ export function createService(opts: ServeOptions) {
       if (opts.colibriListen ?? !opts.state) setTimeout(() => colibriListener.start(), opts.colibriListen ? 0 : 45_000).unref()
       if (!opts.state) {
         bskyListener.start()
+        tangledListener.start()
         delveListener.start()
       }
       if (opts.ops) {
@@ -17403,6 +17523,7 @@ export function createService(opts: ServeOptions) {
       discord.stopAll()
       colibriListener.stop()
       bskyListener.stop()
+      tangledListener.stop()
       delveListener.stop()
       await ticking
       await sailReconciling
