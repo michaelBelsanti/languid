@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 432, date: '2026-12-11', title: 'Auto asks you about more', body: 'Auto now sends to you, rather than deciding itself, commands that read sign-ins kept by other tools and browsers, print the environment or shell history, or run a script from a file, however they are spelled or wrapped. Your Never rules for commands catch the same spellings. Read Bluesky covers reading only.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
   { n: 431, date: '2026-12-11', title: 'Set up Languid with a coding agent', body: 'Quick start has a prompt to copy into Claude Code, Codex or another coding agent: it installs the CLI, starts Languid and points the agent at the docs.', href: '/docs/quickstart#set-up-with-a-coding-agent' },
   { n: 430, date: '2026-12-11', title: 'A method reference, and docs for agents', body: 'Every API method with a published schema now has its own page: parameters, answer, errors, a curl example and the raw schema to download. /llms-full.txt has every docs page in one file, and each docs page links its Markdown for agents.', href: '/docs/reference' },
   { n: 429, date: '2026-12-11', title: 'Every API error in one place', body: 'The new Errors page lists every error the Developer API and Services can answer with, what each one means and what to do about it.', href: '/docs/errors' },
