@@ -458,6 +458,64 @@ export async function openAgentSpace(authority: Authority, name: string, members
   return space
 }
 
+/** What straySpaces found for one name, and what it did. */
+export type StraySpace = { name: string; space: string; status: 'gone' | 'empty' | 'deleted' | 'kept'; reason?: string }
+
+/**
+ * The owner's agent spaces left by an agent that was never made (a create that failed after its
+ * space): for each name, whether the space is there, and whether it holds anything. With `remove`,
+ * deletes each one that has no members but the owner and no records in the owner's repo. A name an
+ * agent uses (`inUse`) is never touched.
+ */
+export async function straySpaces(authority: Authority, names: string[], inUse: (name: string) => boolean, remove = false): Promise<StraySpace[]> {
+  const out: StraySpace[] = []
+  for (const name of names) {
+    let space = ''
+    try {
+      checkAgentName(name)
+      space = agentSpaceRef(authority.did, name)
+      if (inUse(name)) {
+        out.push({ name, space, status: 'kept', reason: 'an agent uses this name' })
+        continue
+      }
+      try {
+        await authority.call('com.atproto.space.getSpace', { params: { space } })
+      } catch (e) {
+        if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.status === 404)) {
+          out.push({ name, space, status: 'gone' })
+          continue
+        }
+        throw e
+      }
+      const page = await authority.call<{ members?: { did: string }[] }>('com.atproto.memberspace.listMembers', { params: { space, limit: 100 } })
+      const others = (page.members ?? []).map((m) => m.did).filter((did) => did !== authority.did)
+      if (others.length) {
+        out.push({ name, space, status: 'kept', reason: `has members: ${others.join(', ')}` })
+        continue
+      }
+      let records: unknown[] = []
+      try {
+        records = (await authority.call<{ records?: unknown[] }>('com.atproto.space.listRecords', { params: { space, repo: authority.did, limit: 1, excludeValues: true } })).records ?? []
+      } catch (e) {
+        if (!(e instanceof XrpcError && e.error === 'RepoNotFound')) throw e
+      }
+      if (records.length) {
+        out.push({ name, space, status: 'kept', reason: 'holds records' })
+        continue
+      }
+      if (!remove) {
+        out.push({ name, space, status: 'empty' })
+        continue
+      }
+      await authority.call('com.atproto.space.deleteSpace', { body: { space } })
+      out.push({ name, space, status: 'deleted' })
+    } catch (e) {
+      out.push({ name, space, status: 'kept', reason: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  return out
+}
+
 /** The longest a rate-limited putMembers waits before trying again; a longer Retry-After fails at once. */
 export const PUT_MEMBERS_MAX_WAIT_MS = 20_000
 const PUT_MEMBERS_TRIES = 4

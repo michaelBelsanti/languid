@@ -947,6 +947,50 @@ test('openAgentSpace retries a rate-limited putMembers, and deletes a space it m
   assert.ok(!reopened.calls.includes('com.atproto.space.deleteSpace'))
 })
 
+test('straySpaces deletes only an empty space no agent uses, and says why it keeps the rest', async () => {
+  const { straySpaces, agentSpaceRef } = await import('../src/manager.ts')
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  const me = 'did:plc:owner123'
+  const spaces: Record<string, { members: string[]; records: number }> = {
+    empty: { members: [], records: 0 },
+    'only-me': { members: [me], records: 0 },
+    'has-agent': { members: [me, 'did:plc:someagent'], records: 0 },
+    'has-records': { members: [], records: 2 },
+    'in-use': { members: [], records: 0 },
+  }
+  const nameOf = (space: unknown) => String(space).split('/').pop()!
+  const deleted: string[] = []
+  const call = (async (nsid: string, o?: { params?: Record<string, unknown>; body?: Record<string, unknown> }) => {
+    const name = nameOf(o?.params?.space ?? o?.body?.space)
+    const s = spaces[name]
+    if (nsid === 'com.atproto.space.getSpace') {
+      if (!s || deleted.includes(name)) throw new XrpcError(nsid, 400, 'SpaceNotFound', 'not found')
+      return {}
+    }
+    if (nsid === 'com.atproto.memberspace.listMembers') return { members: s.members.map((did) => ({ did, read: true, write: true })) }
+    if (nsid === 'com.atproto.space.listRecords') {
+      assert.equal(o?.params?.repo, me)
+      return { records: Array.from({ length: Math.min(s.records, 1) }, () => ({})) }
+    }
+    if (nsid === 'com.atproto.space.deleteSpace') return void deleted.push(name)
+    throw new Error(`unexpected ${nsid}`)
+  }) as unknown as PdsCall
+  const names = ['empty', 'only-me', 'has-agent', 'has-records', 'in-use', 'never-made', 'Bad Name']
+  const inUse = (n: string) => n === 'in-use'
+
+  const look = await straySpaces({ did: me, call }, names, inUse)
+  assert.deepEqual(look.map((x) => x.status), ['empty', 'empty', 'kept', 'kept', 'kept', 'gone', 'kept'])
+  assert.deepEqual(deleted, [], 'without remove nothing is deleted')
+  assert.equal(look[0].space, agentSpaceRef(me, 'empty'))
+  assert.match(look[2].reason!, /did:plc:someagent/)
+  assert.match(look[3].reason!, /records/)
+  assert.match(look[4].reason!, /agent uses/)
+
+  const done = await straySpaces({ did: me, call }, names, inUse, true)
+  assert.deepEqual(done.map((x) => x.status), ['deleted', 'deleted', 'kept', 'kept', 'kept', 'gone', 'kept'])
+  assert.deepEqual(deleted, ['empty', 'only-me'])
+})
+
 test('pages link the home-screen manifest and icon, and the CSP lets the manifest load', async () => {
   const { page, appManifest, APP_ICON } = await import('../src/web.ts')
   const p = page(200, 'Languid', '<p>x</p>', { app: true })

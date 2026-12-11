@@ -5999,6 +5999,16 @@ export function createService(opts: ServeOptions) {
   procedures[APP_PASSWORD_NSIDS.create] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'create', input?.name)
   procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
   // The memory file methods that change files: POST, with a JSON body (src/files.ts has the rules).
+  // Agent spaces a failed create left under the caller's own DID: list them, or delete the empty ones.
+  procedures['ai.languid.agent.straySpaces'] = async (input, caller) => {
+    const names = input?.names
+    if (!Array.isArray(names) || !names.length || names.length > 20 || !names.every((n) => typeof n === 'string')) throw invalid('names: 1 to 20 agent names')
+    const state = reads.view()
+    const inUse = (name: string) => Object.hasOwn(state.agents, name) || !!(state.deletedAgents && Object.hasOwn(state.deletedAgents, name))
+    const { straySpaces } = await import('./manager.ts')
+    return { spaces: await straySpaces(await ownerActor(caller.did), names as string[], inUse, input?.delete === true) }
+  }
+
   procedures['ai.languid.file.write'] = async ({ agent, path, text }, caller) => {
     const s = await store(agent, caller.did)
     if (typeof text !== 'string') throw invalid('text is required (a string)')

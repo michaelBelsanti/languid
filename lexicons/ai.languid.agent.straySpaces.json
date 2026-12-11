@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.straySpaces",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Agent spaces under the caller's own DID that a failed agent create left behind, by name: whether each is there and holds anything. With delete, removes each one that has no members but the caller and no records in the caller's repo. Never touches a name an agent uses.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["names"],
+          "properties": {
+            "names": { "type": "array", "items": { "type": "string", "maxLength": 31 }, "minLength": 1, "maxLength": 20 },
+            "delete": { "type": "boolean" }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["spaces"],
+          "properties": {
+            "spaces": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "space", "status"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "space": { "type": "string" },
+                  "status": { "type": "string", "knownValues": ["gone", "empty", "deleted", "kept"] },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
