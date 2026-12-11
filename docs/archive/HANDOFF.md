@@ -2,7 +2,7 @@
 
 For an agent picking up work on Languid. State as of 2026-11-16, checked against the code, `git log` and `fly releases`. Live on `languid-nimbus`: `da0486b` (the admin page), which is also `origin/main`.
 
-Read next: [AGENTS.md](../AGENTS.md) (deploy rules), [design.md](design.md) (how it works), [decisions.md](decisions.md) (why, newest first), [ROADMAP.md](../ROADMAP.md) (what's left; last updated Nov 14, so behind), [hosting.md](hosting.md) (Fly setup).
+Read next: [AGENTS.md](../../AGENTS.md) (deploy rules), [design.md](../design.md) (how it works), [decisions.md](../decisions.md) (why, newest first), [ROADMAP.md](ROADMAP.md) (what's left; last updated Nov 14, so behind), [hosting.md](../hosting.md) (Fly setup).
 
 ## What Languid is
 
@@ -17,11 +17,10 @@ Cameron is the only real user, plus a few invited people. Repo: `git@tangled.org
 - **Deploy only what's on `origin/main`, through `just`.** `just deploy-host` for the service (enough for web-only changes), `just deploy` for service plus runners. The recipe refuses a dirty checkout or a `HEAD` that isn't `origin/main`; don't get around it. Deploy from a fresh detached worktree of `origin/main` when other work is in the checkout (recipe in AGENTS.md). Claude Code's auto mode has blocked `just deploy-host` before; if it does, ask Cameron to run it or OK it in writing.
 - **Check what's live:** `fly releases -a languid-nimbus --image` (images are tagged `git-<commit>`).
 - **Checks:** `just check` (tsc plus tests). Tests need the dev stack: `just dev-up`.
-- **Secrets are sealed at rest.** Passwords, Discord bot tokens and the installation token in `state.json` are AES-256-GCM sealed with `LANGUID_SECRET_KEY` (`src/secrets.ts`). The key is a Fly secret on the host, kept in the Bitwarden Secrets Manager project (the source for every Fly and Modal secret via `just secrets`, see docs/hosting.md) with `~/.config/languid/hosted.env` (mode 0600) as the fallback. Never print, log or commit its value, or any other secret value. Losing the key makes the sealed secrets unrecoverable.
+- **Secrets are sealed at rest.** Passwords, Discord bot tokens and the installation token in `state.json` are AES-256-GCM sealed with `LANGUID_SECRET_KEY` (`src/secrets.ts`). The key is a Fly secret on the host (see [hosting.md](../hosting.md#secrets)). Never print, log or commit its value, or any other secret value. Losing the key makes the sealed secrets unrecoverable.
 - **Docs: one audience per page, no filler.** The docs site (`/docs`: pages in `docs/site/`, listed in `src/docs.ts`) says each page's reader; README is for someone running a checkout; design and decisions are for builders. Cut lines the reader isn't there for. Add a `decisions.md` entry when a choice would otherwise be lost (what, who, why).
-- **Voice** for anything user-facing (intros, landing copy): `~/Documents/Coil/Languid Intro.md`. Plain, direct, first person. It contains a personal invite link; don't copy that.
+- **Voice** for anything user-facing (intros, landing copy): Cameron's intro post (ask him for it). Plain, direct, first person.
 - **Vocabulary:** "computer", not "machine" (renamed Nov 15; old `machine` names still read). Blocks are "pinned", never "in context"; pinning is its own op (`block_pin`), never a whole-record rewrite.
-- Claude Code's per-project memory at `~/.claude/projects/-Users-cameron-code-languid/memory/` holds more of these preferences.
 
 ## Architecture
 
@@ -53,7 +52,7 @@ Three Fly apps, configs in `deploy/fly/`, all region `sjc`:
 
 - `languid-nimbus`: the service, public at https://languid.ai and on the tailnet as `nimbus-host`. State in `/data/nimbus/state.json` on its volume. `just remote <args>` runs a CLI command there.
 - `nimbus-runner-4167fc`: formerly the Fly runner (the "fly" computer). No longer run (Cameron, 2026-11-24): its machine was destroyed and the app is empty. Cloud sandboxes run on Modal.
-- `languid-pds`: the Spaces-beta PDS at `pds.languid.ai` (moved from the alpha on 2026-12-01; see [context/spaces-compat.md](context/spaces-compat.md)), on the real plc.directory. Volume snapshots are its only backup.
+- `languid-pds`: the Spaces-beta PDS at `pds.languid.ai` (moved from the alpha on 2026-12-01; see [context/spaces-compat.md](../context/spaces-compat.md)), on the real plc.directory. Volume snapshots are its only backup.
 
 Also a local runner on clipper as a systemd user unit (`just restart-local-runner`). `just status` and `just logs host|runner|pds|local` cover the rest.
 
@@ -91,6 +90,6 @@ A computer joins with a one-time code (`languid computer invite`, then `languid 
 
 - **Pricing.** Managed inference is in at the provider's price plus 5% (decisions.md, Nov 17); budgets are metered and shown with it. Not built: collecting payment. That needs a Stripe account (Cameron's), Checkout for buying credit or a Pro plan, and a webhook that raises `budgetUsd` on payment. The proposed tiers (Free; $20/month Pro with $15 of credit) are still undecided. The Notion spec still lists reselling inference as out of scope and says inference is bring-your-own-key; it needs updating.
 - **Cloud sandboxes:** deferred by Cameron (Nov 15). When built, use Fly Machines with the existing runner image; `/computers` shows "Coming soon". Google's Agent Sandbox is noted as an alternative, not chosen.
-- **Spaces beta:** done. The hosted PDS moved to the beta on 2026-12-01; how, and what's left, is in [context/spaces-compat.md](context/spaces-compat.md).
+- **Spaces beta:** done. The hosted PDS moved to the beta on 2026-12-01; how, and what's left, is in [context/spaces-compat.md](../context/spaces-compat.md).
 - **Other branches with unmerged commits:** `eval-runner` (2 commits, `languid eval` and verbosity cases; 15 behind), `factory/phase0` (CI and test fixes; 66 behind), `blip/wakeups` (1; 66 behind). Every other local branch and worktree is already merged into `main` and can be cleaned up.
 - **Roadmap next:** work items (claimable pending turns and tool calls derived from records), schedules as a source of them, one-image self-hosting, per-owner model keys.

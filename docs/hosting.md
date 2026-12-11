@@ -19,8 +19,6 @@ To run only the service with Docker against a PDS you already run, see [Self-hos
                                                  model provider
 ```
 
-Making this one image and one command is on the [roadmap](../ROADMAP.md).
-
 ## Secrets
 
 Never in the repo, never in records. One source holds every value: a Bitwarden Secrets Manager project, which every machine you deploy from reads with its own access token, so nothing is copied between machines. Without it, the file `~/.config/languid/hosted.env` (mode 0600, `KEY=value` lines) on one machine is the source. `just secrets <pds|host|runner> <app>` stages the keys each app needs on Fly, so every value is entered once. Fly secrets are per-app and can't be read back, so apps can't share them directly.

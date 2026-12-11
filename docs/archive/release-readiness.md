@@ -19,7 +19,7 @@ Every completed task needs an evidence entry: tested commit/image, environment, 
 
 **Outcome:** a supported, rehearsed path off the alpha PDS, without losing identities or agent state.
 
-- [ ] Confirm the supported alpha-to-beta path with Bluesky; distinguish confirmed guidance from our November 14 proposal in [decisions.md](decisions.md).
+- [ ] Confirm the supported alpha-to-beta path with Bluesky; distinguish confirmed guidance from our November 14 proposal in [decisions.md](../decisions.md).
 - [ ] Resolve account/DID, `kem` key, space-reference, OAuth-scope and external-PDS compatibility questions.
 - [ ] Inventory accounts, public repos, spaces, records, blobs and memberships, including invited owners who must participate.
 - [ ] Rehearse against a copied dataset on a separate beta/candidate stack; verify counts, values, blob integrity, links and membership. Where representation changes intentionally, document the transformation instead of claiming byte equality.
@@ -29,7 +29,7 @@ Every completed task needs an evidence entry: tested commit/image, environment, 
 
 **Approval gate:** no production account moves, PLC operations, DNS changes, production restores or cutover under this task without explicit approval. Human outreach is coordinated with the owner.
 
-**Evidence/status:** not assessed. Starting points: [decisions.md](decisions.md), [hosting.md](hosting.md), `src/migrate.ts`.
+**Evidence/status:** not assessed. Starting points: [decisions.md](../decisions.md), [hosting.md](../hosting.md), `src/migrate.ts`.
 
 ## REL-002 — Complete security sign-off
 
@@ -75,7 +75,7 @@ Every completed task needs an evidence entry: tested commit/image, environment, 
 
 **Approval gate:** use test accounts and separate install directories. Do not replace a user's existing installation, grants or running clients without consent.
 
-**Evidence/status:** partial foundation only. Client 1.1.0 discovery/installers are deployed; an isolated real Unix install and fixture update/rollback passed. Actual Windows runtime and independent novice onboarding remain to be assessed. See [development.md](development.md#client-releases-and-updates).
+**Evidence/status:** partial foundation only. Client 1.1.0 discovery/installers are deployed; an isolated real Unix install and fixture update/rollback passed. Actual Windows runtime and independent novice onboarding remain to be assessed. See [development.md](../development.md#client-releases-and-updates).
 
 ## REL-005 — Validate paid-service behavior
 

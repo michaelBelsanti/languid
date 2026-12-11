@@ -1,6 +1,6 @@
 # Economics
 
-What a hosted languid can charge for without making the open source version worse. Written around work items (2026-11-12). This is a working position, not a price list: nothing here is built or priced, and the claim and complete methods it depends on do not exist yet (see [Gaps](#gaps)).
+What a hosted languid can charge for without making the open source version worse. Written around work items (2026-11-12). This is a working position, not a price list: nothing here is priced. Claim and complete exist only for the service's own model-step workers ([work.md](work.md#remote-steps)); see [Gaps](#gaps).
 
 ## The rule
 
@@ -73,13 +73,13 @@ Programming agents needs a surface as well as a protocol: a way to define an age
 
 Where the code differs from the above today:
 
-- **Only the service can see what is pending.** A tool call with no result is pending, and that is in the records, but the job queue and in-flight set are in-memory maps in `src/hub.ts`, lost on restart.
-- **A model turn is not a work item.** Turns run inside the service or the client. Nothing can claim one.
+- **Only the service can see what is pending.** Pending is derived from records (`unfinished()` in `src/work.ts`), but only the service works it out, and the runners' call queues are still in-memory maps in `src/hub.ts`.
+- **Only the service's own workers can claim a model step.** Since 2026-11-25, `ai.languid.step.claim` and `complete` hand model steps to Languid's Modal workers, behind a shared secret ([work.md](work.md#remote-steps)). Tool calls still go only to registered runners.
 - **Outside workers have no entry point.** The service is the only reader and writer of agent records, and locking belongs in its XRPC methods (docs/decisions.md, 2026-11-12). A third-party worker therefore needs claim and complete methods on the service. `ai.languid.runner.poll` and `.result` are that for tool calls on registered computers only.
 - **Runtime is metered, not charged.** Owners have a credit balance in US dollars, checked on every model call. Since 2026-12-01 the service also counts, per owner, agent and day, steps, runs by kind, tool calls by where they ran, tokens by who paid, transcription seconds, sandbox seconds and a daily storage sample (`src/meter.ts`). `languid admin costs` spreads Fly and Modal bills over those counts. Nothing charges for them (Cameron, 2026-11-26).
-- **No per-owner model keys.** Model calls use the service's own credentials for every owner, within their budgets.
+- **Owners bring their own keys.** An owner's own key, plan or model server is free to use; Languid's credit pays only for its house models ([product.md](context/product.md#models-and-credit)).
 
-The first step is one change: claim and complete methods that generalize runner poll and result to cover model turns, with leases held by the dispatcher (see the [roadmap](../ROADMAP.md), section 4). Metering then counts completed items, and the daily-drain node, Modal workers and a collective all become the same kind of client.
+The next step is opening claim and complete, with leases held by the dispatcher ([work.md](work.md#leases)), to workers other than Languid's own. Metering then counts completed items, and the daily-drain node, Modal workers and a collective all become the same kind of client.
 
 ## A plausible shape
 
