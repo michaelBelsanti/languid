@@ -12,7 +12,7 @@ import { TRANSCRIPT_SOURCES, type TranscriptSource } from './import/types.ts'
 import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
 
 export interface ImportClient {
-  importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number }>
+  importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number; stream?: boolean }>
   getImport(job: string): Promise<ImportStatus>
 }
 
@@ -309,7 +309,9 @@ async function retrying<T>(fn: () => Promise<T>): Promise<T> {
     } catch (e) {
       const retry = !(e instanceof XrpcError) || e.status === 429 || e.status >= 500
       if (!retry || attempt >= 6) throw e
-      await new Promise((r) => setTimeout(r, Math.min(60_000, 1000 * 2 ** attempt)))
+      // As long as the service asked (Retry-After), else longer each time.
+      const asked = e instanceof XrpcError ? e.retryAfterMs : undefined
+      await new Promise((r) => setTimeout(r, asked ?? Math.min(60_000, 1000 * 2 ** attempt)))
     }
   }
 }
@@ -326,6 +328,14 @@ export const isSource = (s: string | undefined): s is TranscriptSource => !!s &&
  * each written before the next is sent.
  */
 export const JOB_BYTES = 96 * 1024 * 1024
+/**
+ * A service that writes an import as it arrives (`stream`, src/import-jobs.ts) holds only a window of it, so the
+ * whole import goes as one job; an upload call it answers with 429 ImportBusy is sent again after BUSY_WAIT_MS,
+ * for at most BUSY_MAX_MS. An older service ignores `stream` and the import goes in JOB_BYTES parts as before.
+ */
+export const BUSY_WAIT_MS = 3000
+export const BUSY_MAX_MS = 3600_000
+const BUSY = Symbol('busy')
 
 type Item = { transcript: string; file: string; text: string }
 /** A transcript cut into upload items, and their size as the service stores them. */
@@ -354,8 +364,8 @@ export async function uploadTranscripts(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript> | AsyncIterator<LocalTranscript>,
-  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>> } = {},
-): Promise<{ job: string; transcripts: number; bytes: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean }> {
+  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: () => void; busyWaitMs?: number } = {},
+): Promise<{ job: string; transcripts: number; bytes: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean; stream?: boolean }> {
   const it = Symbol.asyncIterator in list ? (list as AsyncIterable<LocalTranscript>)[Symbol.asyncIterator]() : (list as AsyncIterator<LocalTranscript>)
   let job: string | undefined
   let chunk = 0
@@ -364,14 +374,34 @@ export async function uploadTranscripts(
   let transcripts = 0
   let bytes = 0
   let held = 0
+  let stream = false
   const send = async (done: boolean) => {
-    const body = { ...(job ? { job } : { source, ...(opts.dryRun ? { dryRun: true } : {}) }), ...(items.length ? { items, chunk } : {}), ...(done ? { done: true } : {}) }
-    const r = await retrying(() => client.importTranscripts(body))
+    const body = { ...(job ? { job } : { source, stream: true, ...(opts.dryRun ? { dryRun: true } : {}) }), ...(items.length ? { items, chunk } : {}), ...(done ? { done: true } : {}) }
+    const since = Date.now()
+    let r: Awaited<ReturnType<ImportClient['importTranscripts']>> | typeof BUSY
+    for (;;) {
+      // The service is writing what came so far: send the same part again shortly.
+      let asked: number | undefined
+      r = await retrying(() =>
+        client.importTranscripts(body).catch((e: unknown) => {
+          if (!(e instanceof XrpcError && e.status === 429 && e.error === 'ImportBusy')) throw e
+          asked = e.retryAfterMs
+          return BUSY
+        }),
+      )
+      if (r !== BUSY) break
+      if (Date.now() - since > BUSY_MAX_MS) throw new Error('Languid has been busy writing this import for an hour; run it again later to go on (what is saved stays)')
+      opts.busy?.()
+      await new Promise((res) => setTimeout(res, opts.busyWaitMs ?? asked ?? BUSY_WAIT_MS))
+    }
+    if (!job && r.stream) stream = true
     job = r.job
     if (items.length) chunk++
     items = []
     size = 0
   }
+  // The job first, so the service says whether it streams before anything could be split off.
+  await send(false)
   let next = opts.carry
   for (;;) {
     if (!next) {
@@ -380,7 +410,7 @@ export async function uploadTranscripts(
       next = await itemsOf(r.value)
     }
     // This one would take the job past its room: it starts the next job.
-    if (opts.maxBytes && transcripts && held + next.json > opts.maxBytes) {
+    if (opts.maxBytes && !stream && transcripts && held + next.json > opts.maxBytes) {
       await send(true)
       return { job: job!, transcripts, bytes, left: next, done: false }
     }
@@ -398,7 +428,7 @@ export async function uploadTranscripts(
   }
   if (!transcripts) throw new Error('nothing to import there')
   await send(true)
-  return { job: job!, transcripts, bytes, done: true }
+  return { job: job!, transcripts, bytes, done: true, stream }
 }
 
 /**
@@ -409,7 +439,7 @@ export async function importInJobs(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript>,
-  o: { progress?: (transcripts: number, bytes: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number } = {},
+  o: { progress?: (transcripts: number, bytes: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: () => void } = {},
 ): Promise<{ jobs: ImportStatus[]; transcripts: number; bytes: number }> {
   const it = list[Symbol.asyncIterator]()
   const jobs: ImportStatus[] = []
@@ -418,7 +448,7 @@ export async function importInJobs(
   let carry: Awaited<ReturnType<typeof itemsOf>> | undefined
   for (;;) {
     const before = { transcripts }
-    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), progress: (t, b) => o.progress?.(before.transcripts + t, bytes + b) })
+    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), progress: (t, b) => o.progress?.(before.transcripts + t, bytes + b) })
     transcripts += up.transcripts
     bytes += up.bytes
     const j = await waitForImport(client, up.job, () => undefined, (st) => o.each?.(st, before))

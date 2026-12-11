@@ -344,9 +344,12 @@ test('CLI upload: big files in pieces, calls under the size limit, chunk numbers
   assert.equal(r.transcripts, 2)
   assert.equal(calls[0].source, 'codex')
   assert.ok(calls.every((c) => Buffer.byteLength(JSON.stringify(c)) < 16 * 1024 * 1024))
-  assert.deepEqual(calls.map((c) => c.chunk), calls.map((_, i) => i))
+  // The first call makes the job (and learns whether the service streams); the parts follow, numbered in order.
+  assert.equal(calls[0].items, undefined)
+  const parts = calls.filter((c) => c.items)
+  assert.deepEqual(parts.map((c) => c.chunk), parts.map((_, i) => i))
   assert.equal(calls.at(-1)!.done, true)
-  const items = calls.flatMap((c) => c.items as { transcript: string; text: string }[])
+  const items = parts.flatMap((c) => c.items as { transcript: string; text: string }[])
   assert.equal(items.filter((i) => i.transcript === 'a').map((i) => i.text).join(''), big)
 })
 

@@ -11,7 +11,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { parseTranscript } from './import/index.ts'
 import { isTranscriptSource, TranscriptError, type ImportedSession } from './import/types.ts'
 import { sessionWrites, type Write } from './import/write.ts'
-import { addChunk, afterRestart, checkItems, dropChunks, ERRORS_MAX, freeBytes, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, type ImportJob } from './import-jobs.ts'
+import { addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
 import { canonical } from './trace.ts'
 import type { ImportOrigin, Thread, ToolCall } from './records.ts'
 
@@ -33,6 +33,8 @@ export interface ImportHost {
   store(agent: unknown, owner: string): Promise<ImportStore>
   withLock<T>(agent: string, fn: () => Promise<T>): Promise<T>
   log(line: string): void
+  /** Tests: how a rate-limit wait passes. */
+  wait?(ms: number): Promise<void>
   /** A job failed for good: for the ops log's error stream. */
   failed?(agent: string, what: string, error: unknown): void
 }
@@ -41,6 +43,12 @@ export interface ImportHost {
 export const ACTIVE_PER_OWNER = 2
 /** A job that met a write error waits this long before going on. */
 const RETRY_MS = 60_000
+/** A PDS rate limit with no wait named: 2 s, doubling, at most 5 minutes (with jitter). */
+const LIMIT_BASE_MS = 2000
+const LIMIT_MAX_MS = 5 * 60_000
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** A PDS answer that says to slow down. */
+export const rateLimited = (e: unknown) => e instanceof XrpcError && (e.status === 429 || e.error === 'RateLimitExceeded')
 
 const stripType = (v: unknown) => {
   const { $type: _t, ...rest } = (v ?? {}) as Record<string, unknown>
@@ -49,13 +57,28 @@ const stripType = (v: unknown) => {
 
 /** The job as getImport shows it: no owner, and the cursor as progress. */
 export function shownJob(j: ImportJob) {
-  const { owner: _o, cursor: _c, ...rest } = j
+  const { owner: _o, cursor: _c, tail: _t, ...rest } = j
   return rest
 }
 
 export function createImportRunner(host: ImportHost) {
   let running: Promise<void> | undefined
   let again = false
+  // One object per job while the service runs, so the upload calls and the worker (which both change a streamed
+  // job at once) never save over each other's changes. What's on disk decides whether a job still exists.
+  const live = new Map<string, ImportJob>()
+  const jobOf = (id: string): ImportJob | undefined => {
+    const disk = loadImportJob(id)
+    if (!disk) {
+      live.delete(id)
+      return undefined
+    }
+    const j = live.get(id)
+    if (j) return j
+    live.set(id, disk)
+    return disk
+  }
+  const jobs = () => listImportJobs().map((d) => jobOf(d.id) ?? d)
 
   /** Write one session's records: new and changed ones only, in transactions, then into the live store. */
   async function writeSession(h: ImportStore, writes: Write[], job: ImportJob) {
@@ -68,26 +91,45 @@ export function createImportRunner(host: ImportHost) {
       }
       todo.push({ op: have ? 'update' : 'create', collection: w.collection, rkey: w.rkey, value: { $type: w.collection, ...w.value } } as SpaceWrite)
     }
+    let limited = 0
     for (let i = 0; i < todo.length; i += APPLY_WRITES_CHUNK) {
       const batch = todo.slice(i, i + APPLY_WRITES_CHUNK)
-      const recs = await host.withLock(h.entry.name, async () => {
-        try {
-          const out = await h.repo.applyWrites(batch)
-          return batch.map((w, k) => ({ uri: out[k].uri, cid: out[k].cid ?? '', collection: w.collection, rkey: w.rkey, value: (w as { value: Record<string, unknown> }).value }))
-        } catch (e) {
-          // Some are there already though the store didn't know (a write the store missed): one by one, replacing.
-          if (!(e instanceof XrpcError) || e.status >= 500) throw e
-          const out: Rec<unknown>[] = []
-          for (const w of batch) {
-            const value = (w as { value: Record<string, unknown> }).value
-            const r = await h.repo.put(w.collection, w.rkey, value)
-            out.push({ uri: r.uri, cid: r.cid, collection: w.collection, rkey: w.rkey, value })
-          }
-          return out
-        }
-      })
+      let recs: Rec<unknown>[]
+      try {
+        recs = await host.withLock(h.entry.name, () => writeBatch(h, batch))
+      } catch (e) {
+        if (!rateLimited(e)) throw e
+        // The PDS's rate limit is a wait, never a failure: as long as it asks (or longer each time), then the same
+        // batch again, outside the agent's lock. The cursor is saved first, so a restart meanwhile goes on from it.
+        const ms = (e as XrpcError).retryAfterMs ?? Math.min(LIMIT_MAX_MS, LIMIT_BASE_MS * 2 ** limited) * (1 + Math.random() / 4)
+        limited++
+        saveImportJob(job)
+        host.log(`import ${job.id}: the PDS asked it to slow down; going on in ${Math.round(ms / 1000)}s`)
+        await (host.wait ?? sleep)(ms)
+        i -= APPLY_WRITES_CHUNK
+        continue
+      }
+      limited = 0
       h.absorbImported(recs)
       job.counts.written += batch.length
+    }
+  }
+
+  /** One applyWrites; when some records were already there unknown to the store, one by one, replacing. */
+  async function writeBatch(h: ImportStore, batch: SpaceWrite[]): Promise<Rec<unknown>[]> {
+    try {
+      const out = await h.repo.applyWrites(batch)
+      return batch.map((w, k) => ({ uri: out[k].uri, cid: out[k].cid ?? '', collection: w.collection, rkey: w.rkey, value: (w as { value: Record<string, unknown> }).value }))
+    } catch (e) {
+      // Some are there already though the store didn't know (a write the store missed): one by one, replacing.
+      if (!(e instanceof XrpcError) || e.status >= 500 || rateLimited(e)) throw e
+      const out: Rec<unknown>[] = []
+      for (const w of batch) {
+        const value = (w as { value: Record<string, unknown> }).value
+        const r = await h.repo.put(w.collection, w.rkey, value)
+        out.push({ uri: r.uri, cid: r.cid, collection: w.collection, rkey: w.rkey, value })
+      }
+      return out
     }
   }
 
@@ -103,7 +145,8 @@ export function createImportRunner(host: ImportHost) {
   }
 
   async function run(job: ImportJob) {
-    job.status = 'running'
+    // A streamed job still uploading stays 'uploading' (upload calls go on) while its whole transcripts are written.
+    if (job.status !== 'uploading') job.status = 'running'
     job.startedAt ??= new Date().toISOString()
     saveImportJob(job)
     let h: ImportStore | undefined
@@ -135,12 +178,24 @@ export function createImportRunner(host: ImportHost) {
         if (h) await writeSession(h, sw.writes, job)
       }
       job.cursor = t.next
-      if (Date.now() - saved > 5000) {
+      // Going on: earlier errors were passing ones, so they don't add up toward failing the job.
+      if (job.restarts) job.restarts = 0
+      if (job.stream && job.cursor.chunk > 0) {
+        // Chunks the cursor is past go now, once the cursor that says so is saved.
+        saveImportJob(job)
+        saved = Date.now()
+        dropChunksBefore(job.id, job.cursor.chunk)
+      } else if (Date.now() - saved > 5000) {
         saveImportJob(job)
         saved = Date.now()
       }
       // Let requests in between transcripts.
       await new Promise((r) => setTimeout(r, 5))
+    }
+    if (job.status === 'uploading') {
+      // The rest hasn't come yet: the next upload call wakes the worker again.
+      saveImportJob(job)
+      return
     }
     Object.assign(job, { status: 'done', endedAt: new Date().toISOString() })
     saveImportJob(job)
@@ -157,18 +212,20 @@ export function createImportRunner(host: ImportHost) {
     running = (async () => {
       do {
         again = false
-        for (const job of listImportJobs().filter((j) => j.status === 'queued')) {
+        for (const job of jobs().filter((j) => j.status === 'queued' || (j.status === 'uploading' && j.stream && hasWhole(j)))) {
           try {
             await run(job)
           } catch (e) {
             const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500)
-            job.restarts = (job.restarts ?? 0) + 1
-            if (job.restarts >= MAX_RESTARTS || (e instanceof XrpcHttpError && e.status === 404)) {
+            // A rate limit that got this far still isn't the job's fault: it waits like any other write error.
+            if (!rateLimited(e)) job.restarts = (job.restarts ?? 0) + 1
+            if ((job.restarts ?? 0) >= MAX_RESTARTS || (e instanceof XrpcHttpError && e.status === 404)) {
               Object.assign(job, { status: 'failed', error: msg, endedAt: new Date().toISOString() })
               dropChunks(job.id)
             } else {
-              // A write that failed (the PDS busy or away): the job waits and goes on from its cursor.
-              job.status = 'queued'
+              // A write that failed (the PDS busy or away): the job waits and goes on from its cursor. A streamed
+              // job still uploading stays so; its upload calls wait meanwhile.
+              if (job.status !== 'uploading') job.status = 'queued'
               setTimeout(kick, RETRY_MS).unref()
             }
             saveImportJob(job)
@@ -191,9 +248,11 @@ export function createImportRunner(host: ImportHost) {
   let sweeping: ReturnType<typeof setInterval> | undefined
   /** On boot: jobs a restart stopped go on from their cursors, and given-up uploads are swept from then on. */
   function resume() {
-    const jobs = afterRestart()
-    for (const j of jobs) host.log(`import ${j.id}: going on after a restart (${j.restarts ?? 0} so far)`)
-    if (jobs.length) kick()
+    const back = afterRestart()
+    for (const j of back) host.log(`import ${j.id}: going on after a restart (${j.restarts ?? 0} so far)`)
+    // Streamed jobs a restart caught mid-upload go on too: their whole transcripts are written, and the CLI's next
+    // call adds the rest.
+    if (back.length || jobs().some((j) => j.status === 'uploading' && j.stream && hasWhole(j))) kick()
     sweeping ??= setInterval(sweep, SWEEP_MS)
     sweeping.unref()
   }
@@ -230,14 +289,15 @@ export function createImportRunner(host: ImportHost) {
       if (!isTranscriptSource(input?.source)) throw invalid('source must be one of: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif')
       const h = await host.store(input?.agent, caller.did)
       sweep()
-      const active = listImportJobs().filter((j) => j.owner === caller.did && (j.status === 'uploading' || j.status === 'queued' || j.status === 'running'))
+      const active = jobs().filter((j) => j.owner === caller.did && (j.status === 'uploading' || j.status === 'queued' || j.status === 'running'))
       if (active.length >= ACTIVE_PER_OWNER) throw new XrpcHttpError(429, 'TooManyImports', `${active.length} imports are going already; wait for one to finish (languid import status ${active[0].id})`)
       const full = roomFor(caller.did, 0)
       if (full) throw full
-      job = newImportJob({ id: tid(), owner: caller.did, agent: h.entry.name, source: input.source, ...(input?.dryRun === true ? { dryRun: true } : {}) })
+      job = newImportJob({ id: tid(), owner: caller.did, agent: h.entry.name, source: input.source, ...(input?.dryRun === true ? { dryRun: true } : {}), ...(input?.stream === true ? { stream: true } : {}) })
       saveImportJob(job)
+      live.set(job.id, job)
     } else {
-      job = typeof input.job === 'string' ? loadImportJob(input.job) : undefined
+      job = typeof input.job === 'string' ? jobOf(input.job) : undefined
       if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'ImportNotFound', 'no such import')
     }
     if (input?.items !== undefined) {
@@ -253,7 +313,14 @@ export function createImportRunner(host: ImportHost) {
       if (n > job.chunks) throw new XrpcHttpError(409, 'ChunkGap', `the next chunk is ${job.chunks}`)
       if (n === job.chunks) {
         const bytes = items.reduce((a, x) => a + x.text.length, 0)
-        if (job.bytes + bytes > JOB_MAX_BYTES) throw new XrpcHttpError(413, 'ImportTooLarge', `an import takes at most ${JOB_MAX_BYTES / 1024 / 1024} MB: split it`)
+        const max = job.stream ? STREAM_JOB_MAX_BYTES : JOB_MAX_BYTES
+        if (job.bytes + bytes > max) throw new XrpcHttpError(413, 'ImportTooLarge', `an import takes at most ${mbText(max)}: split it`)
+        if (job.stream && job.tail && unreadBytes(job.id, job.tail.chunk) > streamWindow()) {
+          // The worker is behind: the CLI waits and sends this chunk again. The job counts as alive meanwhile.
+          saveImportJob(job)
+          kick()
+          throw Object.assign(new XrpcHttpError(429, 'ImportBusy', `writing what came so far (${mbText(unreadBytes(job.id, job.tail.chunk))} waiting); send this part again in a few seconds`), { retryAfter: 3 })
+        }
         // Measured as it will sit on disk, and checked and written with nothing in between (both synchronous), so
         // calls at once can't each find the same room.
         const data = JSON.stringify(items)
@@ -267,9 +334,11 @@ export function createImportRunner(host: ImportHost) {
           throw full
         }
         addChunk(job, data, n)
+        if (job.stream) advanceTail(job, items, n)
         job.chunks++
         job.bytes += bytes
         saveImportJob(job)
+        if (job.stream && hasWhole(job)) kick()
       }
     }
     if (input?.done === true && job.status === 'uploading') {
@@ -278,17 +347,17 @@ export function createImportRunner(host: ImportHost) {
       host.log(`import ${job.id}: ${job.source} into ${job.agent}, ${job.chunks} chunks, ${Math.round(job.bytes / 1024)} KB queued`)
       kick()
     }
-    return { job: job.id, status: job.status, chunks: job.chunks }
+    return { job: job.id, status: job.status, chunks: job.chunks, ...(job.stream ? { stream: true } : {}) }
   }
 
   /** ai.languid.agent.getImport: one of the caller's imports, or (no `job`) their latest ones. */
   async function getImport(input: Record<string, unknown> | undefined, caller: { did: string }) {
     if (typeof input?.job === 'string') {
-      const j = loadImportJob(input.job)
+      const j = jobOf(input.job)
       if (!j || j.owner !== caller.did) throw new XrpcHttpError(404, 'ImportNotFound', 'no such import')
       return shownJob(j)
     }
-    return { imports: listImportJobs().filter((j) => j.owner === caller.did).slice(-20).reverse().map(shownJob) }
+    return { imports: jobs().filter((j) => j.owner === caller.did).slice(-20).reverse().map(shownJob) }
   }
 
   return { kick, resume, stop, sweep, importTranscripts, getImport }

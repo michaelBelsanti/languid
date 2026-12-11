@@ -3013,6 +3013,7 @@ async function main() {
       // In jobs the service has room for, each written before the next is sent.
       const r = await importInJobs(client, source, localTranscripts(source, where, filters), {
         progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`),
+        busy: () => p.step('uploading: waiting while Languid writes what came so far'),
         each: (st, before) => p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}: ${n(before.transcripts + (st.counts.transcripts ?? 0))} of ${n(total)} conversations, ${n(st.counts.messages ?? 0)} messages so far in this part`),
       })
       p.done()

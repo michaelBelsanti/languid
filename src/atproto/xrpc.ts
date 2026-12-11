@@ -13,6 +13,8 @@ export class XrpcError extends Error {
   /** The method called, and the service's own message, if it sent one. */
   nsid: string
   detail?: string
+  /** How long the server asked to wait before trying again (Retry-After or RateLimit-Reset), when it said. */
+  retryAfterMs?: number
   constructor(nsid: string, status: number, error?: string, message?: string) {
     super(`${nsid}: ${status} ${error ?? ''} ${message ?? ''}`.trim())
     this.status = status
@@ -20,6 +22,29 @@ export class XrpcError extends Error {
     this.nsid = nsid
     this.detail = message
   }
+}
+
+/**
+ * The wait a 429 or 503 asked for: Retry-After (seconds or a date), else RateLimit-Reset (the PDS's: epoch seconds,
+ * or seconds from now when small). At most an hour; undefined when neither says.
+ */
+export function retryAfterOf(headers: globalThis.Headers, now = Date.now()): number | undefined {
+  const ra = headers.get('retry-after')?.trim()
+  let ms: number | undefined
+  if (ra) ms = /^\d+$/.test(ra) ? Number(ra) * 1000 : Number.isFinite(Date.parse(ra)) ? Date.parse(ra) - now : undefined
+  const reset = headers.get('ratelimit-reset')?.trim()
+  if (ms === undefined && reset && /^\d+$/.test(reset)) {
+    const n = Number(reset)
+    ms = n > 1e9 ? n * 1000 - now : n * 1000
+  }
+  return ms === undefined ? undefined : Math.min(3600_000, Math.max(0, ms))
+}
+
+/** `e` with the wait its response asked for. */
+export function withRetryAfter(e: XrpcError, headers: globalThis.Headers): XrpcError {
+  const ms = retryAfterOf(headers)
+  if (ms !== undefined) e.retryAfterMs = ms
+  return e
 }
 
 export type Headers = Record<string, string>
@@ -66,7 +91,7 @@ export async function xrpc<T = any>(
       data = { message: plainMessage(text) }
     }
   }
-  if (!res.ok) throw new XrpcError(nsid, res.status, data.error, data.message)
+  if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, data.error, data.message), res.headers)
   return data as T
 }
 
@@ -156,7 +181,7 @@ export class Session implements AgentSession {
         body: data as BodyInit,
       }))
       const out: any = await res.json().catch(() => ({}))
-      if (!res.ok) throw new XrpcError(nsid, res.status, out.error, out.message)
+      if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, out.error, out.message), res.headers)
       return out as T
     })
   }

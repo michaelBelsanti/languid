@@ -16671,7 +16671,7 @@ export function createService(opts: ServeOptions) {
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems, accountMail: accountMailDeps }),
   ]
 
-  const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
+  const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown, retryAfter?: number) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     // Agents' static sites (src/sites.ts). The sites host answers nothing else; /_sites/ only on a
     // loopback service, since a site on the main origin could act as a signed-in owner.
@@ -17167,7 +17167,7 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       if (e instanceof XrpcHttpError) {
         noteRefusal(nsid, e, input, caller.did)
-        return send(e.status, { error: e.error, message: e.message })
+        return send(e.status, { error: e.error, message: e.message }, (e as XrpcHttpError & { retryAfter?: number }).retryAfter)
       }
       log(`${nsid} failed: ${e?.stack ?? e}`)
       // Only the caller's own agent gets the report; the ops log gets every unexpected failure.
@@ -17179,11 +17179,12 @@ export function createService(opts: ServeOptions) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const send = (status: number, body: unknown) => {
+    const send = (status: number, body: unknown, retryAfter?: number) => {
       if (res.headersSent || res.destroyed) return
       // After a refused body the rest of it is unread: close the connection rather than reuse it.
       res.writeHead(status, {
         'content-type': 'application/json',
+        ...(retryAfter !== undefined ? { 'retry-after': String(retryAfter) } : {}),
         'x-content-type-options': 'nosniff',
         ...(isHttps ? { 'strict-transport-security': 'max-age=31536000; includeSubDomains' } : {}),
         ...(status === 413 ? { connection: 'close' } : {}),

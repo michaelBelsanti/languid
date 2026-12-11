@@ -58,7 +58,7 @@ Tools, uploaded files and folders don't come over. Tool results Letta stored wit
 
 ## How much at once
 
-Languid keeps your uploaded files until the import has read them, up to 128 MB for your account at a time. A larger history goes in parts: pick some of it with `--since` or `--project`, and run the next part when the first is done. If an import is over the limit, or the service has no room for more right now, the command says so and nothing from that import is kept. An upload you started and stopped is removed after an hour.
+Languid writes your conversations while they upload and removes each uploaded part once it's written, so a history of any size goes as one import. When the upload gets ahead of the writing, the command waits for it and goes on by itself. If the service has no room for more right now, the command says so and nothing from that import is kept. An upload you started and stopped is removed after an hour.
 
 ## Run an import again
 

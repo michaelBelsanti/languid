@@ -5,6 +5,11 @@
 // source's adapter (src/import/), written as records (src/import/write.ts), and the job's cursor saved after each one.
 // A restart resumes from the cursor; a transcript cut short by it is written again onto the same record keys.
 //
+// A streamed job (`stream`, CLI 1.20+; Cameron, 2026-12-11) is written while it uploads: the worker reads every
+// transcript that is whole (one after it has begun) and drops each chunk once the cursor is past it, and an upload
+// call waits (429 ImportBusy) while more than STREAM_WINDOW of whole transcripts are unread. So the volume holds a
+// small window of any import, however big, and one import is one job.
+//
 // Pure file keeping lives here; server.ts runs the jobs (it has the agents' stores).
 
 import fs from 'node:fs'
@@ -13,8 +18,9 @@ import { writeFileAtomic } from './durable.ts'
 import type { TranscriptSource } from './import/types.ts'
 import { home } from './state.ts'
 
-/** Bytes one job may upload in all, and one transcript (read whole when it's written). */
+/** Bytes one job may upload in all (a streamed job holds only a window, so it may take more), and one transcript (read whole when it's written). */
 export const JOB_MAX_BYTES = 1024 * 1024 * 1024
+export const STREAM_JOB_MAX_BYTES = 16 * 1024 * 1024 * 1024
 export const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024
 /** Items (file pieces) in one upload call. */
 export const UPLOAD_MAX_ITEMS = 500
@@ -62,6 +68,10 @@ export interface ImportJob {
   bytes: number
   /** Where the work goes on: the chunk, and the item in it, where the next transcript starts. */
   cursor: { chunk: number; item: number }
+  /** Written as it uploads (see the top of this file). */
+  stream?: boolean
+  /** Streamed: where the last transcript uploaded so far begins, and its name; everything before it is whole. */
+  tail?: { chunk: number; item: number; name: string }
   counts: ImportCounts
   skipped: Record<string, number>
   errors: { transcript: string; error: string }[]
@@ -122,6 +132,63 @@ export function listImportJobs(): ImportJob[] {
 export function addChunk(job: ImportJob, items: UploadItem[] | string, n: number): void {
   fs.mkdirSync(dirOf(job.id), { recursive: true, mode: 0o700 })
   writeFileAtomic(chunkFile(job.id, n), typeof items === 'string' ? items : JSON.stringify(items))
+}
+
+/** Streamed: move the job's tail to the last transcript that starts in chunk `n`'s items. */
+export function advanceTail(job: ImportJob, items: UploadItem[], n: number): void {
+  items.forEach((it, i) => {
+    if (it.transcript !== job.tail?.name) job.tail = { chunk: n, item: i, name: it.transcript }
+  })
+}
+
+/** Whether `a` comes after `b`. */
+export const after = (a: { chunk: number; item: number }, b: { chunk: number; item: number }) => a.chunk > b.chunk || (a.chunk === b.chunk && a.item > b.item)
+
+/** Streamed: whether the worker has whole transcripts to read (the tail is past the cursor). */
+export const hasWhole = (job: ImportJob) => !!job.tail && after(job.tail, job.cursor)
+
+/** Bytes of a job's chunk files before chunk `end`: what the worker can read now and hasn't. */
+export function unreadBytes(id: string, end: number): number {
+  let bytes = 0
+  let files: string[]
+  try {
+    files = fs.readdirSync(dirOf(id))
+  } catch {
+    return 0
+  }
+  for (const f of files) {
+    const m = /^chunk-(\d+)\.json$/.exec(f)
+    if (!m || Number(m[1]) >= end) continue
+    try {
+      bytes += fs.statSync(path.join(dirOf(id), f)).size
+    } catch {
+      // Removed meanwhile: read.
+    }
+  }
+  return bytes
+}
+
+/** Streamed: drop the chunks before `end`, every item of which has been read. The cursor must be saved first. */
+export function dropChunksBefore(id: string, end: number): void {
+  let files: string[]
+  try {
+    files = fs.readdirSync(dirOf(id))
+  } catch {
+    return
+  }
+  for (const f of files) {
+    const m = /^chunk-(\d+)\.json$/.exec(f)
+    if (m && Number(m[1]) < end) fs.rmSync(path.join(dirOf(id), f), { force: true })
+  }
+}
+
+/**
+ * How many bytes of whole transcripts a streamed job may hold unread before an upload call waits
+ * (LANGUID_IMPORT_WINDOW_MB, 32).
+ */
+export function streamWindow(): number {
+  const v = Number(process.env.LANGUID_IMPORT_WINDOW_MB)
+  return Math.floor((Number.isFinite(v) && v > 0 ? v : 32) * 1024 * 1024)
 }
 
 export function readChunk(id: string, n: number): UploadItem[] {
@@ -251,6 +318,8 @@ export function afterRestart(now = Date.now()): ImportJob[] {
 /**
  * The job's transcripts from its cursor on, each with the cursor just past it. Consecutive items naming the same
  * transcript are one; pieces of the same file join. A transcript over TRANSCRIPT_MAX_BYTES comes back as an error.
+ * While the job is still uploading, the last transcript isn't whole yet and is left for later. The job's chunk
+ * count is read as it goes, so chunks uploaded meanwhile are read too.
  */
 export function* transcriptsFrom(job: ImportJob): Generator<{ name: string; files: { name: string; text: string }[]; next: { chunk: number; item: number }; tooBig?: boolean }> {
   let cur: { name: string; files: Map<string, string[]>; bytes: number } | undefined
@@ -272,7 +341,7 @@ export function* transcriptsFrom(job: ImportJob): Generator<{ name: string; file
       if (cur.bytes <= TRANSCRIPT_MAX_BYTES) cur.files.set(it.file, [...(cur.files.get(it.file) ?? []), it.text])
     }
   }
-  if (cur) yield out({ chunk: job.chunks, item: 0 })
+  if (cur && job.status !== 'uploading') yield out({ chunk: job.chunks, item: 0 })
 }
 
 /** Check one upload call's items. Throws with a message for the caller. */

@@ -20,7 +20,7 @@ import {
   type ToolResultMessage,
   type UserMessage,
 } from '@earendil-works/pi-ai'
-import { XrpcError, xrpc } from './atproto/xrpc.ts'
+import { withRetryAfter, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { cliLedger, tracked, UNANSWERED, type RetryLedger } from './client-retry.ts'
 import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
@@ -933,7 +933,7 @@ export class LanguidClient {
       }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        throw new XrpcError(nsid, res.status, body.error, body.message)
+        throw withRetryAfter(new XrpcError(nsid, res.status, body.error, body.message), res.headers)
       }
       if (!res.body || res.headers.get('content-type')?.split(';')[0] !== 'application/x-ndjson') {
         throw new Error('languid service returned no tool stream')

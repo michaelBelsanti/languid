@@ -43,7 +43,7 @@ joseProto.getKeyObj = function (alg: string) {
   }
   return got
 }
-import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { withRetryAfter, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { BSKY_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
@@ -501,7 +501,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
           const session = await liveSession(did)
           const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}`, { method: 'POST', headers: { 'content-type': contentType }, body: data as BodyInit }))
           const out = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
-          if (!res.ok) throw new XrpcError(nsid, res.status, out.error, out.message)
+          if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, out.error, out.message), res.headers)
           return out as never
         },
         async download(nsid, params) {
@@ -559,7 +559,7 @@ async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params
   } catch {
     data = { message: text }
   }
-  if (!res.ok) throw new XrpcError(nsid, res.status, data.error, data.message)
+  if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, data.error, data.message), res.headers)
   return data
 }
 
