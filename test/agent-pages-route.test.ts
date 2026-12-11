@@ -35,8 +35,8 @@ test('agent pages at its handle: Apps opens, Memory saves an empty file, Threads
       [hashToken(ownerWeb)]: { handle: state.owner!.handle, did: state.owner!.did, kind: 'web', createdAt: new Date().toISOString(), expiresAt },
       [hashToken(otherWeb)]: { ...other, kind: 'web', createdAt: new Date().toISOString(), expiresAt },
     },
-  } as any)
-  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
+  } as unknown as Parameters<typeof saveState>[0])
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
   const port = await new Promise<number>((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
       const { port } = s.address() as net.AddressInfo
@@ -45,11 +45,11 @@ test('agent pages at its handle: Apps opens, Memory saves an empty file, Threads
   })
   const url = `http://127.0.0.1:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, wakeups: false, log: () => {} } as any)
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, wakeups: false, log: () => undefined } as unknown as Parameters<typeof createService>[0])
   await svc.listen()
   t.after(async () => {
     await svc.close()
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const view = async (p: string, session = ownerWeb) => {
