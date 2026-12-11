@@ -1,5 +1,6 @@
 // Real-time chat page, transcript items, tool call summaries, approvals, and model picker HTML.
 
+import { SPEEDS_SHOWN } from './speed.ts'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { ATTACH_FILE, ATTACH_TRAY } from './attachments.ts'
 import type { ChannelPost } from './channel-post.ts'
@@ -96,9 +97,13 @@ export interface ChatView {
   handle: string
   model: string
   /** Models the service can call, for the picker. */
-  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection; /** It takes images. */ image?: boolean; /** Reasoning levels it supports, for models that reason. */ levels?: string[] }[]
+  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection; /** It takes images. */ image?: boolean; /** Reasoning levels it supports, for models that reason. */ levels?: string[]; /** Its price on Slow (src/speed.ts), when it can run slow. */ slow?: { input: number; output: number }; /** Languid's Slow pick: listed only on Slow. */ slowOnly?: boolean }[]
   /** How hard the shown model reasons in this thread (pi's thinking level). */
   reasoning?: string
+  /** Fast or Slow (src/speed.ts): the thread's, or on Home the agent's. */
+  speed?: 'fast' | 'slow'
+  /** A Slow turn waits at Sail for compute: what the thread shows (src/speed.ts WAITING_SHOWN). */
+  waiting?: { label: string; tag: string }
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the picker. */
@@ -559,6 +564,10 @@ export function runEndHtml(e: RunErrorView, retry = false): string {
   )
 }
 
+/** A Slow turn waiting at Sail (src/speed.ts): the words and the tag the service gives, and no timer. */
+const waitingHtml = (w: { label: string; tag: string }) =>
+  `<div class="run-end waiting" role="status"><span class="what">${esc(w.label)}</span><span class="speed-tag">${esc(w.tag)}</span></div>`
+
 const resumeHtml = (agent: string, pending: boolean) =>
   pending
     ? `<div class="resume" data-pending><p>Languid restarted. ${esc(agent)} is picking up from there.</p></div>`
@@ -756,12 +765,17 @@ function menuOption(value: string, label: string, selected: boolean, lead: strin
     `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
 }
 /** One model in the menu: the choice, its price, and its favorite star. `extra` rows wait behind Show all. */
-function modelRowHtml(m: MenuModel, current: string, favorites: ReadonlySet<string>, extra = false) {
+function modelRowHtml(m: MenuModel, current: string, favorites: ReadonlySet<string>, extra = false, speed: 'fast' | 'slow' = 'fast') {
   const value = menuValue(m)
   const favorite = favorites.has(value)
   const cost = m.cost && (m.cost.input || m.cost.output) ? `${menuUsd(m.cost.input)} / ${menuUsd(m.cost.output)}` : ''
-  return `<div class="model-row" data-maker="${esc(makerOf(m))}"${m.levels ? ` data-levels="${esc(m.levels.join(' '))}"` : ''}${extra ? ' data-extra' : ''}>` +
-    menuOption(value, m.name, value === current, '', cost, !!m.image) +
+  // Slow (src/speed.ts): its slow price, which the menu shows in place of the fast one while Slow is picked. A model
+  // that can't run at the picked speed is left out (model-picker.ts filter does the same as the speed changes).
+  const slowCost = m.slow ? `${menuUsd(m.slow.input)} / ${menuUsd(m.slow.output)}` : ''
+  const slow = m.slow ? ` data-slow="${esc(slowCost)}" data-fast="${esc(cost)}"${m.slowOnly ? ' data-slow-only' : ''}` : ''
+  const out = speed === 'slow' ? !m.slow : !!m.slowOnly
+  return `<div class="model-row" data-maker="${esc(makerOf(m))}"${m.levels ? ` data-levels="${esc(m.levels.join(' '))}"` : ''}${slow}${extra ? ' data-extra' : ''}${out ? ' hidden' : ''}>` +
+    menuOption(value, m.name, value === current, '', speed === 'slow' && m.slow ? slowCost : cost, !!m.image) +
     `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
 }
 /**
@@ -787,20 +801,20 @@ function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels'>) 
  * The rows behind each connection's Show all, by connection id. The chat page leaves them out (Languid's
  * catalog alone runs to hundreds) and chat.js fetches them when the menu first opens.
  */
-export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels'>): Record<string, string> {
+export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'speed'>): Record<string, string> {
   const { cap, inConnection } = modelMenuModels(v)
   const favorites = new Set(v.favoriteModels ?? [])
   const out: Record<string, string> = {}
   for (const c of CONNECTIONS) {
     const models = inConnection(c.id)
-    const rows = models.slice(cap(c.id, models.length)).map((m) => modelRowHtml(m, v.model, favorites, true)).join('')
+    const rows = models.slice(cap(c.id, models.length)).map((m) => modelRowHtml(m, v.model, favorites, true, v.speed)).join('')
     if (rows) out[c.id] = rows
   }
   return out
 }
 
 /** What the model picker shows: the models this owner can pick for this agent, and the choices around them. */
-export type ModelPickerView = Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'recentModels' | 'reasoning'>
+export type ModelPickerView = Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'recentModels' | 'reasoning' | 'speed'>
 
 /**
  * The model picker: its pill and its menu, the same on the chat and on Home (setupModelMenu in model-picker.ts runs it).
@@ -815,14 +829,18 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   const { options, byValue, few, house, cap, inConnection } = modelMenuModels(v)
   const valueOf = menuValue
   const currentName = byValue.get(current)?.name ?? current
+  // Fast or Slow (src/speed.ts): a row above Reasoning when any model here can run slow.
+  const speed = v.speed ?? 'fast'
+  const canSlow = options.some((m) => m.slow)
   // The model, computer and permissions are rows in the + menu, each opening its own menu. A row's first
   // span is its current choice (chat.js's setChoice writes it).
   const modelPill =
     `<button type="button" class="ctx-btn" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<span>${esc(currentName)}</span>` +
-    `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>${ICON_CHEVRON}</button>`
+    `data-reasoning="${esc(v.reasoning ?? 'off')}" data-speed="${speed}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<span>${esc(currentName)}</span>` +
+    `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>` +
+    `<span class="pill-note speed-note"${speed === 'slow' ? '' : ' hidden'}>${esc(SPEEDS_SHOWN.slow.label)}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
-  const modelRow = (m: MenuModel) => modelRowHtml(m, current, favorites)
+  const modelRow = (m: MenuModel) => modelRowHtml(m, current, favorites, false, speed)
   const group = (label: string, rows: string, attrs: string, more = '') =>
     `<div role="group" aria-label="${esc(label)}" ${attrs}${rows || more ? '' : ' hidden'}><div class="menu-label">${esc(label)}</div>${rows}${more}</div>`
   // Up top, each model once: Languid's picks, then recent and favorites that aren't among them.
@@ -847,16 +865,22 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
     return group(c.label, models.slice(0, shown).map(modelRow).join(''), `data-connection="${c.id}"`, more)
   }).join('')
   const modelMenu =
-    `<div class="menu" id="model-menu" role="listbox" aria-label="Model"${rest ? ` data-rest="${esc(base)}/model-rows"` : ''} hidden>` +
+    `<div class="menu" id="model-menu" role="listbox" aria-label="Model"${rest ? ` data-rest="${esc(base)}/model-rows"` : ''} hidden${speed === 'slow' ? ' data-speed="slow"' : ''}>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
     // The search box only when there are enough models to search (chat.js reads it, so it's hidden rather than left out).
     `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search ${options.length} models…" autocomplete="off"${few ? ' hidden' : ''}>` +
-    `<div class="menu-reasoning"${byValue.get(current)?.levels ? '' : ' hidden'}><span>Reasoning</span><div class="levels" role="group" aria-label="Reasoning">` +
+    (canSlow
+      ? `<div class="menu-speed"><span class="lab"><span>Speed</span><span class="speed-expect">${esc(SPEEDS_SHOWN[speed].expect)}</span></span>` +
+        `<span class="k-seg sm speeds" role="group" aria-label="Speed">` +
+        (['fast', 'slow'] as const).map((k) => `<button type="button" class="speed" data-speed="${k}" data-expect="${esc(SPEEDS_SHOWN[k].expect)}" aria-pressed="${k === speed}" title="${esc(SPEEDS_SHOWN[k].expect)}">${esc(SPEEDS_SHOWN[k].label)}</button>`).join('') +
+        `</span></div>`
+      : '') +
+    `<div class="menu-reasoning"${byValue.get(current)?.levels ? '' : ' hidden'}><span>Reasoning</span><span class="k-seg sm levels" role="group" aria-label="Reasoning">` +
     Object.entries(REASONING_LABEL).map(([k, label]) => {
       const on = (byValue.get(current)?.levels ?? []).includes(k)
       return `<button type="button" class="level" data-level="${k}" aria-pressed="${k === (v.reasoning ?? 'off')}"${on ? '' : ' hidden'}>${label}</button>`
     }).join('') +
-    `</div></div>` +
+    `</span></div>` +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
     (houseRows ? `<div role="group" aria-label="${esc(HOUSE_LABEL)}" class="house" data-top data-house><div class="menu-label">${esc(HOUSE_LABEL)}</div>${houseRows}</div>` : '') +
     group('Recent', recentRows, 'data-top data-recent') +
@@ -884,7 +908,8 @@ export function chatPage(v: ChatView): Page {
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, agentAskLabel({ name: shown, handle: v.handle, you: v.you }), a, v.machineCard, base)).join('') : '') +
-    (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
+    (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '') +
+    (v.waiting ? waitingHtml(v.waiting) : '')
   const current = v.model
   const { pill: modelPill, menu: modelMenu, currentName, byValue } = modelPickerHtml(v, base)
   const option = menuOption
@@ -980,6 +1005,7 @@ export function chatPage(v: ChatView): Page {
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-who="${esc(who)}"${v.you ? ' data-you' : ''} data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
+      (v.waiting ? ' data-waiting' : '') +
       (v.viewer ? ` data-viewer="${esc(v.viewer)}"` : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +

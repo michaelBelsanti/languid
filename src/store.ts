@@ -1121,7 +1121,7 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync' | 'speed'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
@@ -1560,8 +1560,20 @@ export class AgentStore {
 
   /** Whether guests in chat apps get turn and spend caps: only what a config the service sealed says; off by default. */
   /** How its routine runs and wakeups get inference: `flex` on Sail's flex compute, or `now`. */
-  backgroundSpeed(): 'now' | 'flex' {
-    return this.config.backgroundSpeed === 'flex' ? 'flex' : 'now'
+  /** The speed of threads that pick none, and of routine runs (src/speed.ts). */
+  defaultSpeed(): 'fast' | 'slow' {
+    return this.config.speed === 'slow' || this.config.backgroundSpeed === 'flex' ? 'slow' : 'fast'
+  }
+
+  /** A thread's speed: the one saved with its model, else the agent's. */
+  speed(thread?: string): 'fast' | 'slow' {
+    const own = thread === undefined ? undefined : this.threads.find((t) => t.rkey === thread)?.value.model?.speed
+    return own ?? this.defaultSpeed()
+  }
+
+  /** Set the agent's default speed (the older Background runs setting goes with it). */
+  async setDefaultSpeed(speed: 'fast' | 'slow') {
+    await this.updateConfig({ speed: speed === 'slow' ? 'slow' : undefined, backgroundSpeed: undefined })
   }
 
   limitGuests(): boolean {
@@ -1646,11 +1658,11 @@ export class AgentStore {
   }
 
   /** Give a thread its own model, or (undefined) let it use the agent's again. */
-  async setThreadModel(rkey: string, model: { provider: string; id: string; reasoning?: string } | undefined) {
+  async setThreadModel(rkey: string, model: { provider: string; id: string; reasoning?: string; speed?: 'fast' | 'slow' } | undefined) {
     const thread = this.threads.find((t) => t.rkey === rkey)
     if (!thread) throw new Error(`unknown thread ${rkey}`)
     const { model: _old, ...rest } = thread.value
-    const value: Thread = model ? { ...rest, model: { provider: model.provider, id: model.id, ...(model.reasoning ? { reasoning: model.reasoning } : {}) } } : rest
+    const value: Thread = model ? { ...rest, model: { provider: model.provider, id: model.id, ...(model.reasoning ? { reasoning: model.reasoning } : {}), ...(model.speed ? { speed: model.speed } : {}) } } : rest
     const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
     const rec: Rec<Thread> = { ...thread, uri, cid, value }
     this.remember([rec])

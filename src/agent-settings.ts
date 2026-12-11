@@ -17,6 +17,7 @@ import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 import { CHEVRON, KIT_CSS, segmented, tag } from './ui-kit.ts'
+import { SPEEDS_SHOWN } from './speed.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
 import type { McpMode } from './mcp-config.ts'
@@ -46,10 +47,10 @@ export interface SettingsView {
   /** How hard the agent's model reasons, for threads that pick none: pi's thinking level. */
   reasoning?: string
   /**
-   * Background runs (src/flex-lane.ts): Now, or Flexible on Sail's flex compute. Present only when the agent's model
-   * runs at flex on Languid's credit: with what each costs per million tokens, input and output, as charged.
+   * Speed (src/speed.ts) for threads that pick none and for routines: Fast, or Slow on Sail's flex compute. Present only
+   * when the agent's model can run slow: with what each costs per million tokens, input and output, as charged.
    */
-  background?: { speed: 'now' | 'flex'; now: { input: number; output: number }; flex: { input: number; output: number } }
+  background?: { speed: 'fast' | 'slow'; fast: { input: number; output: number }; slow: { input: number; output: number } }
   /** Models this owner picked lately, newest first, as provider/id. */
   recentModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
@@ -352,9 +353,9 @@ export function agentSettingsPage(v: SettingsView): Page {
   const perM = (p: { input: number; output: number }) => `$${p.input.toFixed(2)} in, $${p.output.toFixed(2)} out`
   const backgroundRow = bg
     ? form(
-        'background',
-        `<div class="field"><span id="background-label">Background runs</span>${segmented({ name: 'backgroundSpeed', labelledBy: 'background-label', value: bg.speed, options: [['now', 'Now'], ['flex', 'Flexible']] })}</div>` +
-          `<p class="muted">Now ${perM(bg.now)}. Flexible ${perM(bg.flex)}. Per million tokens.</p>`,
+        'speed',
+        `<div class="field"><span id="speed-label">Speed</span>${segmented({ name: 'speed', labelledBy: 'speed-label', value: bg.speed, options: [['fast', `<span title="${esc(SPEEDS_SHOWN.fast.expect)}">${SPEEDS_SHOWN.fast.label}</span>`], ['slow', `<span title="${esc(SPEEDS_SHOWN.slow.expect)}">${SPEEDS_SHOWN.slow.label}</span>`]] })}</div>` +
+          `<p class="muted">${SPEEDS_SHOWN.fast.label} ${perM(bg.fast)}. ${SPEEDS_SHOWN.slow.label} ${perM(bg.slow)}. Per million tokens.</p>`,
         'autosave',
       )
     : ''

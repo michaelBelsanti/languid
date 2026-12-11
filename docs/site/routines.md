@@ -118,14 +118,9 @@ A routine uses your agent's model unless you pick another. [Credit](/settings/cr
 
 ## Run in the background for less
 
-**Background runs**, under **Model** in your agent's [Settings](/agent/settings?tab=general#model), picks when routine runs get their model:
+A routine runs at your agent's speed: **Fast** or **Slow**, set under **Model** in its [Settings](/agent/settings?tab=general#model), or in the model picker on Home. Slow waits for spare compute, usually within an hour, at a lower price. See [Fast and Slow](models.md#fast-and-slow).
 
-- **Now** (the default): each step runs right away.
-- **Flexible**: each step waits for spare compute, usually within the hour, at a lower price. Settings shows both prices.
-
-Flexible covers routine runs and scheduled wake-ups. Chat, tasks and anything you're waiting on always run now. A step that hasn't run within an hour and a half runs now, at the usual price.
-
-The choice appears for models on your own [Sail key](models.md#connect-a-sail-key). [Activity](/agent/activity) marks flexible runs, and a run still waiting shows **Flexible, waiting for compute**.
+[Activity](/agent/activity) marks slow runs, and a run still waiting shows **Slow, waiting for compute**.
 
 ## Memory after conversations
 

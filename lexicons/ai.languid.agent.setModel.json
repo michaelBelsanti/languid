@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Change an agent's model, or only how hard the model reasons. Send reasoning alone to keep the model. The model must be one the owner can use (ai.languid.model.list). Owner only.",
+      "description": "Change an agent's model, how hard it reasons, or its speed. Send reasoning or speed alone to keep the model. The model must be one the owner can use (ai.languid.model.list). Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -38,6 +38,14 @@
                 "xhigh",
                 "max"
               ]
+            },
+            "speed": {
+              "type": "string",
+              "knownValues": [
+                "fast",
+                "slow"
+              ],
+              "description": "Fast runs now. Slow waits for spare compute, usually within an hour, for less: the agent's threads that pick no speed, and its routines."
             }
           }
         }
@@ -76,6 +84,13 @@
                     "max"
                   ],
                   "description": "How hard the model reasons."
+                },
+                "speed": {
+                  "type": "string",
+                  "knownValues": [
+                    "fast",
+                    "slow"
+                  ]
                 }
               }
             }

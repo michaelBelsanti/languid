@@ -160,8 +160,16 @@ export function houseModels(env: NodeJS.ProcessEnv = process.env): string[] {
  */
 export function onLanguidKeys(model: { provider?: string; id?: string }, house = houseModels()): boolean {
   // A service that names no picks (a self-hosted install, a dev stack) doesn't limit its own keys.
-  return !house.length || house.includes(canonicalModelId(`${model.provider}/${model.id}`))
+  const name = canonicalModelId(`${model.provider}/${model.id}`)
+  return !house.length || house.includes(name) || slowHouseModels().includes(name)
 }
+
+/**
+ * Languid's Slow picks (src/speed.ts): models its credit runs only at Sail's flex speed, on Languid's own Sail key,
+ * at Sail's flex price plus 5%. GLM 5.3 (Cameron, 2026-12-11: Sail serves neither house model). None without the key.
+ */
+export const SLOW_HOUSE = ['sail/zai-org/GLM-5.3']
+export const slowHouseModels = (env: NodeJS.ProcessEnv = process.env): string[] => (env.SAIL_API_KEY?.trim() ? SLOW_HOUSE : [])
 
 /** Whether a guest may run `model` on the service's keys. */
 export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels(), house = houseModels()): boolean {

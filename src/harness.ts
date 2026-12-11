@@ -24,6 +24,7 @@ import { REMOTE_OK } from './remote-steps.ts'
 import { STEP_OPTION } from './meter.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
 import { currentRun } from './runs.ts'
+import { latencyOf } from './speed.ts'
 import { withTextToolCall } from './text-tool-call.ts'
 import { errorCause, explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
@@ -880,11 +881,14 @@ export class ThreadTurn {
         let message: AssistantMessage
         let lane: string | undefined
         try {
+          const task = !!h.threads.find((t) => t.rkey === this.thread)?.value.parent
+          const latency = latencyOf(task ? 'fast' : h.speed(this.thread), !m)
           const step = await advance(
             {
               thread: this.thread,
-              // A Machine run has no one waiting on it: it can wait for a worker (src/remote-steps.ts).
-              latency: m ? 'soon' : 'now',
+              // A Machine run has no one waiting on it: it can wait for a worker (src/remote-steps.ts). A Slow
+              // turn waits for spare compute (src/speed.ts); a task's thread always runs Fast, its parent waits on it.
+              latency,
               model,
               context: normalizeContext({ messages } as any),
               reasoning: level,
@@ -892,7 +896,7 @@ export class ThreadTurn {
               ...(m ? { maxTokens: this.tools.length ? MACHINE_MAX_TOKENS : 1024 } : {}),
               signal,
               // STEP_OPTION: counted as a step, after the fair-use check (meter.ts).
-              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: m ? 'soon' : 'now', [STEP_OPTION]: true, ...h.cacheSession(this.thread, model) },
+              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: latency === 'now' ? 'now' : 'soon', [STEP_OPTION]: true, ...h.cacheSession(this.thread, model) },
               onEvent: (e) => {
                 if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
                 else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)

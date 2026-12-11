@@ -1282,6 +1282,8 @@ export const CHAT_JS = String.raw`(() => {
   // Tasks started here whose results haven't come back: while idle, the page asks every few seconds,
   // and reloads (or follows the run, if a message is being written) when a result wakes the thread.
   let tasksPending = Number(root.dataset.tasks || 0)
+  // A Slow turn waiting at Sail: the page asks now and then until the run that takes the answer starts (watchTasks).
+  let waitingSlow = root.hasAttribute('data-waiting')
   let working = null
   let failures = 0
   // The unsent text of each thread (and of a new one), kept in this browser until it is sent.
@@ -1872,18 +1874,20 @@ ${MODEL_PICKER_JS}
   // own model (its settings) is what threads start with. It can change mid-run: the run picks it up at its next step.
   let pickedModel = ''
   let pickedReasoning = ''
+  let pickedSpeed = ''
   setupModelMenu(document.getElementById('model'), document.getElementById('model-menu'), {
     api,
     say: (text) => { status.textContent = text },
     changed: () => renderTray(),
-    save: async (value, reasoning) => {
+    save: async (value, reasoning, speed) => {
       if (!thread) {
         pickedModel = value
         pickedReasoning = reasoning
+        pickedSpeed = speed
         return 'Set for this thread'
       }
       const slash = value.indexOf('/')
-      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread, reasoning })
+      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread, reasoning, speed })
       return 'Set for this thread'
     },
   })
@@ -2795,7 +2799,15 @@ ${ATTACHMENTS_JS}
       }
       add(row)
     }
-    attention(st.status === 'error' ? 'Failed' : st.stopped ? 'Stopped' : 'Done')
+    if (st.waiting) {
+      const row = el('div', 'run-end waiting')
+      row.setAttribute('role', 'status')
+      row.appendChild(el('span', 'what', st.waiting.label))
+      row.appendChild(el('span', 'speed-tag', st.waiting.tag))
+      add(row)
+      waitingSlow = true
+    }
+    attention(st.status === 'error' ? 'Failed' : st.stopped ? 'Stopped' : st.waiting ? st.waiting.label : 'Done')
     input.focus()
     watchTasks()
   }
@@ -2806,7 +2818,7 @@ ${ATTACHMENTS_JS}
   async function watchTasks() {
     if (watching || !thread) return
     watching = true
-    while (tasksPending > 0) {
+    while (tasksPending > 0 || waitingSlow) {
       await new Promise((r) => setTimeout(r, 4000))
       if (run || document.hidden) continue
       let st
@@ -2824,6 +2836,7 @@ ${ATTACHMENTS_JS}
         followRun()
       } else if (st.pending < tasksPending && quiet) return location.reload()
       tasksPending = st.pending
+      waitingSlow = !!st.waiting
     }
     watching = false
   }
@@ -3160,6 +3173,7 @@ ${ATTACHMENTS_JS}
       if (!thread && pickedModel) {
         body.model = pickedModel
         body.reasoning = pickedReasoning
+        if (pickedSpeed) body.speed = pickedSpeed
       }
       const r = await api('/send', body)
       pickedModel = ''

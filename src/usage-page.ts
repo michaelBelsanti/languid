@@ -351,7 +351,7 @@ function recent(calls: UsageCall[], names: Record<string, string>, now: number):
         (c) =>
           `<tr><td class="when" title="${esc(c.at.replace('T', ' ').slice(0, 19))} UTC">${esc(ago(c.at, now))}</td>` +
           `<td><span class="agent">${esc(names[c.agent] ?? c.agent ?? '')}</span></td>` +
-          `<td>${esc(SOURCE_LABELS[c.source ?? 'before'] ?? 'Other')}${c.flex ? ' <span class="muted">· flexible</span>' : ''}</td>` +
+          `<td>${esc(SOURCE_LABELS[c.source ?? 'before'] ?? 'Other')}${c.flex ? ' <span class="muted">· slow</span>' : ''}</td>` +
           `<td class="hide-sm"><div class="model" title="${esc(c.model)}">${esc(shortModel(c.model))}</div></td>` +
           `<td class="n hide-sm">${tokens(c.input)} / ${tokens(c.output)}</td>` +
           `<td class="n">${c.ownKey ? '<span class="muted">Your key</span>' : usd(c.charged || c.cost)}</td></tr>`,

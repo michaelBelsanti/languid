@@ -530,9 +530,9 @@ ${MODEL_PICKER_JS}
       if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); host.append(p) }
       p.textContent = text
     },
-    save: async (value, reasoning) => {
+    save: async (value, reasoning, speed) => {
       const slash = value.indexOf('/')
-      await ask('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), reasoning })
+      await ask('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), reasoning, speed })
       return 'Model set for new threads'
     },
   })

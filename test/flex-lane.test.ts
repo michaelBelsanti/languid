@@ -12,8 +12,8 @@ import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, normalizeContext } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { flexLane, flexPrice, responsesBody, type FlexDeps } from '../src/flex-lane.ts'
-import { FLEX_GIVE_UP_MS, Sail } from '../src/sail.ts'
-import { directLane, pickLane, priceCap, SERVED_BY } from '../src/step.ts'
+import { Sail } from '../src/sail.ts'
+import { directLane, pickLane, priceCap } from '../src/step.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -68,52 +68,63 @@ function disk(file: string) {
   }
 }
 
-test('the flex lane: background only, priced under the cap, and only for models Sail runs at flex', () => {
+test('the flex lane: Slow steps only, priced under the cap, and only for models Sail runs at flex', () => {
   const direct = directLane({ streamSimple: () => ({ result: async () => ({}) }) }, 0.05)
-  const deps: FlexDeps = { agent: 'a', owner: 'did:plc:o', on: () => true, client: () => ({ sail: fakeSail().sail(), ownKey: false }), peek: () => ({}) as J, update: () => undefined, bill: async (_m, m) => m, log: () => undefined }
+  const deps: FlexDeps = { agent: 'a', owner: 'did:plc:o', client: () => ({ sail: fakeSail().sail(), ownKey: false }), peek: () => ({}) as J, update: () => undefined, bill: async (_m, m) => m, log: () => undefined }
   const flex = flexLane(deps, direct, 0.05)
-  assert.equal(pickLane([direct, flex], GLM, 0.05, 'now').id, 'direct', 'chat never waits')
-  assert.equal(pickLane([direct, flex], GLM, 0.05, 'soon').id, 'sail-flex')
+  assert.equal(pickLane([direct, flex], GLM, 0.05, 'now').id, 'direct', 'a Fast chat never waits')
+  assert.equal(pickLane([direct, flex], GLM, 0.05, 'soon').id, 'direct', 'nor a Fast routine')
+  assert.equal(pickLane([direct, flex], GLM, 0.05, 'whenever').id, 'sail-flex', 'a Slow turn waits for spare compute')
   const p = flexPrice(GLM, 0.05)!
   const cap = priceCap(GLM, 0.05)!
   assert.ok(p.input < cap.input && p.output < cap.output && p.cacheRead < cap.cacheRead)
   assert.equal(Math.round(p.input * 1000), 420, 'Sail flex $0.40 plus 5%')
-  assert.equal(pickLane([direct, flex], { ...GLM, provider: 'openrouter' }, 0.05, 'soon').id, 'direct', 'not a Together model')
-  assert.equal(pickLane([direct, flexLane({ ...deps, on: () => false }, direct, 0.05)], GLM, 0.05, 'soon').id, 'direct', 'the agent is set to Now')
-  assert.equal(pickLane([direct, flexLane({ ...deps, client: () => undefined }, direct, 0.05)], GLM, 0.05, 'soon').id, 'direct', 'nobody runs it at flex for this owner')
+  assert.equal(pickLane([direct, flex], { ...GLM, provider: 'openrouter' }, 0.05, 'whenever').id, 'direct', 'not a model Sail runs')
+  assert.equal(pickLane([direct, flexLane({ ...deps, client: () => undefined }, direct, 0.05)], GLM, 0.05, 'whenever').id, 'direct', 'nobody runs it at flex for this owner')
 })
 
-test('a step Sail fails, loses or keeps past the limit runs on the model’s own provider', async () => {
+test('a Slow step never turns Fast: it waits with no deadline, goes to Sail again when Sail fails, cancels or loses it, then fails uncharged', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-flex-'))
   try {
     const s = fakeSail()
     const store = disk(path.join(dir, 'state.json'))
     let clock = Date.parse('2026-12-11T00:00:00Z')
     let directCalls = 0
+    let billed = 0
     const direct = directLane({ streamSimple: () => ({ result: async () => (directCalls++, { role: 'assistant', content: [{ type: 'text', text: 'direct' }], stopReason: 'stop', usage: {} }) }) }, 0.05)
-    const lane = flexLane({ agent: 'a', owner: 'did:plc:o', on: () => true, client: () => ({ sail: s.sail(), ownKey: false }), ...store, bill: async (_m, m) => m, log: () => undefined, now: () => clock }, direct, 0.05)
+    const lane = flexLane({ agent: 'a', owner: 'did:plc:o', client: () => ({ sail: s.sail(), ownKey: false }), ...store, bill: async (_m, m) => (billed++, m), log: () => undefined, now: () => clock }, direct, 0.05)
     const context = { messages: [{ role: 'system', content: 'Be brief.', timestamp: 0 }, { role: 'user', content: 'hi', timestamp: 0 }] }
-    const step = (thread: string) => lane.stream(GLM, context, { maxTokens: 64 }, { thread, latency: 'soon' }).result()
+    const step = (thread: string) => lane.stream(GLM, context, { maxTokens: 64 }, { thread, latency: 'whenever' }).result()
 
-    // Failed at Sail.
+    // Queued at Sail for a day: still waiting, never sent anywhere else.
     assert.equal((await step('t1')).stopReason, 'deferred')
+    clock += 24 * 3600_000
+    assert.equal((await step('t1')).stopReason, 'deferred')
+    assert.equal(s.posts.length, 1)
+
+    // Failed, cancelled, lost: each sends it to Sail again, under a new key.
     s.answer('resp_1', { status: 'failed', error: { message: 'boom' } })
+    assert.equal((await step('t1')).stopReason, 'deferred')
+    assert.equal(s.posts.length, 2)
+    assert.notEqual(s.posts[1].key, s.posts[0].key, 'a new idempotency key for each try')
+    s.answer('resp_2', { status: 'cancelled' })
+    assert.equal((await step('t1')).stopReason, 'deferred')
+    assert.equal(s.posts.length, 3)
+    // The third try fails too: the reply fails, nothing is charged, and the step is gone.
+    s.answer('resp_3', { status: 'failed' })
     const failed = await step('t1')
-    assert.equal(failed[SERVED_BY], 'direct')
-    assert.equal(directCalls, 1)
-    assert.deepEqual(store.peek().flexSteps, {}, 'the credit it held is released')
+    assert.equal(failed.stopReason, 'error')
+    assert.match(failed.errorMessage!, /slow reply didn't run: Sail failed it 3 times/)
+    assert.doesNotMatch(failed.errorMessage!, /try again/i, 'not taken for a passing failure')
+    assert.equal(s.posts.length, 3)
+    assert.deepEqual(store.peek().flexSteps, {})
+    assert.equal(billed, 0)
 
-    // Still queued after an hour and a half.
-    assert.equal((await step('t2')).stopReason, 'deferred')
-    clock += FLEX_GIVE_UP_MS - 1000
-    assert.equal((await step('t2')).stopReason, 'deferred', 'still within the limit')
-    clock += 2000
-    assert.equal((await step('t2'))[SERVED_BY], 'direct')
-    assert.equal(directCalls, 2)
-
-    // Sail refuses the request.
-    const refusing = flexLane({ agent: 'a', owner: 'did:plc:o', on: () => true, client: () => ({ sail: { submit: async () => Promise.reject(new Error('503')), fetch: async () => ({}) }, ownKey: false }), ...store, bill: async (_m, m) => m, log: () => undefined }, direct, 0.05)
-    assert.equal((await refusing.stream(GLM, context, {}, { thread: 't3', latency: 'soon' }).result())[SERVED_BY], 'direct')
+    // Sail refuses the request: a failed reply, not a Fast one.
+    const refusing = flexLane({ agent: 'a', owner: 'did:plc:o', client: () => ({ sail: { submit: async () => Promise.reject(new Error('503')), fetch: async () => ({}) }, ownKey: false }), ...store, bill: async (_m, m) => m, log: () => undefined }, direct, 0.05)
+    const refused = await refusing.stream(GLM, context, {}, { thread: 't3', latency: 'whenever' }).result()
+    assert.equal(refused.stopReason, 'error')
+    assert.equal(directCalls, 0, "the model's own provider is never asked")
 
     // The body carries the transcript and tools as Responses input.
     const body = responsesBody(GLM as never, 'zai-org/GLM-5.3', normalizeContext({ systemPrompt: 'Be brief.', tools: [{ name: 'memory', description: 'Memory', parameters: { type: 'object', properties: {} } as never }], messages: [{ role: 'user', content: 'hi', timestamp: 0 }] }), 64)
@@ -153,11 +164,13 @@ test('a Machine run on the flex lane survives a restart between submit and answe
     models.setProvider(faux.provider)
     const h = new Harness(state, entry, await agentSession(state, entry), models)
     const direct = directLane(models, 0.05)
-    h.lanes = [direct, flexLane({ agent: entry.name, owner: 'did:plc:owner', on: () => true, client: () => ({ sail: s.sail(), ownKey: true }), ...disk(file), bill: async (_m, m, _o, ownKey) => (billed.push(ownKey ? m.usage.cost.total : -1), m), log: () => undefined }, direct, 0.05)]
+    h.lanes = [direct, flexLane({ agent: entry.name, owner: 'did:plc:owner', client: () => ({ sail: s.sail(), ownKey: true }), ...disk(file), bill: async (_m, m, _o, ownKey) => (billed.push(ownKey ? m.usage.cost.total : -1), m), log: () => undefined }, direct, 0.05)]
     await h.load()
     return h
   }
   let h = await boot()
+  // Slow (src/speed.ts): the agent's routines wait for spare compute.
+  await h.setDefaultSpeed('slow')
   const thread = (await h.newThread('nightly')).rkey
   const machineUri = `at://${entry.agent.did}/${NSID.machine}/m${sfx}`
   await h.repo.put(NSID.wakeup, `w${sfx}`, { $type: NSID.wakeup, source: { uri: machineUri, cid: 'bafyreid27zk7lbis4zw5fz4podbvbs4fc5ivwji3dmrwa6zggnj4bnd57u' }, kind: 'machine', scheduledFor: '2026-12-11T00:00:00.000Z', prompt: 'Keep notes.', thread, createdAt: '2026-12-11T00:00:00.000Z' })
@@ -229,7 +242,6 @@ test("Sail on the owner's own key: its models in pi, flexible at Sail's flex pri
   const deps: FlexDeps = {
     agent: 'a',
     owner: 'did:plc:o',
-    on: () => true,
     client: () => ({ sail: s.sail(), ownKey: true }),
     // An owner with no credit at all: their own key still runs.
     peek: () => ({ owners: { 'did:plc:o': { budgetUsd: 0, spentUsd: 0 } }, flexSteps: {} }) as J,
@@ -239,7 +251,7 @@ test("Sail on the owner's own key: its models in pi, flexible at Sail's flex pri
   }
   const direct = directLane({ streamSimple: () => ({ result: async () => ({ stopReason: 'stop', content: [] }) }) }, 0.05)
   const lane = flexLane(deps, direct, 0)
-  assert.equal(pickLane([direct, lane], sailGlm, 0.05, 'soon').id, 'sail-flex')
+  assert.equal(pickLane([direct, lane], sailGlm, 0.05, 'whenever').id, 'sail-flex')
   const r = await lane.stream(sailGlm, { messages: [{ role: 'user', content: 'hi', timestamp: 0 }] }, {}, { thread: 't', latency: 'soon' }).result()
   assert.equal(r.stopReason, 'deferred')
   assert.equal(s.posts[0].body.model, 'zai-org/GLM-5.3')
@@ -277,4 +289,88 @@ test("a saved Sail key lists Sail's models on the owner's own runtime, which has
   const other = await owner()
   await keys.apply('bob', other)
   assert.equal((await other.getAvailable('sail')).length, 0)
+})
+
+test('a Slow chat turn waits at Sail, writes nothing, and a restarted harness answers the same message', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-slow-chat-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const faux = fauxProvider({ provider: 'sail', models: [{ id: GLM.id, cost: { input: 0.98, output: 3.08, cacheRead: 0.18, cacheWrite: 0 } }] })
+  const model = faux.getModel()
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `sc${sfx}.test`)
+  const entry = await createAgent(state, `s${sfx}`, { model: { provider: model.provider, model: model.id } })
+  t.after(async () => {
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const s = fakeSail()
+  const file = path.join(process.env.LANGUID_HOME!, 'flex-state.json')
+  const boot = async () => {
+    const models = createModels()
+    models.setProvider(faux.provider)
+    const h = new Harness(state, entry, await agentSession(state, entry), models)
+    const direct = directLane(models, 0.05)
+    h.lanes = [direct, flexLane({ agent: entry.name, owner: 'did:plc:owner', client: () => ({ sail: s.sail(), ownKey: true }), ...disk(file), bill: async (_m, m) => m, log: () => undefined }, direct, 0.05)]
+    await h.load()
+    return h
+  }
+  let h = await boot()
+  const thread = (await h.newThread('slow chat')).rkey
+  // Picked in the chat: this thread's model, on Slow.
+  await h.setThreadModel(thread, { provider: model.provider, id: model.id, speed: 'slow' })
+  assert.equal(h.speed(thread), 'slow')
+  assert.equal(h.defaultSpeed(), 'fast', 'the thread picks its own speed; the agent stays Fast')
+  faux.setResponses([fauxAssistantMessage([fauxText('the model’s own provider was asked')])])
+  const replies = () => h.liveMessages(thread).filter((m) => m.value.role === 'assistant')
+
+  await h.prompt(thread, 'Summarize the week.')
+  assert.equal(h.turn(thread).deferred, true)
+  assert.equal(replies().length, 0, 'nothing is written while Sail works')
+  assert.equal(h.pending(thread), true, 'the message is still unanswered')
+  assert.equal(s.posts.length, 1)
+  assert.match(JSON.stringify(s.posts[0].body.input), /Summarize the week/)
+
+  // A restart, then Sail answers: the same message is answered, once.
+  s.answer('resp_1', { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'A quiet week.' }] }], usage: { input_tokens: 500, output_tokens: 5 } })
+  h = await boot()
+  assert.equal(await h.turn(thread).run(), true)
+  assert.equal(h.turn(thread).deferred, false)
+  assert.equal(replies().length, 1)
+  assert.match(JSON.stringify(replies()[0].value.parts), /A quiet week/)
+  assert.equal(h.pending(thread), false)
+  assert.equal(s.posts.length, 1, 'never submitted twice')
+  assert.equal(faux.getPendingResponseCount(), 1, 'the model’s own provider was never asked')
+
+  // Fast again: the next message runs now, on the model's own provider.
+  await h.setThreadModel(thread, { provider: model.provider, id: model.id, speed: 'fast' })
+  await h.prompt(thread, 'And now?')
+  assert.match(JSON.stringify(replies().at(-1)!.value.parts), /own provider was asked/)
+})
+
+test('the picker: a Speed row with what to expect, Slow narrowing the list to models that run slow at their slow price', async () => {
+  const { modelPickerHtml } = await import('../src/web.ts')
+  const { SPEEDS_SHOWN, latencyOf } = await import('../src/speed.ts')
+  const models = [
+    { provider: 'languid', id: 'inkling-2-small', name: 'Inkling 2 Small', cost: { input: 0.315, output: 1.05 } },
+    { provider: 'sail', id: 'zai-org/GLM-5.3', name: 'GLM 5.3', cost: { input: 0.98, output: 3.08 }, slow: { input: 0.42, output: 1.89 }, slowOnly: true },
+  ]
+  const fast = modelPickerHtml({ models, model: 'languid/inkling-2-small', houseModels: ['languid/inkling-2-small', 'sail/zai-org/GLM-5.3'], speed: 'fast' }, '/agents/a')
+  assert.match(fast.menu, /class="menu-speed"/)
+  assert.match(fast.menu, /data-speed="fast"[^>]*>Fast<\/button>/)
+  assert.match(fast.menu, /data-speed="slow"[^>]*>Slow<\/button>/)
+  assert.match(fast.menu, /<span class="lab"><span>Speed<\/span><span class="speed-expect">Starts now<\/span><\/span><span class="k-seg sm speeds"/)
+  assert.match(fast.menu, new RegExp(`title="${SPEEDS_SHOWN.slow.expect}"`))
+  assert.match(fast.menu, /data-slow="\$0\.42 \/ \$1\.89" data-fast="\$0\.98 \/ \$3\.08" data-slow-only/)
+  assert.match(fast.pill, /class="pill-note speed-note" hidden>Slow</)
+  const slow = modelPickerHtml({ models, model: 'sail/zai-org/GLM-5.3', houseModels: ['sail/zai-org/GLM-5.3'], speed: 'slow' }, '/agents/a')
+  assert.match(slow.pill, /GLM 5\.3<\/span>.*class="pill-note speed-note">Slow</s)
+  assert.match(slow.menu, /hidden data-speed="slow">/)
+  assert.match(slow.menu, /<span class="speed-expect">Starts within an hour<\/span>/)
+  // No model that runs slow: no Speed row.
+  const none = modelPickerHtml({ models: [models[0]], model: 'languid/inkling-2-small', houseModels: [], speed: 'fast' }, '/agents/a')
+  assert.doesNotMatch(none.menu, /menu-speed/)
+  assert.deepEqual([latencyOf('slow', true), latencyOf('fast', true), latencyOf('fast', false)], ['whenever', 'now', 'soon'])
 })

@@ -17,13 +17,18 @@ export const MODEL_PICKER_JS = String.raw`
       for (const o of list.querySelectorAll('[role=option]')) {
         const row = o.parentElement?.classList.contains('model-row') ? o.parentElement : null
         const text = (o.dataset.label + ' ' + o.dataset.value + ' ' + (row?.dataset.maker ?? '')).toLowerCase()
+        // Slow lists only the models that run slow, at their slow price; Fast leaves out Languid's Slow-only picks.
+        const slow = list.dataset.speed === 'slow'
+        const note = o.querySelector('.opt-note')
+        if (note && row?.hasAttribute('data-slow')) note.textContent = slow ? row.dataset.slow : row.dataset.fast
         o.hidden = !terms.every((term) => text.includes(term)) || (narrowed && !!o.closest('[data-top]')) ||
-          (!narrowed && !!row?.hasAttribute('data-extra') && !row.closest('[data-expanded]'))
+          (!narrowed && !!row?.hasAttribute('data-extra') && !row.closest('[data-expanded]')) ||
+          (!!row && (slow ? !row.hasAttribute('data-slow') : row.hasAttribute('data-slow-only')))
         if (row) row.hidden = o.hidden
       }
       for (const more of list.querySelectorAll('.menu-more')) more.hidden = narrowed || more.closest('[role=group]').hasAttribute('data-expanded')
       // The model groups only: the reasoning levels are a group of buttons, not options.
-      for (const group of list.querySelectorAll('[role=group]:not(.levels)')) {
+      for (const group of list.querySelectorAll('[role=group]:not(.levels):not(.speeds)')) {
         group.hidden = ![...group.querySelectorAll('[role=option], .menu-more')].some((o) => !o.hidden)
       }
       list.querySelector('.menu-empty').hidden = options().length > 0
@@ -200,6 +205,7 @@ export const MODEL_PICKER_JS = String.raw`
     // can't do the level asked for gets the nearest it can, as the service does (clampThinkingLevel).
     const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
     let reasoning = modelPicker.dataset.reasoning || 'off'
+    let speed = modelPicker.dataset.speed || 'fast'
     const levelsOf = (value) => {
       const opt = [...modelMenu.querySelectorAll('[role=option]')].find((x) => x.dataset.value === value)
       const levels = opt?.parentElement?.dataset.levels
@@ -216,7 +222,7 @@ export const MODEL_PICKER_JS = String.raw`
       const level = clampLevel(levels, reasoning)
       const box = modelMenu.querySelector('.menu-reasoning')
       if (box) box.hidden = !levels.length
-      for (const b of modelMenu.querySelectorAll('.level')) {
+      for (const b of modelMenu.querySelectorAll('.levels .level')) {
         b.hidden = !levels.includes(b.dataset.level)
         b.setAttribute('aria-pressed', String(b.dataset.level === level))
       }
@@ -225,16 +231,27 @@ export const MODEL_PICKER_JS = String.raw`
         note.hidden = !levels.length || level === 'off'
         note.textContent = modelMenu.querySelector('.level[data-level="' + level + '"]')?.textContent || ''
       }
+      // Fast or Slow: the pressed pill, and "Slow" on the chip.
+      for (const b of modelMenu.querySelectorAll('.speeds .speed')) {
+        b.setAttribute('aria-pressed', String(b.dataset.speed === speed))
+        // What to expect at the picked speed, in the service's words (src/speed.ts).
+        if (b.dataset.speed === speed) { const line = modelMenu.querySelector('.speed-expect'); if (line) line.textContent = b.dataset.expect || '' }
+      }
+      const slowNote = modelPicker.querySelector('.speed-note')
+      if (slowNote) slowNote.hidden = speed !== 'slow'
+      modelMenu.dataset.speed = speed
+      modelPicker.dataset.speed = speed
     }
     // Save the model and level; a refusal puts the old ones back.
-    const saveModel = async (value, before, beforeReasoning) => {
+    const saveModel = async (value, before, beforeReasoning, beforeSpeed = speed) => {
       modelPicker.disabled = true
       try {
-        const said = await o.save(value, reasoning)
+        const said = await o.save(value, reasoning, speed)
         if (said) o.say(said)
       } catch (err) {
         setChoice(modelPicker, modelMenu, before)
         reasoning = beforeReasoning
+        speed = beforeSpeed
         showReasoning()
         o.changed?.()
         o.say(err.message, true)
@@ -251,6 +268,26 @@ export const MODEL_PICKER_JS = String.raw`
       reasoning = b.dataset.level
       showReasoning()
       saveModel(modelPicker.dataset.value, modelPicker.dataset.value, before)
+    })
+    // Fast or Slow (src/speed.ts), saved with the model. Slow with a model that can't run slow picks the first that can.
+    modelMenu.querySelector('.speeds')?.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.speed')
+      if (!b || b.getAttribute('aria-pressed') === 'true') return
+      const before = modelPicker.dataset.value
+      const beforeSpeed = speed
+      speed = b.dataset.speed
+      const rowOf = (value) => [...modelMenu.querySelectorAll('.model-row')].find((r) => r.querySelector('[role=option]')?.dataset.value === value)
+      const fits = (r) => r && (speed === 'slow' ? r.hasAttribute('data-slow') : !r.hasAttribute('data-slow-only'))
+      let value = before
+      if (!fits(rowOf(value))) {
+        const first = [...modelMenu.querySelectorAll('.model-row')].find(fits)
+        if (first) value = first.querySelector('[role=option]').dataset.value
+      }
+      if (value !== before) setChoice(modelPicker, modelMenu, value)
+      showReasoning()
+      modelMenu.querySelector('input[type=search]')?.dispatchEvent(new Event('input'))
+      o.changed?.()
+      saveModel(value, before, reasoning, beforeSpeed)
     })
     menu(modelPicker, modelMenu, async (opt) => {
       const before = modelPicker.dataset.value

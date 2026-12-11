@@ -169,8 +169,9 @@ export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAge
   // The environment's endpoint, unless models.json already defines a provider by that name.
   const compatible = compatibleProvider(env)
   if (compatible && !providers[compatible.name]) (providers as Record<string, unknown>)[compatible.name] = compatible.provider
-  // Sail Research, for owners who connect their own Sail key, unless models.json already defines `sail`.
-  if (!providers[SAIL_PROVIDER]) (providers as Record<string, unknown>)[SAIL_PROVIDER] = sailProviderEntry()
+  // Sail Research, unless models.json already defines `sail`: on owners' own Sail keys (their runtimes register it
+  // again, src/sail.ts), and on Languid's (SAIL_API_KEY, referenced by name) for its Slow picks (owners.ts SLOW_HOUSE).
+  if (!providers[SAIL_PROVIDER]) (providers as Record<string, unknown>)[SAIL_PROVIDER] = { ...sailProviderEntry(), ...(env.SAIL_API_KEY?.trim() ? { apiKey: '$SAIL_API_KEY' } : {}) }
   // The house GLM on Modal, unless models.json already defines `modal`.
   const modal = modalProvider(env)
   if (modal && !providers[modal.name]) (providers as Record<string, unknown>)[modal.name] = modal.provider

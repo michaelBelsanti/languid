@@ -43,12 +43,12 @@ A lane is a source of inference with a price. A step uses the cheapest lane that
 within the price cap: the model's list price plus Languid's 5% markup. No lane ever charges more.
 
 - **`direct`**: the model's own provider at the cap. It serves every model and every step.
-- **`sail-flex`** (`src/flex-lane.ts`): Sail Research's flex speed. It serves only steps with latency other than `now`
-  (routine runs and schedule wakeups; never chat or tasks), of an agent whose config has `backgroundSpeed: 'flex'`
-  (Settings → Background runs), on a model someone runs at flex for the owner (`flexClient` in `server.ts`): a `sail`
-  model on the owner's own Sail key (Sail bills them; nothing is held or charged here), or, only with
-  `LANGUID_FLEX_CREDIT=on`, a credit model Sail runs at flex (`flexModelId`), on Languid's key at Sail's flex list
-  price plus 5%.
+- **`sail-flex`** (`src/flex-lane.ts`): Sail Research's flex speed. It serves only steps with latency `whenever`: a
+  Slow turn (`src/speed.ts`; the speed saved with the thread's model, `thread.model.speed`, else the agent's
+  `config.speed`), chat or routine alike. Task threads always run Fast. It serves a model someone runs at flex for the
+  owner (`flexClient` in `server.ts`): a `sail` model on the owner's own Sail key (Sail bills them; nothing is held or
+  charged here), or one of Languid's Slow picks (`SLOW_HOUSE` in `src/owners.ts`: GLM 5.3) on Languid's key
+  (`SAIL_API_KEY`), at Sail's flex list price plus 5%.
 
 ### Deferred steps
 
@@ -57,18 +57,24 @@ pi's Responses converters) with an Idempotency-Key from the agent, thread and st
 (none on the owner's own key),
 writes a pointer to `state.flexSteps` (owner, agent, thread, step, Sail's id, the credit held; never the prompt or
 answer) and returns a `deferred` message. `ThreadTurn` writes nothing for it and ends the run (outcome done, the run
-record marked `flexible` and `deferred`). The thread stays unfinished: its wakeup has no reply naming it.
+record marked `flexible` and `deferred`). The thread stays unfinished: a routine's wakeup has no reply naming it; a
+chat's message has no answer, and its chat intent is kept (the run reports `waiting`, which the page shows as
+"Waiting for compute" with a Slow tag, and asks `/tasks` now and then until a run starts).
 
 - **Waiting.** The wakeup sweep skips a thread with a flexible step not yet `ready`.
 - **Reconciler.** The Sail loop in `server.ts` (`reconcileFlexSteps`, every minute) asks Sail about each step and marks
-  it `ready` when Sail is done, has failed, has forgotten it, or 90 minutes have passed.
-- **Taking the answer.** The sweep runs the thread again; the same step (same message count) reaches the lane, which
+  it `ready` when Sail is done, has failed or cancelled it, or has forgotten it. A step Sail still has queued just
+  waits: there is no deadline.
+- **Taking the answer.** The sweep runs a routine's thread again, and the reconciler picks a chat up as after a restart
+  (`recoverChat`); the same step (same message count) reaches the lane, which
   fetches the answer from Sail, drops the pointer (releasing the credit), and returns the reply (text, reasoning and
   function calls as tool calls) priced at Sail's flex list price. It's billed through the same meter as any call and
   written as a normal step (lane `sail-flex` in its context). Tool calls run and the loop goes on, the next step
   going to Sail again.
-- **Falling back.** Sail refusing the submit, failing, answering 404, or not answering within 90 minutes: the pointer
-  goes and the step runs on `direct` at the usual price.
+- **Never Fast** (Cameron, 2026-12-11). A Slow step never moves to `direct`. One Sail failed, cancelled or lost (404) is
+  sent to Sail again under a new Idempotency-Key, `FLEX_TRIES` (3) times in all, each try on a later reconciler pass.
+  After that, or when Sail refuses the submit, the step ends as a failed reply the owner sees and can retry. Nothing is
+  charged for failed tries.
 - **Orphans.** A ready step no run took within 30 minutes (the agent went back to Now, or was deleted) is billed from
   Sail's usage and dropped.
 - **Restarts.** Everything is in `state.json` and at Sail, so a restart or deploy at any point goes on: a step asked

@@ -452,7 +452,9 @@ export interface AgentConfig {
   wakeOnJobEnd?: boolean
   /** Whether computer tools that change things ask first (`ask`, absent), run without asking (`allow`) or go to a classifier (`auto`): set in the chat's + menu and on the agent's Settings. */
   approval?: 'ask' | 'allow' | 'auto'
-  /** How its routine runs and wakeups get inference (src/flex-lane.ts): `flex` waits for Sail's flex compute, for less; absent, now. Chat always runs now. */
+  /** The speed of threads that pick none, and of its routines and wakeups (src/speed.ts): absent, fast. */
+  speed?: 'slow'
+  /** Older name of `speed: 'slow'` (Background runs: Flexible), read as it. */
   backgroundSpeed?: 'flex'
   /**
    * Sites web_fetch opens without asking (src/fetch-domains.ts): hosts, or "*.example.com" for subdomains. Only the
@@ -588,7 +590,7 @@ export interface Thread {
   /** The name was written by the service from the first message (auto-titling), not by the owner or the agent. */
   autoTitled?: boolean
   /** This thread's model, picked in the chat, and how hard it reasons; absent, the agent's (its config record). */
-  model?: { provider: string; id: string; reasoning?: string }
+  model?: { provider: string; id: string; reasoning?: string; /** Fast or Slow (src/speed.ts), saved with the model; absent, the agent's. */ speed?: 'fast' | 'slow' }
   /** A one-off thread the service deletes once its run ends (a memory correction). Never listed. */
   ephemeral?: boolean
   /** When the owner archived it: lists leave it out until a message newer than this arrives. */

@@ -1,22 +1,24 @@
-// Flexible background steps (docs/work.md, "Lanes"): a step nobody waits on (a routine run, a schedule wakeup), of an
-// agent whose Background runs setting is Flexible, goes to Sail Research at its flex speed, which starts it within the
-// hour for less. On the owner's own Sail key (a `sail` model, src/sail-models.ts) Sail bills them its flex price; on a
-// model Languid's credit pays for, they pay Sail's flex list price plus Languid's markup, under the model's own cap.
+// Slow steps (docs/work.md, "Lanes"; src/speed.ts): a step of a Slow turn (a chat turn or a routine run on Slow) goes
+// to Sail Research at its flex speed, which starts it within the hour for less. On the owner's own Sail key (a `sail`
+// model, src/sail-models.ts) Sail bills them its flex price; on Languid's key (a Slow model its credit pays for), they
+// pay Sail's flex list price plus Languid's markup, under the model's own cap.
 //
 // The lane answers later. Its first call submits a background Responses call (with the step's tools), keeps a pointer
 // to it in state.json (state.flexSteps: who, which thread, Sail's id, the credit held; never the prompt or answer) and
 // returns a `deferred` message, which ends the run without writing a reply. The Sail reconciler (server.ts) polls Sail
-// and marks the step ready when Sail is done; the wakeup sweep then runs the thread again, the same step asks this lane
+// and marks the step ready when Sail is done; the thread then runs again (a chat picked up as after a restart, a routine
+// by the wakeup sweep), the same step asks this lane
 // again, and the lane fetches the answer from Sail and returns it as the step's reply, billed like any step. A restart
-// or deploy at any point finds the pointer and goes on. A step Sail fails, or doesn't answer within FLEX_GIVE_UP_MS,
-// releases its credit and runs on the model's own provider instead.
+// or deploy at any point finds the pointer and goes on. A Slow step never turns Fast (Cameron, 2026-12-11): it waits at
+// Sail with no deadline, one Sail fails, cancels or loses is sent again (FLEX_TRIES in all), and after that the reply
+// fails, uncharged, for the owner to retry.
 
 import crypto from 'node:crypto'
 import { getCurrentTools, type Api, type AssistantMessage, type Model, type ToolCall as AssistantToolCall, type TranscriptContext } from '@earendil-works/pi-ai'
 import { convertResponsesMessages, convertResponsesTools } from '@earendil-works/pi-ai/api/openai-responses-shared'
 import type { Lane, Price } from './step.ts'
 import { SERVED_BY } from './step.ts'
-import { DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_LANE, flexKey, flexListPrice, flexModelId, inferenceRefusal, SAIL_MODELS, SailError, sailCost, type FlexStep, type Sail, type SailResponse } from './sail.ts'
+import { DEFAULT_MAX_OUTPUT_TOKENS, FLEX_LANE, FLEX_TRIES, flexKey, flexListPrice, flexModelId, inferenceRefusal, SAIL_MODELS, SailError, sailCost, type FlexStep, type Sail, type SailResponse } from './sail.ts'
 import { managedPrice } from './owners.ts'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
@@ -30,11 +32,9 @@ export const FLEX_MARK = 'languidFlex'
 export interface FlexDeps {
   agent: string
   owner: string
-  /** The agent's Background runs setting is Flexible. */
-  on(): boolean
   /**
    * Who runs the model at flex for this owner: their own Sail key (a `sail` model; nothing reserved or charged), or
-   * Languid's (a model Languid's credit pays for, when the service offers that). Undefined: nobody.
+   * Languid's (a Slow model Languid's credit pays for). Undefined: nobody.
    */
   client(model: { provider: string; id: string }): { sail: Pick<Sail, 'submit' | 'fetch'>; ownKey: boolean } | undefined
   peek(): StateView
@@ -127,7 +127,7 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
   return {
     id: FLEX_LANE,
     background: true,
-    price: (model) => (deps.on() && deps.client(model) ? flexPrice(model, markup) : undefined),
+    price: (model) => (deps.client(model) ? flexPrice(model, markup) : undefined),
     stream(model, context, options, step) {
       const viaDirect = async (): Promise<AssistantMessage> => {
         const m = (await direct.stream(model, context, options, step).result()) as AssistantMessage & Record<string, unknown>
@@ -136,40 +136,78 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
       }
       const sailId = flexModelId(model)
       const via = deps.client(model)
-      if (!step || !sailId || !via) return { result: viaDirect }
+      // Only for a step outside any thread (never on the service): a Slow step always waits at Sail.
+      if (!step || !sailId) return { result: viaDirect }
       const n = Array.isArray(context?.messages) ? context.messages.length : 0
       const key = flexKey(deps.agent, step.thread, n)
-      const drop = (why: string) => {
+      const forget = () =>
         deps.update((s) => {
           if (s.flexSteps) delete s.flexSteps[key]
         })
-        deps.log(`flex step ${deps.agent} ${step.thread} dropped (${why}): running it on ${model.provider}`)
+      /** The step can't run slow: a failed reply the owner sees and can retry. Nothing is charged. */
+      const failed = (why: string): AssistantMessage => {
+        forget()
+        deps.log(`flex step ${deps.agent} ${step.thread} failed: ${why}`)
+        // Worded so the turn loop doesn't take it for a passing failure and ask again by itself (run-error.ts).
+        return { ...deferredReply(model, sailId, '', now()), stopReason: 'error', errorMessage: `The slow reply didn't run: ${why}.` } as AssistantMessage
+      }
+      /** Send the step to Sail: a first try, or another after Sail failed, cancelled or lost one (`attempt` counts them). */
+      const submit = async (attempt = 1): Promise<AssistantMessage> => {
+        if (!via) return failed('no Sail key runs this model slow now')
+        const view = deps.peek()
+        if (attempt === 1 && Object.values(view.flexSteps ?? {}).filter((f) => f.owner === deps.owner).length >= MAX_FLEX_STEPS) return failed(`${MAX_FLEX_STEPS} slow replies are waiting already`)
+        const maxTokens = typeof options?.maxTokens === 'number' ? options.maxTokens : DEFAULT_MAX_OUTPUT_TOKENS
+        let body: Record<string, unknown>
+        try {
+          body = responsesBody(model, sailId, context, maxTokens)
+        } catch (e) {
+          deps.log(`flex step ${deps.agent} ${step.thread}: can't build the request (${e instanceof Error ? e.message : String(e)})`)
+          return failed("the request couldn't be built")
+        }
+        // Worst case: every character a token's worth of a third, and all of the output. Nothing on the owner's own key.
+        const reservedUsd = via.ownKey ? 0 : managedPrice(sailCost(sailId, 'flex', { inputTokens: Math.ceil(JSON.stringify(body).length / 3), cachedTokens: 0, outputTokens: maxTokens }))
+        if (!via.ownKey && inferenceRefusal(view, deps.owner, reservedUsd)) return failed("there isn't enough credit left")
+        // Each try its own key: the same key again would hand back the call Sail gave up on.
+        const idem = crypto.createHash('sha256').update(`languid-flex\n${deps.agent}\n${key}\n${attempt}`).digest('hex')
+        let r: { id: string; status: string }
+        try {
+          r = await via.sail.submit(body, 'flex', idem)
+        } catch (e) {
+          deps.log(`flex step ${deps.agent} ${step.thread}: Sail refused it (${e instanceof Error ? e.message : String(e)})`)
+          return failed("Sail didn't take it")
+        }
+        deps.update((s) => {
+          ;(s.flexSteps ??= {})[key] = { owner: deps.owner, agent: deps.agent, thread: step.thread, step: n, model: sailId, sail: r.id, at: new Date(now()).toISOString(), reservedUsd, attempt, ...(via.ownKey ? { ownKey: true as const } : {}) }
+        })
+        deps.log(`flex step ${deps.agent} ${step.thread} submitted to Sail (${sailId}${attempt > 1 ? `, try ${attempt}` : ''})`)
+        return deferredReply(model, sailId, r.id, now())
+      }
+      /** Sail failed, cancelled or lost the step: send it again, up to FLEX_TRIES in all, then fail. */
+      const again = (f: FlexStep, why: string): Promise<AssistantMessage> | AssistantMessage => {
+        const tried = f.attempt ?? 1
+        if (tried >= FLEX_TRIES) return failed(`Sail ${why} ${tried} times`)
+        deps.log(`flex step ${deps.agent} ${step.thread}: Sail ${why}; sending it again`)
+        return submit(tried + 1)
       }
       const poll = async (f: FlexStep): Promise<AssistantMessage> => {
-        const age = now() - Date.parse(f.at)
+        if (!via) return failed('no Sail key runs this model slow now')
         let j: SailResponse
         try {
           j = await via.sail.fetch(f.sail)
         } catch (e) {
-          if (e instanceof SailError && e.status === 404) {
-            drop('gone at Sail')
-            return viaDirect()
-          }
-          if (age < FLEX_GIVE_UP_MS) return deferredReply(model, sailId, f.sail, now())
-          drop(`no answer: ${e instanceof Error ? e.message : String(e)}`)
-          return viaDirect()
+          if (e instanceof SailError && e.status === 404) return again(f, 'lost it')
+          // No answer from Sail now: the step keeps waiting, with no deadline.
+          return deferredReply(model, sailId, f.sail, now())
         }
         const status = typeof j?.status === 'string' ? j.status : 'failed'
         if (DONE.has(status)) {
-          // Released before billing: the reservation would otherwise count against the charge that replaces it.
-          deps.update((s) => {
-            if (s.flexSteps) delete s.flexSteps[key]
-          })
+          // Dropped first, so a restart while it is billed never takes the answer twice; the hold goes with it.
+          forget()
           const reply = replyOf(model, sailId, j, now()) as AssistantMessage & Record<string, unknown>
           reply[FLEX_MARK] = true
           return deps.bill(model, reply, options as Record<string, unknown>, !!f.ownKey)
         }
-        if (WAITING.has(status) && age < FLEX_GIVE_UP_MS) {
+        if (WAITING.has(status)) {
           if (f.ready) deps.update((s) => {
             const x = s.flexSteps?.[key]
             if (x) {
@@ -179,36 +217,7 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
           })
           return deferredReply(model, sailId, f.sail, now())
         }
-        drop(WAITING.has(status) ? 'no answer within the hour and a half' : `Sail said ${status}`)
-        return viaDirect()
-      }
-      const submit = async (): Promise<AssistantMessage> => {
-        const view = deps.peek()
-        if (Object.values(view.flexSteps ?? {}).filter((f) => f.owner === deps.owner).length >= MAX_FLEX_STEPS) return viaDirect()
-        const maxTokens = typeof options?.maxTokens === 'number' ? options.maxTokens : DEFAULT_MAX_OUTPUT_TOKENS
-        let body: Record<string, unknown>
-        try {
-          body = responsesBody(model, sailId, context, maxTokens)
-        } catch (e) {
-          deps.log(`flex step ${deps.agent} ${step.thread}: can't build the request (${e instanceof Error ? e.message : String(e)})`)
-          return viaDirect()
-        }
-        // Worst case: every character a token's worth of a third, and all of the output. Nothing on the owner's own key.
-        const reservedUsd = via.ownKey ? 0 : managedPrice(sailCost(sailId, 'flex', { inputTokens: Math.ceil(JSON.stringify(body).length / 3), cachedTokens: 0, outputTokens: maxTokens }))
-        if (!via.ownKey && inferenceRefusal(view, deps.owner, reservedUsd)) return viaDirect()
-        const idem = crypto.createHash('sha256').update(`languid-flex\n${deps.agent}\n${key}`).digest('hex')
-        let r: { id: string; status: string }
-        try {
-          r = await via.sail.submit(body, 'flex', idem)
-        } catch (e) {
-          deps.log(`flex step ${deps.agent} ${step.thread}: Sail refused it (${e instanceof Error ? e.message : String(e)})`)
-          return viaDirect()
-        }
-        deps.update((s) => {
-          ;(s.flexSteps ??= {})[key] = { owner: deps.owner, agent: deps.agent, thread: step.thread, step: n, model: sailId, sail: r.id, at: new Date(now()).toISOString(), reservedUsd, ...(via.ownKey ? { ownKey: true as const } : {}) }
-        })
-        deps.log(`flex step ${deps.agent} ${step.thread} submitted to Sail (${sailId})`)
-        return deferredReply(model, sailId, r.id, now())
+        return again(f, status === 'cancelled' ? 'cancelled it' : 'failed it')
       }
       const waiting = deps.peek().flexSteps?.[key]
       let answer: Promise<AssistantMessage> | undefined

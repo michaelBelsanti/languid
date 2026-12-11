@@ -38,8 +38,9 @@ import path from 'node:path'
 import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
 import { directLane } from './step.ts'
-import { flexLane, flexWaiting } from './flex-lane.ts'
+import { flexLane, flexPrice, flexWaiting } from './flex-lane.ts'
 import { SAIL_PROVIDER } from './sail-models.ts'
+import { speedOf, WAITING_SHOWN, type Speed } from './speed.ts'
 import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
@@ -57,7 +58,7 @@ import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
-import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_ORPHAN_MS, flexModelId, SailConnections, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
+import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_ORPHAN_MS, flexModelId, SailConnections, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
@@ -138,7 +139,7 @@ import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { type AboutState } from './about-page.ts'
-import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
+import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
@@ -529,6 +530,8 @@ export interface Run {
   trimmed?: boolean
   /** What it has cost so far (USD): chat apps cap guests' spend with it (src/inbound/guard.ts). */
   usd?: () => number
+  /** It ended with a Slow step waiting at Sail (src/speed.ts): what the thread shows until the answer comes. */
+  waiting?: { label: string; tag: string }
 }
 
 /**
@@ -935,17 +938,17 @@ export function createService(opts: ServeOptions) {
   /** Change the state's flexible steps (src/flex-lane.ts) and save it. */
   const editFlexSteps = (fn: (s: State) => void) => editState(fn)
   /**
-   * Who runs a model at Sail's flex speed for an owner (src/flex-lane.ts): their own Sail key for a `sail` model. Languid's
-   * own Sail key for a model its credit pays for waits on LANGUID_FLEX_CREDIT=on (Cameron, 2026-12-11: owners' own Sail
-   * keys first; no house model is on Sail).
+   * Who runs a model at Sail's flex speed for an owner, for a Slow turn (src/flex-lane.ts, src/speed.ts): their own Sail
+   * key for a `sail` model when they have one; otherwise Languid's, for one of Languid's Slow picks (owners.ts
+   * SLOW_HOUSE), on credit at Sail's flex price plus 5% (Cameron, 2026-12-11: Slow is a hosted tier).
    */
   const flexClient = (did: string, model: { provider: string; id: string }) => {
     if (!flexModelId(model)) return undefined
-    if (model.provider === SAIL_PROVIDER) {
+    if (model.provider === SAIL_PROVIDER && sailKeys.has(did)) {
       const own = ownerSail(did)
       return own ? { sail: own, ownKey: true } : undefined
     }
-    if (process.env.LANGUID_FLEX_CREDIT !== 'on' || !(canInfer() || opts.sail) || ownerFunded(did, model)) return undefined
+    if (!(canInfer() || opts.sail) || ownerFunded(did, model) || !SLOW_HOUSE.includes(`${model.provider}/${model.id}`)) return undefined
     return { sail: { submit: (body: Record<string, unknown>, speed: SailSpeed, key: string) => sail.submit(body, speed, key), fetch: (id: string) => sail.fetch(id) }, ownKey: false }
   }
   /**
@@ -1821,7 +1824,6 @@ export function createService(opts: ServeOptions) {
             {
               agent: entry.name,
               owner: payer,
-              on: () => st.backgroundSpeed() === 'flex',
               client: (m) => flexClient(payer, m),
               peek: reads.view,
               update: editFlexSteps,
@@ -2704,7 +2706,7 @@ export function createService(opts: ServeOptions) {
 
   async function startRunNow(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; guest?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; guest?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string; speed?: Speed }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string; queued?: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -2790,7 +2792,7 @@ export function createService(opts: ServeOptions) {
           // A thread someone outside writes in (src/thread-origin.ts) never runs on Allow all: Auto instead.
           if (outsideTurns(h, th, runSession.from)) approval = outsideApproval(approval)
           const had = thread.model
-          if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) await h.setThreadModel(th, picked)
+          if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning || had?.speed !== picked.speed)) await h.setThreadModel(th, picked)
           const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
           const chat = !active && !input.task && !thread.ephemeral && threadDriver(h, th) === 'chat'
             ? { approval, from: runSession.from, ...(runSession.computer ? { computer: runSession.computer } : {}), ...(runSession.cwd ? { cwd: runSession.cwd } : {}) }
@@ -3379,11 +3381,15 @@ export function createService(opts: ServeOptions) {
             await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
             title = undefined
           }
+          // A Slow turn's step waits at Sail (src/flex-lane.ts): the run ends here, its message still unanswered, and the
+          // chat is picked up (its intent kept, as after a restart) once Sail has the answer (reconcileFlexSteps).
+          const waiting = turn.deferred && !stopped
           const finished = await withLock(name, async () => {
-            if (answered && !stopped && (h.pending(th) || queues.count(key))) return false
-            if (o.durable && !threadState.stopping) await h.retireChatIntent(th)
+            if (!waiting && answered && !stopped && (h.pending(th) || queues.count(key))) return false
+            if (o.durable && !threadState.stopping && !waiting) await h.retireChatIntent(th)
             releaseThread()
             run.status = 'done'
+            if (waiting) run.waiting = { ...WAITING_SHOWN }
             if (o.machine) wakeupRetry.delete(name)
             return true
           })
@@ -5952,12 +5958,17 @@ export function createService(opts: ServeOptions) {
       return result
     },
     // `reasoning` alone (no provider or model) saves only how hard the agent's model reasons (pi's thinking level).
-    'ai.languid.agent.setModel': async ({ agent, provider, model, reasoning: level }, caller) => {
+    'ai.languid.agent.setModel': async ({ agent, provider, model, reasoning: level, speed: pace }, caller) => {
       const s = await store(agent, caller.did)
       const reasoning = reasoningOf(level)
-      if (provider === undefined && model === undefined && reasoning !== undefined) {
-        await withLock(s.entry.name, () => s.setReasoning(reasoning))
-        return { model: { provider: s.config.provider, id: s.config.model, reasoning } }
+      if (pace !== undefined && !speedOf(pace)) throw invalid('speed is fast or slow')
+      const speed = speedOf(pace)
+      if (provider === undefined && model === undefined && (reasoning !== undefined || speed)) {
+        await withLock(s.entry.name, async () => {
+          if (reasoning !== undefined) await s.setReasoning(reasoning)
+          if (speed) await s.setDefaultSpeed(speed)
+        })
+        return { model: { provider: s.config.provider, id: s.config.model, reasoning: s.config.reasoning ?? DEFAULT_REASONING, speed: s.defaultSpeed() } }
       }
       if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
       if (!provider || !model || provider.length > 64 || model.length > 160 || !/^[A-Za-z0-9._-]+$/.test(provider) || !/^[A-Za-z0-9._:/@-]+$/.test(model)) {
@@ -5972,7 +5983,8 @@ export function createService(opts: ServeOptions) {
       return withLock(s.entry.name, async () => {
         await s.setModel(to.provider, to.id)
         if (reasoning !== undefined) await s.setReasoning(reasoning)
-        return { model: { provider: to.provider, id: to.id, reasoning: s.config.reasoning ?? DEFAULT_REASONING } }
+        if (speed) await s.setDefaultSpeed(speed)
+        return { model: { provider: to.provider, id: to.id, reasoning: s.config.reasoning ?? DEFAULT_REASONING, speed: s.defaultSpeed() } }
       })
     },
   }
@@ -8094,12 +8106,21 @@ export function createService(opts: ServeOptions) {
         const f = state.flexSteps?.[key]
         if (f) change(f)
       })
-    const ready = (key: string) => mark(key, (f) => Object.assign(f, { ready: true, readyAt: new Date().toISOString() }))
+    // Threads whose step is ready: a chat is picked up as after a restart (its intent was kept); a routine's run the
+    // wakeup sweep starts on its own.
+    const due = new Map<string, { agent: string; thread: string }>()
+    const ready = (key: string, f: { agent: string; thread: string }) => {
+      mark(key, (x) => Object.assign(x, { ready: true, readyAt: new Date().toISOString() }))
+      due.set(`${f.agent}|${f.thread}`, { agent: f.agent, thread: f.thread })
+    }
     for (const [key, f] of Object.entries(reads.view().flexSteps ?? {})) {
-      const age = Date.now() - Date.parse(f.at)
+      void f
       try {
         if (f.ready) {
-          if (Date.now() - Date.parse(f.readyAt ?? f.at) < FLEX_ORPHAN_MS) continue
+          if (Date.now() - Date.parse(f.readyAt ?? f.at) < FLEX_ORPHAN_MS) {
+            due.set(`${f.agent}|${f.thread}`, { agent: f.agent, thread: f.thread })
+            continue
+          }
           const client = f.ownKey ? undefined : sail
           const j = client ? await client.fetch(f.sail).catch((e) => (e instanceof SailError && e.status === 404 ? undefined : Promise.reject(e))) : undefined
           const u = j?.usage
@@ -8115,17 +8136,28 @@ export function createService(opts: ServeOptions) {
           continue
         }
         const client = f.ownKey ? ownerSail(f.owner) : sail
-        // The owner removed their Sail key: the run picks it up and goes direct.
+        // The owner removed their Sail key: the run picks it up, and its step fails for them to see.
         if (!client) {
-          ready(key)
+          ready(key, f)
           continue
         }
         const j = await client.fetch(f.sail)
         const status = typeof j?.status === 'string' ? j.status : 'failed'
-        if ((status !== 'queued' && status !== 'in_progress') || age > FLEX_GIVE_UP_MS) ready(key)
+        // Done, failed, cancelled: the thread runs again, and its step takes the answer or sends it again.
+        if (status !== 'queued' && status !== 'in_progress') ready(key, f)
       } catch (e: unknown) {
-        if ((e instanceof SailError && e.status === 404) || age > FLEX_GIVE_UP_MS) ready(key)
+        if (e instanceof SailError && e.status === 404) ready(key, f)
         else log(`flex step ${key}: asking Sail failed: ${errMsg(e)}`)
+      }
+    }
+    for (const { agent, thread } of due.values()) {
+      if (!reads.agent(agent) || runs.busy(agent, thread) || threadState.stopping) continue
+      try {
+        const h = await store(agent, null)
+        const intent = h.chatIntent(thread)
+        if (intent) await recoverChat(h, intent)
+      } catch (e) {
+        log(`flex step ${agent}/${thread}: picking the chat up failed: ${errMsg(e)}`)
       }
     }
   }
@@ -9509,11 +9541,19 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A model as the model picker lists it (web.ts modelPickerHtml), on the chat and on Home alike. */
-  const pickerModel = (did: string) => (m: Parameters<typeof getSupportedThinkingLevels>[0]) => ({
-    provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(did, m),
-    ...(m.input?.includes('image') ? { image: true } : {}),
-    ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
-  })
+  const pickerModel = (did: string) => (m: Parameters<typeof getSupportedThinkingLevels>[0]) => {
+    // Slow (src/speed.ts): its price at Sail's flex speed, as charged (Sail's own on the owner's key, plus 5% on credit).
+    // One of Languid's Slow picks runs only slow on credit, so Fast doesn't list it.
+    const via = flexClient(did, m)
+    const slow = via ? flexPrice(m, via.ownKey ? 0 : MANAGED_MARKUP) : undefined
+    return {
+      provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(did, m),
+      ...(m.input?.includes('image') ? { image: true } : {}),
+      ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
+      ...(slow ? { slow: { input: slow.input, output: slow.output } } : {}),
+      ...(via && !via.ownKey ? { slowOnly: true } : {}),
+    }
+  }
 
   /**
    * An agent on a model its owner can't run (a key removed, a model gone from the catalog) moves to
@@ -10419,10 +10459,11 @@ export function createService(opts: ServeOptions) {
       picker = {
         model: `${h.config.provider}/${h.config.model}`,
         reasoning,
+        speed: h.defaultSpeed(),
         models: available.map(pickerModel(did)),
         favoriteModels: canonicalModelIds(state.preferences?.[did]?.favoriteModels),
         recentModels: canonicalModelIds(state.preferences?.[did]?.recentModels),
-        houseModels: houseModels(),
+        houseModels: [...houseModels(), ...slowHouseModels()],
       }
       approval = permissionsOf(h)
     } catch (e: unknown) {
@@ -10810,7 +10851,9 @@ export function createService(opts: ServeOptions) {
         const th = url.searchParams.get('thread') ?? ''
         const pending = allTasks().filter((t) => t.agent === name && t.parent === th).length
         const live = runs.activeFor(name, th)
-        return send(200, { pending, run: live?.id ?? '' })
+        // A Slow turn waiting at Sail: the page keeps asking until the run that takes the answer starts.
+        const slow = flexWaiting(reads.view(), name, th).length > 0
+        return send(200, { pending, run: live?.id ?? '', ...(slow ? { waiting: { ...WAITING_SHOWN } } : {}) })
       }
       // A bsky.app post link on its own line in a reply, drawn as the post (src/bsky-embed.ts).
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'bsky-post') {
@@ -10836,7 +10879,7 @@ export function createService(opts: ServeOptions) {
             model: asked.includes('/') ? asked : `${h.config.provider}/${h.config.model}`,
             models: available.map(pickerModel(caller.did)),
             favoriteModels: canonicalModelIds(prefs?.favoriteModels),
-            houseModels: houseModels(),
+            houseModels: [...houseModels(), ...slowHouseModels()],
           }),
         })
       }
@@ -10885,17 +10928,19 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel, reasoning: pickedReasoning, queue } = await readJson(req, MAX_BODY.chat)
+        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel, reasoning: pickedReasoning, speed: pickedSpeed, queue } = await readJson(req, MAX_BODY.chat)
         // The page's permissions pill: ask before each change (the default), allow them all, as
         // `languid run --yes` does, or Auto (src/auto-approve.ts).
         if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
         // The computer picked in the page: computer tools run there unless the agent names another.
-        let model: { provider: string; id: string; reasoning?: string } | undefined
+        let model: { provider: string; id: string; reasoning?: string; speed?: Speed } | undefined
+        if (pickedSpeed !== undefined && !speedOf(pickedSpeed)) throw invalid('speed is fast or slow')
         if (pickedModel !== undefined && pickedModel !== '') {
           if (typeof pickedModel !== 'string' || pickedModel.indexOf('/') < 1) throw invalid('model is provider/id')
           const at = pickedModel.indexOf('/')
           const reasoning = reasoningOf(pickedReasoning)
-          model = { provider: pickedModel.slice(0, at), id: pickedModel.slice(at + 1), ...(reasoning ? { reasoning } : {}) }
+          const speed = speedOf(pickedSpeed)
+          model = { provider: pickedModel.slice(0, at), id: pickedModel.slice(at + 1), ...(reasoning ? { reasoning } : {}), ...(speed ? { speed } : {}) }
           const available = await (await ownerModels(caller.did)).getAvailable()
           if (!available.some((m) => m.provider === model!.provider && m.id === model!.id)) throw invalid(`this service can't call ${pickedModel}`)
         }
@@ -10965,9 +11010,11 @@ export function createService(opts: ServeOptions) {
         // With a thread: that thread's model, saved on its thread record. Without: the agent's model,
         // saved to its config record (the default for threads that pick none; pi and languid run use it too).
         own()
-        const { provider, model, thread, reasoning: level } = await readJson(req, MAX_BODY.register)
+        const { provider, model, thread, reasoning: level, speed: pace } = await readJson(req, MAX_BODY.register)
         if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
         const reasoning = reasoningOf(level)
+        if (pace !== undefined && !speedOf(pace)) throw invalid('speed is fast or slow')
+        const speed = speedOf(pace)
         const available = await (await ownerModels(caller.did)).getAvailable()
         if (!available.some((m) => m.provider === provider && m.id === model)) throw invalid(`this service can't call ${provider}/${model}`)
         const h = await store(name, caller.did)
@@ -10975,12 +11022,14 @@ export function createService(opts: ServeOptions) {
           const th = requireThread(h, thread)
           // A level not given keeps the thread's (or, picking its first model, the agent's).
           const keep = h.threads.find((t) => t.rkey === th)?.value.model?.reasoning ?? h.config.reasoning
-          await withLock(h.entry.name, () => h.setThreadModel(th, { provider, id: model, ...((reasoning ?? keep) ? { reasoning: reasoning ?? keep } : {}) }))
+          const pace = speed ?? h.speed(th)
+          await withLock(h.entry.name, () => h.setThreadModel(th, { provider, id: model, ...((reasoning ?? keep) ? { reasoning: reasoning ?? keep } : {}), speed: pace }))
           log(`chat: ${who.handle} set ${name}/${th}'s model to ${provider}/${model}`)
         } else {
           await withLock(h.entry.name, () => h.setModel(provider, model))
           if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
-          log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
+          if (speed) await withLock(h.entry.name, () => h.setDefaultSpeed(speed))
+          log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}${speed ? ` (${speed})` : ''}`)
         }
         noteRecentModel(caller.did, `${provider}/${model}`)
         return send(200, { model: { provider, id: model } })
@@ -12142,10 +12191,11 @@ export function createService(opts: ServeOptions) {
           return 'off'
         }
       })(),
+      speed: h.speed(thread),
       models: available.map(pickerModel(caller.did)),
       favoriteModels: canonicalModelIds(state.preferences?.[caller.did]?.favoriteModels),
       recentModels: canonicalModelIds(state.preferences?.[caller.did]?.recentModels),
-      houseModels: houseModels(),
+      houseModels: [...houseModels(), ...slowHouseModels()],
       voice: canTranscribe(),
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
       alwaysAllowed: h.alwaysAllowed(),
@@ -12165,7 +12215,9 @@ export function createService(opts: ServeOptions) {
         ...(s.url && !mcpHost().signedIn((h.mcp as AgentMcp).principal(s), s.url) && mcpHost().needsSignIn((h.mcp as AgentMcp).principal(s), s.url) ? { signedOut: true } : {}),
       })),
       ...(thread ? { machineLines: await machineLinesOf(h, caller.did, thread) } : {}),
-      ...(thread && !live && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
+      // A Slow turn waiting at Sail is not cut off: the thread says it waits for compute.
+      ...(thread && !live && flexWaiting(state, h.entry.name, thread).length ? { waiting: { ...WAITING_SHOWN } } : {}),
+      ...(thread && !live && !flexWaiting(state, h.entry.name, thread).length && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live
         ? {
             run: {
@@ -14164,7 +14216,8 @@ export function createService(opts: ServeOptions) {
       if (!opts.state) log(servicesSummary())
       health.start()
       reconcileSandboxUsage()
-      if (opts.sailReconcileMs !== false && (canInfer() || opts.sail)) {
+      // Always: owners' own Sail keys have Slow steps to watch even when this service has no Sail key of its own.
+      if (opts.sailReconcileMs !== false) {
         sailTimer = setInterval(() => { void reconcileCompletions() }, Math.max(1000, opts.sailReconcileMs ?? 60_000))
         sailTimer.unref()
         void reconcileCompletions()

@@ -24,6 +24,21 @@ Before your first agent, buy credit or connect a model: your ChatGPT or Grok pla
 - The model pickers list both first, under **Picked by Languid**.
 - Your credit pays for these two only. Every other model runs on an account you connect.
 
+## Fast and Slow
+
+The model picker has a **Speed** row above **Reasoning**:
+
+- **Fast · now**: the model starts right away.
+- **Slow · within an hour**: the model waits for spare compute on [Sail](https://sailresearch.com), for less. The list narrows to the models that run slow, with their slow prices.
+
+| model | Slow price per million tokens (in / out / cached in) |
+|---|---|
+| GLM 5.3, `sail/zai-org/GLM-5.3` | $0.42 / $1.89 / $0.084 |
+
+Your credit pays for Slow at Sail's flexible price plus 5%. With your own [Sail key](#connect-a-sail-key), every Sail model runs slow at Sail's own price instead.
+
+The speed is saved with the model: in a thread for that thread, on Home for new threads and your agent's [routines](routines.md#run-in-the-background-for-less). A slow reply shows **Waiting for compute** in the thread until it starts. After the first step, the rest of the reply follows within seconds. If Sail can't run it, Languid tries again, up to 3 times; then the reply fails, nothing is charged, and you can retry. A slow reply never switches to Fast on its own. Tasks always run Fast.
+
 ## Change your agent's model
 
 Your agent's model applies to every chat: the browser, pi, [Discord](discord.md), [Telegram](telegram.md) and `languid run`. Change it in any of these places:
@@ -142,7 +157,7 @@ A Gemini API key or Vertex AI key makes Gemini your agent's model, billed by Goo
 
 ### Connect a Sail key
 
-A [Sail](https://sailresearch.com) key runs open models such as GLM 5.3, Kimi K3, DeepSeek V4 and Gemma 4, billed by Sail. Chat runs right away at Sail's usual price. Your agent's routines can wait for spare compute at Sail's flexible price instead: see [Run in the background for less](routines.md#run-in-the-background-for-less).
+A [Sail](https://sailresearch.com) key runs open models such as GLM 5.3, Kimi K3, DeepSeek V4 and Gemma 4, billed by Sail. On Fast, it runs right away at Sail's usual price; on [Slow](#fast-and-slow), at Sail's flexible price.
 
 1. Create a key on [Sail](https://sailresearch.com).
 2. On [Model connections](/settings/models#sail), choose **Connect** on the **Sail** row, paste the key and choose **Connect**. Languid checks the key with Sail before saving it.

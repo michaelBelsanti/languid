@@ -151,7 +151,7 @@ export function activityPage(v: ActivityView): Page {
     if (used) meta.push(tokens(used))
     const cost = costText(r)
     if (cost) meta.push(cost)
-    if (r.flexible) meta.push(r.deferred ? 'Flexible, waiting for compute' : 'Flexible')
+    if (r.flexible) meta.push(r.deferred ? 'Slow, waiting for compute' : 'Slow')
     if (r.toolCalls) meta.push(`${r.toolCalls} ${r.toolCalls === 1 ? 'tool' : 'tools'}`)
     const a = r.approvals
     if (a?.asked) meta.push(`Asked you ${times(a.asked)}`)

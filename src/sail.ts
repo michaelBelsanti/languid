@@ -285,6 +285,8 @@ export interface FlexStep {
   reservedUsd: number
   /** It runs on the owner's own Sail key: nothing held or charged here, and Sail is asked with their key. */
   ownKey?: true
+  /** Which try this is (FLEX_TRIES): absent, the first. */
+  attempt?: number
   /** Sail has finished it (or given up): the wakeup sweep may run its thread again. */
   ready?: boolean
   readyAt?: string
@@ -293,8 +295,8 @@ export interface FlexStep {
 /** The key of a flexible step in `state.flexSteps`: its agent, thread and how many messages its context had. */
 export const flexKey = (agent: string, thread: string, step: number) => `${agent}|${thread}|${step}`
 
-/** A flexible step with no answer by then is dropped and the step runs on the model's own provider. */
-export const FLEX_GIVE_UP_MS = 90 * 60_000
+/** How many times a Slow step goes to Sail when Sail fails, cancels or loses it, before the reply fails. */
+export const FLEX_TRIES = 3
 /** A finished flexible step no run picked up in this long (the agent went back to Now, or was deleted) is billed and dropped. */
 export const FLEX_ORPHAN_MS = 30 * 60_000
 
