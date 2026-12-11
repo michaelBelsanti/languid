@@ -4123,7 +4123,8 @@ export const DOCS_JS = String.raw`(() => {
     if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) { const k = findButton.querySelector('kbd'); if (k) k.textContent = 'Ctrl K' }
     const q = find.querySelector('input')
     const list = find.querySelector('.list')
-    let index, loading, items = [], active = -1, opener = null
+    let index, loading, items = [], active = -1, opener = null, missTimer
+    const missed = new Set()
     const load = () => loading || (loading = fetch('/docs/search.json', { headers: { accept: 'application/json' } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((j) => { index = j; render() })
@@ -4198,6 +4199,14 @@ export const DOCS_JS = String.raw`(() => {
         }
       }
       if (!items.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Nothing matches “' + q.value.trim() + '”'; list.append(li) }
+      // A search that still finds nothing after a pause goes to the operator once, so missing docs show up (/api/docs-search-miss).
+      clearTimeout(missTimer)
+      const asked = q.value.trim().toLowerCase()
+      if (!items.length && asked.length > 1 && !missed.has(asked)) missTimer = setTimeout(() => {
+        if (q.value.trim().toLowerCase() !== asked || missed.has(asked)) return
+        missed.add(asked)
+        fetch('/api/docs-search-miss', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: asked }), keepalive: true }).catch(() => {})
+      }, 1500)
       mark(items.length ? 0 : -1)
     }
     const open = () => {

@@ -16646,7 +16646,7 @@ export function createService(opts: ServeOptions) {
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
-    ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN }),
+    ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN, searchMiss: (q) => ops.event({ level: 'info', kind: 'docs-search', message: `no results: ${q}` }) }),
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),

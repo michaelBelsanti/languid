@@ -14,6 +14,17 @@ languid
 
 On Windows, follow [Windows](windows.md). More on [Terminal](terminal.md).
 
+## Set up with a coding agent
+
+Paste this into Claude Code, Codex or another coding agent:
+
+```text
+Set up Languid for me.
+Install its CLI: @INSTALL@
+Then run `languid` and tell me when to sign in in my browser.
+Languid's docs, for you: @SERVICE@/llms.txt
+```
+
 ## Next
 
 - [Agents and memory](agents.md)

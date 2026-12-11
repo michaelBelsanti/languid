@@ -171,4 +171,17 @@ test('the service serves llms.txt, llms-full.txt, reference pages and raw lexico
   assert.equal(((await json.json()) as { id: string }).id, 'ai.languid.agent.run')
   assert.equal((await fetch(`${url}/docs/reference/ai.languid.nope.run`)).status, 404)
   assert.equal((await fetch(`${url}/docs/reference/ai.languid.memory.block.json`)).status, 404, 'records have no reference page')
+  assert.equal((await fetch(`${url}/api/docs-search-miss`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: 'webhooks' }) })).status, 204)
+})
+
+test('a docs search that finds nothing is logged without anything personal', async () => {
+  const { searchMiss } = await import('../src/routes/docs.ts')
+  assert.equal(searchMiss('  Webhook   SECRET '), 'webhook secret')
+  assert.equal(searchMiss('a'), undefined)
+  assert.equal(searchMiss('me@example.com'), undefined)
+  assert.equal(searchMiss('call 5551234567'), undefined)
+  assert.equal(searchMiss('x'.repeat(81)), undefined)
+  assert.equal(searchMiss(42), undefined)
+  const { DOCS_JS } = await import('../src/web.ts')
+  assert.match(DOCS_JS, /fetch\('\/api\/docs-search-miss'/)
 })

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 431, date: '2026-12-11', title: 'Set up Languid with a coding agent', body: 'Quick start has a prompt to copy into Claude Code, Codex or another coding agent: it installs the CLI, starts Languid and points the agent at the docs.', href: '/docs/quickstart#set-up-with-a-coding-agent' },
   { n: 430, date: '2026-12-11', title: 'A method reference, and docs for agents', body: 'Every API method with a published schema now has its own page: parameters, answer, errors, a curl example and the raw schema to download. /llms-full.txt has every docs page in one file, and each docs page links its Markdown for agents.', href: '/docs/reference' },
   { n: 429, date: '2026-12-11', title: 'Every API error in one place', body: 'The new Errors page lists every error the Developer API and Services can answer with, what each one means and what to do about it.', href: '/docs/errors' },
   { n: 428, date: '2026-12-11', title: 'Claude and Antigravity plans, said plainly', body: 'The Claude Code and Antigravity pages now say first that a Claude or Antigravity plan can\u2019t be your agent\u2019s model, since Anthropic and Google let those sign-ins work only in their own apps. Your agent can still run Claude Code or agy on a computer you connected, on your plan. An Anthropic, Gemini or Vertex AI key makes the model your agent\u2019s own.', href: '/docs/antigravity' },

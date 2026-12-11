@@ -8,8 +8,16 @@ import type { PageCtx, Route } from './ctx.ts'
 
 const getOrHead = (req: http.IncomingMessage) => req.method === 'GET' || req.method === 'HEAD'
 
-export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[] {
-  const { opts, signIn, limit, tooMany, writePage, seeOther, webSession } = ctx
+/** A docs search that found nothing, as the operator sees it: lowercased, one line, at most 80 characters. Undefined for what may be personal (an email address, a long number). */
+export function searchMiss(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const q = raw.toLowerCase().replace(/\s+/g, ' ').trim()
+  if (q.length < 2 || q.length > 80 || /@|\d{6,}/.test(q)) return undefined
+  return q
+}
+
+export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean; searchMiss?: (q: string) => void }): Route[] {
+  const { opts, signIn, limit, tooMany, writePage, seeOther, webSession, readJson } = ctx
   const origin = () => ('origin' in signIn ? signIn.origin : (opts.url ?? DEFAULT_SERVICE))
   const write = (req: http.IncomingMessage, res: http.ServerResponse, type: string, cache: string, body: string | Buffer, extra?: Record<string, string | number>) => {
     res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff', ...extra })
@@ -51,6 +59,19 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
   }
 
   return [
+    // The docs search (⌘K) found nothing: the query goes to the ops log (kind docs-search, /admin/logs), with no IP or account.
+    {
+      match: (url, req) => url.pathname === '/api/docs-search-miss' && req.method === 'POST',
+      handle: async (_url, req, res, ip) => {
+        const retry = limit('pages', ip)
+        if (retry) return tooMany(res, retry)
+        const body: Record<string, unknown> = await readJson(req, 1024).catch(() => ({}))
+        const q = searchMiss(body.q)
+        if (q) deps.searchMiss?.(q)
+        res.writeHead(204, { 'cache-control': 'no-store' })
+        res.end()
+      },
+    },
     { match: (url, req) => url.pathname === '/pricing' && getOrHead(req), handle: (_url, _req, res) => seeOther(res, '/docs/models#pay-with-languid-credit') },
     {
       match: (url, req) => (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') && getOrHead(req),
