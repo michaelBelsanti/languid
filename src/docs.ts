@@ -339,7 +339,7 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
     `<input type="checkbox" id="docs-nav" class="nav-state" aria-hidden="true" tabindex="-1">` +
     `<header class="docs-top">` +
     `<label for="docs-nav" class="docs-menu" role="button" tabindex="0" aria-label="Docs pages" aria-controls="docs-panel" aria-expanded="false">${ICON_MENU}</label>` +
-    `<a class="docs-brand" href="/docs">${LOGO}<span>Languid<span class="path">docs</span></span></a>` +
+    `<a class="docs-brand" href="/docs" aria-label="Languid docs">${LOGO}<span class="wm">Languid</span><span class="sep" aria-hidden="true">/</span><span class="path">docs</span></a>` +
     `<div class="docs-acts">` +
     `<button type="button" class="docs-search" aria-label="Search the docs" aria-keyshortcuts="Meta+K Control+K /" hidden>${ICON_SEARCH}<span class="l">Search</span><kbd>⌘K</kbd></button>` +
     `<a class="docs-md" href="${mdHref(doc)}">Markdown</a>` +
