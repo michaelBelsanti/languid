@@ -10,7 +10,7 @@ import net from 'node:net'
 import { Readable } from 'node:stream'
 import { isPrivateAddress } from './atproto/identity.ts'
 import type { McpFetch } from './mcp-client.ts'
-import { guardedLookup } from './net-guard.ts'
+import { guardedLookup, readCapped, TooBig } from './net-guard.ts'
 
 export class UnsafeUrl extends Error {}
 
@@ -95,8 +95,13 @@ export function guardedMcpFetch(o: GuardOptions = {}): McpFetch {
 /** A GET or form POST to an OAuth endpoint through `f`, as JSON. */
 export async function fetchJson(f: McpFetch, url: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}): Promise<{ status: number; json: any; headers: Headers }> {
   const res = await f(url, { method: init.method ?? 'GET', headers: { accept: 'application/json', ...init.headers }, body: init.body, signal: init.signal ?? AbortSignal.timeout(15_000) })
-  const text = await res.text().catch(() => '')
-  if (text.length > 1_000_000) throw new Error(`${new URL(url).host} sent too much`)
+  // Read as it streams, stopping at 1 MB: an endpoint that sends more never fills memory.
+  let text = ''
+  try {
+    text = new TextDecoder().decode(await readCapped(res, 1_000_000))
+  } catch (e) {
+    if (e instanceof TooBig) throw new Error(`${new URL(url).host} sent too much`)
+  }
   let json: any
   try {
     json = text ? JSON.parse(text) : undefined

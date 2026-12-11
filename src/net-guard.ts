@@ -140,3 +140,37 @@ export async function safeFetch(input: string | URL, init: SafeFetchInit = {}): 
     u = next
   }
 }
+
+export class TooBig extends Error {}
+
+/**
+ * A response's body, read as it streams, refused (TooBig, the rest cancelled) once it passes `max` bytes: a declared
+ * Content-Length over it is refused before reading, and a body that lies about its length stops at the cap.
+ */
+export async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new TooBig('too big')
+  }
+  if (!res.body) return new Uint8Array(0)
+  const reader = res.body.getReader()
+  const parts: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) {
+      await reader.cancel().catch(() => undefined)
+      throw new TooBig('too big')
+    }
+    parts.push(value)
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const p of parts) {
+    out.set(p, at)
+    at += p.byteLength
+  }
+  return out
+}

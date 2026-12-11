@@ -9,7 +9,8 @@ import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from '../images.ts'
+import { readCapped } from '../net-guard.ts'
 import { audioType, MAX_AUDIO_BYTES } from '../transcribe.ts'
 import { heardNote, type Heard } from '../inbound/heard.ts'
 import { isTransientModelError } from '../harness.ts'
@@ -749,9 +750,11 @@ export class DiscordBots {
     for (const a of m.attachments ?? []) {
       const type = String(a.content_type ?? '').split(';')[0]
       if (IMAGE_TYPES.has(type) && a.size <= MAX_IMAGE_BYTES && images.length < MAX_IMAGES) {
-        const bytes = await fetch(a.url).then((r) => (r.ok ? r.arrayBuffer() : undefined)).catch(() => undefined)
-        if (bytes && bytes.byteLength <= MAX_IMAGE_BYTES) {
-          images.push({ data: Buffer.from(bytes).toString('base64'), mimeType: type })
+        const bytes = await discordFile(a.url, MAX_IMAGE_BYTES, 15_000).catch(() => undefined)
+        // The bytes say what it is, not the message's content_type.
+        const kind = bytes ? sniffImage(bytes) : undefined
+        if (bytes && kind) {
+          images.push({ data: Buffer.from(bytes).toString('base64'), mimeType: kind })
           attachments.push(`[image: ${a.filename}]`)
           continue
         }
@@ -766,15 +769,13 @@ export class DiscordBots {
         if (!this.host.hear) heard = { error: 'voice messages are not set up on this service' }
         else if (a.size > MAX_AUDIO_BYTES) heard = { error: `it's over ${MAX_AUDIO_BYTES / 1024 / 1024} MB` }
         else {
-          let bytes: ArrayBuffer | undefined
+          let bytes: Uint8Array | undefined
           try {
-            const r = await fetch(a.url, { signal: AbortSignal.timeout(30_000) })
-            if (r.ok) bytes = await r.arrayBuffer()
-            else this.host.log(`discord ${e.name}: an audio attachment couldn't be fetched (HTTP ${r.status})`)
+            bytes = await discordFile(a.url, MAX_AUDIO_BYTES, 30_000)
           } catch (err) {
             this.host.log(`discord ${e.name}: an audio attachment couldn't be fetched: ${err instanceof Error ? err.message : String(err)}`)
           }
-          heard = bytes && bytes.byteLength <= MAX_AUDIO_BYTES ? await this.host.hear(e, Buffer.from(bytes), type, seconds) : { error: "it couldn't be downloaded" }
+          heard = bytes ? await this.host.hear(e, Buffer.from(bytes), type, seconds) : { error: "it couldn't be downloaded" }
         }
         attachments.push(heardNote(what, heard, seconds, a.url))
         continue
@@ -1001,3 +1002,21 @@ export function summaryLine(text: string): string {
 
 /** A refusal to show the owner as is. */
 export class UserError extends Error {}
+
+/** Discord's own file hosts: an attachment's URL anywhere else is never fetched. */
+const DISCORD_FILE_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net'])
+
+/**
+ * An attachment's bytes from Discord's CDN, at most `max` (read as they stream, whatever the message said its size
+ * was), within `ms`; https on Discord's own hosts only, with no redirects. Throws why it couldn't.
+ */
+export async function discordFile(url: string, max: number, ms: number): Promise<Uint8Array> {
+  const u = new URL(url)
+  if (u.protocol !== 'https:' || !DISCORD_FILE_HOSTS.has(u.hostname) || u.port || u.username || u.password) throw new Error('not a Discord file URL')
+  const r = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(ms) })
+  if (!r.ok) {
+    await r.body?.cancel().catch(() => undefined)
+    throw new Error(`HTTP ${r.status}`)
+  }
+  return readCapped(r, max)
+}
