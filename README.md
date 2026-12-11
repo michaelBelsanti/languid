@@ -61,3 +61,5 @@ Languid is fully self-hostable: the service and the computers that run tools, ag
 ## License
 
 [AGPL-3.0](LICENSE). Anyone who runs a modified version as a network service must offer its source to that service's users.
+
+The lexicons in [`lexicons/`](lexicons) are [MIT](lexicons/LICENSE), so any app can reuse the schemas. Everything else is AGPL-3.0-only.

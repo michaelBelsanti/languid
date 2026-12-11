@@ -131,7 +131,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
   // An outcome is a result record once it has its case, run and time.
   const { Lexicons } = await import('@atproto/lexicon')
   const strongRef = { lexicon: 1, id: 'com.atproto.repo.strongRef', defs: { main: { type: 'object', required: ['uri', 'cid'], properties: { uri: { type: 'string', format: 'at-uri' }, cid: { type: 'string', format: 'cid' } } } } }
-  const lex = new Lexicons([strongRef as any, ...fs.readdirSync(path.join(root, 'lexicons')).map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8')))])
+  const lex = new Lexicons([strongRef as any, ...fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8')))])
   const caseRef = { $type: 'com.atproto.repo.strongRef', uri: 'at://did:plc:abc/ai.languid.eval.case/read-unpinned-block', cid: r.configCid }
   // The trajectory goes in a blob of its own, not into the record.
   const { trajectory, ...outcome } = r
