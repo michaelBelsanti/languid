@@ -7935,7 +7935,7 @@ export function createService(opts: ServeOptions) {
     }
     const hours = input?.hours === undefined ? 24 : Number(input.hours)
     const maxUsd = input?.maxUsd === undefined ? 0.5 : Number(input.maxUsd)
-    if (!(hours > 0 && hours <= 24 * 14)) throw invalid('hours must be above 0 and at most 336')
+    if (!(hours > 0 && hours <= 24 * 90)) throw invalid('--since is at most 90 days')
     if (!(maxUsd > 0 && maxUsd <= 5)) throw invalid('maxUsd must be above 0 and at most 5')
     // A pass takes minutes: it goes on in the background, and getSleep reads its record when it's done.
     const pass = tid()
