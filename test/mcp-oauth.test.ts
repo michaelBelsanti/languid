@@ -217,3 +217,81 @@ test('a sign-in the server stops taking: the refresh failure is logged, turns st
   assert.deepEqual((await h.tools(owner, fake.url)).map((x) => x.name), ['list_issues'])
   assert.equal(h.needsSignIn(owner, fake.url), false)
 })
+
+test('a server that refuses the stored sign-in puts up one Inbox card, which goes when the owner signs in again', async (t) => {
+  const { AgentMcp } = await import('../src/mcp-host.ts')
+  const { cardsFor, setCard, clearCard } = await import('../src/mcp-signin-cards.ts')
+  const { inboxPage } = await import('../src/inbox-page.ts')
+  const fake = await fakeServers(t)
+  const { h } = host(t, fake)
+  const owner = 'did:plc:owner'
+  // A store the test owns, standing in for host.sqlite's kv_state.
+  const kv = new Map<string, unknown>()
+  const store = {
+    allKv: <T,>() => Object.fromEntries(kv) as Record<string, T>,
+    getKv: <T,>(_: string, k: string) => kv.get(k) as T | undefined,
+    setKv: (_: string, k: string, v: unknown) => void kv.set(k, v),
+    deleteKv: (_: string, k: string) => void kv.delete(k),
+  }
+  let record: unknown
+  const refused: string[] = []
+  const m = new AgentMcp({
+    owner,
+    agentDid: 'did:plc:agent',
+    secret: 'test-secret',
+    host: h,
+    runners: () => ({ online: () => false }) as never,
+    record: () => record,
+    write: async (r) => void (record = r),
+    subject: 'scout',
+    signInRefused: (s, principal) => {
+      refused.push(s.slug)
+      setCard({ owner, principal, url: s.url!, agent: 'scout', slug: s.slug, cred: h.credentialMark(principal, s.url!) }, store)
+    },
+    signInWorks: (s, principal) => clearCard(owner, principal, s.url!, store),
+  })
+  await m.save([{ slug: 'linear', url: fake.url, tools: {} }])
+  const current = (c: { principal: string; url: string }) => ({ cred: h.credentialMark(c.principal, c.url), hasServer: true })
+
+  // Never signed in: the agent hears it waits on a sign-in, but there's no stored sign-in to call dead.
+  await m.prepare()
+  assert.deepEqual(refused, [])
+
+  const signIn = async () => {
+    const go = new URL(await h.startSignIn(owner, 'scout', fake.url))
+    fake.challenge = go.searchParams.get('code_challenge')!
+    await h.finishSignIn(owner, new URLSearchParams({ state: go.searchParams.get('state')!, code: 'abc', iss: fake.origin }))
+  }
+  await signIn()
+  await m.prepare()
+  assert.equal(m.specs().length, 1)
+
+  // Revoked at the server: the refresh fails, and one card goes up however many turns fail.
+  fake.valid.clear()
+  fake.revoked = true
+  await h.tools(owner, fake.url, { fresh: true }).catch(() => undefined)
+  for (let i = 0; i < 3; i++) await m.prepare()
+  assert.equal(refused.length, 3)
+  const cards = cardsFor(owner, current, store)
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].slug, 'linear')
+  assert.deepEqual(cardsFor('did:plc:someone-else', current, store), [], 'only its owner sees it')
+
+  // The Inbox shows the server and Sign in again, which starts the sign-in from the agent's Tools settings.
+  const html = inboxPage({ items: [], mcp: [{ agent: 'scout', slug: 'linear', name: 'linear.app' }], now: Date.now() }).body
+  assert.match(html, /<p class="q">linear\.app<\/p>/)
+  assert.match(html, /action="\/agents\/scout\/settings"><input type="hidden" name="action" value="mcp-signin"><input type="hidden" name="slug" value="linear"><button class="yes">Sign in again<\/button>/)
+  assert.doesNotMatch(html, /Inbox zero/)
+
+  // Signing in again takes it down (a new sign-in), and so does a working listing.
+  fake.revoked = false
+  await signIn()
+  assert.deepEqual(cardsFor(owner, current, store), [])
+  setCard({ owner, principal: owner, url: fake.url, agent: 'scout', slug: 'linear', cred: h.credentialMark(owner, fake.url) }, store)
+  await m.prepare()
+  assert.equal(kv.size, 0)
+  // A card for a server the agent no longer has goes too.
+  setCard({ owner, principal: owner, url: fake.url, agent: 'scout', slug: 'linear', cred: h.credentialMark(owner, fake.url) }, store)
+  assert.deepEqual(cardsFor(owner, (c) => ({ ...current(c), hasServer: false }), store), [])
+  assert.equal(kv.size, 0)
+})

@@ -113,6 +113,7 @@ import { OpsMessages } from './messages.ts'
 import { SystemNote } from './system-note.ts'
 import { groupApprovals, type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
+import { cardsFor as mcpCardsFor, clearCard as clearMcpCard, serverName, setCard as setMcpCard } from './mcp-signin-cards.ts'
 import { guardedMcpFetch } from './mcp-net.ts'
 import { appsHubPage } from './apps-page.ts'
 import { CONNECT_APPS, PendingConnects, } from './mcp-connect.ts'
@@ -1965,6 +1966,14 @@ export function createService(opts: ServeOptions) {
           subject: entry.name,
           allowedComputer: (c) => st.computers.has(c),
           settingsUrl: () => `${serviceOrigin()}${agentBase(entry.name)}/settings?tab=tools#mcp`,
+          signInRefused: (s, principal) => {
+            const owner = entry.owner ?? installOwner(state)
+            if (s.url && setMcpCard({ owner, principal, url: s.url, agent: entry.name, slug: s.slug, cred: mcpHost().credentialMark(principal, s.url) }))
+              ops.event({ level: 'info', kind: 'mcp', subject: entry.name, message: `mcp sign-in card host=${serverName(s.url)}` })
+          },
+          signInWorks: (s, principal) => {
+            if (s.url) clearMcpCard(entry.owner ?? installOwner(state), principal, s.url)
+          },
           park: (from, p) => {
             const run = runs.activeFor(entry.name, from.thread)
             const approval: ApprovalMode = (run ? runs.controls(run.id)?.mode?.() : undefined) ?? 'deny'
@@ -3557,6 +3566,18 @@ export function createService(opts: ServeOptions) {
   }
 
   const recoveringThread = (thread: string) => new XrpcHttpError(409, 'ThreadBusy', `a previous run is waiting to resume on thread ${thread}`)
+
+  /**
+   * The owner's Inbox cards for MCP servers that refused a stored sign-in (src/mcp-signin-cards.ts). A card goes once its
+   * sign-in changed, or its agent (when loaded) no longer has the server.
+   */
+  function mcpSignInCards(did: string) {
+    return mcpCardsFor(did, (c) => {
+      const h = loadedStores.get(c.agent)
+      const hasServer = !!reads.agent(c.agent) && (!h || (h.mcp as AgentMcp).servers().some((s) => s.url === c.url))
+      return { cred: mcpHost().credentialMark(c.principal, c.url), hasServer }
+    }).map((c) => ({ agent: c.agent, slug: c.slug, name: serverName(c.url) }))
+  }
 
   /** Threads whose failed pick-up is already in the ops log, this process. */
   const recoveryReported = new Set<string>()
@@ -9433,6 +9454,7 @@ export function createService(opts: ServeOptions) {
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
         // And routine runs parked on a question, which wait in records with no run (one with a live run is counted above),
         // and instruction fixes the service tested, which wait for Approve with no run at all.
+        inbox += mcpSignInCards(who.did).length
         for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || r.value.scopeChange || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r) && serviceRaised(loadedStores.get(name)!, r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
         const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
@@ -13520,6 +13542,7 @@ export function createService(opts: ServeOptions) {
       signInAfter,
       pendingSignIns,
       routinePauses: (did) => pauseCards(reads.view(), did),
+      mcpSignIns: (did) => mcpSignInCards(did),
       pairings: (did) => [...discord.pairingRequests(did), ...telegram.pairingRequests(did)],
       answerPairing: (did, app, bot, code, approve) => (app === 'discord' ? discord.answerPairing(did, bot, code, approve) : app === 'telegram' ? telegram.answerPairing(did, bot, code, approve) : Promise.resolve(false)),
     }),

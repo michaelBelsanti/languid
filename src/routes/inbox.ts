@@ -2,7 +2,7 @@
 import type { PairingRow } from '../inbound/pairing.ts'
 import type http from 'node:http'
 import { serviceLabel } from '../atproto/service-proxy.ts'
-import { inboxPage, type PendingApproval, type PendingSignIn } from '../inbox-page.ts'
+import { inboxPage, type McpSignInCardView, type PendingApproval, type PendingSignIn } from '../inbox-page.ts'
 import type { InviteCard } from '../groups-page.ts'
 import type { RoutinePauseCard } from '../routine-pause.ts'
 import { sentence, simplePage } from '../web.ts'
@@ -24,6 +24,8 @@ export interface InboxDeps {
   signInAfter?: (h: Harness, requestUri: string) => Promise<string | undefined>
   /** Access the owner allowed for agents on their account that no sign-in has granted yet: one Inbox card each. */
   pendingSignIns?: (did: string) => Promise<PendingSignIn[]>
+  /** MCP servers that refused a stored sign-in: one card each, with Sign in again (src/mcp-signin-cards.ts). */
+  mcpSignIns?: (did: string) => McpSignInCardView[]
   /** Agents whose routines were turned off because a model's sign-in is gone: one card per agent and provider (src/routine-pause.ts). */
   routinePauses?: (did: string) => RoutinePauseCard[]
   /** Each agent's replies waiting on the owner's 👍/👎 in Training (the Inbox means you). */
@@ -36,7 +38,7 @@ export interface InboxDeps {
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, routinePauses, pairings, answerPairing, toReview } = deps
+  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, routinePauses, mcpSignIns, pairings, answerPairing, toReview } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -154,7 +156,7 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
     const undo = done && url.searchParams.get('undo')
-    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, paused: routinePauses?.(who.did) ?? [], reviews, pairings: pairings?.(who.did) ?? [], now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
+    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, paused: routinePauses?.(who.did) ?? [], mcp: mcpSignIns?.(who.did) ?? [], reviews, pairings: pairings?.(who.did) ?? [], now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
   }
 
   return [

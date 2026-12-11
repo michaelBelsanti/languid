@@ -51,6 +51,14 @@ export interface PendingSignIn {
   permissions: { label: string; scope: string }[]
 }
 
+/** An MCP server that refused the sign-in Languid holds (src/mcp-signin-cards.ts): Sign in again goes through the agent's Tools settings. */
+export interface McpSignInCardView {
+  agent: string
+  slug: string
+  /** The server as the owner knows it (linear.app). */
+  name: string
+}
+
 type Notice = { text: string; error?: boolean }
 
 const CSS =
@@ -258,6 +266,23 @@ function signInCards(list: PendingSignIn[]): string {
   )
 }
 
+/** One card per MCP server whose sign-in stopped working: its name, and Sign in again. */
+function mcpCards(list: McpSignInCardView[]): string {
+  if (!list.length) return ''
+  return (
+    `<ul class="inbox">` +
+    list
+      .map(
+        (c) =>
+          `<li><div class="approval mcp-signin"><p class="need">${ICON_INBOX}Tools</p>` +
+          `<p class="q">${esc(c.name)}</p>` +
+          `<div class="buttons"><form method="post" action="${esc(agentBase(c.agent))}/settings"><input type="hidden" name="action" value="mcp-signin"><input type="hidden" name="slug" value="${esc(c.slug)}"><button class="yes">Sign in again</button></form></div></div></li>`,
+      )
+      .join('') +
+    `</ul>`
+  )
+}
+
 /** Pairing requests on the owner's Discord and Telegram bots: who, which bot, the code; Approve or Deny. */
 function pairingCards(list: PairingRow[]): string {
   if (!list.length) return ''
@@ -307,10 +332,11 @@ function reviewCards(list: { agent: string; label: string; count: number }[]): s
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
   const paused = v.paused ?? []
+  const mcp = v.mcp ?? []
   const pairs = v.pairings ?? []
   const reviews = v.reviews ?? []
   return page(
@@ -325,9 +351,10 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
       pauseCards(paused) +
+      mcpCards(mcp) +
       pairingCards(pairs) +
       reviewCards(reviews) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || paused.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || paused.length || mcp.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )

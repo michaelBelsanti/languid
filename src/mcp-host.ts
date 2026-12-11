@@ -192,7 +192,7 @@ export class McpHost {
   }
 
   /** Which stored credential a request used: a hash, so a new sign-in shows as a change. 'none' when there's none. */
-  private credMark(owner: string, url: string): string {
+  credentialMark(owner: string, url: string): string {
     const c = this.creds.get(owner, canonicalResource(url))
     if (!c) return 'none'
     return crypto.createHash('sha256').update(JSON.stringify(c)).digest('base64url').slice(0, 16)
@@ -264,7 +264,7 @@ export class McpHost {
     if (failed && !o.fresh) {
       const auth = failed.error instanceof McpError && failed.error.kind === 'auth'
       const age = Date.now() - failed.at
-      if (age < 60_000 || (auth && age < AUTH_RETRY_MS && failed.cred === this.credMark(owner, url))) throw failed.error
+      if (age < 60_000 || (auth && age < AUTH_RETRY_MS && failed.cred === this.credentialMark(owner, url))) throw failed.error
     }
     const started = Date.now()
     try {
@@ -275,7 +275,9 @@ export class McpHost {
       this.event('info', url, 'list', started, `tools=${tools.length}`, o.subject)
       return tools
     } catch (e) {
-      this.failed.set(k, { at: Date.now(), error: e, cred: this.credMark(owner, url) })
+      this.failed.set(k, { at: Date.now(), error: e, cred: this.credentialMark(owner, url) })
+      // Tools listed with a sign-in the server now refuses can't be called: don't offer them from the cache.
+      if (e instanceof McpError && e.kind === 'auth') this.cache.delete(k)
       while (this.failed.size > 1000) this.failed.delete(this.failed.keys().next().value!)
       this.event('warn', url, 'list', started, `error=${e instanceof McpError ? e.kind : 'other'}`, o.subject)
       throw e
@@ -532,6 +534,10 @@ export interface AgentMcpDeps {
   park?: (from: { thread: string; call: string }, t: McpParkedTask) => Promise<string>
   /** The agent's Tools settings page, where its owner signs in to a server: named to the agent when one waits on that. */
   settingsUrl?: () => string
+  /** A server refused the OAuth sign-in Languid holds for it (401, after any refresh): the owner's Inbox asks them to sign in again. */
+  signInRefused?: (s: McpServerSetting, principal: string) => void
+  /** A server listed its tools: any such card for it goes. */
+  signInWorks?: (s: McpServerSetting, principal: string) => void
 }
 
 /** The agent's MCP tools: what's enabled and reachable, under the owner's modes. */
@@ -593,10 +599,14 @@ export class AgentMcp implements McpProvider {
       servers.map(async (s) => {
         const sig = signal ?? AbortSignal.timeout(15_000)
         if (!s.url) return this.liveTools(s, sig)
+        const principal = this.principal(s)
         try {
-          return await this.d.host.tools(this.principal(s), s.url, { signal: sig, subject: this.d.subject })
+          const tools = await this.d.host.tools(principal, s.url, { signal: sig, subject: this.d.subject })
+          this.d.signInWorks?.(s, principal)
+          return tools
         } catch (e) {
           const auth = e instanceof McpError && e.kind === 'auth'
+          if (auth && e.status === 401 && this.d.host.signedIn(principal, s.url) === 'oauth') this.d.signInRefused?.(s, principal)
           unavailable.set(s.slug, { where: hostOf(s.url), auth, message: (e instanceof Error ? e.message : String(e)).slice(0, 300) })
           return undefined
         }
