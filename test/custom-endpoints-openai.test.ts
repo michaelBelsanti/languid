@@ -11,7 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { Api, Model } from '@earendil-works/pi-ai'
-import { chatToSse, CustomEndpoints, endpointFetch, endpointStream, formatFromUrl, formatOf, normalizeBaseUrl, OPENAI_COMPAT } from '../src/custom-endpoints.ts'
+import { chatToSse, CustomEndpoints, splitThinkTags, endpointFetch, endpointStream, formatFromUrl, formatOf, normalizeBaseUrl, OPENAI_COMPAT } from '../src/custom-endpoints.ts'
 import { addServerPage, editServerPage, ownServerRows } from '../src/own-server-section.ts'
 
 type Ctx = Parameters<ModelRuntime['streamSimple']>[1] & Parameters<ReturnType<typeof endpointStream>>[1]
@@ -259,4 +259,22 @@ test('the page offers the format, and shows an OpenAI-format or keyless server a
   assert.match(editServerPage(view), /<option value="openai" selected>/)
   assert.match(editServerPage(view), /no key/)
   assert.match(ownServerRows([view]), /OpenAI format/)
+})
+
+test('thinking written into the text (<think> tags, or a lone </think> as Qwen 3.5 on co/core sends) ends up as thinking', async (t) => {
+  assert.deepEqual(splitThinkTags({ content: [{ type: 'text', text: 'Plan it.\n</think>\n\nHello there.' }] }).content, [{ type: 'thinking', thinking: 'Plan it.' }, { type: 'text', text: 'Hello there.' }])
+  assert.deepEqual(splitThinkTags({ content: [{ type: 'text', text: '<think>Hmm</think>Hi' }] }).content, [{ type: 'thinking', thinking: 'Hmm' }, { type: 'text', text: 'Hi' }])
+  // Cut off while thinking: all thinking.
+  assert.deepEqual(splitThinkTags({ content: [{ type: 'text', text: '<think>still going' }] }).content, [{ type: 'thinking', thinking: 'still going' }])
+  // Plain text and tool calls are left alone.
+  const plain = { content: [{ type: 'text', text: 'Use <think> tags like this' }, { type: 'toolCall', id: 'a', name: 'f', arguments: {} }] }
+  assert.equal(splitThinkTags(plain), plain)
+
+  const { endpoints, rt } = await setup(t)
+  const srv = await fakeServer(t, {
+    reply: (body) => (body.stream ? sse(chunk({ content: 'The user wants a greeting.\n' }), chunk({ content: '</think>\n\nHello!' }), chunk({}, 'stop')) : { body: completion({ content: 'OK' }) }),
+  })
+  const saved = await endpoints.save('alice', { name: 'Mlx', baseUrl: srv.url, format: 'openai', key: KEY, models: 'qwen3.5' }, rt)
+  const r = await rt.streamSimple(rt.getModel(saved.provider, 'qwen3.5')!, ctx({ messages: [{ role: 'user', content: 'hi', timestamp: Date.now() }] })).result()
+  assert.deepEqual(r.content, [{ type: 'thinking', thinking: 'The user wants a greeting.' }, { type: 'text', text: 'Hello!' }])
 })

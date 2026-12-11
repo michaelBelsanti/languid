@@ -579,6 +579,35 @@ const CACHE_REJECTED = /cache_control|cache control/i
 /** A server that refuses stream_options (asking for usage in the stream): older OpenAI-compatible servers. */
 const STREAM_OPTIONS_REJECTED = /stream_options/i
 
+const THINK_OPEN = /^\s*<think>/
+const THINK_CLOSE = '</think>'
+
+/**
+ * A reply whose thinking came back inside its text (a server with no reasoning parser: MLX servers such as co/core's,
+ * llama.cpp without --reasoning-format) with the thinking moved into a thinking block: text in `<think>…</think>`, or
+ * everything before a lone `</think>` (Qwen 3.5's template opens the tag in the prompt). Only text blocks that hold a
+ * `</think>` or start with `<think>` change. The text streamed as it came; this fixes the reply that is kept.
+ */
+export function splitThinkTags<T extends { content: unknown[] }>(message: T): T {
+  if (!Array.isArray(message?.content)) return message
+  let changed = false
+  const content: unknown[] = []
+  for (const block of message.content as { type?: string; text?: string }[]) {
+    const text = block?.type === 'text' && typeof block.text === 'string' ? block.text : undefined
+    const close = text === undefined ? -1 : text.indexOf(THINK_CLOSE)
+    if (text === undefined || (close < 0 && !THINK_OPEN.test(text))) {
+      content.push(block)
+      continue
+    }
+    changed = true
+    const thinking = (close < 0 ? text : text.slice(0, close)).replace(THINK_OPEN, '').trim()
+    const rest = close < 0 ? '' : text.slice(close + THINK_CLOSE.length).trim()
+    if (thinking) content.push({ type: 'thinking', thinking })
+    if (rest) content.push({ ...block, text: rest })
+  }
+  return changed ? { ...message, content } : message
+}
+
 /**
  * pi-ai's OpenAI client for one server: the key as Bearer only (no auth header with no key), requests
  * through `f`, and one more try without stream_options if the server rejects it.
@@ -629,7 +658,8 @@ export function endpointStream(style: AuthStyle, key: () => string, f: FetchLike
           const held: AssistantMessageEvent[] = []
           let passing = false
           let retry = false
-          for await (const e of call(attempt > 0)) {
+          for await (const raw of call(attempt > 0)) {
+            const e = isOpenai && raw.type === 'done' ? { ...raw, message: splitThinkTags(raw.message) } : raw
             if (passing) {
               out.push(e)
               continue

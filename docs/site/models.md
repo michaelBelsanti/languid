@@ -221,7 +221,7 @@ What Languid sends your server:
 For the OpenAI format:
 
 - Requests to `{address}/v1/chat/completions` with streaming on, `stream_options.include_usage`, `max_tokens`, and your key as `Authorization: Bearer` (no header without a key). The instructions go as a `system` message. Languid sends no `store`, `prompt_cache_key` or strict tools. A server that rejects `stream_options` gets the request again without it, and one that answers with one JSON reply instead of a stream works too.
-- Your agent's tools as standard `tools`, with `tool_calls` and `tool` messages. Thinking comes back in `reasoning` or `reasoning_content`. Thinking written into the reply as `<think>` tags shows as text.
+- Your agent's tools as standard `tools`, with `tool_calls` and `tool` messages. Thinking comes back in `reasoning` or `reasoning_content`. Thinking written into the reply itself, in `<think>` tags or before a closing `</think>`, is kept as thinking once the reply ends; it shows as text while it streams.
 - A server that sends no token counts works; Languid estimates the size of the conversation instead.
 
 Some addresses for the OpenAI format:
