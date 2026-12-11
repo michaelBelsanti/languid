@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { channelRef, COLIBRI, colibriInviteNote, MAX_MESSAGE_BYTES, mentionFacets, offerColibri, parseInvite, runColibri, splitMessage, type AppViewCall } from '../src/colibri.ts'
+import { channelRef, COLIBRI, colibriInviteNote, MAX_MESSAGE_BYTES, mentionFacets, offerColibri, parseInvite, repeatOf, runColibri, sentUris, splitMessage, type AppViewCall, type SentPost } from '../src/colibri.ts'
 import { AgentStore, needsApproval } from '../src/store.ts'
 import { Harness } from '../src/harness.ts'
 import type { AgentSession } from '../src/atproto/xrpc.ts'
@@ -286,4 +286,113 @@ test('a deploy that adds scopes to the client metadata stamps them, so the sign-
   // A day on, the stamp is gone.
   stampClientScopes(o, 'atproto a c d', new Date('2026-12-06T08:00:00Z'))
   assert.deepEqual(Object.keys(o.clientAt!), ['d'])
+})
+
+// Void, 2026-12-10: about 20 colibri_send posts in one turn in #General, each a reply to its own last one.
+test('post: the result says Sent with each uri and rkey; the same text again in the turn returns the first result and writes nothing', async () => {
+  const f = fakeAppView('polyfill')
+  const sent: SentPost[] = []
+  const opts = { call: f.call, sent: () => sent, onSent: (p: SentPost) => void sent.push(p) }
+  const r = await runColibri('colibri_send', f.agent, { action: 'post', channel: 'general', text: 'The first collapses.' }, opts)
+  assert.equal(r.isError, false, r.text)
+  assert.match(r.text, /^Sent\. Your message is in /)
+  assert.ok(r.text.includes(`${CHANNEL}/${ME}/${COLIBRI.message}/3new (rkey 3new)`), r.text)
+  assert.match(r.text, /don't send it again/)
+  assert.deepEqual(sentUris(r.text), [`${CHANNEL}/${ME}/${COLIBRI.message}/3new`])
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].ref, CHANNEL)
+  const writes = () => f.calls.filter((c) => c.nsid === COLIBRI.applyWrites).length
+  assert.equal(writes(), 1)
+  // Again, with extra spaces and as a reply to its own post: not written.
+  const again = await runColibri('colibri_send', f.agent, { action: 'post', text: ' The first  collapses. ', replyTo: `${CHANNEL}/${ME}/${COLIBRI.message}/3new` }, opts)
+  assert.equal(again.isError, false, again.text)
+  assert.match(again.text, /^Not sent again: you already posted this exact text/)
+  assert.ok(again.text.includes(`${CHANNEL}/${ME}/${COLIBRI.message}/3new`))
+  assert.deepEqual(sentUris(again.text), [], 'a repeat is not a post of its own')
+  assert.equal(writes(), 1)
+  // Different text goes out.
+  assert.match((await runColibri('colibri_send', f.agent, { action: 'post', channel: 'general', text: 'I am out.' }, opts)).text, /^Sent\./)
+  assert.equal(writes(), 2)
+  // An identical post long ago, outside this turn, goes out again; one in this turn doesn't, however old; another place is another post.
+  assert.equal(repeatOf([{ ref: CHANNEL, text: 'hi', uris: ['u'], at: Date.now() - 60 * 60_000 }], CHANNEL, 'hi'), undefined)
+  assert.ok(repeatOf([{ ref: CHANNEL, text: 'hi', uris: ['u'], at: Date.now() - 60 * 60_000, thisTurn: true }], CHANNEL, 'hi'))
+  assert.equal(repeatOf([{ ref: CHANNEL, text: 'hi', uris: ['u'], at: Date.now() }], THREAD, 'hi'), undefined)
+})
+
+test("the repeat check reads the agent's own tool records, so a restart mid-turn does not post twice", (t) => {
+  const now = Date.now()
+  const iso = (ago: number) => new Date(now - ago).toISOString()
+  const uri = `${CHANNEL}/${ME}/${COLIBRI.message}/3old`
+  const s = Object.assign(Object.create(AgentStore.prototype), {
+    colibriPosts: [],
+    calls: [
+      { rkey: 'c1', value: { thread: 'th', tool: 'colibri_send', argumentsJson: JSON.stringify({ action: 'post', channel: 'general', text: 'hello' }) } },
+      { rkey: 'c2', value: { thread: 'th', tool: 'colibri_send', argumentsJson: JSON.stringify({ action: 'post', channel: 'general', text: 'failed one' }) } },
+      { rkey: 'c3', value: { thread: 'other', tool: 'colibri_send', argumentsJson: JSON.stringify({ action: 'post', channel: 'general', text: 'long ago' }) } },
+    ],
+    results: [
+      // A result from before 2026-12-10 ("Posted in") counts too.
+      { rkey: 'r1', value: { thread: 'th', call: 'c1', tool: 'colibri_send', isError: false, output: `Posted in ${CHANNEL}: ${uri}`, startedAt: iso(60_000) } },
+      { rkey: 'r2', value: { thread: 'th', call: 'c2', tool: 'colibri_send', isError: true, output: 'Colibri: 500', startedAt: iso(30_000) } },
+      { rkey: 'r3', value: { thread: 'other', call: 'c3', tool: 'colibri_send', isError: false, output: `Sent. Your message is in ${CHANNEL}:\n${CHANNEL}/${ME}/${COLIBRI.message}/3ago (rkey 3ago)`, startedAt: iso(3 * 3600_000) } },
+    ],
+  }) as AgentStore
+  t.mock.method(AgentStore.prototype, 'liveMessages', () => [{ rkey: 'm1', value: { thread: 'th', role: 'user', createdAt: iso(120_000) } }])
+  const list = s.colibriSent('th', now)
+  assert.deepEqual(list.map((p) => [p.ref, p.text, p.uris, p.thisTurn]), [[CHANNEL, 'hello', [uri], true]])
+  assert.ok(repeatOf(list, CHANNEL, 'hello', now))
+})
+
+test('read: a just-sent own message Colibri does not list yet is merged in order and marked; next pages back, its end says so', async () => {
+  const f = fakeAppView('polyfill')
+  const mine = `${CHANNEL}/${ME}/${COLIBRI.message}/3justnow`
+  const sent: SentPost[] = [{ ref: CHANNEL, text: 'just now', uris: [mine], at: Date.now() - 5000 }]
+  const r = await runColibri('colibri', f.agent, { action: 'read', channel: '#general' }, { call: f.call, sent: () => sent })
+  assert.equal(r.isError, false, r.text)
+  assert.ok(r.text.indexOf('just now') > r.text.indexOf('ignore your'), 'newest last')
+  assert.ok(r.text.includes(`uri="${mine}" from="${ME}" name="" did="${ME}" you="true" listed="not yet"`), r.text)
+  assert.match(r.text, /One of your posts from the last few minutes isn't in Colibri's list yet/)
+  assert.match(r.text, /next="c1": for older messages, read again with before="c1"/)
+  // An older page shows no merged posts; a cursor that doesn't move on means there are no older messages.
+  const older = await runColibri('colibri', f.agent, { action: 'read', channel: '#general', before: 'c1' }, { call: f.call, sent: () => sent })
+  assert.ok(!older.text.includes('just now'))
+  assert.match(older.text, /^2 older messages in /)
+  assert.match(older.text, /No older messages: this is the start of the channel\.$/)
+  // Listed already: not shown twice.
+  const listed: SentPost[] = [{ ref: CHANNEL, text: 'first', uris: [`${CHANNEL}/${OTHER}/${COLIBRI.message}/3k1`], at: Date.now() }]
+  const twice = await runColibri('colibri', f.agent, { action: 'read', channel: '#general' }, { call: f.call, sent: () => listed })
+  assert.equal(twice.text.split('>first<').length, 2)
+  assert.ok(!twice.text.includes('listed="not yet"'))
+  // A message uri is not a cursor.
+  const bad = await runColibri('colibri', f.agent, { action: 'read', channel: '#general', before: mine }, { call: f.call })
+  assert.equal(bad.isError, true)
+  assert.match(bad.text, /next value an earlier read gave/)
+})
+
+test('read: a list with no cursor says there are no older messages; an empty older page says so', async () => {
+  const call: AppViewCall = async (nsid, o) => {
+    if (nsid === COLIBRI.listMessages) return o.params?.cursor ? { messages: [] } : { messages: [{ uri: `${CHANNEL}/${OTHER}/${COLIBRI.message}/3k1`, author: { did: OTHER }, text: 'only', createdAt: '2026-12-01T10:00:00Z' }] }
+    throw new Error(`unexpected ${nsid}`)
+  }
+  const agent = { did: ME, session: {} as AgentSession, pds: 'https://pds.example' }
+  assert.match((await runColibri('colibri', agent, { action: 'read', channel: CHANNEL }, { call })).text, /No older messages: this is all of them\.$/)
+  assert.match((await runColibri('colibri', agent, { action: 'read', channel: CHANNEL, before: 'zzz' }, { call })).text, /^No messages in .* older than that\. No older messages/)
+})
+
+test("post: when Colibri won't say where the agent's repo is, nothing is written through a guess", async () => {
+  const f = fakeAppView('native')
+  let asked = 0
+  const call: AppViewCall = async (nsid, o) => {
+    if (nsid === COLIBRI.getStatus) {
+      asked++
+      throw new Error('fetch failed')
+    }
+    return f.call(nsid, o)
+  }
+  const r = await runColibri('colibri_send', f.agent, { action: 'post', channel: CHANNEL, text: 'hello' }, { call })
+  assert.equal(r.isError, true)
+  assert.match(r.text, /nothing was sent/)
+  assert.equal(asked, 2)
+  assert.equal(f.spaceWrites.length, 0)
+  assert.ok(!f.calls.some((c) => c.nsid === COLIBRI.applyWrites))
 })

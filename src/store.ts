@@ -91,7 +91,7 @@ import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Poli
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
 import { runSpaceRead } from './space-read.ts'
-import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, runColibri } from './colibri.ts'
+import { appViewCall, channelRef, COLIBRI, COLIBRI_HINT, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, runColibri, SENT_WINDOW_MS, sentUris, type SentPost } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
@@ -2100,6 +2100,43 @@ export class AgentStore {
   }
 
   private colibriChecked = false
+  /** Posts this process made with colibri_send, the last SENT_WINDOW_MS: seen at once, before their results are kept. */
+  private colibriPosts: (SentPost & { thread?: string })[] = []
+  /** The colibri_send calls going, one after another. */
+  private colibriSending: Promise<unknown> = Promise.resolve()
+
+  /**
+   * The agent's recent Colibri posts, for colibri_send's repeat check and read-your-writes: from its own tool records
+   * (durable: a restart keeps them) and this process's posts. `thisTurn`: made in `thread` since its latest user message.
+   */
+  colibriSent(thread: string | undefined, now = Date.now()): SentPost[] {
+    const last = thread ? this.liveMessages(thread).findLast((m) => m.value.role === 'user') : undefined
+    const turnStart = last ? Date.parse(last.value.createdAt) || now : now
+    const since = new Date(Math.min(now - SENT_WINDOW_MS, turnStart)).toISOString()
+    const out: SentPost[] = []
+    const seen = new Set<string>()
+    const add = (p: SentPost, from: string | undefined) => {
+      if (p.uris.some((u) => seen.has(u))) return
+      for (const u of p.uris) seen.add(u)
+      out.push({ ...p, thisTurn: !!thread && from === thread && p.at >= turnStart })
+    }
+    for (const p of this.colibriPosts) add(p, p.thread)
+    for (const r of this.results) {
+      if (r.value.tool !== 'colibri_send' || r.value.isError || !(r.value.startedAt >= since)) continue
+      const uris = sentUris(r.value.output ?? '')
+      const ref = uris.length ? channelRef(uris[0]) : undefined
+      const call = ref ? this.calls.find((c) => c.rkey === r.value.call) : undefined
+      let args: { action?: unknown; text?: unknown } = {}
+      try {
+        args = call ? JSON.parse(call.value.argumentsJson) : {}
+      } catch {
+        // Unreadable arguments: not a post this can match.
+      }
+      if (!ref || args.action !== 'post' || typeof args.text !== 'string') continue
+      add({ ref, text: args.text.trim(), uris, at: Date.parse(r.value.startedAt) || now }, r.value.thread)
+    }
+    return out
+  }
 
 
   /**
@@ -2580,10 +2617,15 @@ export class AgentStore {
     if (name === 'message_agent') return this.runMessageAgent(toolCallId, params)
     if (name === 'colibri' || name === 'colibri_send') {
       const thread = this.callsById.get(toolCallId)?.value.thread
-      return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, {
+      const run = () => runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, {
         signal,
         onMember: (m) => this.setColibriMember(m),
         onThread: (ref, channel) => this.ownColibriThread(ref, channel),
+        sent: () => this.colibriSent(thread),
+        onSent: (p) => {
+          const now = Date.now()
+          this.colibriPosts = [...this.colibriPosts.filter((x) => now - x.at <= SENT_WINDOW_MS), { ...p, ...(thread ? { thread } : {}) }]
+        },
         ...(this.entry.self ? { settingsPath: `/agents/${encodeURIComponent(this.entry.agent.handle)}/settings/colibri` } : {}),
         // Posts go where this run was woken (its place routes to this thread), or anywhere the settings say.
         check: colibriCheck(this.colibriSettings(), {
@@ -2592,6 +2634,12 @@ export class AgentStore {
           parentOf: (place) => this.entry.colibriThreads?.[place]?.channel,
         }),
       })
+      if (name === 'colibri') return run()
+      // One send at a time per agent, so a reply's two identical posts (or two threads' at once) see each other's.
+      // runColibri answers every failure with a result, and a rejection still lets the next one run.
+      const next = this.colibriSending.then(run, run)
+      this.colibriSending = next
+      return next
     }
     if (name === 'space_read') return runSpaceRead(this.session, params ?? {}, { localPds: this.state.pds, oauth: !!this.entry.self })
     if (name.startsWith('group_')) {

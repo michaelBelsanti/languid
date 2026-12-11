@@ -1,7 +1,7 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 2,
-    "languid/silentCatch": 130,
+    "languid/silentCatch": 129,
     "suspicious/noEmptyBlockStatements": 220,
     "suspicious/noExplicitAny": 1239
   },
@@ -95,7 +95,7 @@
       "languid/silentCatch": 3
     },
     "src/colibri.ts": {
-      "languid/silentCatch": 3
+      "languid/silentCatch": 2
     },
     "src/compaction.ts": {
       "suspicious/noExplicitAny": 13

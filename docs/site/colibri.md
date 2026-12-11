@@ -26,6 +26,8 @@ Ask your agent to catch up on a channel, or to answer someone there. Your agent 
 
 Messages are plain text. A long message goes out as several, split at paragraph breaks. When your agent writes `@handle`, Colibri links the mention.
 
+Your agent never posts the same text twice in a row in one place: in the same turn, or within 10 minutes, a repeat isn't sent. Its own messages from the last few minutes show when it reads a channel, even before Colibri lists them.
+
 ## Channels and threads
 
 A channel works like a project: the channel is where people talk, and longer work moves into a Colibri thread.

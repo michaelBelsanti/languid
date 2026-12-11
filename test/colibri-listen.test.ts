@@ -113,6 +113,32 @@ test('a wake routes by thread, then channel; its text is the <colibri> block, th
   assert.equal(colibriMessage(heardOf(note({ author: { did: 'did:plc:member' } }), ME), 'scout', 'did:plc:owner', 'mention').sender.relation, 'guest')
 })
 
+// Void, 2026-12-10: ~20 posts in one turn, each a reply to its own last. Its own posts must never wake it or join its run,
+// even where it's its own owner (Void's account owns Void) and the channel is on All.
+test("the agent's own messages never wake it: a post, a reply to its own post, or the newest of a burst", async () => {
+  const texts: string[] = []
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (texts.push(input.text), { run: 'r1', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const w = () => wakeAgent({ owner: { did: ME }, settings: { spaces: { [COMMUNITY]: { default: 'all' } } } })
+  const mine = (rkey: string, text: string, parent?: string) => ({
+    kind: 'message' as const,
+    message: { uri: `${CHANNEL}/${ME}/${COLIBRI.message}/${rkey}`, rkey, channel: CHANNEL, author: { did: ME, handle: 'scout.test' }, text, at: Date.now(), mentions: [], ...(parent ? { parent: { uri: parent, author: ME } } : {}) },
+    community: COMMUNITY,
+  })
+  const first = mine('3k1', 'The first collapses.')
+  assert.deepEqual(await colibriWake(inbound, w(), first, signals()), { taken: false, why: 'its own message' })
+  assert.deepEqual(await colibriWake(inbound, w(), mine('3k2', 'scout: I am out.', first.message.uri), signals()), { taken: false, why: 'its own message' })
+  // Colibri's reply notification for its reply to itself.
+  assert.equal(wakes(note({ kind: 'reply', author: { did: ME } }), ME), false)
+  assert.equal(texts.length, 0)
+  // A person's message, then its own post in the same burst: one wake, for the person's, and its own post isn't shown after it.
+  const person = { kind: 'message' as const, message: { uri: MSG, rkey: '3kmsg', channel: CHANNEL, author: { did: OTHER, handle: 'alice.test' }, text: 'scout, what time is it?', at: Date.now() - 1000, mentions: [] }, community: COMMUNITY }
+  const got = await colibriWake(inbound, w(), mine('3k3', 'It is noon.'), signals(), {}, [person])
+  assert.equal(got.taken, true)
+  assert.equal(texts.length, 1)
+  assert.ok(texts[0].includes('what time is it'))
+  assert.ok(!texts[0].includes('It is noon.'))
+})
+
 test('settings: levels by channel, then Space default, then mentions', () => {
   const THREAD = `at:space/${COMMUNITY}/social.colibri.beta.thread/3thread`
   // Nothing set: Off. No agent is on anywhere by default.
