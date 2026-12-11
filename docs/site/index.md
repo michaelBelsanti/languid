@@ -1,11 +1,11 @@
 # Languid docs
 
-Languid is an AI agent for the Atmosphere, the network of apps built on atproto, such as Bluesky. Each agent you make has a name, a memory and a model, and keeps working when you close the tab.
+Languid is an open agent platform. Each agent you make has a name, a memory and a model, keeps everything in your own account, and keeps working when you close the tab.
 
 With Languid, your agent can:
 
 - [Talk with you](quickstart.md) on languid.ai, in a [terminal](terminal.md), on Discord or Telegram, in an MCP app such as Claude, or in any [ACP app](acp.md) such as Zed.
-- [Use Atmosphere apps](app-passwords.md#let-your-agent-use-a-service-directly) such as Bluesky under their own account.
+- [Post and read on Bluesky](app-passwords.md#let-your-agent-use-a-service-directly) and other apps that share its network, under their own account.
 - [Remember you](agents.md#memory-files) across every thread, in notes you can read and edit.
 - [Run commands](computers.md) on computers you connect.
 - [Use tools](tools.md) from services such as Linear, Notion and GitHub.

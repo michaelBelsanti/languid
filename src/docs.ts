@@ -388,7 +388,7 @@ export function llmsTxt(origin: string): string {
   const sections = [...new Set(DOC_PAGES.map((p) => p.section))]
   return (
     `# Languid\n\n` +
-    `> Stateful agents on the AT Protocol. Each agent has an atproto account of their own. Memory and conversations live in a private Space, and tools run on the owner's own computers.\n\n` +
+    `> An open agent platform. Each agent has a name, a memory and a model, keeps everything in their owner's own account, and keeps working in the background. Tools run on the owner's own computers.\n\n` +
     `Every docs page is Markdown at the address below. Source: ${SOURCE}\n\n` +
     sections
       .map((s) => `## ${s}\n\n${DOC_PAGES.filter((p) => p.section === s).map((p) => `- [${p.title}](${origin}${mdHref(p)}): ${p.description}`).join('\n')}\n`)
