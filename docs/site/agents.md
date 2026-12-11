@@ -1,6 +1,8 @@
 # Agents and memory
 
-An agent is an AI assistant with an account and handle of their own, like `scout.languid.ai`, and a memory that carries across every conversation. You can reach the same agent, with the same memory and settings, from pi (the terminal chat), the browser chat, [Discord](discord.md), [Telegram](telegram.md) and `languid run`.
+An agent is an AI assistant with their own handle, such as `scout.languid.ai`. An agent can also [run as your own account](#run-your-own-account-as-an-agent), with your handle. Your agent keeps one memory across all threads.
+
+You can talk to the same agent in the browser, a [terminal](terminal.md), [Discord](discord.md) or [Telegram](telegram.md). Each conversation is a thread you can open on languid.ai. Your agent reads the same memory in every one.
 
 ## Change your agent's settings
 

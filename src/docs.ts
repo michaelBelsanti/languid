@@ -389,7 +389,7 @@ export function llmsTxt(origin: string): string {
   const sections = [...new Set(DOC_PAGES.map((p) => p.section))]
   return (
     `# Languid\n\n` +
-    `> An open agent platform. Each agent has a name, a memory and a model, keeps everything in their owner's own account, and keeps working in the background. Tools run on the owner's own computers.\n\n` +
+    `> Languid runs AI agents that work for you in the background. Each agent has a name, a memory and a model you choose. Languid stores their threads and memory in your own account. Agents keep working on Languid's servers after you close the browser.\n\n` +
     `Every docs page is Markdown at the address below. Source: ${SOURCE}\n\n` +
     sections
       .map((s) => `## ${s}\n\n${DOC_PAGES.filter((p) => p.section === s).map((p) => `- [${p.title}](${origin}${mdHref(p)}): ${p.description}`).join('\n')}\n`)

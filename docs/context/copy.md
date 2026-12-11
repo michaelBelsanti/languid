@@ -39,6 +39,16 @@ Cameron, 2026-11-26: "All documentation has to be extremely clear." A reader who
 - **Concrete over abstract.** Use the real number, path, button label or command: "sleeps after 5 idle minutes", **Pause**, `~/.languid/mcp.json`.
 - Present tense, second person ("you"), active voice. Avoid "simply", "just", "easy", "please", and "may" when you mean "can".
 
+### Clear sentences (Cameron, 2026-12-11)
+
+Cameron found the docs "a little unclear" and approved a writing-style pass. These rules apply to every docs page.
+
+- **One claim per sentence, under 20 words.** Split sentences that stack clauses with commas and "and".
+- **Say what happens and where, not what it feels like.** Replace vague phrases ("keeps working when you close the tab", "wake up on their own", "remember you") with the mechanism: "keeps working on Languid's servers after you close the browser", "a routine sends your agent a message on a schedule", "keeps notes about you in memory files".
+- **Open each section with one real example** (a real routine message, command or request) before the rules.
+- **Put the task before any tour of the screen** (where buttons are, what switches do).
+- **Put edge cases at the end of a section** under their own heading, or cut them.
+
 ### Plain words (Cameron, 2026-11-26)
 
 Cameron has corrected jargon in the docs many times ("'It refuses' is also jargon … the docs are littered with garbage like that"). He doesn't want a linter for this; the writer is responsible. Every sentence a person reads, in the docs or the app, must pass this section, developer pages included.
@@ -67,6 +77,9 @@ Cameron has corrected jargon in the docs many times ("'It refuses' is also jargo
 | What gets saved | Who can read what your agents do on a computer |
 | The bot hears only DMs and mentions | The bot answers DMs and mentions only |
 | Model: what they think with | Model: Inkling, or your ChatGPT, Grok, Claude or OpenRouter account |
+| Languid is an open agent platform. Each agent you make has a name, a memory and a model, keeps everything in your own account, and keeps working when you close the tab. | Languid runs AI agents that work for you in the background. Each agent has a name, a memory and a model you choose. Languid stores their threads and memory in your own account. Agents keep working on Languid's servers after you close the browser. |
+| A routine is a message your agent gets on its own, at a time you choose or when something changes. Your agent reads the message and does their usual work, in a thread of their own, with no one chatting. | A routine sends your agent a message on a schedule, when something changes, or when another service sends a request to its link. For example: every day at 8:00, "Summarize what changed in my notes since yesterday." Your agent answers in a new thread. |
+| An agent is an AI assistant with an account and handle of their own, like `scout.languid.ai`, and a memory that carries across every conversation. You can reach the same agent, with the same memory and settings, from pi (the terminal chat), the browser chat, Discord, Telegram and `languid run`. | An agent is an AI assistant with their own handle, such as `scout.languid.ai`. Your agent keeps one memory across all threads. You can talk to the same agent in the browser, a terminal, Discord or Telegram. |
 
 ### Before you ship any copy
 

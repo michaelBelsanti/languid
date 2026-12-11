@@ -1,15 +1,17 @@
 # Languid docs
 
-Languid is an open agent platform. Each agent you make has a name, a memory and a model, keeps everything in your own account, and keeps working when you close the tab.
+Languid runs AI agents that work for you in the background. Each agent has a name, a memory and a model you choose.
+
+Languid stores their threads and memory in your own account. Agents keep working on Languid's servers after you close the browser.
 
 With Languid, your agent can:
 
 - [Talk with you](quickstart.md) on languid.ai, in a [terminal](terminal.md), on Discord or Telegram, in an MCP app such as Claude, or in any [ACP app](acp.md) such as Zed.
-- [Post and read on Bluesky](app-passwords.md#let-your-agent-use-a-service-directly) and other apps that share its network, under their own account.
-- [Remember you](agents.md#memory-files) across every thread, in notes you can read and edit.
+- [Post and read on Bluesky](app-passwords.md#let-your-agent-use-a-service-directly) and other apps on the same network, under their own account.
+- [Keep notes about you](agents.md#memory-files) in memory files that every thread shares and you can edit.
 - [Run commands](computers.md) on computers you connect.
 - [Use tools](tools.md) from services such as Linear, Notion and GitHub.
-- [Wake up on their own](routines.md) on a schedule or when something changes, and tell you when the work is done.
+- [Start work on a schedule](routines.md) or when something changes, and tell you when it's done.
 
 ## Get started
 
