@@ -35,3 +35,26 @@ test('each kind of Bluesky write is its own row: Always on Post and reply allows
   assert.equal(decide({ rules: liked }, write('app.bsky.feed.like')).effect, 'deny')
   assert.equal(abilityChoice(liked, post), 'always')
 })
+
+test('Read Bluesky reads only, and an owner’s broad deny of xrpc.call beats it', () => {
+  const policy = withBuiltins(DEFAULT_POLICY)
+  const post = { method: XRPC_CALL_METHOD, repo: 'network' as const, service: 'did:web:api.bsky.app', xrpc: 'app.bsky.feed.sendInteractions', write: true }
+  assert.equal(decide(policy, post).effect, 'approve', 'a POST procedure on the AppView is not a read')
+  // A deny covering every xrpc.call, put first by the owner: the built-in read rule doesn't go before it.
+  const denied = withBuiltins({ rules: [{ method: XRPC_CALL_METHOD, effect: 'deny' }, { method: 'com.atproto.repo.getRecord', effect: 'allow' }] })
+  assert.equal(decide(denied, read('did:web:api.bsky.app')).effect, 'deny')
+  const wildcard = withBuiltins({ rules: [{ method: 'ai.languid.*', effect: 'deny' }] })
+  assert.equal(decide(wildcard, read('did:web:api.bsky.app')).effect, 'deny')
+  // A rule saved before `write` existed (exact shape, no write) reads only too.
+  const legacy = withBuiltins({ rules: [{ method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: 'did:web:api.bsky.app', effect: 'allow' }, { method: XRPC_CALL_METHOD, effect: 'approve' }] })
+  assert.equal(decide(legacy, read('did:web:api.bsky.app')).effect, 'allow')
+  assert.equal(decide(legacy, post).effect, 'approve')
+  assert.equal(abilityChoice(legacy.rules, ability('bluesky-read')), 'always')
+  // An allow of an app.bsky namespace doesn't take the built-in read rule away from the rest of app.bsky.*.
+  const ns = withBuiltins({ rules: [{ method: XRPC_CALL_METHOD, xrpc: 'app.bsky.feed.*', effect: 'allow' }] })
+  assert.equal(decide(ns, read('did:web:api.bsky.app', 'app.bsky.actor.getProfile')).effect, 'allow')
+  // The Abilities row still sets it.
+  const never = withBuiltins({ rules: setAbility(legacy.rules, ability('bluesky-read'), 'never') })
+  assert.equal(decide(never, read('did:web:api.bsky.app')).effect, 'deny')
+  assert.equal(never.rules.filter((r) => r.xrpc === 'app.bsky.*').length, 1)
+})

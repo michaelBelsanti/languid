@@ -24,6 +24,8 @@ export interface PolicyRule {
   xrpc?: string
   /** true: matches only unauthenticated GET queries (ai.languid.xrpc.call with auth "none"). */
   public?: boolean
+  /** true: matches only writes (POST procedures, record writes); false: only reads. Omit to match both. */
+  write?: boolean
   effect: Effect
 }
 
@@ -102,7 +104,25 @@ export const BUILTIN_RULES: PolicyRule[] = [
  * AppView only, so a call can't carry what the agent read to another host. abilities.ts's Read Bluesky row; an owner's
  * own rule of the same shape (Ask, Never) decides instead.
  */
-export const READ_BLUESKY_RULE: PolicyRule = { method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: 'did:web:api.bsky.app', effect: 'allow' }
+export const READ_BLUESKY_RULE: PolicyRule = { method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: 'did:web:api.bsky.app', write: false, effect: 'allow' }
+
+const BLUESKY_APPVIEW = READ_BLUESKY_RULE.service!
+/** Whether two NSID globs can match a method in common (one covers a sample of the other). */
+const overlaps = (a: string, b: string) => glob(a, b.replace(/\*/g, 'x')) || glob(b, a.replace(/\*/g, 'x'))
+/** The read rule as policies saved before it had `write: false` hold it (DEFAULT_POLICY, abilities.ts Read Bluesky set to Always). */
+const legacyRead = (r: PolicyRule) => r.method === XRPC_CALL_METHOD && r.xrpc === READ_BLUESKY_RULE.xrpc && r.service === BLUESKY_APPVIEW && r.write === undefined && !r.public && r.effect === 'allow'
+/**
+ * Whether an owner's rule decides reading Bluesky itself, so the built-in read rule must not go before it: an ask or
+ * deny naming the AppView or an app.bsky.* method, any deny that covers xrpc.call, or the read rule itself. The generic
+ * "ask about every service" rule doesn't, and an allow can't be undercut by the read rule going first.
+ */
+const decidesBlueskyRead = (r: PolicyRule) =>
+  !r.public &&
+  r.write !== true &&
+  glob(r.method, XRPC_CALL_METHOD) &&
+  (r.service === undefined || glob(r.service, BLUESKY_APPVIEW)) &&
+  (r.xrpc === undefined || overlaps(r.xrpc, READ_BLUESKY_RULE.xrpc!)) &&
+  (r.effect === 'deny' || ((r.service !== undefined || r.xrpc !== undefined) && (r.effect === 'approve' || (r.xrpc === READ_BLUESKY_RULE.xrpc && r.service === BLUESKY_APPVIEW))))
 
 export const PUBLIC_READ_RULES: PolicyRule[] = ['did:web:public.api.bsky.app', 'did:web:api.bsky.app'].map((service) => ({ method: XRPC_CALL_METHOD, service, public: true, effect: 'allow' }))
 
@@ -155,13 +175,16 @@ export function askInsteadOfAllow<T>(policy: T): T {
 
 export function withBuiltins(policy: Policy): Policy {
   const missing = BUILTIN_RULES.filter((b) => !policy.rules.some((r) => glob(r.method, b.method.replace('*', 'search')) || glob(b.method, r.method)))
-  let rules = missing.length ? [...policy.rules, ...missing] : policy.rules
+  // A saved read rule from before `write` existed reads only, as it says.
+  const upgraded = policy.rules.some(legacyRead) ? policy.rules.map((r) => (legacyRead(r) ? { ...r, write: false } : r)) : policy.rules
+  let rules = missing.length ? [...upgraded, ...missing] : upgraded
   // The public reads go before the first rule that would decide any xrpc.call, unless one of the owner's names that service.
   const reads = PUBLIC_READ_RULES.filter((p) => !rules.some((r) => r.service !== undefined && glob(r.method, XRPC_CALL_METHOD) && (r.service === p.service || glob(r.service, p.service!))))
   const at = rules.findIndex((r) => glob(r.method, XRPC_CALL_METHOD) && r.service === undefined && r.xrpc === undefined && !r.public)
   if (reads.length && at >= 0) rules = [...rules.slice(0, at), ...reads, ...rules.slice(at)]
-  // Reading Bluesky, unless the owner's rules set it: before the first rule that would decide any xrpc.call.
-  const own = rules.some((r) => r.method === READ_BLUESKY_RULE.method && r.xrpc === READ_BLUESKY_RULE.xrpc && r.service === READ_BLUESKY_RULE.service && !r.public)
+  // Reading Bluesky, unless one of the owner's rules decides it (any effect), or denies xrpc.call broadly: before the
+  // first rule that would decide any xrpc.call.
+  const own = rules.some(decidesBlueskyRead)
   const first = rules.findIndex((r) => glob(r.method, XRPC_CALL_METHOD) && !r.public)
   if (!own && first >= 0) rules = [...rules.slice(0, first), READ_BLUESKY_RULE, ...rules.slice(first)]
   return rules === policy.rules ? policy : { ...policy, rules }
@@ -253,6 +276,7 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
   if (rule.service !== undefined && (req.service === undefined || !glob(rule.service, req.service))) return false
   if (rule.xrpc !== undefined && (req.xrpc === undefined || !glob(rule.xrpc, req.xrpc))) return false
   if (rule.public && !req.public) return false
+  if (rule.write !== undefined && rule.write !== req.write) return false
   return true
 }
 
@@ -359,6 +383,8 @@ export function parsePolicy(value: unknown): Policy {
       if (r.xrpc !== undefined) rule.xrpc = r.xrpc
       if (r.public !== undefined && typeof r.public !== 'boolean') throw new Error(`${at}.public must be true or false`)
       if (r.public) rule.public = true
+      if (r.write !== undefined && typeof r.write !== 'boolean') throw new Error(`${at}.write must be true or false`)
+      if (r.write !== undefined) rule.write = r.write
       return rule
     }),
   }
