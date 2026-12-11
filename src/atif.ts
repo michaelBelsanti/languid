@@ -83,6 +83,8 @@ export interface AtifTrajectory {
 
 const textOf = (parts: Message['parts']) => parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
 const micros = (n: number | undefined) => (n ? n / 1_000_000 : 0)
+/** Where an imported message came from (src/import/), for training and evals to include or leave out. */
+const importedOf = (v: Message) => (v.imported ? prune({ source: v.imported.source, session: v.imported.session ?? v.imported.agent, id: v.imported.id }) : undefined)
 const parseArgs = (json: string): Record<string, unknown> => {
   try {
     const v = JSON.parse(json)
@@ -156,7 +158,14 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
       push(prune({ source: 'system' as const, message: text, timestamp, extra: prune({ system_sha256: c.system.sha256, tools_sha256: c.tools?.sha256 }) }))
       return
     }
-    if (systemSha !== undefined || steps.some((s) => s.source === 'system') || src.reconstructedSystem === undefined) return
+    if (systemSha !== undefined || steps.some((s) => s.source === 'system')) return
+    // Imported history (src/import/): the prompt it ran with when the source kept one, never today's Languid prompt.
+    if (th.value.imported) {
+      systemSha = 'imported'
+      if (th.value.imported.system) push({ source: 'system', message: th.value.imported.system, ...(timestamp ? { timestamp } : {}), extra: { imported: true } })
+      return
+    }
+    if (src.reconstructedSystem === undefined) return
     systemSha = 'reconstructed'
     push({ source: 'system', message: src.reconstructedSystem, ...(timestamp ? { timestamp } : {}), extra: { reconstructed: true } })
   }
@@ -213,6 +222,7 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
     if (name && !copied) model = name
     const extra = prune({
       record: m.uri,
+      imported: importedOf(v),
       stop_reason: v.stopReason,
       error: v.errorMessage,
       request_started_at: v.requestStartedAt,
@@ -257,7 +267,7 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
       message: textOf(v.parts),
       timestamp: v.createdAt,
       is_copied_context: copied || undefined,
-      extra: prune({ record: m.uri, author: v.author, via: v.via, images: images || undefined, task_result: v.task, wakeup: v.wakeup?.uri }),
+      extra: prune({ record: m.uri, author: v.author, via: v.via, images: images || undefined, task_result: v.task, wakeup: v.wakeup?.uri, imported: importedOf(v) }),
     }) as StepBody
   }
 
@@ -330,6 +340,7 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
     subagent_trajectories: subagents.length ? subagents : undefined,
     extra: prune({
       thread: prune({ record: th.uri, title: th.value.title, parent: th.value.parent, created_at: th.value.createdAt }),
+      imported: th.value.imported ? prune({ ...th.value.imported, system: undefined }) : undefined,
       tool_snapshots: Object.keys(toolSnapshots).length > 1 ? toolSnapshots : undefined,
       permission_snapshots: Object.keys(permissionSnapshots).length ? permissionSnapshots : undefined,
       runs: runs.length ? runs.map((r) => prune({ record: r.uri, kind: r.value.kind, via: r.value.via, machine: r.value.machine, status: r.value.status, error: r.value.error, started_at: r.value.startedAt, finished_at: r.value.finishedAt, cost_usd: micros(r.value.costUsdMicros), charged_usd: micros(r.value.chargedUsdMicros), approvals: r.value.approvals })) : undefined,

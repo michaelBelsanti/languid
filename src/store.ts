@@ -2143,6 +2143,37 @@ export class AgentStore {
     return rec
   }
 
+  /**
+   * A record of history (a thread, message, call, result or summary) as stored now, by rkey: what an import
+   * (src/import-jobs.ts) compares with before writing it again.
+   */
+  historyRecord(collection: string, rkey: string): Rec<unknown> | undefined {
+    const list: Rec<unknown>[] | undefined = ({ [NSID.thread]: this.threads, [NSID.message]: this.messages, [NSID.toolCall]: this.calls, [NSID.toolResult]: this.results, [NSID.summary]: this.summaries } as Record<string, Rec<unknown>[]>)[collection]
+    return list?.find((r) => r.rkey === rkey)
+  }
+
+  /**
+   * History an import wrote (src/import-jobs.ts), put in place by rkey: imported records keep their source's times,
+   * so they go among the others rather than after them. Nothing runs because of them.
+   */
+  absorbImported(recs: Rec<unknown>[]) {
+    const lists: Record<string, Rec<unknown>[]> = { [NSID.thread]: this.threads, [NSID.message]: this.messages, [NSID.toolCall]: this.calls, [NSID.toolResult]: this.results, [NSID.summary]: this.summaries }
+    for (const r of recs) {
+      const list = lists[r.collection]
+      if (!list) continue
+      let lo = 0
+      let hi = list.length
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (list[mid].rkey < r.rkey) lo = mid + 1
+        else hi = mid
+      }
+      if (list[lo]?.rkey === r.rkey) list[lo] = r
+      else list.splice(lo, 0, r)
+      if (r.collection === NSID.toolCall) this.callsById.set((r.value as ToolCall).callId, r as Rec<ToolCall>)
+    }
+  }
+
   /** Tools a thread's turns never get: a task's (HELPER_EXCLUDED), and in a visitor's thread all but VISITOR_TOOLS. */
   excludedTools(thread: string): Set<string> | undefined {
     const t = this.threads?.find((x) => x.rkey === thread)?.value

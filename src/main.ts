@@ -1706,6 +1706,9 @@ const CLI_OPTIONS = {
   format: { type: 'string' },
   restart: { type: 'boolean' },
   letta: { type: 'string' },
+  project: { type: 'string' },
+  'dry-run': { type: 'boolean', default: false },
+  'no-wait': { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const satisfies ParseArgsOptionsConfig
 
@@ -2862,6 +2865,40 @@ async function main() {
       summary(out.run)
       console.log(c.dim(out.uri))
       if (out.run.status !== 'completed' || out.run.summary.passAll < 1000) process.exitCode = 1
+      return
+    }
+
+    case 'import': {
+      // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
+      if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
+      const { isSource, localTranscripts, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
+      const [source, where] = rest
+      if (source === 'status') {
+        const client = clientFromState(state, values.agent ?? '')
+        if (where) return console.log(statusLine(await client.getImport(where)))
+        const list = await client.listImports()
+        if (!list.length) return console.log(c.dim('no imports yet'))
+        for (const j of list) console.log(`${c.cyan(j.id)}  ${j.source} into ${j.agent}  ${statusLine(j)}`)
+        return
+      }
+      if (!isSource(source)) throw new UsageError('use import <chatgpt|claude-code|codex|opencode|pi|letta|letta-code|atif> [path] --agent <handle>', cmd)
+      const agent = await agentName(state, values.agent, cmd, true)
+      let since: number | undefined
+      if (values.since !== undefined) {
+        since = Date.parse(values.since)
+        if (!Number.isFinite(since)) throw new UsageError('--since takes a date, like 2026-01-31', cmd)
+      }
+      const client = clientFromState(state, agent)
+      const filters = { ...(since !== undefined ? { since } : {}), ...(values.project ? { project: values.project } : {}) }
+      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { dryRun: values['dry-run'], print: (l) => console.log(c.dim(l)) })
+      console.log(`${values['dry-run'] ? 'checking' : 'importing'} ${up.transcripts.toLocaleString('en-US')} transcript${up.transcripts === 1 ? '' : 's'} (${Math.max(1, Math.round(up.bytes / 1024 / 1024))} MB) into ${agent}: job ${c.cyan(up.job)}`)
+      if (values['no-wait']) return console.log(c.dim(`follow it with: languid import status ${up.job}`))
+      const j = await waitForImport(client, up.job, (l) => console.log(l))
+      for (const e of j.errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
+      const skipped = Object.entries(j.skipped)
+      if (skipped.length) console.log(c.dim(`left out: ${skipped.map(([k, n]) => `${n} ${k}`).join(', ')}`))
+      if (j.status === 'failed') throw new Error(`import failed: ${j.error ?? 'unknown error'}`)
+      if (!j.dryRun) console.log(c.dim(`see them with: languid thread list ${agent}`))
       return
     }
 

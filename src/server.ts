@@ -40,6 +40,7 @@ import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
+import { createImportRunner } from './import-run.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
@@ -4028,6 +4029,10 @@ export function createService(opts: ServeOptions) {
     return call ? s.decideCall(call) : { effect: 'ask' as const, reason: 'unknown call' }
   }
 
+  // Transcripts from other agent tools (src/import-run.ts): uploaded in chunks, written by a durable background job.
+  const imports = createImportRunner({ store: (agent, owner) => store(agent, owner), withLock, log })
+  setTimeout(() => imports.resume(), 20_000).unref()
+
   const queries: Record<string, Handler> = {
     // The reply to a message sent with ai.languid.agent.message (src/messaging.ts): the sender's own only.
     [MESSAGE_REPLY_METHOD]: async (input, caller) => messageReply(caller.did, { agent: input?.agent, message: input?.message }),
@@ -5277,6 +5282,9 @@ export function createService(opts: ServeOptions) {
     // in batches and the service writes them as the agent. Only an agent with no threads of its own (every
     // thread imported), only the collections an import makes, each record marked `imported`. Authors are
     // set here, never taken from the input. `finish` drops the open store, so the agent next loads with them.
+    // Transcripts from other tools into an agent's history (src/import-run.ts, `languid import`): chunks of the
+    // owner's files, queued as a job when done. Answers at once; ai.languid.agent.getImport says how it goes.
+    'ai.languid.agent.importTranscripts': async (input, caller) => imports.importTranscripts(input, caller),
     'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
       const h = await store(agent, caller.did)
       const own = h.threads.filter((t) => !t.value.imported)
@@ -6594,6 +6602,7 @@ export function createService(opts: ServeOptions) {
   }, 30_000).unref()
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
+  queries['ai.languid.agent.getImport'] = async (input, caller) => imports.getImport(input, caller)
   queries['ai.languid.train.getJob'] = async (input, caller) => {
     const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
     // Examining a case is any owner's; the other jobs are Training's.

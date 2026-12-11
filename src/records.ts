@@ -502,15 +502,34 @@ export interface AgentConfig {
 }
 
 /**
- * Where an imported record came from (src/letta-import.ts): the source system and its own ids, so an
- * import can be traced back and rerun onto the same record keys. Absent on records Languid made.
+ * Where an imported record came from (src/letta-import.ts, src/import/): the source system and its own ids, so an
+ * import can be traced back and rerun onto the same record keys. Absent on records Languid made: training and
+ * evals tell imported history from the agent's own by it.
  */
 export interface ImportOrigin {
-  source: 'letta'
-  /** The source agent's id. */
-  agent: string
-  /** The source record's id: a Letta message, passage or block id. */
+  source: 'letta' | import('./import/types.ts').TranscriptSource
+  /** The source agent's id (a Letta agent import). */
+  agent?: string
+  /** A transcript import's source conversation or session id. */
+  session?: string
+  /** The source record's id: a Letta message, passage or block id; a transcript's message or call id. */
   id?: string
+  /** On a transcript's thread: the importing job, the importer's version and when, and what the source said of itself. */
+  job?: string
+  importer?: string
+  importedAt?: string
+  sourceVersion?: string
+  /** The model the session ran on, as the source named it. */
+  model?: string
+  /** The session's own start and end. */
+  startedAt?: string
+  endedAt?: string
+  /** The system prompt or instructions the session ran with, when the source kept them (cut short past 100,000 characters). */
+  system?: string
+  cwd?: string
+  /** On a call: the subagent session it started. On a result: the transcript had none for its call. */
+  child?: string
+  missing?: boolean
   run?: string
   step?: string
   /** Letta stored this tool result malformed and wouldn't render it; `output` is the stored payload. */

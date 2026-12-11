@@ -228,7 +228,7 @@ export class LettaConverter {
         }
         if (m.letta_damaged) {
           // Its id was made up by the export (the stored record has none Letta would return).
-          delete value.imported!.id
+          delete value.imported?.id
           this.stats.damagedResults++
         }
         this.stats.results++

@@ -1,0 +1,376 @@
+// `languid import <source> [path] --agent <handle>` (docs/site/import.md): finds another tool's transcripts on this
+// computer, uploads them in chunks to ai.languid.agent.importTranscripts and follows the job the service makes. Thin:
+// it reads files and cuts them into pieces (a ChatGPT export into its conversations, a big file into parts); the
+// service reads every format, decides what each line means and writes the records.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { XrpcError } from './atproto/xrpc.ts'
+import { TRANSCRIPT_SOURCES, type TranscriptSource } from './import/types.ts'
+import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
+
+export interface ImportClient {
+  importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number }>
+  getImport(job: string): Promise<ImportStatus>
+}
+
+export interface ImportStatus {
+  id: string
+  status: string
+  source: string
+  agent: string
+  dryRun?: boolean
+  chunks: number
+  bytes: number
+  counts: Record<string, number>
+  skipped: Record<string, number>
+  errors: { transcript: string; error: string }[]
+  error?: string
+}
+
+/** One transcript to upload: its name, and its files (read when it's uploaded). */
+export interface LocalTranscript {
+  name: string
+  files: { name: string; read: () => AsyncIterable<string> | Promise<string> | string }[]
+}
+
+export interface Filters {
+  /** Only transcripts changed on or after this time (ms). */
+  since?: number
+  /** Only transcripts whose project (folder or working directory) contains this. */
+  project?: string
+}
+
+/** Bytes of JSON per upload call: the service takes 16 MB. */
+export const CALL_BYTES = 10 * 1024 * 1024
+/** Characters per piece of a big file. */
+export const PIECE_CHARS = 4 * 1024 * 1024
+/** Items per upload call (the service's UPLOAD_MAX_ITEMS). */
+const CALL_ITEMS = 500
+
+const HOME = os.homedir()
+/** Where each tool keeps its sessions, for when no path is given. */
+export const DEFAULT_PATHS: Partial<Record<TranscriptSource, string[]>> = {
+  'claude-code': [path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(HOME, '.claude'), 'projects')],
+  codex: [path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'sessions'), path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'archived_sessions')],
+  opencode: [path.join(process.env.XDG_DATA_HOME ?? path.join(HOME, '.local', 'share'), 'opencode')],
+  pi: [path.join(HOME, '.pi', 'agent', 'sessions')],
+  'letta-code': [path.join(HOME, '.letta', 'lc-local-backend', 'conversations')],
+}
+
+const exists = (p: string) => fs.existsSync(p)
+const isDir = (p: string) => exists(p) && fs.statSync(p).isDirectory()
+const mtime = (p: string) => fs.statSync(p).mtimeMs
+
+function* walk(dir: string, match: (name: string) => boolean): Generator<string> {
+  let names: fs.Dirent[]
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const d of names.sort((a, b) => a.name.localeCompare(b.name))) {
+    const p = path.join(dir, d.name)
+    if (d.isDirectory()) yield* walk(p, match)
+    else if (d.isFile() && match(d.name)) yield p
+  }
+}
+
+const fileOf = (p: string, name = path.basename(p)) => ({ name, read: () => fs.readFileSync(p, 'utf8') })
+const sinceOk = (f: Filters, p: string) => f.since === undefined || mtime(p) >= f.since
+const projectOk = (f: Filters, ...names: (string | undefined)[]) => !f.project || names.some((n) => n?.toLowerCase().includes(f.project!.toLowerCase()))
+
+/** The first line of a file. */
+async function firstLine(p: string): Promise<string> {
+  const rl = createInterface({ input: fs.createReadStream(p, { encoding: 'utf8', end: 1024 * 1024 }), crlfDelay: Infinity })
+  for await (const l of rl) {
+    rl.close()
+    return l
+  }
+  return ''
+}
+
+// ---- each source's files --------------------------------------------------------------------
+
+async function* claudeCode(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  const session = (p: string): LocalTranscript => {
+    const subs = path.join(p.replace(/\.jsonl$/, ''), 'subagents')
+    const files = [fileOf(p)]
+    if (isDir(subs)) for (const s of walk(subs, (n) => n.endsWith('.jsonl'))) files.push(fileOf(s, `subagents/${path.basename(s)}`))
+    return { name: path.relative(path.dirname(path.dirname(p)), p), files }
+  }
+  if (!isDir(root)) return yield session(root)
+  // A project's folder, or the folder of projects.
+  const projects = fs.readdirSync(root).some((n) => n.endsWith('.jsonl')) ? [root] : fs.readdirSync(root).map((n) => path.join(root, n)).filter(isDir)
+  for (const dir of projects) {
+    if (!projectOk(f, path.basename(dir))) continue
+    for (const n of fs.readdirSync(dir).sort()) {
+      const p = path.join(dir, n)
+      if (n.endsWith('.jsonl') && sinceOk(f, p)) yield session(p)
+    }
+  }
+}
+
+async function* codex(roots: string[], f: Filters): AsyncGenerator<LocalTranscript> {
+  for (const root of roots) {
+    const files = isDir(root) ? walk(root, (n) => n.endsWith('.jsonl')) : [root]
+    for (const p of files) {
+      if (!sinceOk(f, p)) continue
+      if (f.project) {
+        let cwd = ''
+        try {
+          const l = JSON.parse(await firstLine(p))
+          cwd = String(l?.payload?.cwd ?? l?.cwd ?? '')
+        } catch {
+          // No first line to read the project from: the service will say what it is.
+        }
+        if (!projectOk(f, cwd)) continue
+      }
+      yield { name: path.basename(p), files: [fileOf(p)] }
+    }
+  }
+}
+
+async function* pi(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  for (const p of isDir(root) ? walk(root, (n) => n.endsWith('.jsonl')) : [root]) {
+    if (sinceOk(f, p) && projectOk(f, path.basename(path.dirname(p)))) yield { name: path.basename(p), files: [fileOf(p)] }
+  }
+}
+
+const LETTA_FILES = ['messages.jsonl', 'conversation.json', 'system-prompt.json', 'manifest.json', 'transcript.jsonl']
+
+async function* lettaCode(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  if (!isDir(root)) return yield { name: path.basename(root), files: [fileOf(root)] }
+  const dirs = new Set<string>()
+  for (const p of walk(root, (n) => n === 'messages.jsonl' || n === 'transcript.jsonl')) dirs.add(path.dirname(p))
+  for (const d of [...dirs].sort()) {
+    const files = LETTA_FILES.map((n) => path.join(d, n)).filter(exists)
+    if (!files.some((p) => sinceOk(f, p)) || !projectOk(f, d)) continue
+    yield { name: path.relative(root, d) || path.basename(d), files: files.map((p) => fileOf(p)) }
+  }
+}
+
+/** Letta's message rows: one transcript per conversation file, cut into parts of about 32 MB at a day's end. */
+async function* letta(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  const p = isDir(root) ? path.join(root, 'messages.jsonl') : root
+  if (!exists(p)) throw new Error(`no messages.jsonl in ${root} (export the agent with languid agent import <name> --letta <agent id> first)`)
+  if (!p.endsWith('.jsonl')) return yield { name: path.basename(p), files: [fileOf(p)] }
+  const rl = createInterface({ input: fs.createReadStream(p, 'utf8'), crlfDelay: Infinity })
+  let lines: string[] = []
+  let size = 0
+  let day = ''
+  let part = 0
+  const out = (): LocalTranscript => {
+    const text = `${lines.join('\n')}\n`
+    lines = []
+    size = 0
+    return { name: `${path.basename(p)}#${part++}`, files: [{ name: 'rows.jsonl', read: () => text }] }
+  }
+  for await (const l of rl) {
+    if (!l.trim()) continue
+    const d = /"date"\s*:\s*"(\d{4}-\d{2}-\d{2})/.exec(l)?.[1] ?? day
+    if (size > 32 * 1024 * 1024 && d !== day) yield out()
+    day = d
+    if (f.since !== undefined && d && Date.parse(d) + 86_400_000 < f.since) continue
+    lines.push(l)
+    size += l.length
+  }
+  if (lines.length) yield out()
+}
+
+/** ChatGPT's export: the zip, its folder, or conversations.json; one transcript per conversation. */
+async function* chatgpt(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  const lists: { name: string; stream: () => AsyncIterable<string | Buffer> }[] = []
+  const isList = (n: string) => /(^|\/)conversations(-\d+)?\.json$/.test(n)
+  if (root.endsWith('.zip')) {
+    for (const e of zipEntries(root).filter((x) => isList(x.name))) lists.push({ name: e.name, stream: () => zipStream(root, e) })
+  } else if (isDir(root)) {
+    for (const p of walk(root, isList)) lists.push({ name: path.relative(root, p), stream: () => fs.createReadStream(p) })
+  } else lists.push({ name: path.basename(root), stream: () => fs.createReadStream(root) })
+  if (!lists.length) throw new Error(`no conversations.json in ${root}`)
+  for (const l of lists) {
+    let i = 0
+    for await (const text of jsonListItems(l.stream())) {
+      i++
+      if (f.since !== undefined || f.project) {
+        // Filters only: the service reads the conversation.
+        try {
+          const c = JSON.parse(text)
+          const t = Number(c?.update_time ?? c?.create_time ?? 0) * 1000
+          if (f.since !== undefined && t && t < f.since) continue
+          if (!projectOk(f, String(c?.title ?? ''))) continue
+        } catch {
+          // Sent as it is: the service reports what it can't read.
+        }
+      }
+      yield { name: `${l.name}#${i}`, files: [{ name: 'conversation.json', read: () => text }] }
+    }
+  }
+}
+
+async function* atif(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  for (const p of isDir(root) ? walk(root, (n) => /\.(json|jsonl)$/.test(n)) : [root]) {
+    if (!sinceOk(f, p)) continue
+    if (!p.endsWith('.jsonl')) {
+      yield { name: path.basename(p), files: [fileOf(p)] }
+      continue
+    }
+    // One trajectory per line (languid agent export): each its own transcript.
+    const rl = createInterface({ input: fs.createReadStream(p, 'utf8'), crlfDelay: Infinity })
+    let i = 0
+    for await (const l of rl) if (l.trim()) yield { name: `${path.basename(p)}#${++i}`, files: [{ name: 'trajectory.json', read: () => l }] }
+  }
+}
+
+// OpenCode: an export file (opencode export <id> > file.json), its storage folder, or its database.
+
+type Row = Record<string, unknown>
+const parse = (s: unknown): Row => {
+  try {
+    const v = JSON.parse(String(s))
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {}
+  }
+}
+
+async function* opencode(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  const one = (info: Row, messages: { info: Row; parts: Row[] }[]): LocalTranscript => {
+    const text = JSON.stringify({ info, messages })
+    return { name: String(info.id ?? 'session'), files: [{ name: 'session.json', read: () => text }] }
+  }
+  const keep = (info: Row) => {
+    const t = Number((info.time as Row | undefined)?.updated ?? (info.time as Row | undefined)?.created ?? 0)
+    return (f.since === undefined || !t || t >= f.since) && projectOk(f, String(info.directory ?? ''), String(info.title ?? ''))
+  }
+  if (!isDir(root) && root.endsWith('.json')) return yield { name: path.basename(root), files: [fileOf(root)] }
+  const storage = isDir(path.join(root, 'storage')) ? path.join(root, 'storage') : isDir(path.join(root, 'session')) ? root : undefined
+  if (storage) {
+    // storage/session/<project>/<id>.json, storage/message/<session>/<id>.json, storage/part/<message>/<id>.json
+    const readDir = (d: string) => (isDir(d) ? fs.readdirSync(d).filter((n) => n.endsWith('.json')).map((n) => parse(fs.readFileSync(path.join(d, n), 'utf8'))) : [])
+    for (const p of walk(path.join(storage, 'session'), (n) => n.endsWith('.json'))) {
+      const info = parse(fs.readFileSync(p, 'utf8'))
+      if (!info.id || !keep(info)) continue
+      const msgs = readDir(path.join(storage, 'message', String(info.id))).sort((a, b) => Number((a.time as Row)?.created ?? 0) - Number((b.time as Row)?.created ?? 0) || String(a.id).localeCompare(String(b.id)))
+      yield one(info, msgs.map((m) => ({ info: m, parts: readDir(path.join(storage, 'part', String(m.id))).sort((a, b) => String(a.id).localeCompare(String(b.id))) })))
+    }
+    return
+  }
+  const dbs = isDir(root) ? ['opencode.db', 'opencode-local.db'].map((n) => path.join(root, n)).filter(exists) : [root]
+  if (!dbs.length) throw new Error(`no OpenCode sessions in ${root} (give an export file from opencode export <session>, the storage folder or the database)`)
+  const { DatabaseSync } = await import('node:sqlite')
+  for (const file of dbs) {
+    const db = new DatabaseSync(file, { readOnly: true })
+    try {
+      const tables = new Set((db.prepare(`select name from sqlite_master where type = 'table'`).all() as Row[]).map((r) => String(r.name)))
+      if (!tables.has('session') || !tables.has('message') || !tables.has('part')) continue
+      for (const s of db.prepare('select * from session order by time_created').all() as Row[]) {
+        const info: Row = { id: s.id, title: s.title, version: s.version, directory: s.directory, parentID: s.parent_id ?? undefined, time: { created: s.time_created, updated: s.time_updated } }
+        if (!keep(info)) continue
+        const msgs = (db.prepare('select id, data from message where session_id = ? order by time_created, id').all(String(s.id)) as Row[]).map((m) => ({ id: String(m.id), info: { id: m.id, ...parse(m.data) } }))
+        yield one(info, msgs.map((m) => ({ info: m.info, parts: (db.prepare('select id, data from part where message_id = ? order by id').all(m.id) as Row[]).map((p) => ({ id: p.id, ...parse(p.data) })) })))
+      }
+    } finally {
+      db.close()
+    }
+  }
+}
+
+/** The transcripts for a source at a path, or at the tool's usual place. */
+export async function* localTranscripts(source: TranscriptSource, given: string | undefined, f: Filters): AsyncGenerator<LocalTranscript> {
+  const roots = given ? [path.resolve(given)] : (DEFAULT_PATHS[source] ?? []).filter(exists)
+  if (!roots.length) throw new Error(given ? `${given} doesn't exist` : DEFAULT_PATHS[source] ? `no ${source} sessions found at ${DEFAULT_PATHS[source]!.join(' or ')}; give a path` : `give the path to the ${source} export`)
+  for (const root of roots) if (!exists(root)) throw new Error(`${root} doesn't exist`)
+  const root = roots[0]
+  if (source === 'claude-code') yield* claudeCode(root, f)
+  else if (source === 'codex') yield* codex(roots, f)
+  else if (source === 'pi') yield* pi(root, f)
+  else if (source === 'letta-code') yield* lettaCode(root, f)
+  else if (source === 'letta') yield* letta(root, f)
+  else if (source === 'chatgpt') yield* chatgpt(root, f)
+  else if (source === 'atif') yield* atif(root, f)
+  else if (source === 'opencode') yield* opencode(root, f)
+}
+
+async function readAll(r: AsyncIterable<string> | Promise<string> | string): Promise<string> {
+  if (typeof r === 'string') return r
+  if (r instanceof Promise) return r
+  const parts: string[] = []
+  for await (const s of r) parts.push(s)
+  return parts.join('')
+}
+
+async function retrying<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn()
+    } catch (e) {
+      const retry = !(e instanceof XrpcError) || e.status === 429 || e.status >= 500
+      if (!retry || attempt >= 6) throw e
+      await new Promise((r) => setTimeout(r, Math.min(60_000, 1000 * 2 ** attempt)))
+    }
+  }
+}
+
+export const isSource = (s: string | undefined): s is TranscriptSource => !!s && (TRANSCRIPT_SOURCES as readonly string[]).includes(s)
+
+/**
+ * Upload every transcript as one job and queue it. Files bigger than a piece go in several items; items go in calls
+ * of at most CALL_BYTES. Returns the job's id and how many transcripts went.
+ */
+export async function uploadTranscripts(client: ImportClient, source: TranscriptSource, list: AsyncIterable<LocalTranscript>, opts: { dryRun?: boolean; print?: (line: string) => void } = {}): Promise<{ job: string; transcripts: number; bytes: number }> {
+  let job: string | undefined
+  let chunk = 0
+  let items: { transcript: string; file: string; text: string }[] = []
+  let size = 0
+  let transcripts = 0
+  let bytes = 0
+  const send = async (done: boolean) => {
+    const body = { ...(job ? { job } : { source, ...(opts.dryRun ? { dryRun: true } : {}) }), ...(items.length ? { items, chunk } : {}), ...(done ? { done: true } : {}) }
+    const r = await retrying(() => client.importTranscripts(body))
+    job = r.job
+    if (items.length) chunk++
+    items = []
+    size = 0
+  }
+  for await (const t of list) {
+    transcripts++
+    for (const f of t.files) {
+      const text = await readAll(f.read())
+      bytes += text.length
+      for (let i = 0; i < Math.max(1, text.length); i += PIECE_CHARS) {
+        const item = { transcript: t.name, file: f.name, text: text.slice(i, i + PIECE_CHARS) }
+        const n = Buffer.byteLength(JSON.stringify(item))
+        if (items.length && (size + n > CALL_BYTES || items.length >= CALL_ITEMS)) await send(false)
+        items.push(item)
+        size += n
+      }
+    }
+    if (transcripts % 100 === 0) opts.print?.(`${transcripts} uploaded`)
+  }
+  if (!transcripts) throw new Error('nothing to import there')
+  await send(true)
+  return { job: job!, transcripts, bytes }
+}
+
+/** One line of a job's progress. */
+export function statusLine(j: ImportStatus): string {
+  const c = j.counts
+  const n = (k: string) => (c[k] ?? 0).toLocaleString('en-US')
+  return `${j.status}: ${n('transcripts')} transcripts, ${n('sessions')} conversations, ${n('messages')} messages, ${n('calls')} tool calls${j.dryRun ? '' : `; ${n('written')} saved, ${n('unchanged')} already there`}${j.errors.length ? `; ${j.errors.length} couldn't be read` : ''}`
+}
+
+/** Follow a job until it ends, printing its progress when it changes. */
+export async function waitForImport(client: ImportClient, job: string, print: (line: string) => void): Promise<ImportStatus> {
+  let last = ''
+  for (;;) {
+    const j = await retrying(() => client.getImport(job))
+    const line = statusLine(j)
+    if (line !== last) print(line)
+    last = line
+    if (j.status === 'done' || j.status === 'failed') return j
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+}

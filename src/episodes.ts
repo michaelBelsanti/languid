@@ -248,9 +248,13 @@ export function episodesFrom(
       const o = (d.extra as { outcome?: { saved_as_eval?: Saved; saved_as_standard?: Saved } } | undefined)?.outcome
       return o?.saved_as_eval ?? o?.saved_as_standard ?? []
     })[0]
+    // History imported from another tool (src/import/) is its own source, so a run can include or leave it out.
+    const imported = (s.extra as { imported?: { source?: unknown; session?: unknown } } | undefined)?.imported
     const source: EpisodeSource = rated
       ? { kind: rated.verdict === 'good' || rated.verdict === 'up' ? 'thumbs-up' : 'thumbs-down', ...(rated.record ? { ref: rated.record } : {}), ...(rated.note ? { note: clip(rated.note, 1000) } : {}) }
-      : { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
+      : imported
+        ? { kind: 'imported', ref: `${String(imported.source)}:${String(imported.session ?? '')}`.slice(0, 300) }
+        : { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
     const recordedReply = clip(did.map((d) => d.message ?? '').filter(Boolean).at(-1) ?? '', 4000)
     const sent = recorded.reduce((n, r) => n + sendsRun(r), 0)
     const model = did.find((d) => typeof d.model_name === 'string' && d.model_name)?.model_name

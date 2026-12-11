@@ -826,6 +826,21 @@ export class LanguidClient {
     return this.get<{ pending: number; run: string; last?: string }>('ai.languid.thread.activity', { thread })
   }
 
+  /** Upload transcripts from another tool into this agent (src/import-run.ts): the first call makes the job, `done` queues it. */
+  importTranscripts(body: Record<string, unknown>) {
+    return this.post<{ job: string; status: string; chunks: number }>('ai.languid.agent.importTranscripts', body)
+  }
+
+  /** How an import is going. */
+  getImport(job: string) {
+    return this.get<import('./import-cli.ts').ImportStatus>('ai.languid.agent.getImport', { job })
+  }
+
+  /** The owner's latest imports. */
+  async listImports() {
+    return (await this.get<{ imports: import('./import-cli.ts').ImportStatus[] }>('ai.languid.agent.getImport')).imports
+  }
+
   /** Write a batch of imported records into this agent (src/letta-import.ts); `finish` on the last one. */
   importRecords(writes: { collection: string; rkey: string; value: Record<string, unknown> }[], finish = false) {
     return this.post<{ written: number }>('ai.languid.agent.importRecords', { writes, ...(finish ? { finish: true } : {}) })

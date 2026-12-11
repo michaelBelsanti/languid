@@ -1,0 +1,204 @@
+// Transcript imports as durable jobs (docs/site/import.md; Cameron, 2026-12-10: "robust to any kind of restart and
+// operating asynchronously"). The owner's computer uploads a transcript's files in pieces (`languid import`); each
+// upload call is kept as a numbered chunk file under the service's home on its volume, and the call answers at once.
+// The last call queues the job, and the service works through it in the background: each transcript read by its
+// source's adapter (src/import/), written as records (src/import/write.ts), and the job's cursor saved after each one.
+// A restart resumes from the cursor; a transcript cut short by it is written again onto the same record keys.
+//
+// Pure file keeping lives here; server.ts runs the jobs (it has the agents' stores).
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { writeFileAtomic } from './durable.ts'
+import type { TranscriptSource } from './import/types.ts'
+import { home } from './state.ts'
+
+/** Bytes one job may upload in all, and one transcript (read whole when it's written). */
+export const JOB_MAX_BYTES = 1024 * 1024 * 1024
+export const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024
+/** Items (file pieces) in one upload call. */
+export const UPLOAD_MAX_ITEMS = 500
+/** An upload nobody finished is dropped after this long. */
+export const STALE_UPLOAD_MS = 24 * 3600_000
+/** Finished jobs are kept this long, for getImport. */
+export const KEEP_MS = 7 * 24 * 3600_000
+/** A job a restart started this many times is failed instead. */
+export const MAX_RESTARTS = 10
+/** Errors kept per job. */
+export const ERRORS_MAX = 50
+
+/** One piece of an uploaded file: consecutive items with the same `transcript` are one transcript; pieces of a file join in order. */
+export interface UploadItem {
+  transcript: string
+  file: string
+  text: string
+}
+
+export interface ImportCounts {
+  transcripts: number
+  sessions: number
+  threads: number
+  messages: number
+  calls: number
+  results: number
+  summaries: number
+  /** Records written (new or changed), and left alone because they were already there as they are. */
+  written: number
+  unchanged: number
+}
+
+export interface ImportJob {
+  id: string
+  owner: string
+  /** The agent's name. */
+  agent: string
+  source: TranscriptSource
+  status: 'uploading' | 'queued' | 'running' | 'done' | 'failed'
+  /** Read and count only: nothing is written. */
+  dryRun?: boolean
+  chunks: number
+  bytes: number
+  /** Where the work goes on: the chunk, and the item in it, where the next transcript starts. */
+  cursor: { chunk: number; item: number }
+  counts: ImportCounts
+  skipped: Record<string, number>
+  errors: { transcript: string; error: string }[]
+  restarts?: number
+  error?: string
+  createdAt: string
+  updatedAt: string
+  startedAt?: string
+  endedAt?: string
+}
+
+const root = () => path.join(home(), 'import-jobs')
+const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_')
+const dirOf = (id: string) => path.join(root(), safe(id))
+const jobFile = (id: string) => path.join(dirOf(id), 'job.json')
+const chunkFile = (id: string, n: number) => path.join(dirOf(id), `chunk-${String(n).padStart(6, '0')}.json`)
+
+export const emptyCounts = (): ImportCounts => ({ transcripts: 0, sessions: 0, threads: 0, messages: 0, calls: 0, results: 0, summaries: 0, written: 0, unchanged: 0 })
+
+export function newImportJob(o: { id: string; owner: string; agent: string; source: TranscriptSource; dryRun?: boolean }): ImportJob {
+  const at = new Date().toISOString()
+  return { ...o, status: 'uploading', chunks: 0, bytes: 0, cursor: { chunk: 0, item: 0 }, counts: emptyCounts(), skipped: {}, errors: [], createdAt: at, updatedAt: at }
+}
+
+/** Keep a job (atomically). */
+export function saveImportJob(job: ImportJob): void {
+  fs.mkdirSync(dirOf(job.id), { recursive: true, mode: 0o700 })
+  job.updatedAt = new Date().toISOString()
+  writeFileAtomic(jobFile(job.id), JSON.stringify(job))
+}
+
+export function loadImportJob(id: string): ImportJob | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(jobFile(id), 'utf8')) as ImportJob
+  } catch {
+    return undefined
+  }
+}
+
+/** Every job on this service, oldest first. A file that doesn't read is reported and left alone. */
+export function listImportJobs(): ImportJob[] {
+  let names: string[]
+  try {
+    names = fs.readdirSync(root())
+  } catch {
+    return []
+  }
+  const out: ImportJob[] = []
+  for (const n of names) {
+    const j = loadImportJob(n)
+    if (j && typeof j.id === 'string') out.push(j)
+    else if (fs.existsSync(jobFile(n))) console.error(`import job ${n} unreadable`)
+  }
+  return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+/** Keep an upload call's items as the job's chunk number `n`. */
+export function addChunk(job: ImportJob, items: UploadItem[], n: number): void {
+  fs.mkdirSync(dirOf(job.id), { recursive: true, mode: 0o700 })
+  writeFileAtomic(chunkFile(job.id, n), JSON.stringify(items))
+}
+
+export function readChunk(id: string, n: number): UploadItem[] {
+  return JSON.parse(fs.readFileSync(chunkFile(id, n), 'utf8')) as UploadItem[]
+}
+
+/** The uploaded chunks go once the job is over; job.json stays for getImport. */
+export function dropChunks(id: string): void {
+  try {
+    for (const n of fs.readdirSync(dirOf(id))) if (n.startsWith('chunk-')) fs.rmSync(path.join(dirOf(id), n), { force: true })
+  } catch (e) {
+    console.error(`import job ${id}: chunks not removed: ${e instanceof Error ? e.message : e}`)
+  }
+}
+
+export function removeImportJob(id: string): void {
+  fs.rmSync(dirOf(id), { recursive: true, force: true })
+}
+
+/**
+ * What a boot does with each job: a running one goes back to the queue (under MAX_RESTARTS), an upload left too
+ * long and a finished job past KEEP_MS go. Returns the jobs to run, oldest first.
+ */
+export function afterRestart(now = Date.now()): ImportJob[] {
+  const run: ImportJob[] = []
+  for (const j of listImportJobs()) {
+    const age = now - Date.parse(j.updatedAt)
+    if ((j.status === 'done' || j.status === 'failed') && age > KEEP_MS) removeImportJob(j.id)
+    else if (j.status === 'uploading' && age > STALE_UPLOAD_MS) removeImportJob(j.id)
+    else if (j.status === 'running' || j.status === 'queued') {
+      if (j.status === 'running' && (j.restarts ?? 0) >= MAX_RESTARTS) {
+        Object.assign(j, { status: 'failed', error: `stopped by ${MAX_RESTARTS} restarts in a row: run it again`, endedAt: new Date(now).toISOString() })
+        saveImportJob(j)
+        dropChunks(j.id)
+        continue
+      }
+      if (j.status === 'running') j.restarts = (j.restarts ?? 0) + 1
+      j.status = 'queued'
+      saveImportJob(j)
+      run.push(j)
+    }
+  }
+  return run
+}
+
+/**
+ * The job's transcripts from its cursor on, each with the cursor just past it. Consecutive items naming the same
+ * transcript are one; pieces of the same file join. A transcript over TRANSCRIPT_MAX_BYTES comes back as an error.
+ */
+export function* transcriptsFrom(job: ImportJob): Generator<{ name: string; files: { name: string; text: string }[]; next: { chunk: number; item: number }; tooBig?: boolean }> {
+  let cur: { name: string; files: Map<string, string[]>; bytes: number } | undefined
+  let chunk = job.cursor.chunk
+  let item = job.cursor.item
+  const out = (next: { chunk: number; item: number }) => {
+    const c = cur!
+    cur = undefined
+    return { name: c.name, files: [...c.files].map(([name, parts]) => ({ name, text: parts.join('') })), next, ...(c.bytes > TRANSCRIPT_MAX_BYTES ? { tooBig: true } : {}) }
+  }
+  for (; chunk < job.chunks; chunk++, item = 0) {
+    const items = readChunk(job.id, chunk)
+    for (; item < items.length; item++) {
+      const it = items[item]
+      if (cur && cur.name !== it.transcript) yield out({ chunk, item })
+      cur ??= { name: it.transcript, files: new Map(), bytes: 0 }
+      cur.bytes += it.text.length
+      // Past the limit, stop keeping its text (it is reported, not read).
+      if (cur.bytes <= TRANSCRIPT_MAX_BYTES) cur.files.set(it.file, [...(cur.files.get(it.file) ?? []), it.text])
+    }
+  }
+  if (cur) yield out({ chunk: job.chunks, item: 0 })
+}
+
+/** Check one upload call's items. Throws with a message for the caller. */
+export function checkItems(items: unknown): UploadItem[] {
+  if (!Array.isArray(items) || items.length > UPLOAD_MAX_ITEMS) throw new Error(`items must be a list of at most ${UPLOAD_MAX_ITEMS}`)
+  return items.map((x, i) => {
+    const o = x as Record<string, unknown>
+    if (!o || typeof o !== 'object' || typeof o.transcript !== 'string' || typeof o.file !== 'string' || typeof o.text !== 'string') throw new Error(`items[${i}] must be { transcript, file, text }`)
+    if (!o.transcript || o.transcript.length > 1000 || o.file.length > 1000) throw new Error(`items[${i}]: transcript and file are names of at most 1000 characters`)
+    return { transcript: o.transcript, file: o.file, text: o.text }
+  })
+}

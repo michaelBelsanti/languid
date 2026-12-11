@@ -91,6 +91,12 @@ export const COMMANDS: Record<string, string[]> = {
     'languid thread list <handle> [--limit 20] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes',
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
+  import: [
+    'languid import <source> [path] --agent <handle> [--since date] [--project text] [--dry-run] [--no-wait]',
+    '    bring conversations from another tool into the agent\'s history; sources: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif',
+    '    without a path, claude-code, codex, opencode, pi and letta-code read the tool\'s usual folder; running it again updates what it brought in before',
+    'languid import status [job]  how an import is going, or your latest imports',
+  ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
   routines: [
     'languid routines add <handle> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
@@ -219,7 +225,7 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'acp', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback']],
   ['Run your own Languid', ['init', 'serve']],

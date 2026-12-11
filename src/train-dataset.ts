@@ -203,7 +203,8 @@ export function examplesOf(thread: string, items: Item[], tools: unknown[], v: V
   const count = (r: Exclusion) => (excluded[r] = (excluded[r] ?? 0) + 1)
   const toolTokens = tokensOf(tools)
   const defined = toolNames(tools)
-  let system = ''
+  // Undefined until a prompt is seen; imported history without one has '' (no system message).
+  let system: string | undefined
   let cur: ChatMessage[] = []
   let wakes: string[] = []
   let curTokens = 0
@@ -212,7 +213,7 @@ export function examplesOf(thread: string, items: Item[], tools: unknown[], v: V
   const flush = () => {
     let end = cur.length
     while (end > 0 && !(cur[end - 1].role === 'assistant' && cur[end - 1].content && !cur[end - 1].tool_calls?.length)) end--
-    if (end > 0 && system && wakes.length) examples.push({ messages: [{ role: 'system', content: system }, ...cur.slice(0, end)], tools, thread, wakes })
+    if (end > 0 && system !== undefined && wakes.length) examples.push({ messages: [...(system ? [{ role: 'system' as const, content: system }] : []), ...cur.slice(0, end)], tools, thread, wakes })
     cur = []
     wakes = []
     curTokens = 0
@@ -242,7 +243,7 @@ export function examplesOf(thread: string, items: Item[], tools: unknown[], v: V
         count(why)
         continue
       }
-      if (!system) {
+      if (system === undefined) {
         count('no-prompt')
         continue
       }
@@ -253,7 +254,7 @@ export function examplesOf(thread: string, items: Item[], tools: unknown[], v: V
         flush()
         continue
       }
-      const base = tokensOf(system) + toolTokens
+      const base = tokensOf(system ?? '') + toolTokens
       if (base + it.tokens > MAX_EXAMPLE_TOKENS) {
         count('too-long')
         flush()
@@ -284,6 +285,22 @@ export interface BuildInput {
   progress?: (s: string) => void
 }
 
+/**
+ * Tool definitions for imported history, which kept its calls but not the tools' schemas: each tool by name, its
+ * parameters the argument names its calls used.
+ */
+export function toolsFromCalls(t: AtifTrajectory): { type: 'function'; function: { name: string; description: string; parameters: unknown } }[] {
+  const props = new Map<string, Set<string>>()
+  for (const s of [t, ...(t.subagent_trajectories ?? [])].flatMap((x) => x.steps)) {
+    for (const c of s.tool_calls ?? []) {
+      const p = props.get(c.function_name) ?? new Set<string>()
+      for (const k of Object.keys(c.arguments ?? {})) p.add(k)
+      props.set(c.function_name, p)
+    }
+  }
+  return [...props].map(([name, keys]) => ({ type: 'function' as const, function: { name, description: '', parameters: { type: 'object', properties: Object.fromEntries([...keys].map((k) => [k, {}])) } } }))
+}
+
 /** The agent's history as training examples. */
 export async function buildDataset(i: BuildInput): Promise<Dataset> {
   const threads = i.threads.slice(0, MAX_THREADS)
@@ -302,7 +319,7 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
   const marks = new Set(i.marks.filter((m) => m.kind !== 'silent').map((m) => m.ref))
   const split: Episode[] = []
   const all: Episode[] = []
-  const read: { thread: string; items: Item[]; tools: unknown[]; at: number }[] = []
+  const read: { thread: string; items: Item[]; tools: unknown[]; at: number; imported: boolean }[] = []
   for (const [n, t] of threads.entries()) {
     i.progress?.(`${n + 1}/${threads.length} threads`)
     const traj = cache.has(t) ? cache.get(t) : await i.load(t)
@@ -312,10 +329,15 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
     all.push(...got.episodes)
     if (n < EPISODE_THREADS) split.push(...got.episodes)
     const at = Date.parse(traj.steps.find((s) => s.timestamp)?.timestamp ?? '')
-    read.push({ thread: t, items: itemsOf(traj, t), tools: traj.agent.tool_definitions ?? [], at })
+    // History imported from another tool (src/import/) ran with that tool's prompt and tools: its own prompt or none,
+    // and its tools as its calls show them. It never lends them to the agent's own threads.
+    const imported = !!(traj.extra as { imported?: unknown } | undefined)?.imported
+    const items = itemsOf(traj, t)
+    if (imported && items[0]?.kind !== 'system') items.unshift({ kind: 'system', text: '' })
+    read.push({ thread: t, items, tools: traj.agent.tool_definitions ?? (imported ? toolsFromCalls(traj) : []), at, imported })
   }
   // A thread without its own tool definitions takes the nearest-in-time thread's that has a prompt and tools.
-  const withTools = read.filter((r) => r.tools.length && Number.isFinite(r.at) && r.items[0]?.kind === 'system')
+  const withTools = read.filter((r) => !r.imported && r.tools.length && Number.isFinite(r.at) && r.items[0]?.kind === 'system')
   // Without a time, the newest (threads come newest first). Never episodes' fallback: its tools aren't in the trainer's shape.
   const near = (at: number) => (!withTools.length ? [] : Number.isFinite(at) ? withTools.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a)).tools : withTools[0].tools)
   const byChannel = new Map<Channel, Episode[]>()
@@ -325,7 +347,7 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
   const excluded: Partial<Record<Exclusion, number>> = {}
   let turns = 0
   for (const r of read) {
-    const got = examplesOf(r.thread, r.items, r.tools.length ? r.tools : near(r.at), v)
+    const got = examplesOf(r.thread, r.items, r.tools.length || r.imported ? r.tools : near(r.at), v)
     examples.push(...got.examples)
     turns += got.turns
     for (const [k, n] of Object.entries(got.excluded)) excluded[k as Exclusion] = (excluded[k as Exclusion] ?? 0) + n
