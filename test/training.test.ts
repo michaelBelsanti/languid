@@ -190,6 +190,10 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   await t.setDataset('did:plc:owner', bk, big, { threads: 1, examples: 400, turns: 400, heldOut: 0, tokens: 1, excluded: {} })
   assert.ok(((await t.get('did:plc:owner', bk))?.run.data.dataset?.blobs.length ?? 0) >= 4, 'in parts')
   assert.deepEqual(await t.dataset('did:plc:owner', bk), big)
+  // A failed run tried again: queued, error and data cleared, settings kept.
+  await t.fail('did:plc:owner', bk, 'Training data: 413')
+  const again = await t.retry('did:plc:owner', bk)
+  assert.deepEqual([again.status, again.error, again.data.dataset, again.data.source, again.name], ['queued', undefined, undefined, 'history', 'big'])
   await assert.rejects(t.dataset('did:plc:someone-else', hk), /no such run/)
   assert.equal(await t.claim('did:plc:owner', 'old-mac'), undefined, 'a worker that only trains on files')
   assert.equal((await t.claim('did:plc:owner', 'mac', true))?.key, hk)

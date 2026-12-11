@@ -625,6 +625,20 @@ export class Training {
     return out
   }
 
+  /** A failed run queued again with the same settings (Try again): its error cleared, its data built anew. */
+  async retry(owner: string, key: string): Promise<TrainRun> {
+    return this.serial(key, async () => {
+      const view = await this.get(owner, key)
+      if (!view) throw new Error('no such run')
+      if (view.run.status !== 'failed') return view.run
+      const { error: _e, ...rest } = view.run
+      const { dataset: _d, ...data } = rest.data
+      const run: TrainRun = { ...rest, data, status: 'queued', updatedAt: now() }
+      await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun(run))
+      return run
+    })
+  }
+
   /** Mark a run failed with a reason (its history couldn't be built). */
   async fail(owner: string, key: string, error: string) {
     return this.report(owner, key, { status: 'failed', error })

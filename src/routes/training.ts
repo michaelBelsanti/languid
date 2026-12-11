@@ -148,6 +148,13 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
     const view = key ? await training.get(who.did, key) : undefined
     if (!key || !view) return writePage(req, res, notFoundPage(url.pathname))
     if (form) {
+      if (form.get('action') === 'retry') {
+        // A failed run again, same settings: queued, and a history run's data built anew.
+        const run = await training.retry(who.did, key)
+        if (run.data.source === 'history') build(who, key)
+        log(`training: ${who.handle} retried run ${key}`)
+        return seeOtherWithNotice(res, who.did, path, { text: 'Trying again.' })
+      }
       if (form.get('action') === 'stop') {
         await training.stop(who.did, key)
         log(`training: ${who.handle} stopped run ${key}`)

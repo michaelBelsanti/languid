@@ -536,7 +536,8 @@ export function runPage(v: RunPageView): Page {
   const cc = v.currentCost
   const costTag = cc?.evaluateTag ? `<span class="k-tag tr-cost" title="${esc(cc.evaluateTitle ?? '')}">${esc(cc.evaluateTag)}</span>` : ''
   const evaluate = !stoppable && v.view.checkpoints.length && !busy && (!v.autoEval || failed || unscored) ? `${post('evaluate', failed ? 'Evaluate again' : 'Evaluate')}${costTag}` : ''
-  const acts = stoppable ? stop : evaluate
+  // A failed run: Try again, with the same settings.
+  const acts = stoppable ? stop : run.status === 'failed' ? post('retry', 'Try again', '', ' class="k-primary"') : evaluate
   // The curve: loss for learning from examples, reward for learning from scores, a tick at each checkpoint.
   const lb = run.lossBatch && run.lossBatch > 1 ? run.lossBatch : 1
   const rawLoss = (v.view.series ?? { loss: v.view.loss }).loss ?? v.view.loss
