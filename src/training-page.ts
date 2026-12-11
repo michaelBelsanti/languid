@@ -102,6 +102,8 @@ export interface FeedbackRow {
   note: string
   /** No note was given: the note is what the examiner read as wrong. */
   inferred?: boolean
+  /** Found by the nightly pass in the owner's reactions, not their 👎. */
+  nightly?: boolean
   at: string
   checks: { name: string; title: string; kind: 'exact' | 'code' | 'judge'; state: 'Validated' | 'Not validated' | 'Validating'; line?: string }[]
   /** The gate's own exact checks the moment already fails. */
@@ -123,7 +125,7 @@ export function feedbackRow(agent: string, f: FeedbackRow): string {
   const training = [f.practice ? `${f.practice} practice` : '', f.examples ? `${f.examples} examples` : '', f.pairs ? `${f.pairs} pairs` : ''].filter(Boolean).join(' · ')
   return (
     `<li><div class="k-row tr-fb"><span class="tr-fb-mark" aria-label="Bad reply">${VERDICT_ICONS.bad}</span><span class="k-main">` +
-    `<span class="k-title">${esc(f.note)}${f.inferred ? ` ${tag('Inferred')}` : ''}</span>` +
+    `<span class="k-title">${esc(f.note)}${f.inferred ? ` ${tag('Inferred')}` : ''}${f.nightly ? ` ${tag('Nightly pass')}` : ''}</span>` +
     `<span class="k-sub">${esc(agent)} · ${esc(shortDate(f.at))} · <a href="${esc(f.href)}">Chat</a></span>` +
     `<span class="tr-tags">${tag('Held out')}${checks}${caught}${!f.checks.length && !f.caughtBy.length ? tag('No checks', 'bad') : ''}</span>` +
     (training ? `<span class="k-sub">Training · ${esc(training)}</span>` : '') +

@@ -6446,6 +6446,7 @@ export function createService(opts: ServeOptions) {
           href: `${agentBase(name)}?thread=${encodeURIComponent(fc.thread)}`,
           note: fc.note,
           ...(fc.inferred ? { inferred: true } : {}),
+          ...(fc.pass ? { nightly: true } : {}),
           at: fc.markedAt ?? fc.createdAt,
           checks: fc.checks.filter((k) => k.kept).map((k) => {
             const v = checked?.validation[k.name]
@@ -7595,6 +7596,44 @@ export function createService(opts: ServeOptions) {
       }
     }
     invalidateWatch(h.entry.name, NSID.evalCase)
+    // Training cases from what it found (src/feedback-cases.ts; Cameron, 2026-12-11: every night, cases built from the
+    // conversations of owners who opted in, so a fine-tune has enough data): each kept item's moment is held out as the
+    // owner's correction, its checks validated on the moment and a fixed reply, and its practice trained on. The owner's
+    // own 👎 made theirs already. At most three a pass, within its budget.
+    const training: string[] = []
+    if (done.validated.some((v) => v.kept) && !done.stopped && canTrain(ownerDid)) {
+      const [fc, te] = await Promise.all([import('./feedback-cases.ts'), import('./train-eval.ts')])
+      const space = await evals.openHoldout(owner, h.entry)
+      const have = new Set((await te.loadEpisodes(owner, space).catch((e: unknown) => void log(`sleep pass ${pass} for ${name}: episodes not read: ${e instanceof Error ? e.message : e}`)))?.records.map((r) => r.rkey) ?? [])
+      const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
+      const epJudge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
+      const seen = new Set<string>()
+      for (const v of done.validated.filter((x) => x.kept)) {
+        const f = done.findings.find((x) => x.id === v.item.findings[0])
+        if (!f?.turn.thread || !f.turn.reply.uri || seen.has(f.turn.reply.rkey) || have.has(fc.setKey(f.turn.reply.rkey))) continue
+        if (training.length >= 3 || meter.spent >= opts.maxUsd) break
+        seen.add(f.turn.reply.rkey)
+        try {
+          const t = await h.exportTrajectory(f.turn.thread)
+          const src = { case: `sleep-${pass}-${v.item.criterion.id}`.slice(0, 200), uri: f.turn.reply.uri, thread: f.turn.thread, message: f.turn.reply.rkey, note: v.item.criterion.description, pass }
+          const built = await fc.buildCase(t, src, { ask, ...(epJudge ? { judge: epJudge } : {}), spent: () => meter.spent, samples })
+          if (!built.case.criteria.length) continue
+          await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, fc.setKey(f.turn.reply.rkey), built.set, { source: 'feedback', label: built.case.note.slice(0, 200) }))
+          training.push(fc.setKey(f.turn.reply.rkey))
+        } catch (e) {
+          if (e instanceof sleep.OverBudget) break
+          log(`sleep pass ${pass} for ${name}: no training case from ${f.turn.reply.rkey}: ${e instanceof Error ? e.message : e}`)
+        }
+      }
+      if (training.length) {
+        editTrainingState((st) => void ((st.trainingFeedback ??= {})[h.entry.name] = new Date().toISOString()))
+        try {
+          startTrainJob('checks', h.entry.name, ownerDid, (jid) => procedures['ai.languid.train.validateChecks']({ agent: h.entry.name, __job: jid }, { did: ownerDid, via: 'session', handle: reads.view().owners?.[ownerDid]?.handle } as Caller), { agent: h.entry.name })
+        } catch (e) {
+          log(`sleep pass ${pass} for ${name}: validation not started: ${e instanceof Error ? e.message : e}`)
+        }
+      }
+    }
     const spent = meter.spent
     const record = {
       $type: sleep.SLEEP_NSID,
@@ -7605,7 +7644,7 @@ export function createService(opts: ServeOptions) {
       signals: Object.fromEntries(['correction', 'reask', 'stopped', 'denied', 'thumbs_down', 'praise', 'acted_on', 'thumbs_up'].map((k) => [k, { candidates: done.candidates.filter((c) => c.signal === k).length, confirmed: done.findings.filter((f) => f.signal === k).length }])),
       findings: done.findings.slice(0, 200).map((f) => ({ signal: f.signal, kind: f.kind, note: f.note, ...(f.turn.reply.uri ? { message: f.turn.reply.uri } : {}) })),
       items: done.validated.map((v) => ({ id: v.item.criterion.id, description: v.item.criterion.description, kind: v.item.criterion.kind, kept: v.kept, why: v.why, findings: v.item.findings, ...(v.kept && v.via ? { via: v.via } : {}) })),
-      added: { practice: done.practice.map((c) => c.rkey), tests: done.tests.map((c) => c.rkey), regressions: done.regressions.map((c) => c.rkey) },
+      added: { practice: done.practice.map((c) => c.rkey), tests: done.tests.map((c) => c.rkey), regressions: done.regressions.map((c) => c.rkey), ...(training.length ? { training } : {}) },
       ...(done.stopped ? { stopped: done.stopped } : {}),
       createdAt: new Date().toISOString(),
     }
@@ -7833,6 +7872,14 @@ export function createService(opts: ServeOptions) {
       const list = await repo.list<{ tags?: string[] }>(NSID.evalCase).catch(() => [])
       for (const c of list) if ((c.value.tags ?? []).includes(`sleep:${pass}`)) (await repo.delete(NSID.evalCase, c.rkey), removed++)
     }
+    // Its training cases (episode sets in the holdout), by the keys its record lists.
+    const training = ((rec?.value.added as { training?: unknown } | undefined)?.training ?? []) as unknown[]
+    const holdout = new SpaceRepo(owner, evals.holdoutSpace(h.entry), owner.did)
+    for (const k of training.filter((x): x is string => typeof x === 'string' && x.startsWith('feedback-'))) {
+      await holdout.delete(NSID.trainEpisodes, k).then(() => removed++, (e: unknown) => {
+        if (!(e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound'))) throw e
+      })
+    }
     if (!rec && !removed) throw new XrpcHttpError(404, 'PassNotFound', `no sleep pass ${pass}`)
     if (rec) await home.put(sleep.SLEEP_NSID, pass, { ...rec.value, undoneAt: new Date().toISOString() })
     invalidateWatch(h.entry.name, NSID.evalCase)
@@ -7858,7 +7905,7 @@ export function createService(opts: ServeOptions) {
       sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
       log(`sleep pass ${pass} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
     })
-    return { pass, running: true }
+    return { pass, running: true, maxUsd }
   }
 
   /** Passes that failed since the service started, by key, for getSleep. */

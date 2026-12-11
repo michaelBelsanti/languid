@@ -51,7 +51,7 @@
           },
           "added": {
             "type": "unknown",
-            "description": "Case keys added: practice (the agent's repo), tests (the holdout), regressions (the agent's repo)."
+            "description": "Case keys added: practice (the agent's repo), tests (the holdout), regressions (the agent's repo), training (ai.languid.train.episodes keys in the holdout: training cases, src/feedback-cases.ts)."
           },
           "stopped": {
             "type": "string",

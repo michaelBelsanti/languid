@@ -108,3 +108,9 @@ test('the case’s checks score replays with or without a judge, and validate on
   const max = criteria.find((k) => k.code?.kind === 'max')!.name
   assert.deepEqual([v[max].good, v[max].bad, v[max].flagged], [[3, 3], [1, 1], false])
 })
+
+test('a moment the nightly pass found: held out as the owner’s correction, its pass kept for undo and the page', async () => {
+  const { case: c, set } = await buildCase(traj(), { ...src, case: 'sleep-p1-no_exclaim', pass: 'p1' }, { ask: fakeAsk })
+  const held = set.episodes.find((e) => e.id === c.heldOut)!
+  assert.deepEqual([held.holdout, held.source.kind, c.pass], [true, 'owner-correction', 'p1'])
+})

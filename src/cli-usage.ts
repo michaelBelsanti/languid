@@ -131,6 +131,8 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval examine <handle> <case> [--by holdout|owner] [--practice 20] [--baseline <trials>]',
     '    turn your feedback into checks that discriminate and practice cases; --baseline runs the agent on them',
     'languid eval sleep <handle> [--since 24h] [--budget 0.50] | --undo <pass> | --nightly on|off',
+    'languid examiner on|off <handle>  the nightly examiner: checks and training cases from the day\'s conversations, on your credit',
+    'languid examiner run <handle> [--since 24h] [--budget 0.50]  examine now (eval sleep); undo <handle> <pass> takes it back',
     'languid eval fix <handle> <case>… [--budget 2] [--revert]  draft an instruction edit for the cases\' checks, test it, and propose it in the Inbox',
     '    every correction becomes a test: turn the last day of conversations into checks and practice',
     'languid eval results <handle> <run>  an eval run\'s pass rates, by case and check (from any signed-in computer)',

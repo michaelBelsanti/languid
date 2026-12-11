@@ -89,7 +89,9 @@ export interface SleepResult {
   turns?: number
   signals?: Record<string, { candidates: number; confirmed: number }>
   items?: { id: string; description: string; kind: string; kept: boolean; why: string; via?: 'rewrite' | 'replay' }[]
-  added?: { practice: string[]; tests: string[]; regressions: string[] }
+  added?: { practice: string[]; tests: string[]; regressions: string[]; training?: string[] }
+  /** The cap a pass started now runs under, in dollars of the owner's credit. */
+  maxUsd?: number
   stopped?: string
 }
 

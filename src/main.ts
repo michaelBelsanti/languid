@@ -1737,7 +1737,17 @@ async function main() {
     throw new UsageError(msg.charAt(0).toLowerCase() + msg.slice(1), helpTopic(raw))
   }
   const { values, positionals } = parsed
-  const [rawCommand, ...typed] = positionals
+  const [rawCommand0, ...typed0] = positionals
+  // The examiner (Cameron, 2026-12-11: "toggleable or runnable from the CLI"): the sleep-time pass by its name.
+  // examiner on|off <agent> is eval sleep --nightly; examiner run <agent> runs it now; examiner undo <agent> <pass>.
+  const examiner = rawCommand0 === 'examiner' ? typed0[0] : undefined
+  if (rawCommand0 === 'examiner') {
+    if (!['on', 'off', 'run', 'undo'].includes(examiner ?? '') || !typed0[1]) throw new UsageError('use examiner on|off <handle> | run <handle> [--since 24h] [--budget 0.50] | undo <handle> <pass>', 'examiner')
+    if (examiner === 'on' || examiner === 'off') values.nightly = examiner
+    if (examiner === 'undo') values.undo = true
+  }
+  const rawCommand = rawCommand0 === 'examiner' ? 'eval' : rawCommand0
+  const typed = rawCommand0 === 'examiner' ? ['sleep', ...typed0.slice(1)] : typed0
   // Keep existing scripts and installed runner services working.
   // Old names: machine is computer; wakeups is routines (renamed 2026-12-02).
   // training is train (Cameron's threads say both).
@@ -2640,7 +2650,7 @@ async function main() {
         if (values.nightly !== undefined) {
           if (values.nightly !== 'on' && values.nightly !== 'off') throw new UsageError('--nightly is on or off', cmd)
           await client.sleep({ nightly: values.nightly === 'on' })
-          return console.log(values.nightly === 'on' ? `${name} gets a sleep-time pass every night` : `no nightly sleep-time pass for ${name}`)
+          return console.log(values.nightly === 'on' ? `the examiner reads ${name}'s conversations every night (10:00 UTC, up to $0.50 of your credit) and makes checks and training cases` : `no nightly examiner pass for ${name}`)
         }
         if (values.undo) {
           if (!rest[2]) throw new UsageError('use eval sleep <handle> --undo <pass>', cmd)
@@ -2653,6 +2663,7 @@ async function main() {
         const hours = Number(m[1]) * (m[2] === 'd' ? 24 : 1)
         const maxUsd = values.budget === undefined ? undefined : Number(values.budget)
         const started = await client.sleep({ hours, ...(maxUsd !== undefined ? { maxUsd } : {}) })
+        if (started.maxUsd !== undefined) console.error(c.dim(`examining ${name}'s last ${since}, up to $${started.maxUsd.toFixed(2)} of your credit…`))
         let r = await client.getSleep(started.pass)
         while (r.running) {
           await new Promise((ok) => setTimeout(ok, 5000))
@@ -2665,7 +2676,8 @@ async function main() {
         console.log(`${c.bold(`pass ${r.pass}`)}  ${r.turns} turns  $${((r.costUsdMicros ?? 0) / 1e6).toFixed(3)}${r.stopped ? c.dim(`  (${r.stopped})`) : ''}`)
         console.log(`signals (confirmed/found): ${signals || 'none'}`)
         for (const k of r.items ?? []) console.log(`  ${k.kept ? c.green(k.via === 'replay' ? 'replayed' : 'kept    ') : c.dim('dropped ')} ${k.id}: ${k.description} ${c.dim(`(${k.why})`)}`)
-        console.log(`added ${added.practice.length} practice, ${added.tests.length} held-out test and ${added.regressions.length} regression cases. Undo: languid eval sleep ${name} --undo ${r.pass}`)
+        const training = added.training?.length ?? 0
+        console.log(`added ${added.practice.length} practice, ${added.tests.length} held-out test and ${added.regressions.length} regression cases${training ? `, and ${training} training case${training === 1 ? '' : 's'} (Training, From bad replies)` : ''}. Undo: languid examiner undo ${name} ${r.pass}`)
         return
       }
       if (sub === 'results' && (values.since !== undefined || values.until !== undefined)) {

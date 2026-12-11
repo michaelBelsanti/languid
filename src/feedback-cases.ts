@@ -55,6 +55,8 @@ export interface FeedbackCase {
   inferred?: boolean
   /** When the owner marked it. */
   markedAt?: string
+  /** Found by the nightly sleep pass (src/sleep.ts) in the owner's reactions, not a 👎: the pass's key. */
+  pass?: string
   /** The held-out episode (the 👎 moment). */
   heldOut: string
   checks: CaseCheck[]
@@ -161,10 +163,13 @@ export interface BuildOptions {
  */
 export async function buildCase(
   t: AtifTrajectory,
-  src: { case: string; uri: string; thread: string; message: string; note?: string; markedAt?: string },
+  src: { case: string; uri: string; thread: string; message: string; note?: string; markedAt?: string; pass?: string },
   o: BuildOptions,
 ): Promise<{ set: FeedbackSet; case: FeedbackCase }> {
-  const { contexts, episode } = heldOutOf(t, src.thread, src.message, { uri: src.uri, ...(src.note ? { note: src.note } : {}) })
+  const held = heldOutOf(t, src.thread, src.message, { uri: src.uri, ...(src.note ? { note: src.note } : {}) })
+  const { contexts } = held
+  // A moment the sleep pass found in the owner's reactions is their correction, held out like their 👎.
+  const episode: Episode = src.pass ? { ...held.episode, source: { ...held.episode.source, kind: 'owner-correction' } } : held.episode
   const ctx = contexts[episode.context]
   const calls = episode.recorded ?? []
   const said = episode.recordedReply ?? ''
@@ -263,7 +268,7 @@ export async function buildCase(
   }
   const caughtBy = exactFailures(episode)
   const c: FeedbackCase = {
-    case: src.case, uri: src.uri, thread: src.thread, message: src.message, note, ...(inferred ? { inferred } : {}), ...(src.markedAt ? { markedAt: src.markedAt } : {}),
+    case: src.case, uri: src.uri, thread: src.thread, message: src.message, note, ...(inferred ? { inferred } : {}), ...(src.markedAt ? { markedAt: src.markedAt } : {}), ...(src.pass ? { pass: src.pass } : {}),
     heldOut: episode.id, checks, criteria, caughtBy, fixed, practice, costUsd: Math.round(spent() * 10_000) / 10_000, createdAt: o.now?.() ?? new Date().toISOString(),
   }
   return { case: c, set: { contexts, episodes, cases: [c], ...(train.length ? { train } : {}), ...(pairs.length ? { pairs } : {}) } }
