@@ -25,6 +25,7 @@ test('codes: network codes, XRPC names, HTTP statuses, unknown commands', () => 
   assert.equal(codeOf(ev({ kind: 'xrpc', name: 'InvalidRequest', message: '400 InvalidRequest: agent is required' })), 'InvalidRequest')
   assert.equal(codeOf(ev({ kind: 'job', message: 'Letta answered 404 Not Found for /v1/agents/agent-1234' })), 'HTTP 404')
   assert.equal(codeOf(ev({ kind: 'cli', message: 'no command examiner' })), 'unknown-command')
+  assert.equal(codeOf(ev({ kind: 'bug', message: 'ENOSPC: no space left on device, write' })), 'ENOSPC')
   assert.equal(codeOf(ev({ kind: 'crash', message: 'something odd' })), 'crash')
 })
 

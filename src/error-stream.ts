@@ -109,7 +109,7 @@ export function sourceOf(ev: Pick<OpsEvent, 'kind' | 'method'>): ErrorSource {
 }
 
 const GENERIC_NAMES = new Set(['Error', 'TypeError', 'XrpcError', 'XrpcHttpError', 'AbortError', 'RangeError', 'SyntaxError', 'ReferenceError', 'TelemetryError'])
-const NET_CODE = /\b(UND_ERR_[A-Z_]+|E(?:CONNRESET|CONNREFUSED|CONNABORTED|TIMEDOUT|NOTFOUND|AI_AGAIN|PIPE|HOSTUNREACH|NETUNREACH|NETDOWN|ACCES|NOENT|ADDRINUSE|MFILE|PROTO))\b/
+const NET_CODE = /\b(UND_ERR_[A-Z_]+|E(?:CONNRESET|CONNREFUSED|CONNABORTED|TIMEDOUT|NOTFOUND|AI_AGAIN|PIPE|HOSTUNREACH|NETUNREACH|NETDOWN|ACCES|NOENT|ADDRINUSE|MFILE|PROTO|NOSPC|PERM|EXIST|ISDIR|NOTDIR|ROFS|NOMEM|DQUOT))\b/
 // An XRPC or library error name in the message: ScopeMissingError, AuthRequired, RecordNotFound, …
 const NAMED = /\b([A-Z][a-z]+(?:[A-Z][a-z]+)*(?:Error|Required|NotFound|Missing|Invalid|Denied|Exceeded|Limit|Expired|Unavailable|Refused))\b/
 const HTTP = /\b(?:HTTP|status|code)\s*:?\s*([45]\d\d)\b|\b([45]\d\d)\s+(?:Not Found|Forbidden|Unauthorized|Bad Request|Bad Gateway|Service Unavailable|Gateway Timeout|Internal Server Error|Too Many Requests|Conflict|Payload Too Large)\b|^([45]\d\d)\b/i
