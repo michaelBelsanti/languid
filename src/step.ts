@@ -88,13 +88,40 @@ export function directLane(models: { streamSimple(model: any, context: any, opti
   }
 }
 
+/** The reply length asked for when a model's listed limit is missing or is really its whole context window. */
+export const DEFAULT_OUTPUT_TOKENS = 32_768
+/** The most output any step asks for unless its caller says otherwise. */
+export const MAX_OUTPUT_TOKENS = 131_072
+/** The fewest tokens worth retrying with after a provider says only that many are affordable. */
+const MIN_AFFORDABLE = 1024
+
+/**
+ * The max_tokens a step asks for when its caller gives none: the model's listed output limit, but never its
+ * context window. Model catalogs (OpenRouter's especially) fill a missing output limit with the window, and
+ * OpenRouter reserves credit for max_tokens up front: on 2026-12-11 a chat on ~z-ai/glm-latest asked for
+ * 933,710 tokens and was refused with a 402 though the balance covered 70K.
+ */
+export function outputCap(model: { maxTokens?: number; contextWindow?: number }): number {
+  const listed = model.maxTokens
+  if (!listed || listed <= 0) return DEFAULT_OUTPUT_TOKENS
+  if (model.contextWindow && listed > DEFAULT_OUTPUT_TOKENS && listed >= model.contextWindow / 2) return DEFAULT_OUTPUT_TOKENS
+  return Math.min(listed, MAX_OUTPUT_TOKENS)
+}
+
+/** From a provider's 402 ("… but can only afford 69992"): how many tokens it would take, if enough to be worth a retry. */
+export function affordableTokens(errorMessage: unknown): number | undefined {
+  if (typeof errorMessage !== 'string' || !/\b402\b/.test(errorMessage)) return undefined
+  const n = Number(/can only afford (\d+)/i.exec(errorMessage)?.[1])
+  return Number.isSafeInteger(n) && n >= MIN_AFFORDABLE ? n : undefined
+}
+
 export interface StepInput {
   thread: string
   latency: Latency
   model: PricedModel & Record<string, any>
   /** The compiled request: what the model sees. */
   context: any
-  /** Omitted: the provider's default. */
+  /** Omitted: outputCap(model). */
   maxTokens?: number
   reasoning?: string
   signal?: AbortSignal
@@ -131,14 +158,24 @@ export class StepError extends Error {
 export async function advance(input: StepInput, lanes: Lane[], markup: number): Promise<StepOutput> {
   const lane = pickLane(lanes, input.model, markup, input.latency)
   input.signal?.throwIfAborted()
-  const stream = lane.stream(input.model, input.context, {
-    ...input.options,
-    ...(input.signal ? { signal: input.signal } : {}),
-    ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
-    ...(input.reasoning && input.reasoning !== 'off' ? { reasoning: input.reasoning } : {}),
-  }, { thread: input.thread, latency: input.latency })
-  if (input.onEvent && stream[Symbol.asyncIterator]) for await (const event of stream as AsyncIterable<any>) input.onEvent(event)
-  const message = await stream.result()
+  const call = async (maxTokens: number) => {
+    const stream = lane.stream(input.model, input.context, {
+      ...input.options,
+      ...(input.signal ? { signal: input.signal } : {}),
+      maxTokens,
+      ...(input.reasoning && input.reasoning !== 'off' ? { reasoning: input.reasoning } : {}),
+    }, { thread: input.thread, latency: input.latency })
+    if (input.onEvent && stream[Symbol.asyncIterator]) for await (const event of stream as AsyncIterable<any>) input.onEvent(event)
+    return stream.result()
+  }
+  const maxTokens = input.maxTokens ?? outputCap(input.model)
+  let message = await call(maxTokens)
+  // OpenRouter refuses a request whose max_tokens the balance can't cover, and says how many it can: ask once for that many.
+  const afford = message.stopReason === 'error' ? affordableTokens(message.errorMessage) : undefined
+  if (afford !== undefined && afford < maxTokens) {
+    input.signal?.throwIfAborted()
+    message = await call(afford)
+  }
   if (message.stopReason === 'error' || message.stopReason === 'aborted') throw new StepError(message)
   input.signal?.throwIfAborted()
   const served = typeof message[SERVED_BY] === 'string' ? message[SERVED_BY] : lane.id
