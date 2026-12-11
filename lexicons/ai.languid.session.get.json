@@ -1,0 +1,58 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.session.get",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Who the caller is, and the names of their agents. A quick way to check that a key works.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "did",
+            "via",
+            "agents"
+          ],
+          "properties": {
+            "did": {
+              "type": "string",
+              "format": "did"
+            },
+            "handle": {
+              "type": "string",
+              "format": "handle"
+            },
+            "via": {
+              "type": "string",
+              "description": "How the caller signed in: session (the web, the CLI or an API key), app (an app signed in through the owner's own account) or service (a service token)."
+            },
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The caller's agents' names: the `agent` every other method takes."
+            },
+            "agentHandles": {
+              "type": "unknown",
+              "description": "Each agent's handle, by name."
+            },
+            "agentLabels": {
+              "type": "unknown",
+              "description": "What an app calls each agent, by name: the handle of an agent on the owner's own account, else its display name."
+            },
+            "budgetUsd": {
+              "type": "unknown",
+              "description": "A spending limit on the account, in US dollars (a number), when one is set."
+            },
+            "spentUsd": {
+              "type": "unknown",
+              "description": "What the account has spent against budgetUsd, in US dollars (a number)."
+            }
+          }
+        }
+      }
+    }
+  }
+}
