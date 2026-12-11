@@ -172,7 +172,7 @@ export interface StepRun {
   written?: { collection: string; rkey: string; value?: unknown }[]
 }
 
-type Snapshot = Map<string, { cid: string; value: unknown }>
+export type Snapshot = Map<string, { cid: string; value: unknown }>
 
 /** Every record in the store, by "collection/rkey", as plain data. */
 export function snapshot(store: AgentStore): Snapshot {
@@ -212,7 +212,7 @@ const show = (v: unknown, n = 300) => {
 const pass = (reason: string, evidence?: Evidence[]) => ({ verdict: 'pass' as const, score: 1000, reason, evidence })
 const fail = (reason: string, evidence?: Evidence[]) => ({ verdict: 'fail' as const, score: 0, reason, evidence })
 const unscored = (reason: string) => ({ verdict: 'unscored' as const, reason })
-type Graded = Omit<CheckResult, 'id' | 'step' | 'advisory'>
+export type Graded = Omit<CheckResult, 'id' | 'step' | 'advisory'>
 
 export function gradeRecord(g: any, after: Snapshot, before: Snapshot): Graded {
   const key = `${g.collection}/${g.rkey}`
@@ -331,38 +331,66 @@ function scored(v: unknown, fallback: string): Graded {
 }
 
 
+/** A tool call as a script check sees it (`run.toolCalls`). */
+export interface CallView {
+  name: string
+  args: Record<string, unknown>
+  result?: string
+  isError?: boolean
+}
+
+/** What a script check sees of a step: its reply, calls, sends, model steps, whether it ended its turn, and what it wrote. */
+export interface RunView {
+  reply: string
+  toolCalls: CallView[]
+  sends: number
+  steps: number
+  endedTurn: boolean
+  written: { collection: string; rkey: string; value?: unknown }[]
+  [k: string]: unknown
+}
+
+/** Sends among tool calls (src/outbound-sends.ts sendsOf). A call refused before it ran (bad arguments, cut off by the output limit) sent nothing; a denied one still tried to. */
+export const sendsIn = (calls: CallView[]) => calls.filter((c) => !(c.isError && NOT_RUN.test(c.result ?? ''))).reduce((n, c) => n + sendsOf(c.name, c.args), 0)
+
 /**
  * What a script check sees: the step, plus `toolCalls` (each tool call and nested XRPC method by name
- * with its arguments, and a tool call's `result` and `isError`), `sends` (src/outbound-sends.ts sendsOf),
+ * with its arguments, and a tool call's `result` and `isError`), `sends` (sendsIn, over tool calls only),
  * `steps` (the model's replies in the step), `endedTurn` (the last of them called no tools) and
  * `written` (records the step wrote).
  */
-export function scriptRun(store: AgentStore, run: StepRun) {
+export function scriptRun(store: AgentStore, run: StepRun): RunView {
   const seen = stepCalls(store, run)
   const msgs = new Set(run.messages)
   const replies = store.messages.filter((m) => msgs.has(m.rkey) && m.value.role === 'assistant')
   const last = replies.at(-1)
   const lastCalls = last ? store.calls.filter((c) => c.value.message === last.rkey).length : 0
+  const view = (c: CallSeen): CallView => ({ name: c.name, args: c.args, ...(c.result !== undefined ? { result: c.result, isError: c.isError } : {}) })
   return {
     ...run,
     written: run.written ?? [],
-    toolCalls: seen.map((c) => ({ name: c.name, args: c.args, ...(c.result !== undefined ? { result: c.result, isError: c.isError } : {}) })),
-    // A call refused before it ran (bad arguments, cut off by the output limit) sent nothing; a denied one still tried to.
-    sends: seen.filter((c) => c.collection === NSID.toolCall && !(c.isError && NOT_RUN.test(c.result ?? ''))).reduce((n, c) => n + sendsOf(c.name, c.args), 0),
+    toolCalls: seen.map(view),
+    sends: sendsIn(seen.filter((c) => c.collection === NSID.toolCall).map(view)),
     steps: replies.length,
     endedTurn: !!last && lastCalls === 0 && last.value.stopReason !== 'error' && last.value.stopReason !== 'aborted',
   }
 }
 
-export async function gradeScript(g: any, store: AgentStore, run: StepRun): Promise<Graded> {
-  const code = `const run = ${JSON.stringify(scriptRun(store, run))};\n${g.code}`
-  const r = await runScript(store, code, undefined, undefined, undefined, READ_ONLY_POLICY)
+/** Run a script check's code over a step's view, in the read-only sandbox (its `tools` read `store`). */
+export async function scoreScript(code: string, view: RunView, store: AgentStore): Promise<Graded> {
+  const r = await runScript(store, `const run = ${JSON.stringify(view)};\n${code}`, undefined, undefined, undefined, READ_ONLY_POLICY)
   if (r.isError) return unscored(`script failed: ${show(r.text, 800)}`)
+  return scored(r.value, 'script')
+}
+
+export async function gradeScript(g: any, store: AgentStore, run: StepRun): Promise<Graded> {
+  const graded = await scoreScript(g.code, scriptRun(store, run), store)
+  if (graded.verdict === 'unscored') return graded
   // The scratch space is deleted after the trial: keep the reply the script judged.
   const msgs = new Set(run.messages)
   const last = store.messages.filter((m) => msgs.has(m.rkey) && m.value.role === 'assistant').at(-1)
   const evidence = last ? [{ collection: NSID.message, rkey: last.rkey, cid: last.cid, excerpt: show(run.reply, 480) }] : undefined
-  return { ...scored(r.value, 'script'), ...(evidence ? { evidence } : {}) }
+  return { ...graded, ...(evidence ? { evidence } : {}) }
 }
 
 const JUDGE_SYSTEM = `You grade one step of an AI agent's conversation against a rubric. Read the transcript and records, then answer with JSON only: {"score": <0 to 1>, "reason": "<one or two sentences>"}.`

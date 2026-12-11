@@ -48,6 +48,10 @@ eval-modal model *args:
 eval model *args:
     node scripts/eval.ts --model {{model}} {{args}}
 
+# Check that each eval case's checks tell its labelled examples (evals/examples) apart, with no model: just eval-validate [--judge] [case.json]
+eval-validate *args:
+    node scripts/eval-validate.ts {{args}}
+
 # Have the dev stack's factory agent build every spec in evals/factory: just factory anthropic/claude-sonnet-5-5 [--judge provider/model] [--trials 3]
 factory model *args:
     node scripts/factory.ts --model {{model}} {{args}}
