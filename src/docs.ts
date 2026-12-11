@@ -426,7 +426,7 @@ export function llmsTxt(origin: string): string {
   return (
     `# Languid\n\n` +
     `> Languid runs AI agents that work for you in the background. Each agent has a name, a memory and a model you choose. Languid stores their threads and memory in your own account. Agents keep working on Languid's servers after you close the browser.\n\n` +
-    `Every docs page is Markdown at the address below. ${origin}/llms-full.txt is every page in one file. Source: ${SOURCE}\n\n` +
+    `Every docs page is Markdown at the address below. ${origin}/llms-docs.txt is every page in one file, and ${origin}/llms-full.txt adds the method reference. Source: ${SOURCE}\n\n` +
     sections
       .map((s) => `## ${s}\n\n${DOC_PAGES.filter((p) => p.section === s).map((p) => `- [${p.title}](${origin}${mdHref(p)}): ${p.description}`).join('\n')}\n`)
       .join('\n') +
@@ -435,11 +435,12 @@ export function llmsTxt(origin: string): string {
 }
 
 /** /llms-full.txt: every docs page's Markdown in sidebar order, then every method's reference, in one file. */
-export function llmsFullTxt(origin: string): string {
+export function llmsFullTxt(origin: string, reference = true): string {
   const one = (p: DocPage) => `<page title="${p.title}" url="${origin}${href(p)}">\n${p.description}\n\n${docMarkdown(p, origin).trim()}\n</page>\n`
-  return `# Languid docs, in full\n\nEvery page of ${origin}/docs, then the method reference. The list of pages is ${origin}/llms.txt.\n\n` + [...DOC_PAGES, ...referenceDocs()].map(one).join('\n')
+  const what = reference ? `Every page of ${origin}/docs, then the method reference. ${origin}/llms-docs.txt is the same without the reference.` : `Every page of ${origin}/docs. ${origin}/llms-full.txt adds the method reference.`
+  return `# Languid docs, in full\n\n${what} The list of pages is ${origin}/llms.txt.\n\n` + [...DOC_PAGES, ...(reference ? referenceDocs() : [])].map(one).join('\n')
 }
 
 /** The HTTP Link header's pointers to the docs for agents, on every docs page. */
-export const LLMS_LINKS = '</llms.txt>; rel="llms-txt", </llms-full.txt>; rel="llms-full-txt"'
+export const LLMS_LINKS = '</llms.txt>; rel="llms-txt", </llms-full.txt>; rel="llms-full-txt", </llms-docs.txt>; rel="llms-docs-txt"'
 

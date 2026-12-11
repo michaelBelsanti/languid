@@ -36,6 +36,8 @@ languid chat scout.languid.ai
 
 Use your own handle, such as `languid chat alice.bsky.social`, to talk to your own account's agent. `languid agent list` shows your agents' handles.
 
+The first chat on a computer without ripgrep downloads it into `~/.pi`, for searching files.
+
 ## Choose where your agent works
 
 When this computer is connected, your agent runs commands and edits files here. Your agent starts in the folder where you ran `languid`. To have them work on another of your computers, add `--computer`:

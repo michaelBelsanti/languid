@@ -144,6 +144,7 @@ function sample(name: string, d: Def, from: string, depth = 0): unknown {
       cid: 'bafyreibrgkb7siifd7dst6bbsnjg6sns4phhdqpyvf2dhfwnjj4ndknn6m',
     }
     if (d.format && byFormat[d.format as string]) return byFormat[d.format as string]
+    if (name === 'clientMessageId') return 'my-message-1'
     return name === 'agent' ? 'scout' : `<${name}>`
   }
   if (d.type === 'integer') return d.minimum ?? 1
@@ -151,7 +152,9 @@ function sample(name: string, d: Def, from: string, depth = 0): unknown {
   if (d.type === 'array') return depth > 3 ? [] : [sample(name, d.items as Def, from, depth + 1)]
   if (d.type === 'object' && depth <= 3) {
     const o = d as ObjectDef
-    return Object.fromEntries((o.required ?? []).map((k) => [k, sample(k, o.properties![k], from, depth + 1)]))
+    // The required fields, and a message key where the method takes one: the Developer API says to send it every time.
+    const keys = [...(o.required ?? []), ...(depth === 0 && o.properties?.clientMessageId && !o.required?.includes('clientMessageId') ? ['clientMessageId'] : [])]
+    return Object.fromEntries(keys.map((k) => [k, sample(k, o.properties![k], from, depth + 1)]))
   }
   return {}
 }

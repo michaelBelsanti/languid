@@ -134,6 +134,10 @@ test('llms-full.txt has every page in full, then the reference', () => {
   assert.ok(full.includes('<page title="ai.languid.agent.run"'))
   assert.ok(!full.includes('@SERVICE@'))
   assert.match(llmsTxt(ORIGIN), /\/llms-full\.txt/)
+  assert.match(llmsTxt(ORIGIN), /\/llms-docs\.txt/)
+  const docsOnly = llmsFullTxt(ORIGIN, false)
+  assert.ok(docsOnly.includes('<page title="Developer API"') && !docsOnly.includes('<page title="ai.languid.agent.run"'))
+  assert.ok(docsOnly.length < full.length, 'the docs alone are smaller')
 })
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -148,11 +152,11 @@ test('the service serves llms.txt, llms-full.txt, reference pages and raw lexico
     await svc.close()
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
-  for (const p of ['/llms.txt', '/.well-known/llms.txt', '/llms-full.txt', '/.well-known/llms-full.txt']) {
+  for (const p of ['/llms.txt', '/.well-known/llms.txt', '/llms-full.txt', '/.well-known/llms-full.txt', '/llms-docs.txt']) {
     const r = await fetch(`${url}${p}`)
     assert.equal(r.status, 200, p)
     assert.match(r.headers.get('content-type') ?? '', /text\/markdown/, p)
-    assert.match(await r.text(), p.includes('full') ? /<page title="Developer API"/ : /## Method reference/, p)
+    assert.match(await r.text(), /full|docs/.test(p) ? /<page title="Developer API"/ : /## Method reference/, p)
   }
   const html = await fetch(`${url}/docs/developer-api`)
   assert.equal(html.status, 200)

@@ -42,8 +42,8 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean; searchMiss
     }
     if (url.pathname === '/docs/search.json') return write(req, res, 'application/json; charset=utf-8', 'public, max-age=3600', docsSearchJson(here))
     const llms = url.pathname.replace(/^\/\.well-known\//, '/')
-    if (llms === '/llms.txt' || llms === '/llms-full.txt') {
-      return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', llms === '/llms.txt' ? llmsTxt(here) : llmsFullTxt(here), { link: LLMS_LINKS })
+    if (llms === '/llms.txt' || llms === '/llms-full.txt' || llms === '/llms-docs.txt') {
+      return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', llms === '/llms.txt' ? llmsTxt(here) : llmsFullTxt(here, llms === '/llms-full.txt'), { link: LLMS_LINKS })
     }
     const method = referenceDocAt(url.pathname)
     if (method?.as === 'json') return write(req, res, 'application/json; charset=utf-8', 'public, max-age=3600', method.lexicon!, { 'content-disposition': `inline; filename="${method.doc.title}.json"` })
@@ -81,6 +81,6 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean; searchMiss
         return write(req, res, robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'public, max-age=3600', robots ? robotsTxt(origin()) : sitemapXml(origin()))
       },
     },
-    { match: (url, req) => (url.pathname === '/docs' || url.pathname === '/docs.md' || url.pathname.startsWith('/docs/') || /^\/(\.well-known\/)?llms(-full)?\.txt$/.test(url.pathname)) && getOrHead(req), handle: docsRequest },
+    { match: (url, req) => (url.pathname === '/docs' || url.pathname === '/docs.md' || url.pathname.startsWith('/docs/') || /^\/(\.well-known\/)?llms(-full|-docs)?\.txt$/.test(url.pathname)) && getOrHead(req), handle: docsRequest },
   ]
 }

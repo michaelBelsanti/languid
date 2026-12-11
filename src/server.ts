@@ -17247,6 +17247,10 @@ export function createService(opts: ServeOptions) {
       const out = await groupNotice(groups, nsid, await readJson(req, 64 * 1024))
       return send(out.status, out.body)
     }
+    // A method this service doesn't have answers 404 before any sign-in check, so a mistyped name doesn't look like a bad key.
+    if (nsid.startsWith('ai.languid.') && !Object.hasOwn(queries, nsid) && !Object.hasOwn(procedures, nsid) && nsid !== 'ai.languid.tool.stream' && nsid !== 'ai.languid.model.stream') {
+      return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid}` })
+    }
     let caller = authenticate(req.headers.authorization, req)
     // An app calling through the owner's PDS: a service token for one method (service-auth.ts).
     const bearer = (req.headers.authorization ?? '').match(/^Bearer (\S+)$/)?.[1]
@@ -17266,7 +17270,7 @@ export function createService(opts: ServeOptions) {
       const message =
         caller === 'token-elsewhere'
           ? "the installation token works only from this service's host or its tailnet; sign in with: languid login"
-          : 'missing, invalid or expired bearer token; sign in with: languid login'
+          : `missing, mistyped, revoked or expired key: send an API key as Authorization: Bearer <key>, or make one at ${serviceOrigin()}/settings/api-keys`
       return send(401, { error: 'AuthRequired', message })
     }
     const retry =
