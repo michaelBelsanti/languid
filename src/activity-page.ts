@@ -4,6 +4,7 @@
 // 30 days sits on top; filters narrow to chats, helpers, routines or failures. Plain links, no script.
 
 import type { RunRecord } from './runs.ts'
+import { describeRunError } from './run-error.ts'
 import { AGENT_HEAD, esc, page, type Page } from './web.ts'
 
 export const ACTIVITY_PAGE_SIZE = 50
@@ -94,6 +95,12 @@ export function shortWhen(iso: string, zone: string, now = Date.now()): string {
   return d.toLocaleString('en-US', { month: 'short', day: 'numeric', ...(year(d) === year(now) ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit', timeZone: zone })
 }
 
+/** A failed run's error in plain words (src/run-error.ts); the stored error stays in the tooltip. */
+const runError = (raw: string) => {
+  const e = describeRunError(raw)
+  return `<p class="run-error ${e.tone}"${e.detail ? ` title="${esc(e.detail)}"` : ''}>${esc(e.label)}</p>`
+}
+
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
 
 const STATUS: Partial<Record<RunRecord['status'], string>> = { error: 'Failed', stopped: 'Stopped', waiting: 'Waiting on you' }
@@ -118,7 +125,7 @@ const CSS =
   '.run-meta{display:flex;gap:.25rem .9rem;flex-wrap:wrap;font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}' +
   '.tag{display:inline-block;font-size:.72rem;padding:0 .5rem;border:1px solid var(--line);border-radius:999px;color:var(--muted);white-space:nowrap}' +
   '.tag.bad{border-color:var(--red);color:var(--red)}' +
-  '.run-error{margin:0;font-size:.84rem;color:var(--red);line-height:1.45;overflow-wrap:anywhere}' +
+  '.run-error{margin:0;font-size:.84rem;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}.run-error.action{color:var(--red)}' +
   '.none{color:var(--muted);font-size:.92rem;margin:1rem 0 0}' +
   '.older{margin:1.25rem 0 0;font-size:.9rem}' +
   '</style>'
@@ -153,7 +160,7 @@ export function activityPage(v: ActivityView): Page {
       (status ? `<span class="tag${r.status === 'error' ? ' bad' : ''}">${status}</span>` : '') +
       `<time datetime="${esc(r.startedAt)}">${esc(shortWhen(r.startedAt, v.zone))}</time></div>` +
       `<div class="run-meta">${meta.map((m) => `<span>${m}</span>`).join('')}</div>` +
-      (r.status === 'error' && r.error ? `<p class="run-error">${esc(r.error)}</p>` : '') +
+      (r.status === 'error' && r.error ? runError(r.error) : '') +
       `</li>`
     )
   }

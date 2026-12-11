@@ -29,10 +29,10 @@ test('a dropped connection is tried again, and a failure that outlasts the tries
   for (const m of ['invalid api key', 'Codex error: Our servers are currently overloaded']) assert.ok(!isConnectionError(m), m)
   const said = runFailureText('model error: UND_ERR_SOCKET error')
   assert.doesNotMatch(said, /UND_ERR/)
-  assert.match(said, /connection to the model dropped/)
-  assert.match(runFailureText('UND_ERR_SOCKET error'), /^A connection the run needed dropped/)
-  assert.match(runFailureText('model error: 503 Service Unavailable'), /stayed busy/)
-  assert.equal(runFailureText('model error: invalid api key'), 'model error: invalid api key')
+  assert.equal(said, 'Connection dropped')
+  assert.equal(runFailureText('UND_ERR_SOCKET error'), 'Connection dropped')
+  assert.equal(runFailureText('model error: 503 Service Unavailable'), 'Model provider unavailable')
+  assert.equal(runFailureText('model error: invalid api key'), 'Model sign-in failed')
 })
 
 test('an overloaded model is tried again, and the thread gets the answer', { skip: skipWithoutStack(up) }, async (t) => {

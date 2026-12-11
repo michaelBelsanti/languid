@@ -85,7 +85,7 @@ export type AppItem =
   | { kind: 'routine'; name: string; goal: string; at: string }
   | { kind: 'task'; title: string; outcome: string; reply: string; at: string }
   /** What the agent said, and the steps (tool calls) it took since the last thing it said, folded as the web chat folds them. */
-  | { kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]; error?: string }
+  | { kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]; /** A plain label (src/run-error.ts), never a raw code. */ error?: string; /** 'action' when the owner has to fix something. */ errorTone?: 'quiet' | 'action' }
 
 /** One step as the chat's fold line says it: what it did in words, the call itself, where, and how it went. */
 export interface AppStep {

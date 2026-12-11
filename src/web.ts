@@ -27,6 +27,7 @@ import { LANDING_VIGNETTES } from './landing-vignettes.ts'
 import { LANDING_GARDEN_STYLE, landingGarden } from './landing-garden.ts'
 import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
+import type { RunErrorView } from './run-error.ts'
 
 export interface Page {
   status: number
@@ -501,6 +502,13 @@ const CHAT = [
   '#log details.work>summary>.dot svg,#log>.msg.working>svg{width:16px;height:16px;grid-area:1/1}',
   '#log details.work>summary .spin,#log>.msg.working .spin{color:var(--fg);animation:rtspin 1s linear infinite}',
   '#log details.work:not(.live)>summary .spin,#log details.work.live>summary .wrench{display:none}',
+  // A failed reply's row (runEndHtml): the work row's size, icon and left edge, muted, no box. Red only when the owner acts.
+  '#log>.run-end{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s-2);min-height:32px;margin:0;padding:0;font-size:13.5px;line-height:inherit;color:var(--muted)}',
+  '#log>.run-end>svg{flex:none;width:16px;height:16px}#log>.run-end .what{color:var(--muted)}',
+  '#log>.run-end.action,#log>.run-end.action .what{color:var(--red)}',
+  '#log>.run-end>a{color:var(--fg);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}#log>.run-end>a:hover{text-decoration-color:currentColor}',
+  '#log>.run-end>button{height:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--fg);font-size:inherit;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}',
+  '#log>.run-end>button:hover{background:none;text-decoration-color:currentColor}#log>.run-end>button:disabled{color:var(--muted)}',
   '#log details.work>summary .chev{flex:none;width:12px;height:12px;color:var(--muted);transition:transform var(--fast) ease-out}',
   '#log details.work[open]>summary .chev{transform:rotate(90deg)}',
   '#log>.msg.working{cursor:default}#log>.msg.working .shell{display:none}',
@@ -4314,7 +4322,7 @@ export type ChatItem =
       /** It came from a chat app: the post, drawn as that app's post. */
       channel?: ChannelPost
     }
-  | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[]; rkey?: string }
+  | { role: 'assistant'; text: string; at: string; /** How the turn failed, in plain words (src/run-error.ts). */ error?: RunErrorView; calls: ChatCall[]; rkey?: string }
 
 export interface ChatView {
   agent: string
@@ -4783,6 +4791,23 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
  * and chat.js asks for it straight away (POST resume) so the page follows along; otherwise a quiet
  * Continue does it. chat.js makes the same.
  */
+/** A small circle with a mark: the icon on a failed reply's row. */
+const ICON_RUN_END = ICON_NAV('<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5M12 15.75v.25"/>')
+
+/**
+ * How a reply ended when it failed: one quiet row in the trail's own size and rhythm (Cameron, 2026-12-11: the raw
+ * "UND_ERR_SOCKET error" pills were loud). Red only when the owner has to fix something (sign in, credit), with
+ * where; the stored error goes in the tooltip. chat.js makes the same from a run's error, errorTone and errorLink.
+ */
+export function runEndHtml(e: RunErrorView, retry = false): string {
+  return (
+    `<div class="run-end ${e.tone}${retry ? ' resume' : ''}"${e.detail ? ` title="${esc(e.detail)}"` : ''}>${ICON_RUN_END}<span class="what">${esc(e.label)}</span>` +
+    (e.link ? `<a href="${esc(e.link.href)}">${esc(e.link.text)}</a>` : '') +
+    (retry ? '<button type="button" data-resume>Retry</button>' : '') +
+    '</div>'
+  )
+}
+
 const resumeHtml = (agent: string, pending: boolean) =>
   pending
     ? `<div class="resume" data-pending><p>Languid restarted. ${esc(agent)} is picking up from there.</p></div>`
@@ -4908,7 +4933,7 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
   let steps: (WorkStep & { rkey?: string })[] = []
-  let errors: string[] = []
+  let errors: RunErrorView[] = []
   const pushCalls = (calls: ChatCall[]) => {
     const prev = steps[steps.length - 1]
     if (prev && 'calls' in prev) prev.calls.push(...calls)
@@ -4935,7 +4960,7 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
     said.forEach((s, i) => {
       html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
     })
-    html += errors.map((e) => `<p class="error">${esc(e)}</p>`).join('')
+    html += errors.map((e) => runEndHtml(e)).join('')
     steps = []
     errors = []
   }
@@ -6797,16 +6822,20 @@ ${ATTACHMENTS_JS}
     if (status.textContent === 'Reconnecting') status.textContent = ''
     if (st.stopped || unsent.length) status.textContent = (st.stopped ? 'Stopped' : '') + (unsent.length ? (st.stopped ? '. ' : '') + 'Your queued ' + (unsent.length === 1 ? 'message is' : 'messages are') + ' back in the box' : '')
     if (st.status === 'error') {
-      const failed = el('p', 'error', upper(st.error || 'the run failed.'))
-      // The service says whether the thread can be picked up (a message still unanswered): Retry resumes it.
+      // The service words the error (src/run-error.ts) and says whether the thread can be picked up: Retry resumes it.
+      const row = el('div', 'run-end ' + (st.errorTone === 'action' ? 'action' : 'quiet') + (st.retry ? ' resume' : ''))
+      row.insertAdjacentHTML('beforeend', ${JSON.stringify(ICON_RUN_END)})
+      row.appendChild(el('span', 'what', upper(st.error || 'Reply failed')))
+      if (st.errorLink && st.errorLink.href) {
+        const a = row.appendChild(el('a', '', st.errorLink.text))
+        a.href = st.errorLink.href
+      }
       if (st.retry) {
-        const box = el('div', 'resume failed')
-        box.appendChild(failed)
-        const b = box.appendChild(el('button', '', 'Retry'))
+        const b = row.appendChild(el('button', '', 'Retry'))
         b.type = 'button'
         b.dataset.resume = ''
-        add(box)
-      } else add(failed)
+      }
+      add(row)
     }
     attention(st.status === 'error' ? 'Failed' : st.stopped ? 'Stopped' : 'Done')
     input.focus()

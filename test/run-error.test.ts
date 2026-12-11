@@ -1,0 +1,123 @@
+// A failed reply reads in plain words wherever it shows: old stored errors included (src/run-error.ts).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { describeRunError } from '../src/run-error.ts'
+import { runFailureText } from '../src/harness.ts'
+import { APP_RAIL, CHAT_JS, STYLE_CSS, STYLE_HREF, chatPage, runEndHtml, type ChatView } from '../src/web.ts'
+import { activityPage } from '../src/activity-page.ts'
+
+test('raw codes and messages map to short plain labels', () => {
+  const cases: [string | undefined, string, 'quiet' | 'action'][] = [
+    ['UND_ERR_SOCKET error', 'Connection dropped', 'quiet'],
+    ['model error: UND_ERR_SOCKET error', 'Connection dropped', 'quiet'],
+    ['UND_ERR_CONNECT_TIMEOUT', 'Connection dropped', 'quiet'],
+    ['read ECONNRESET', 'Connection dropped', 'quiet'],
+    ['connect ETIMEDOUT 1.2.3.4:443', 'Connection dropped', 'quiet'],
+    ['connect ECONNREFUSED 127.0.0.1:2583', 'Connection dropped', 'quiet'],
+    ['write EPIPE', 'Connection dropped', 'quiet'],
+    ['fetch failed', 'Connection dropped', 'quiet'],
+    ['socket hang up', 'Connection dropped', 'quiet'],
+    ['terminated', 'Connection dropped', 'quiet'],
+    ['Request timed out after 600s', 'Timed out', 'quiet'],
+    ['429 Too Many Requests', 'Rate limited', 'quiet'],
+    ['Rate limit reached for requests', 'Rate limited', 'quiet'],
+    ['model error: 503 Service Unavailable', 'Model provider unavailable', 'quiet'],
+    ['Codex error: Our servers are currently overloaded', 'Model provider unavailable', 'quiet'],
+    ['502 Bad Gateway', 'Model provider unavailable', 'quiet'],
+    ['401 Unauthorized', 'Model sign-in failed', 'action'],
+    ['model error: invalid api key', 'Model sign-in failed', 'action'],
+    ['Your ChatGPT sign-in has expired and couldn’t be renewed. Connect ChatGPT again under Settings, Model connections.', 'Model sign-in failed', 'action'],
+    ['your credit is used up; add more on Billing', 'Out of credit', 'action'],
+    ['BudgetExhausted', 'Out of credit', 'action'],
+    ['stopped', 'Stopped', 'quiet'],
+    ['model aborted: Request was aborted', 'Stopped', 'quiet'],
+    ['Languid restarted mid-reply', 'Interrupted by a restart', 'quiet'],
+    ['prompt is too long: 79075 tokens > 65536 maximum', 'Too long for the model', 'quiet'],
+    ['ZZ_WEIRD_CODE', 'Reply failed', 'quiet'],
+    ['TypeError: Cannot read properties of undefined (reading \'x\')\n    at foo (/app/src/x.ts:1:1)', 'Reply failed', 'quiet'],
+    ['', 'Reply failed', 'quiet'],
+    [undefined, 'Reply failed', 'quiet'],
+  ]
+  for (const [raw, label, tone] of cases) {
+    const e = describeRunError(raw)
+    assert.equal(e.label, label, String(raw))
+    assert.equal(e.tone, tone, String(raw))
+    assert.doesNotMatch(e.label, /[A-Z]{2,}_[A-Z_]+|\bat \//, String(raw))
+  }
+  assert.equal(describeRunError('UND_ERR_SOCKET error').detail, 'UND_ERR_SOCKET error')
+  assert.equal(describeRunError('x'.repeat(1000)).detail?.length, 301)
+  assert.deepEqual(describeRunError('BudgetExhausted').link, { href: '/billing', text: 'Add credit' })
+  assert.equal(describeRunError('401').link?.href, '/settings/models')
+  // A live run's error reads the same as the stored one shown after a reload.
+  assert.equal(runFailureText('model error: UND_ERR_SOCKET error'), 'Connection dropped')
+})
+
+test('an old stored error shows as a quiet row, never the raw code', () => {
+  const now = '2026-12-10T00:00:00Z'
+  const view = {
+    agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread: 't', threads: [], hidden: 0,
+    items: [
+      { role: 'user', text: 'continue', at: now },
+      { role: 'assistant', text: '', at: now, calls: [], error: describeRunError('UND_ERR_SOCKET error') },
+      { role: 'user', text: 'again', at: now },
+      { role: 'assistant', text: '', at: now, calls: [], error: describeRunError('your credit is used up; add more on Billing') },
+    ],
+  } as ChatView
+  const body = String(chatPage(view).body)
+  const log = body.slice(body.indexOf('id="log"'), body.indexOf('id="queued"'))
+  assert.match(log, /<div class="run-end quiet" title="UND_ERR_SOCKET error"><svg[^]*?<span class="what">Connection dropped<\/span><\/div>/)
+  assert.match(log, /<div class="run-end action"[^>]*>.*<span class="what">Out of credit<\/span><a href="\/billing">Add credit<\/a><\/div>/)
+  // The code is only in the tooltip, and no loud error pill is drawn.
+  assert.doesNotMatch(log.replace(/title="[^"]*"/g, ''), /UND_ERR_SOCKET/)
+  assert.doesNotMatch(log, /<p class="error"/)
+  assert.match(runEndHtml(describeRunError('fetch failed'), true), /class="run-end quiet resume".*<button type="button" data-resume>Retry<\/button>/)
+})
+
+test('the Activity page words a failed run the same way', () => {
+  const at = '2026-12-10T00:00:00.000Z'
+  const run = { kind: 'chat', via: 'web', thread: 't', model: 'p/m', status: 'error', error: 'UND_ERR_SOCKET error', startedAt: at, finishedAt: at, durationMs: 1, modelCalls: 1, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsdMicros: 0, chargedUsdMicros: 0, toolCalls: 0, approvals: { asked: 0, approved: 0, denied: 0, auto: 0 }, createdAt: at }
+  const html = String(activityPage({ agent: 'scout', handle: 'scout.test', filter: 'all', zone: 'UTC', runs: [{ rkey: 'a', value: run }], month: { runs: 1, failed: 1, chargedUsd: 0, tokens: 0 }, threads: new Map(), machines: new Map(), modelName: () => 'Model' } as never).body)
+  assert.match(html, /<p class="run-error quiet" title="UND_ERR_SOCKET error">Connection dropped<\/p>/)
+})
+
+// Run with CHROME=/path/to/chromium. A run that fails live gets the same row as a stored failure, with Retry.
+test('a live failure draws the quiet row with Retry, the same size as the work row', { skip: !process.env.CHROME }, async (t) => {
+  const { chromium } = await import('playwright-core')
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const now = '2026-12-10T00:00:00Z'
+  const call = { id: 'c', tool: 'bash', arguments: JSON.stringify({ command: 'true', call_intention: 'Push the fix' }), output: 'ok' }
+  const view = {
+    agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread: 't', threads: [], hidden: 0,
+    items: [{ role: 'user', text: 'go', at: now }, { role: 'assistant', text: '', at: now, calls: [call], error: describeRunError('UND_ERR_SOCKET error') }, { role: 'user', text: 'again', at: now }],
+    run: { id: 'r1', since: 0, approvals: [] },
+  } as ChatView
+  const page = await browser.newPage({ viewport: { width: 900, height: 900 }, reducedMotion: 'reduce' })
+  const errors: Error[] = []
+  page.on('pageerror', (e) => errors.push(e))
+  await page.route('http://chat.test/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
+    if (path === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
+    if (path === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: String(chatPage(view).body).replace(APP_RAIL, '') })
+    if (path === '/agents/scout/runs/r1') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'error', error: 'Out of credit', errorTone: 'action', errorLink: { href: '/billing', text: 'Add credit' }, retry: true, events: [], next: 0 }) })
+    return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
+  })
+  await page.goto('http://chat.test/agents/scout?thread=t')
+  const live = page.locator('#log>.run-end.action')
+  await live.waitFor()
+  assert.equal(await live.locator('.what').textContent(), 'Out of credit')
+  assert.equal(await live.locator('a').getAttribute('href'), '/billing')
+  assert.equal(await live.locator('button[data-resume]').textContent(), 'Retry')
+  const box = (sel: string) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { h: r.height, fs: s.fontSize } })
+  const work = await box('#log details.work>summary')
+  const row = await box('#log>.run-end.quiet')
+  assert.equal(row.fs, work.fs)
+  assert.equal(row.h, work.h)
+  const icon = async (sel: string) => (await page.locator(sel).first().boundingBox())!
+  const [wi, ri] = [await icon('#log details.work>summary>.dot svg.wrench'), await icon('#log>.run-end.quiet>svg')]
+  assert.equal(ri.width, wi.width)
+  assert.ok(Math.abs(ri.x - wi.x) <= 1, `icons line up: ${ri.x} vs ${wi.x}`)
+  assert.equal(await page.locator('#log p.error').count(), 0)
+  assert.deepEqual(errors, [])
+})

@@ -31,7 +31,8 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
-import { DEFAULT_REASONING, Harness, isConnectionError, runFailureText, type MachineRun } from './harness.ts'
+import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
+import { describeRunError, type RunErrorView } from './run-error.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
@@ -523,6 +524,9 @@ interface Run {
   retry?: boolean
   /** The error as thrown, for logs; `error` is what the person reads. */
   rawError?: string
+  /** How the error reads: 'action' when the owner has to fix something (sign in, credit), and where (src/run-error.ts). */
+  errorTone?: RunErrorView['tone']
+  errorLink?: RunErrorView['link']
   startedAt: string
   finishedAt?: string
   /** The client the run came from (`web`, `discord`, `api`…): tasks and MCP watches it starts carry it on. */
@@ -3044,7 +3048,10 @@ export function createService(opts: ServeOptions) {
         if (!stopped) {
           const raw = e?.message ?? String(e)
           // Plain words for the person; the raw error stays in the log line and the run record.
-          run.error = runFailureText(raw)
+          const shown = describeRunError(raw)
+          run.error = shown.label
+          run.errorTone = shown.tone
+          if (shown.link) run.errorLink = shown.link
           run.rawError = raw
           // A thread with a message still to answer, or tool results the model hasn't seen, can be picked up again.
           if (h.pending(th) || h.canContinue(th)) run.retry = true
@@ -3859,8 +3866,12 @@ export function createService(opts: ServeOptions) {
       launched = true
     } catch (e: any) {
       run.status = 'error'
-      run.error = e?.message ?? String(e)
-      log(`run ${run.id} (parked) failed: ${run.error}`)
+      run.rawError = e?.message ?? String(e)
+      const shown = describeRunError(run.rawError)
+      run.error = shown.label
+      run.errorTone = shown.tone
+      if (shown.link) run.errorLink = shown.link
+      log(`run ${run.id} (parked) failed: ${run.rawError}`)
     } finally {
       if (!launched) {
         if (run.status === 'running') run.status = 'done'
@@ -10738,9 +10749,10 @@ export function createService(opts: ServeOptions) {
         continue
       }
       // A message's words come before its own tool calls, so those count toward what it says next.
-      const error = m.value.stopReason === 'aborted' ? 'stopped' : m.value.stopReason === 'error' ? (m.value.errorMessage ?? 'the model call failed') : undefined
-      if (text || error) {
-        all.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(error ? { error } : {}) })
+      // Stored as thrown ("UND_ERR_SOCKET error"); clients get the plain label (src/run-error.ts).
+      const failed = m.value.stopReason === 'aborted' ? describeRunError('stopped') : m.value.stopReason === 'error' ? describeRunError(m.value.errorMessage) : undefined
+      if (text || failed) {
+        all.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
         steps = []
       }
       steps.push(...(calls.get(m.rkey) ?? []))
@@ -10794,7 +10806,8 @@ export function createService(opts: ServeOptions) {
             ...(r ? { output: r.value.output, isError: r.value.isError } : {}),
           }
         })
-      const error = m.value.stopReason === 'aborted' ? 'stopped' : m.value.stopReason === 'error' ? (m.value.errorMessage ?? 'the model call failed') : undefined
+      // Stored as thrown ("UND_ERR_SOCKET error"); the page shows the plain label (src/run-error.ts).
+      const error = m.value.stopReason === 'aborted' ? describeRunError('stopped') : m.value.stopReason === 'error' ? describeRunError(m.value.errorMessage) : undefined
       all.push({ role: 'assistant', text, at: m.value.createdAt, calls, ...(text ? { rkey: m.rkey } : {}), ...(error ? { error } : {}) })
     }
     const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
@@ -14851,7 +14864,7 @@ export function createService(opts: ServeOptions) {
     } else if (end?.value.stopReason === 'aborted') status = 'stopped'
     else if (end?.value.stopReason === 'error') {
       status = 'error'
-      error = end.value.errorMessage ?? 'the model call failed'
+      error = describeRunError(end.value.errorMessage).label
     } else if (h.pending(thread)) status = 'waiting'
     else status = 'no_reply'
     const truncated = reply.length > MCP_MAX_REPLY
