@@ -36,6 +36,10 @@ test +files:
     ./dev/stack up --quiet
     LANGUID_REQUIRE_STACK=1 node --env-file=.dev/stack.env --test {{files}}
 
+# Run standalone unit tests (no Docker stack required)
+test-unit:
+    node scripts/run-tests.ts --unit
+
 # `just check` in a Modal sandbox (no local Docker or CPU): just check-modal [test files]
 check-modal *files:
     node scripts/modal-check.ts {{files}}

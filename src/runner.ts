@@ -159,6 +159,8 @@ export interface ConnectOptions {
   jobCheckMs?: number
   /** Return after this long with no tool calls and no background jobs running (a cloud sandbox that sleeps when idle). */
   idleExitMs?: number
+  /** Initial reconnect delay in ms after a poll error or 5xx (default 1000; tests set smaller). */
+  reconnectMs?: number
 }
 
 /** Join a service with a one-time invite code (`languid computer invite`). Returns this computer's runner token. */
@@ -248,7 +250,8 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     }
   })()
 
-  let backoff = 1000
+  const initialBackoff = opts.reconnectMs ?? 1000
+  let backoff = initialBackoff
   let connected = false
   let skills: InstalledSkill[] = []
   // Whether Cua Driver is installed here, so the service offers this computer's agents the desktop tools.
@@ -288,7 +291,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     }
     if (!connected) log(`connected to ${opts.serviceUrl}`)
     connected = true
-    backoff = 1000
+    backoff = initialBackoff
     const { jobs, cancel } = (await res.json()) as PollResponse
     for (const id of cancel) running.get(id)?.abort()
     for (const job of jobs) if (!running.has(job.id)) void run(job)

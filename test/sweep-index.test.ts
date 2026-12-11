@@ -22,7 +22,7 @@ test('a restarted service loads an idle agent only when the index says it may ha
   const suffix = crypto.randomBytes(3).toString('hex')
   await ensureOwner(state, `sweep${suffix}.test`)
   const entry = await createAgent(state, `s${suffix}`)
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const options = { host: '127.0.0.1', port: 0, token: crypto.randomBytes(16).toString('hex'), models: async () => models, wakeups: false as const, log: () => undefined }

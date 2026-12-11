@@ -40,7 +40,7 @@ test('people other than the owner message an agent through the owner’s list', 
   const visitorAgent = await createAgent(loadState(), `w${sfx}`)
   const sender = visitorAgent.agent.did
 
-  const faux = fauxProvider({ tokensPerSecond: 500, models: [{ id: 'faux-1' }] })
+  const faux = fauxProvider({ models: [{ id: 'faux-1' }] })
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()

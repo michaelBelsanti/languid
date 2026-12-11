@@ -143,7 +143,7 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
     forget: async () => {},
   }
 
-  const faux = fauxProvider({ tokensPerSecond: 500, models: [{ id: 'faux-1' }] })
+  const faux = fauxProvider({ models: [{ id: 'faux-1' }] })
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()

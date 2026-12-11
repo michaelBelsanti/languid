@@ -61,7 +61,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   t.after(async () => {
     stopRunner.abort()
     await svc.close()
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    await Promise.all([entry.agent.did, state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => {})))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 

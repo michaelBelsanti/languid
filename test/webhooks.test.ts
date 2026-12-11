@@ -71,7 +71,7 @@ test('a routine started by its link: one run per delivery, its body as data, off
     },
   } as never)
 
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const seen: string[] = []

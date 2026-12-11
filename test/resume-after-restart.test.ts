@@ -134,7 +134,7 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
     const child = spawn(process.execPath, ['--input-type=module', '--eval', `
       import { createService } from './src/server.ts'
       import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai'
-      const faux = fauxProvider({ tokensPerSecond: 10000 })
+      const faux = fauxProvider()
       const models = createModels()
       models.setProvider(faux.provider)
       const block = (label, text) => fauxAssistantMessage([fauxToolCall('block_append', { call_intention: 'Save recovery test marker', label, text })], { stopReason: 'toolUse' })
@@ -271,7 +271,7 @@ test('a chat turn in a Machine thread whose run finished is recovered like any c
   const { ref } = await import('../src/wakeups.ts')
   const { createService } = await import('../src/server.ts')
   const { LanguidClient } = await import('../src/client.ts')
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const model = faux.getModel()
   const models = createModels()
   models.setProvider(faux.provider)
@@ -330,7 +330,7 @@ test('a graceful stop lets a run going finish, then gives up on one that would n
   const { NSID } = await import('../src/records.ts')
   const { createService } = await import('../src/server.ts')
   const { LanguidClient } = await import('../src/client.ts')
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const model = faux.getModel()
   const models = createModels()
   models.setProvider(faux.provider)

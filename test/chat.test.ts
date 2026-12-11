@@ -62,7 +62,6 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   }
 
   const faux = fauxProvider({
-    tokensPerSecond: 200,
     models: [{ id: 'faux-1' }, { id: 'faux-2', name: 'Faux <Two>', cost: { input: 1, output: 5, cacheRead: 0, cacheWrite: 0 } }],
   })
   const models = createModels()
@@ -76,7 +75,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   t.after(async () => {
     stopRunner.abort()
     await svc.close()
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    await Promise.all([entry.agent.did, state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => {})))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
     fs.rmSync(dir, { recursive: true, force: true })
   })

@@ -24,7 +24,7 @@ test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', 
   const suffix = crypto.randomBytes(3).toString('hex')
   await ensureOwner(state, `wake${suffix}.test`)
   const entry = await createAgent(state, `w${suffix}`)
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const token = crypto.randomBytes(16).toString('hex')

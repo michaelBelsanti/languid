@@ -35,7 +35,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   await ensureOwner(state, `wakee${suffix}.test`)
   const a = await createAgent(state, `wa${suffix}`)
   const b = await createAgent(state, `wb${suffix}`)
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const prompts: string[] = []
@@ -55,7 +55,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   let cb = new LanguidClient(url, token, b.name)
   t.after(async () => {
     await svc.close()
-    for (const did of [a.agent.did, b.agent.did, ...Object.values(state.authorities ?? {}).map((x) => x.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    await Promise.all([a.agent.did, b.agent.did, ...Object.values(state.authorities ?? {}).map((x) => x.did), state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => {})))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   for (const c of [ca, cb]) await c.setModel(faux.provider.id, faux.getModel().id)
@@ -65,7 +65,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
     (await new SpaceRepo(await agentSession(state, agent), agent.space).list<any>(NSID.message)).filter((m) => m.value.wakeup)
 
   // Created from the CLI shortly ahead: nothing before its time, exactly one step after.
-  const soon = new Date(Date.now() + 15000)
+  const soon = new Date(Date.now() + 4000)
   const made = JSON.parse(await languid('routines', 'add', a.name, '--at', soon.toISOString(), 'Check', 'the', 'garden.'))
   assert.equal(made.schedule.value.prompt, 'Check the garden.')
   assert.equal(made.schedule.value.startsAt, soon.toISOString())
@@ -86,7 +86,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   // An agent can't reach another agent's schedule by rkey.
   await assert.rejects(cb.setScheduleEnabled(rkey, false), /ScheduleNotFound/)
 
-  await sleepUntil(soon.getTime() + 500)
+  await sleepUntil(soon.getTime() + 100)
   await svc.tickWakeups()
   const fired = await ca.listWakeups()
   assert.equal(fired.wakeups.length, 1, logs.join('\n'))
@@ -188,7 +188,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   const suffix = crypto.randomBytes(3).toString('hex')
   await ensureOwner(state, `mk${suffix}.test`)
   const a = await createAgent(state, `keep${suffix}`)
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const token = crypto.randomBytes(16).toString('hex')

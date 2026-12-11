@@ -51,7 +51,7 @@ test('file methods, schedule methods, forged routines and __job over HTTP', { sk
   process.env.LANGUID_TRAINING_HANDLES = state.owner!.handle
   state.owners = { ...state.owners, [state.owner!.did]: { handle: state.owner!.handle, createdAt: new Date().toISOString() } }
   saveState(state)
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const token = crypto.randomBytes(16).toString('hex')

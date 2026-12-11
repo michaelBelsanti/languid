@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Agent hosting on the AT Protocol",
   "scripts": {
-    "test": "node --env-file-if-exists=.dev/stack.env --test --test-concurrency=4 test/*.test.ts",
+    "test": "node scripts/run-tests.ts",
     "typecheck": "tsc -p .",
     "languid": "node src/cli.ts",
     "init": "node src/cli.ts init",

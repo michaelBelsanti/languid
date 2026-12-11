@@ -431,10 +431,10 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   const started = await client.run('check pds status', { approval: 'ask' })
   // Wait for the approval request to appear.
   let approval: any
-  for (let i = 0; i < 100 && !approval; i++) {
+  for (let i = 0; i < 200 && !approval; i++) {
     const list = await client.listApprovals(started.thread)
     approval = list[0]
-    if (!approval) await new Promise((r) => setTimeout(r, 25))
+    if (!approval) await new Promise((r) => setTimeout(r, 50))
   }
   assert.ok(approval, 'expected an approval request for unapproved service "pds"')
   assert.equal(approval.tool, XRPC_CALL_METHOD)
@@ -446,7 +446,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   // Wait for the run to finish: the second call in the same script should NOT ask!
   let status = await client.getRun(started.run)
   for (let i = 0; i < 200 && status.status === 'running'; i++) {
-    await new Promise((r) => setTimeout(r, 25))
+    await new Promise((r) => setTimeout(r, 50))
     status = await client.getRun(started.run)
   }
   assert.equal(status.status, 'done')

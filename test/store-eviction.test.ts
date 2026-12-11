@@ -39,7 +39,7 @@ test('evictIdleStores drops LRU idle stores, respects pins/admissions, and reloa
   const a2 = await createAgent(state, `ea2${sfx}`)
   const a3 = await createAgent(state, `ea3${sfx}`)
 
-  const faux = fauxProvider({ tokensPerSecond: 200, models: [{ id: 'faux-1' }] })
+  const faux = fauxProvider({ models: [{ id: 'faux-1' }] })
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()

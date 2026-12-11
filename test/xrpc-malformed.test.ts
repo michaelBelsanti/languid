@@ -48,21 +48,27 @@ test('malformed input to any XRPC method is refused, not a 500', { skip: skipWit
   const every = (v: unknown) => ({ agent: entry.name, ...Object.fromEntries(fields.map((f) => [f, v])) })
   const inputs: Record<string, unknown>[] = [{}, { agent: 123 }, { agent: 'nope' }, every(long), every({}), every(['a']), every(-1), every(null)]
   const failed: string[] = []
+  const cases: { nsid: string; method: 'GET' | 'POST'; input: Record<string, unknown> }[] = []
   for (const nsid of nsids()) {
     for (const input of inputs) {
-      for (const method of ['GET', 'POST']) {
-        const query = method === 'GET' ? `?${new URLSearchParams(Object.entries(input).flatMap(([k, v]) => (v === null || typeof v === 'object' ? [] : [[k, String(v)]])))}` : ''
-        const r = await fetch(`${url}/xrpc/${nsid}${query}`, {
-          method,
-          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-          ...(method === 'POST' ? { body: JSON.stringify(input) } : {}),
-          signal: AbortSignal.timeout(15_000),
-        })
-        const body = await r.text()
-        // 501 NotConfigured: a feature this test service has no keys for.
-        if (r.status >= 500 && r.status !== 501) failed.push(`${r.status} ${method} ${nsid} ${JSON.stringify(input).slice(0, 60)}: ${body.slice(0, 160)}`)
-      }
+      cases.push({ nsid, method: 'GET', input }, { nsid, method: 'POST', input })
     }
   }
+  let next = 0
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    while (next < cases.length) {
+      const { nsid, method, input } = cases[next++]
+      const query = method === 'GET' ? `?${new URLSearchParams(Object.entries(input).flatMap(([k, v]) => (v === null || typeof v === 'object' ? [] : [[k, String(v)]])))}` : ''
+      const r = await fetch(`${url}/xrpc/${nsid}${query}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        ...(method === 'POST' ? { body: JSON.stringify(input) } : {}),
+        signal: AbortSignal.timeout(15_000),
+      })
+      const body = await r.text()
+      // 501 NotConfigured: a feature this test service has no keys for.
+      if (r.status >= 500 && r.status !== 501) failed.push(`${r.status} ${method} ${nsid} ${JSON.stringify(input).slice(0, 60)}: ${body.slice(0, 160)}`)
+    }
+  }))
   assert.deepEqual([...new Set(failed)], [])
 })

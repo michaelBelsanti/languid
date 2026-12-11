@@ -42,7 +42,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
 
   const token = crypto.randomBytes(16).toString('hex')
   // Scripted model for service-side runs; slow enough to observe a run while it's active.
-  const faux = fauxProvider({ tokensPerSecond: 40 })
+  const faux = fauxProvider({ tokensPerSecond: 500 })
   const fauxModels = createModels()
   fauxModels.setProvider(faux.provider)
   const svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => fauxModels })
@@ -51,7 +51,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   t.after(async () => {
     stopRunner.abort()
     await svc.close()
-    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did)
+    await Promise.all([entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did].map((did) => deleteAccount(pds, did)))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
     fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -261,7 +261,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   await assert.rejects(client.recordMessage(thread, { role: 'user', content: 'hi', timestamp: Date.now() }), /ThreadBusy/)
   let st = await client.getRun(started.run)
   while (st.status === 'running') {
-    await new Promise((r) => setTimeout(r, 100))
+    await new Promise((r) => setTimeout(r, 50))
     st = await client.getRun(started.run)
   }
   assert.equal(st.status, 'done', st.error ?? '')
@@ -296,7 +296,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
 
   // ---- each run leaves an ai.languid.run record in the agent's space, read with listRuns ----
   let runList = await client.listRuns()
-  for (let i = 0; i < 50 && !runList.runs.some((r) => r.value.thread === done.thread); i++) {
+  for (let i = 0; i < 100 && !runList.runs.some((r) => r.value.thread === done.thread); i++) {
     await new Promise((r) => setTimeout(r, 50))
     runList = await client.listRuns()
   }

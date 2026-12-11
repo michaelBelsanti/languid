@@ -28,7 +28,7 @@ test('a new thread is titled from its first message before its run ends, and onl
   const entry = await createAgent(state, `t${sfx}`)
 
   // The agent answers at once; the title model is slower, so the run must wait for it.
-  const faux = fauxProvider({ tokensPerSecond: 1000 })
+  const faux = fauxProvider()
   const slash = TITLE_MODEL.indexOf('/')
   const titler = fauxProvider({ provider: TITLE_MODEL.slice(0, slash), api: 'faux-title', models: [{ id: TITLE_MODEL.slice(slash + 1) }], tokensPerSecond: 4 })
   const models = createModels()

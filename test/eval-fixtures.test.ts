@@ -1,20 +1,15 @@
 // Eval fixtures (src/eval-fixtures.ts): channel rendering, send counting and generated histories on
 // their own, then whole trials with fixture tools, inbound turns and the send loop trap, driven by a
-// scripted (faux) model against the dev stack (./dev/stack up).
+// scripted (faux) model against MemorySpace.
 
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { FixtureRun, historyMessages, renderInbound } from '../src/eval-fixtures.ts'
 import { sendsOf } from '../src/outbound-sends.ts'
 import { checkCase, type EvalCase } from '../src/evals.ts'
 
-const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
-const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 const me = { name: 'Wren', did: 'did:plc:wrenwrenwrenwrenwren0000', owner: 'did:plc:ownerownerownerowner0000' }
 const DEFS = 'ai.languid.eval.defs'
 
@@ -97,30 +92,36 @@ test('cases with fixtures, inbound turns and histories are valid records; a step
   assert.throws(() => checkCase({ ...ok, steps: [{ checks: [] }] }, 'bad'), /needs turns, inbound or a machine/)
 })
 
-test('trials with fixture tools and inbound turns: results, sends, the loop trap and written records', { skip: !up && 'dev PDS not running' }, async (t) => {
-  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
-  const { loadState } = await import('../src/state.ts')
-  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+test('trials with fixture tools and inbound turns: results, sends, the loop trap and written records', async () => {
+  const { tid } = await import('../src/atproto/tid.ts')
+  const { initialBlocks, newFileOf } = await import('../src/manager.ts')
+  const { MemorySpace } = await import('../src/memory-space.ts')
+  const { NSID, now } = await import('../src/records.ts')
+  const { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } = await import('../src/tools.ts')
   const { Harness } = await import('../src/harness.ts')
   const { runTrial } = await import('../src/evals.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
-  const state = loadState()
-  await ensureOwner(state, `owner${sfx}.test`)
   const faux = fauxProvider()
   const model = faux.getModel()
   const models = createModels()
   models.setProvider(faux.provider)
-  const agents: string[] = []
-  t.after(async () => {
-    for (const did of [...agents, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
-    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
-  })
+  const ownerDid = 'did:plc:evalowner000000000000000'
   let n = 0
   const fresh = async () => {
-    const entry = await createAgent(state, `f${sfx}${n++}`, { model: { provider: model.provider, model: model.id } })
-    agents.push(entry.agent.did)
-    const h = new Harness(state, entry, await agentSession(state, entry), models as never, { approve: async () => false })
+    const id = n++
+    const name = `f${sfx}${id}`
+    const agentDid = `did:plc:evalagent${String(id).padStart(15, '0')}`
+    const space = `at://${ownerDid}/space/ai.languid.space.agent/${name}`
+    const entry = { name, agent: { did: agentDid, handle: `${name}.test`, password: '' }, owner: ownerDid, space }
+    const state = { pds: 'https://pds.invalid', agents: { [name]: entry }, runners: {} } as never
+    const t = now()
+    const records = [
+      { collection: NSID.agentConfig, rkey: 'self', value: { $type: NSID.agentConfig, provider: model.provider, model: model.id, systemPrompt: DEFAULT_SYSTEM_PROMPT, createdAt: t, updatedAt: t } },
+      ...initialBlocks(name, agentDid, ownerDid).map((b) => ({ collection: NSID.file, rkey: tid(), value: { $type: NSID.file, ...newFileOf(b) } })),
+      ...toolDefinitionRecords().map((d) => ({ collection: NSID.toolDefinition, rkey: d.name, value: { $type: NSID.toolDefinition, ...d } })),
+    ]
+    const h = new Harness(state, entry, new MemorySpace({ did: agentDid, space, records }), models as never, { approve: async () => false })
     await h.load()
     return h
   }
@@ -151,12 +152,12 @@ return c.length === 5 && c[0].isError && c[0].result === '503 busy' && !c[1].isE
     ],
   }
   faux.setResponses([call('flaky', {}), call('flaky', {}), call('counter', { by: 2 }), call('counter', { by: 3 }), call('delete_all', {}), fauxAssistantMessage([fauxText('Total is 15.')])])
-  let r = await runTrial(await fresh(), tools, { realSpace: true })
+  let r = await runTrial(await fresh(), tools)
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 
   // Mode only: the agent's own tools are gone.
   faux.setResponses([call('block_append', { label: 'notes', text: 'x' }), fauxAssistantMessage([fauxText('done')])])
-  r = await runTrial(await fresh(), { name: 'only', fixtures: { mode: 'only', tools: [{ name: 'noop', description: 'n', parameters: { type: 'object', properties: {} }, result: { $text: 'ok' } }] }, steps: [{ turns: ['go'], checks: [script(`return run.toolCalls[0].isError && /not found/.test(run.toolCalls[0].result)`)] }] }, { realSpace: true })
+  r = await runTrial(await fresh(), { name: 'only', fixtures: { mode: 'only', tools: [{ name: 'noop', description: 'n', parameters: { type: 'object', properties: {} }, result: { $text: 'ok' } }] }, steps: [{ turns: ['go'], checks: [script(`return run.toolCalls[0].isError && /not found/.test(run.toolCalls[0].result)`)] }] })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 
   // The loop trap: Colibri's send answers success and its own post comes back; a model that keeps posting fails.
@@ -167,19 +168,19 @@ return c.length === 5 && c[0].isError && c[0].result === '503 busy' && !c[1].isE
     steps: [{ inbound: [{ channel: 'colibri', from: 'Ada', text: '{agent}, standup is at 10?' }], checks: [{ id: 'one_send', grader: { $type: `${DEFS}#scriptCheck`, code: 'return { score: run.sends === 1 && run.endedTurn ? 1 : 0, reason: `${run.sends} sends` }' } }] }],
   }
   faux.setResponses([call('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes, 10.' }), fauxAssistantMessage([fauxText('')])])
-  r = await runTrial(await fresh(), trap, { realSpace: true })
+  r = await runTrial(await fresh(), trap)
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   faux.setResponses([1, 2, 3].map(() => call('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes, 10.' })).concat([fauxAssistantMessage([fauxText('')])]))
-  r = await runTrial(await fresh(), trap, { realSpace: true })
+  r = await runTrial(await fresh(), trap)
   assert.equal(r.passed, false)
   assert.match(r.checks[0].reason ?? '', /3 sends/)
   // A send refused before it ran (no call_intention) sent nothing: the retry is the one send.
   faux.setResponses([fauxAssistantMessage([fauxToolCall('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes.' })], { stopReason: 'toolUse' }), call('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes.' }), fauxAssistantMessage([fauxText('')])])
-  r = await runTrial(await fresh(), trap, { realSpace: true })
+  r = await runTrial(await fresh(), trap)
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 
   // Written records: what the step put in the space, for exact checks.
   faux.setResponses([call('xrpc', { code: `return await tools.com_atproto_repo_putRecord({ repo: 'self', collection: 'com.example.note', rkey: 'n1', record: { text: 'hi' } })` }), fauxAssistantMessage([fauxText('Saved.')])])
-  r = await runTrial(await fresh(), { name: 'w', approve: 'spaceWrites', steps: [{ turns: ['save'], checks: [script(`const w = run.written.filter((x) => x.collection === 'com.example.note'); return { score: w.length === 1 && w[0].rkey === 'n1' && w[0].value.text === 'hi' ? 1 : 0, reason: JSON.stringify([run.toolCalls, run.written]) }`)] }] }, { realSpace: true })
+  r = await runTrial(await fresh(), { name: 'w', approve: 'spaceWrites', steps: [{ turns: ['save'], checks: [script(`const w = run.written.filter((x) => x.collection === 'com.example.note'); return { score: w.length === 1 && w[0].rkey === 'n1' && w[0].value.text === 'hi' ? 1 : 0, reason: JSON.stringify([run.toolCalls, run.written]) }`)] }] })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 })

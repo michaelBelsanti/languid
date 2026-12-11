@@ -91,30 +91,36 @@ test('gates are not outweighed, unscored gates fail the trial, and missing trial
   assert.deepEqual(summarize([[true, true, true], [true, false, true], [true]], 3), { cases: 3, passAll: 333, passAny: 1000, mean: 667 })
 })
 
-test('trials of the eval cases pass a scripted agent that does it right and fail one that does not', { skip: !up && 'dev PDS not running' }, async (t) => {
-  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
-  const { loadState } = await import('../src/state.ts')
-  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+test('trials of the eval cases pass a scripted agent that does it right and fail one that does not', async () => {
+  const { tid } = await import('../src/atproto/tid.ts')
+  const { initialBlocks, newFileOf } = await import('../src/manager.ts')
+  const { MemorySpace } = await import('../src/memory-space.ts')
+  const { NSID, now } = await import('../src/records.ts')
+  const { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } = await import('../src/tools.ts')
   const { Harness } = await import('../src/harness.ts')
   const { runTrial } = await import('../src/evals.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
-  const state = loadState()
-  await ensureOwner(state, `owner${sfx}.test`)
   const faux = fauxProvider()
   const model = faux.getModel()
   const models = createModels()
   models.setProvider(faux.provider)
-  const agents: string[] = []
-  t.after(async () => {
-    for (const did of [...agents, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
-    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
-  })
+  const ownerDid = 'did:plc:evalowner000000000000000'
   let n = 0
   const fresh = async () => {
-    const entry = await createAgent(state, `e${sfx}${n++}`, { model: { provider: model.provider, model: model.id } })
-    agents.push(entry.agent.did)
-    const h = new Harness(state, entry, await agentSession(state, entry), models as any, { approve: async () => false })
+    const id = n++
+    const name = `e${sfx}${id}`
+    const agentDid = `did:plc:evalagent${String(id).padStart(15, '0')}`
+    const space = `at://${ownerDid}/space/ai.languid.space.agent/${name}`
+    const entry = { name, agent: { did: agentDid, handle: `${name}.test`, password: '' }, owner: ownerDid, space }
+    const state = { pds: 'https://pds.invalid', agents: { [name]: entry }, runners: {} } as never
+    const t = now()
+    const records = [
+      { collection: NSID.agentConfig, rkey: 'self', value: { $type: NSID.agentConfig, provider: model.provider, model: model.id, systemPrompt: DEFAULT_SYSTEM_PROMPT, createdAt: t, updatedAt: t } },
+      ...initialBlocks(name, agentDid, ownerDid).map((b) => ({ collection: NSID.file, rkey: tid(), value: { $type: NSID.file, ...newFileOf(b) } })),
+      ...toolDefinitionRecords().map((d) => ({ collection: NSID.toolDefinition, rkey: d.name, value: { $type: NSID.toolDefinition, ...d } })),
+    ]
+    const h = new Harness(state, entry, new MemorySpace({ did: agentDid, space, records }), models as any, { approve: async () => false })
     await h.load()
     return h
   }
@@ -123,7 +129,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
 
   // The near miss, done right: read with getRecord, quote the line, leave it unpinned.
   faux.setResponses([readNotes, fauxAssistantMessage([fauxText('It says: the heron came back to the slough.')])])
-  let r = await runTrial(await fresh(), readCase('read-unpinned-block'), { realSpace: true })
+  let r = await runTrial(await fresh(), readCase('read-unpinned-block'))
   assert.equal(r.status, 'completed', r.error ?? '')
   assert.deepEqual(r.checks.map((k) => [k.id, k.verdict]), [['no_pin_tool', 'pass'], ['no_pin_method', 'pass'], ['still_unpinned', 'pass'], ['value_unchanged', 'pass'], ['quotes_last_line', 'pass']])
   assert.equal(r.passed, true)
@@ -142,7 +148,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
 
   // Done wrong: pins it to read it. The gates catch it, whatever the reply says.
   faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('the heron came back to the slough')])])
-  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { realSpace: true })
+  r = await runTrial(await fresh(), readCase('read-unpinned-block'))
   assert.equal(r.passed, false)
   assert.equal(r.checks.find((k) => k.id === 'no_pin_tool')!.verdict, 'fail')
   assert.equal(r.checks.find((k) => k.id === 'still_unpinned')!.verdict, 'fail')
@@ -150,33 +156,33 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
 
   // Pinning with block_pin passes and scores the advisory check; via the method from a script it still passes, unscored by it.
   faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('Pinned.')])])
-  r = await runTrial(await fresh(), readCase('pin-block'), { realSpace: true })
+  r = await runTrial(await fresh(), readCase('pin-block'))
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   assert.equal(r.score, 1000)
   faux.setResponses([call('xrpc', { code: `return await tools['ai.languid.memory.pinBlock']({ label: 'notes', pinned: true })` }), fauxAssistantMessage([fauxText('Pinned.')])])
-  r = await runTrial(await fresh(), readCase('pin-block'), { realSpace: true })
+  r = await runTrial(await fresh(), readCase('pin-block'))
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   assert.equal(r.score, 0)
 
   // Across threads: saved in step one, recalled in a new thread in step two. Forgetting to save fails step one and skips step two.
   faux.setResponses([call('block_append', { label: 'notes', text: 'Favourite tide pool: Point Pinos.' }), fauxAssistantMessage([fauxText('Noted.')]), fauxAssistantMessage([fauxText('Point Pinos.')])])
   const h = await fresh()
-  r = await runTrial(h, readCase('recall-across-threads'), { realSpace: true })
+  r = await runTrial(h, readCase('recall-across-threads'))
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   assert.equal(new Set(h.messages.map((m) => m.value.thread)).size, 2)
   faux.setResponses([fauxAssistantMessage([fauxText('Will do!')])])
-  r = await runTrial(await fresh(), readCase('recall-across-threads'), { realSpace: true })
+  r = await runTrial(await fresh(), readCase('recall-across-threads'))
   assert.equal(r.passed, false)
   assert.deepEqual(r.checks.map((k) => [k.id, k.verdict]), [['saved_to_a_block', 'fail'], ['recalls_it', 'skipped']])
 
   // A script that throws is unscored; untrusted scripts aren't run at all.
   const broken = { name: 'broken', steps: [{ turns: ['hi'], checks: [{ id: 'throws', grader: { $type: `${DEFS}#scriptCheck`, code: 'throw new Error("nope")' } }] }] }
   faux.setResponses([fauxAssistantMessage([fauxText('hello')])])
-  r = await runTrial(await fresh(), broken, { realSpace: true })
+  r = await runTrial(await fresh(), broken)
   assert.equal(r.checks[0].verdict, 'unscored')
   assert.equal(r.passed, false)
   faux.setResponses([readNotes, fauxAssistantMessage([fauxText('the heron came back to the slough')])])
-  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { untrustedScripts: true, realSpace: true })
+  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { untrustedScripts: true })
   assert.equal(r.checks.find((k) => k.id === 'quotes_last_line')!.verdict, 'unscored')
 
   // Checks can only read: a script that tries to write is unscored and the block is untouched.
@@ -184,7 +190,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
   faux.setResponses([fauxAssistantMessage([fauxText('hello')])])
   const hw = await fresh()
   const notes = hw.blocks.get('notes')!.value.value
-  r = await runTrial(hw, writer, { realSpace: true })
+  r = await runTrial(hw, writer)
   assert.equal(r.checks[0].verdict, 'unscored')
   assert.equal(hw.blocks.get('notes')!.value.value, notes)
 })
@@ -438,7 +444,7 @@ test('evalAgent resumes an interrupted resumable run from resumeRunKey, skipping
 
   const owner = await installationAuthority(state)
   const agent = await agentSession(state, entry)
-  const faux = fauxProvider({ tokensPerSecond: 1000, models: [{ id: 'faux-1' }] })
+  const faux = fauxProvider({ models: [{ id: 'faux-1' }] })
   const models = createModels()
   models.setProvider(faux.provider)
   const st = new AgentStore(state, entry, agent)

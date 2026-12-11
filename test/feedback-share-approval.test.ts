@@ -66,7 +66,7 @@ test('feedback_share in an allow-all chat asks the owner, and their yes shares',
     forget: async () => undefined,
   }
 
-  const faux = fauxProvider({ tokensPerSecond: 200, models: [{ id: 'faux-1' }] })
+  const faux = fauxProvider({ models: [{ id: 'faux-1' }] })
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()
@@ -78,7 +78,7 @@ test('feedback_share in an allow-all chat asks the owner, and their yes shares',
     await svc.close()
     if (before === undefined) delete process.env.LANGUID_TELEMETRY_RECIPIENT
     else process.env.LANGUID_TELEMETRY_RECIPIENT = before
-    for (const did of [entry.agent.did, opsAccount.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    await Promise.all([entry.agent.did, opsAccount.did, state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => undefined)))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 

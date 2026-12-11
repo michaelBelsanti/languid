@@ -91,7 +91,7 @@ test('an agent in a group: invite, join, mention, task and card, approved post, 
   await (await asGroup(host!, hostDid, founderCall, group, docs))('com.atproto.space.createSpace', { spaceType: 'app.example.docs', skey: 'self', policy: { $type: 'org.atgrp.policy', grants: [{ role: 'admin', read: true, write: true }, { role: 'agent', read: true }] } })
 
   // The service, with groups on, telling hosts to notify it here.
-  const faux = fauxProvider({ tokensPerSecond: 1000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()

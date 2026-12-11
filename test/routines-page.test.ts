@@ -168,7 +168,7 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
     },
   } as any)
 
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage([fauxText('Reviewed.')])))

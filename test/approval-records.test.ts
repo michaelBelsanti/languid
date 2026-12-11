@@ -51,7 +51,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   saveState(withBob)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-approvals-dir-'))
 
-  const faux = fauxProvider({ tokensPerSecond: 500 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()
@@ -65,7 +65,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   t.after(async () => {
     stopRunner.abort()
     await svc.close()
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    await Promise.all([entry.agent.did, state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => {})))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
     fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -75,7 +75,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   await client.setModel(faux.provider.id, faux.getModel().id)
   const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
-  void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
+  void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, reconnectMs: 25, log: () => {} })
   const online = async () => {
     for (let i = 0; i < 200; i++) {
       // Right after a restart, a connection kept from the old process may be refused once.
@@ -319,7 +319,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     assert.ok(cancelledRequest)
     for (let i = 0; i < 100; i++) {
       if (!(await client.listApprovals(thread)).length) break
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await new Promise((resolve) => setTimeout(resolve, 10))
     }
     assert.deepEqual(await client.listApprovals(thread), [])
     assert.equal(await status(client.answerApproval(cancelledRequest, true)), 409)
@@ -387,7 +387,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     let open: Awaited<ReturnType<typeof client.listApprovals>>[number] | undefined
     for (let i = 0; i < 100 && !open?.run; i++) {
       ;[open] = await client.listApprovals(waiting.thread)
-      if (!open?.run) await new Promise((r) => setTimeout(r, 50))
+      if (!open?.run) await new Promise((r) => setTimeout(r, 15))
     }
     assert.ok(open?.run, "the script's question is still open after the restart, with a run waiting on it")
     assert.equal(open.uri, askedS.request)
@@ -413,14 +413,14 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   const asked3 = (await until(third.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
   await svc.close()
   // The new process waits only a moment for answers to questions it asks itself.
-  svc = serve(1500)
+  svc = serve(800)
   await svc.listen()
   await online()
   // The new process picks the question up as it loads the agent (the owner's answers are read first).
   let after: Awaited<ReturnType<typeof client.listApprovals>>[number] | undefined
   for (let i = 0; i < 100 && !after?.run; i++) {
     ;[after] = await client.listApprovals(third.thread)
-    if (!after?.run) await new Promise((r) => setTimeout(r, 50))
+    if (!after?.run) await new Promise((r) => setTimeout(r, 15))
   }
   assert.ok(after, 'the question is still open after the restart')
   assert.equal(after.uri, asked3.request)

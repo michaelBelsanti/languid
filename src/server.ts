@@ -423,6 +423,8 @@ export interface ServeOptions {
   limits?: LimitOptions | false
   /** Wakeup polling interval; false disables the automatic worker (manual tick still works). */
   wakeups?: { intervalMs?: number } | false
+  /** Base exponential backoff in ms after a wakeup failure (default 30_000; 0 skips backoff in tests). */
+  wakeupBackoffMs?: number
   /** false: no credit-running-low emails (src/account-email.ts). On only when comail is set up. */
   creditEmails?: false
   /** false: record no error reports (src/telemetry.ts). */
@@ -1290,7 +1292,8 @@ export function createService(opts: ServeOptions) {
   /** Hold the agent's wakeups back after a failure: 1, 2, 4… minutes, at most an hour. Returns the failure count. */
   const backOffWakeups = (name: string) => {
     const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
-    wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+    const base = opts.wakeupBackoffMs ?? 30_000
+    wakeupRetry.set(name, { failures, after: base <= 0 ? 0 : Date.now() + Math.min(3600000, base * 2 ** Math.min(failures, 7)) })
     return failures
   }
   // Routines whose model's sign-in is gone (src/routine-pause.ts): turned off after PAUSE_AFTER failures in a row, with
@@ -1486,8 +1489,7 @@ export function createService(opts: ServeOptions) {
             continue
           }
           const failed = (e: unknown) => {
-            const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
-            wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+            const failures = backOffWakeups(name)
             log(`wakeup for ${name} remains pending: ${errMsg(e)}`)
             if (failures === 1) reportError(name, 'wakeup', e)
           }
@@ -1532,8 +1534,7 @@ export function createService(opts: ServeOptions) {
           }
         } catch (e: unknown) {
           if (e instanceof XrpcError && (e.error === 'SpaceDeleted' || e.error === 'SpaceNotFound')) workIndex.purge(reads.agent(name)?.space ?? '')
-          const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
-          wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+          const failures = backOffWakeups(name)
           log(`wakeup for ${name} remains pending: ${errMsg(e)}`)
           if (failures === 1) reportError(name, 'wakeup', e)
         }

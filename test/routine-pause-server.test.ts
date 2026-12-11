@@ -26,7 +26,7 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   const suffix = crypto.randomBytes(3).toString('hex')
   await ensureOwner(state, `pause${suffix}.test`)
   const entry = await createAgent(state, `p${suffix}`)
-  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
   // The owner's sign-in for the model: gone while `signedOut`, as when ChatGPT is disconnected.
@@ -53,14 +53,14 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   })
   const url = `http://127.0.0.1:${port}`
   const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
-  const options = { host: '127.0.0.1', port, url, token, oauth, models: async () => proxied, wakeups: false as const, log: (s: string) => logs.push(s) } as unknown as Parameters<typeof createService>[0]
+  const options = { host: '127.0.0.1', port, url, token, oauth, models: async () => proxied, wakeups: false as const, wakeupBackoffMs: 0, log: (s: string) => logs.push(s) } as unknown as Parameters<typeof createService>[0]
   let svc = createService(options)
   const client = new LanguidClient(url, token, entry.name)
   const listen = async () => void (await svc.listen())
   await listen()
   t.after(async () => {
     await svc.close()
-    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    await Promise.all([entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => undefined)))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   await client.setModel(faux.provider.id, faux.getModel().id)
@@ -77,12 +77,7 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
     return (html.match(/routines are paused/g) ?? []).length
   }
   // A sweep on a fresh service: a failure holds the agent's wakeups back for a minute and more, and a restart doesn't.
-  const round = async () => {
-    await svc.close()
-    svc = createService(options)
-    await listen()
-    await svc.tickWakeups()
-  }
+  const round = () => svc.tickWakeups()
   let calls = 0
   const failWith = (message: string) => faux.setResponses(Array.from({ length: 10 }, () => () => { calls++; throw new Error(message) }))
 
@@ -103,6 +98,9 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   const counted = Object.values(pauses()?.failures ?? {})
   assert.deepEqual(counted, [2], JSON.stringify(pauses()))
   assert.equal(await cards(), 0)
+  await svc.close()
+  svc = createService(options)
+  await listen()
   await round()
   assert.equal(calls, 3)
   const first = Object.keys(pauses()?.paused ?? {})
@@ -151,6 +149,9 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   assert.equal(pauses()?.paused?.[other].auth, undefined, 'no sign-in when it was paused')
   assert.equal(await cards(), 1)
   signedOut = false
+  await svc.close()
+  svc = createService(options)
+  await listen()
   await round()
   assert.equal(pauses(), undefined, logs.join('\n'))
   assert.equal(await enabled(other), true)
