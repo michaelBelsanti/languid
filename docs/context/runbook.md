@@ -57,6 +57,16 @@ Languid runs its own group host for testers (Cameron, 2026-12-03: launch with "o
 
 The `atgrp` CLI (`ATGRP_AS`, `ATGRP_PASSWORD`, `PDS_URL`, `ATGRP_HOST`) makes groups, roles (`--bot`), spaces and invites by hand.
 
+## Publish lexicons
+
+Every `lexicons/*.json` is published as a `com.atproto.lexicon.schema` record (rkey = the NSID) in the installation owner's repo (cameron.languid.ai, `did:plc:3jw2qiqupgaw4rnnmknv44y2`), so anyone can resolve them (Cameron, 2026-12-11: "Publish all and add DNS"). After adding or changing a lexicon and deploying:
+
+1. `fly ssh console -a languid-nimbus -C "languid admin publish-lexicon all"`. It runs where the owner's password is, writes only the changed ones and prints the `_lexicon` TXT record each NSID authority needs. The space types are published by the service itself at startup.
+2. A new authority (a new `ai.languid.<group>`) needs `_lexicon.<group>.languid.ai` TXT `did=did:plc:3jw2qiqupgaw4rnnmknv44y2` on Cloudflare (`CLOUDFLARE_API_TOKEN`, through `just secrets run --`). Three-part NSIDs (`ai.languid.file`, `ai.languid.run`, `ai.languid.machine`) resolve at `_lexicon.languid.ai`.
+3. Check one: `dig +short TXT _lexicon.<group>.languid.ai`, then `com.atproto.repo.getRecord` on pds.languid.ai for that NSID.
+
+`test/lexicon-coverage.test.ts` fails when a served method or a records.ts collection has no lexicon file.
+
 ## DNS
 
 Cameron wants agents to manage DNS and dislikes Namecheap; moving DNS to Cloudflare was recommended. **Not decided.**

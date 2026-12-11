@@ -2373,21 +2373,32 @@ async function main() {
           const where = state.login ? `you're signed in as ${state.login.handle}, but ` : ''
           throw new Error(`${where}publish-lexicon runs where the installation owner is, on the service's host (e.g. fly ssh console -a <service-app> -C "languid admin publish-lexicon"); the service also publishes it itself when it starts`)
         }
-        if (rest[1] === 'eval' || rest[1] === 'conversation' || rest[1] === 'tool' || rest[1] === 'train') {
-          // A group of lexicons from lexicons/ai.languid.<group>.*.json: the eval ones (before any case goes in a
-          // public repo), or the conversation and tool records, for other apps to read an agent's chats.
-          const group = rest[1]
+        const dir = path.join(ROOT, 'lexicons')
+        const group = rest[1]
+        const groupFiles = group ? fs.readdirSync(dir).filter((f) => f.endsWith('.json') && (group === 'all' || f.startsWith(`ai.languid.${group}.`))).sort() : []
+        if (group && !groupFiles.length) throw new Error(`no lexicons/ai.languid.${group}.*.json: name a group (eval, agent, train…) or all`)
+        if (groupFiles.length) {
+          // A group of lexicons from lexicons/ai.languid.<group>.*.json, or every one (all), as com.atproto.lexicon.schema
+          // records in the owner's repo, so other apps can resolve them. One unchanged since last time isn't written again.
           const owner = state.owner
           const session = await Session.login(state.pds, owner.did, owner.password)
-          const dir = path.join(ROOT, 'lexicons')
-          const files = fs.readdirSync(dir).filter((f) => f.startsWith(`ai.languid.${group}.`) && f.endsWith('.json')).sort()
-          for (const f of files) {
+          const authorities = new Set<string>()
+          let published = 0
+          for (const f of groupFiles) {
             const doc = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
-            const out = await session.call('com.atproto.repo.putRecord', { body: { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: doc.id, record: { $type: 'com.atproto.lexicon.schema', ...doc } } })
-            console.log(`published ${out.uri}`)
+            authorities.add(doc.id.split('.').slice(0, -1).reverse().join('.'))
+            const record = { $type: 'com.atproto.lexicon.schema', ...doc }
+            const have = await session.call('com.atproto.repo.getRecord', { params: { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: doc.id } }).catch((e: unknown) => {
+              if (e instanceof XrpcError && e.error === 'RecordNotFound') return null
+              throw e
+            })
+            if (have && JSON.stringify((have as { value?: unknown }).value) === JSON.stringify(record)) continue
+            await session.call('com.atproto.repo.putRecord', { body: { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: doc.id, record } })
+            published++
           }
-          console.log('for others to resolve them:')
-          console.log(`  DNS      TXT _lexicon.${group}.languid.ai  "did=${owner.did}"`)
+          console.log(`published ${published} of ${groupFiles.length} lexicons (the rest were already current) to at://${owner.did}/com.atproto.lexicon.schema`)
+          console.log('for others to resolve them, each authority needs:')
+          for (const a of [...authorities].sort()) console.log(`  DNS      TXT _lexicon.${a}  "did=${owner.did}"`)
           return
         }
         for (const lexicon of [spaceOwnerLexicon(), spaceTelemetryLexicon(), spaceTrainLexicon()]) await publishLexicon(state, true, lexicon).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))

@@ -227,6 +227,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid admin publish-lexicon  publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
     'languid admin publish-lexicon eval  publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
     'languid admin publish-lexicon train  publish the training lexicons (ai.languid.train.*) from the owner\'s account',
+    'languid admin publish-lexicon <group|all>  publish one group of lexicons (ai.languid.<group>.*), or every one, and list the DNS records they need',
   ],
 }
 
