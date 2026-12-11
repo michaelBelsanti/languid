@@ -16,7 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
-  { n: 420, date: '2026-12-11', title: 'Languid is MIT licensed', body: 'All of Languid is now under the MIT license instead of the AGPL: the service, the apps, the CLI, the lexicons, the evals and the docs. Build on any part of it.', href: '/docs/how-it-works' },
+  { n: 420, date: '2026-12-11', title: 'Languid is MIT licensed', body: 'All of it.', href: '/docs/how-it-works' },
   { n: 419, date: '2026-12-11', title: 'Big imports go in one go', body: 'languid import now sends a history of any size as one import: Languid writes your conversations while they upload, and the command waits for it when the upload gets ahead. Run languid update first.', href: '/docs/import#how-much-at-once' },
   { n: 418, date: '2026-12-11', title: 'Routines pause when a model connection stops working', body: 'A routine that fails 3 times in a row because the model’s sign-in is gone, such as a disconnected ChatGPT plan, now turns off, and your Inbox shows one card to reconnect. Reconnect and the routines turn back on.', href: '/docs/routines#when-a-model-connection-stops-working' },
   { n: 417, date: '2026-12-11', title: 'Colibri posts go out once', body: 'Your agent no longer posts the same text twice in one Colibri channel: a repeat in the same turn, or within 10 minutes, isn’t sent. Each post tells your agent plainly that it was sent, and when it reads a channel, its own messages from the last few minutes show even before Colibri lists them.', href: '/docs/colibri#read-and-post' },

@@ -2960,7 +2960,7 @@ const LANDING_POINTS: [art: string, title: string, text: string][] = [
   [
     '<path d="M18 84V48L50 22 82 48V84Z"/><path d="M18 60H82"/><path d="M34 35V60M66 35V60M50 22V60"/><path d="M44 84V68H56V84"/><path d="M28 84Q28 76 24 72M28 84Q30 76 34 74"/>',
     'Host Languid yourself',
-    'Open source under the MIT license.',
+    'MIT.',
   ],
 ]
 
