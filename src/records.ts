@@ -460,6 +460,12 @@ export interface AgentConfig {
    */
   fetchDomains?: string[]
   /**
+   * Tools whose new conversations the owner's computers with the runner import into the agent as they finish
+   * (src/import-sync.ts; `languid import <tool> <agent> --sync`). `since`: when the owner turned it on. Only the owner
+   * turns them on; counted only in a config the service sealed, so an agent can't ask for the owner's files.
+   */
+  importSync?: { source: string; since: string }[]
+  /**
    * Who besides the owner may message the agent (src/messaging.ts): `me` (absent) only the owner, `chosen` the DIDs in
    * `allow`, `follows` those plus accounts the owner follows on Bluesky, `anyone` every account. `deny` never gets
    * through. Counted only in a config the service sealed.

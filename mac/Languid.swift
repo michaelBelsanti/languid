@@ -198,8 +198,14 @@ final class Runner {
   var importLines: [String] {
     let dir = config.home + "/imports"
     let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
-    return names.sorted().compactMap { (name: String) -> String? in
-      guard name.hasSuffix(".json"), name != "runner.json", let r = readJSON(dir + "/" + name) else { return nil }
+    // The syncs that are on (src/import-sync.ts), while the runner keeps doing rounds.
+    var syncs: [String] = []
+    if let s = readJSON(dir + "/sync.json"), let shown = s["shown"] as? [String], let at = s["at"] as? String,
+       let when = ISO8601DateFormatter.withFraction.date(from: at), Date().timeIntervalSince(when) < 15 * 60 {
+      syncs = shown.map { "Sync: " + $0 }
+    }
+    return syncs + names.sorted().compactMap { (name: String) -> String? in
+      guard name.hasSuffix(".json"), name != "runner.json", name != "sync.json", let r = readJSON(dir + "/" + name) else { return nil }
       guard let status = r["status"] as? String, status == "queued" || status == "running", let line = r["line"] as? String else { return nil }
       return "Importing " + line
     }
@@ -412,3 +418,12 @@ app.setActivationPolicy(.accessory)
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()
+
+extension ISO8601DateFormatter {
+  /** Dates as JavaScript's toISOString writes them (with milliseconds). */
+  static let withFraction: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f
+  }()
+}

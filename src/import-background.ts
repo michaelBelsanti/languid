@@ -17,10 +17,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { XrpcError } from './atproto/xrpc.ts'
 import { writeFileAtomic } from './durable.ts'
-import { bringsText, countTranscripts, importInJobs, leftOut, localTranscripts, NothingHere, readFrom, sizeText, stripRulesFor, unitOf, waitingLine, type Filters, type ImportClient, type ImportStatus } from './import-cli.ts'
+import { bringsText, countTranscripts, importInJobs, isSource, leftOut, localTranscripts, NothingHere, readFrom, sizeText, stripRulesFor, unitOf, waitingLine, type Filters, type ImportClient, type ImportStatus } from './import-cli.ts'
 import { sourceName, type TranscriptSource } from './import/types.ts'
 import { tid } from './atproto/tid.ts'
 import { home } from './state.ts'
+import { QUIET_MS, SYNC_MS, type ShownSync } from './import-sync.ts'
 
 /** What to import, as the CLI resolved it: the folder or file is absolute, the agent its name and handle. */
 export interface ImportSpec {
@@ -31,6 +32,8 @@ export interface ImportSpec {
   filters: Filters
   /** The web app's address, for the "see them" link. */
   web?: string
+  /** A sync round's import (src/import-sync.ts): its agent/tool key. Nothing new is no news. */
+  sync?: string
 }
 
 export interface ImportUi {
@@ -55,7 +58,8 @@ export async function runImport(client: ImportClient, spec: ImportSpec, ui: Impo
     if (!(e instanceof NothingHere)) throw e
     total = 0
   }
-  const filtered = filters.since !== undefined || !!filters.project
+  const filtered = filters.since !== undefined || filters.until !== undefined || !!filters.project
+  if (!total && spec.sync) return { ok: true }
   if (!total) {
     if (!where && !filtered) {
       ui.line(`No ${tool} conversations on this computer`)
@@ -142,6 +146,7 @@ export const KEEP_MS = 7 * 24 * 3600_000
 const dir = () => path.join(home(), 'imports')
 const fileOf = (id: string) => path.join(dir(), `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`)
 const beatFile = () => path.join(dir(), 'runner.json')
+const syncFile = () => path.join(dir(), 'sync.json')
 /** A tray menu line, kept short enough to read. */
 const clip = (s: string, n = 100) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 const going = (r: LocalImport) => r.status === 'queued' || r.status === 'running'
@@ -170,7 +175,7 @@ export function listLocalImports(): LocalImport[] {
   }
   const out: LocalImport[] = []
   for (const f of names) {
-    if (!f.endsWith('.json') || f === 'runner.json') continue
+    if (!f.endsWith('.json') || f === 'runner.json' || f === 'sync.json') continue
     const r = loadLocalImport(f.slice(0, -5))
     if (r) out.push(r)
   }
@@ -235,6 +240,64 @@ export interface WorkerHost {
   signal?: AbortSignal
   /** How often it looks for imports (ms). */
   pollMs?: number
+  /** The owner's syncs, from the service (ai.languid.agent.listImportSync); none without it. */
+  syncs?(): Promise<{ syncs: ShownSync[] }>
+  /** How often a sync round goes (ms; SYNC_MS), and how long a conversation is left alone first (QUIET_MS). */
+  syncMs?: number
+  quietMs?: number
+}
+
+/** This computer's sync rounds: where each agent/tool's last one got to (ms), and the syncs the service said are on. */
+export interface SyncState {
+  rounds: Record<string, { until: number }>
+  /** The service's words for each sync on, for the trays. */
+  shown: string[]
+  at?: string
+}
+
+export function readSyncState(): SyncState {
+  try {
+    const s = JSON.parse(fs.readFileSync(syncFile(), 'utf8')) as Partial<SyncState>
+    return { rounds: s.rounds && typeof s.rounds === 'object' ? s.rounds : {}, shown: Array.isArray(s.shown) ? s.shown : [], ...(s.at ? { at: s.at } : {}) }
+  } catch {
+    return { rounds: {}, shown: [] }
+  }
+}
+
+const writeSyncState = (s: SyncState) => writeFileAtomic(syncFile(), JSON.stringify(s, null, 2), { mkdir: true })
+
+/**
+ * One sync round: for each sync on, an import of what changed since the last round got to and has been quiet since
+ * (the one before `now - quiet`), unless one is going already. Rounds of syncs turned off are forgotten.
+ */
+export async function syncRound(o: WorkerHost, now = Date.now()): Promise<number> {
+  if (!o.syncs) return 0
+  const { syncs } = await o.syncs()
+  const st = readSyncState()
+  st.shown = syncs.map((s) => s.text)
+  st.at = new Date(now).toISOString()
+  const busy = new Set(listLocalImports().filter(going).map((r) => r.sync))
+  let queued = 0
+  for (const s of syncs) {
+    const key = `${s.agent}/${s.source}`
+    if (busy.has(key) || !isSource(s.source)) continue
+    const since = st.rounds[key]?.until ?? Date.parse(s.since)
+    const until = now - (o.quietMs ?? QUIET_MS)
+    if (!(until > since)) continue
+    queueImport({ source: s.source, agent: s.agent, handle: s.handle, filters: { since, until }, sync: key })
+    queued++
+  }
+  for (const key of Object.keys(st.rounds)) if (!syncs.some((s) => `${s.agent}/${s.source}` === key)) delete st.rounds[key]
+  writeSyncState(st)
+  return queued
+}
+
+/** A sync round's import is done: the next round starts where it ended. */
+function syncDone(r: LocalImport) {
+  if (!r.sync || r.filters.until === undefined) return
+  const st = readSyncState()
+  st.rounds[r.sync] = { until: Math.max(st.rounds[r.sync]?.until ?? 0, r.filters.until) }
+  writeSyncState(st)
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -268,6 +331,7 @@ export async function importWorker(o: WorkerHost): Promise<void> {
     }
   }, BEAT_MS)
   timer.unref()
+  let syncedAt = 0
   try {
     while (!o.signal?.aborted) {
       let mine = false
@@ -275,6 +339,10 @@ export async function importWorker(o: WorkerHost): Promise<void> {
         mine = beat()
       } catch (e) {
         o.log(`imports: ${e instanceof Error ? e.message : e}`)
+      }
+      if (mine && o.syncs && Date.now() - syncedAt >= (o.syncMs ?? SYNC_MS)) {
+        syncedAt = Date.now()
+        await syncRound(o).catch((e: unknown) => o.log(`imports: no sync round: ${e instanceof Error ? e.message : e}`))
       }
       const now = Date.now()
       const next = mine ? listLocalImports().find((r) => (r.status === 'queued' && (!r.retryAt || Date.parse(r.retryAt) <= now)) || (r.status === 'running' && r.pid !== process.pid)) : undefined
@@ -352,6 +420,12 @@ async function work(r: LocalImport, o: WorkerHost) {
     if (cancelled()) return
     Object.assign(r, out.ok ? { status: 'done' } : { status: 'failed', error: out.error }, { endedAt: new Date().toISOString() })
     o.log(`import ${r.id}: ${r.status}${out.ok ? '' : `: ${out.error}`}`)
+    if (out.ok) syncDone(r)
+    // A sync round that found nothing new leaves nothing behind.
+    if (out.ok && r.sync && !r.lines.length) {
+      fs.rmSync(fileOf(r.id), { force: true })
+      return
+    }
   } catch (e) {
     if (cancelled()) return
     const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500)

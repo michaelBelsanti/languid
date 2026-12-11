@@ -1807,6 +1807,7 @@ const CLI_OPTIONS = {
   'dry-run': { type: 'boolean', default: false },
   'no-wait': { type: 'boolean', default: false },
   detach: { type: 'boolean', default: false },
+  sync: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const satisfies ParseArgsOptionsConfig
 
@@ -3000,7 +3001,7 @@ async function main() {
       // file or folder) is the agent.
       let where: string | undefined = rest[1]
       let agentArg = values.agent ?? rest[2]
-      if (!agentArg && where && source !== 'status' && source !== 'cancel' && !fs.existsSync(where) && (await ownerAgentNamed(state, where))) {
+      if (!agentArg && where && source !== 'status' && source !== 'cancel' && source !== 'sync' && !fs.existsSync(where) && (await ownerAgentNamed(state, where))) {
         agentArg = where
         where = undefined
       }
@@ -3035,6 +3036,38 @@ async function main() {
         for (const j of list) console.log(`${c.cyan(j.id)}  ${j.source} into ${handles.get(j.agent) ?? j.agent}  ${statusLine(j)}`)
         return
       }
+      if (source === 'sync') {
+        // Which tools sync into which agents (src/import-sync.ts): the service holds them and says each in words.
+        const [, action = 'list', tool, who] = rest
+        const owner = clientFromState(state, '')
+        const runnerHint = () => {
+          if (!registrations(state).length) console.log(c.dim('Syncs run on a computer with the runner: languid computer setup'))
+        }
+        if (action === 'list') {
+          const { syncs } = await owner.listImportSync()
+          if (!syncs.length) return console.log(c.dim('No syncs on. Turn one on: languid import <tool> <agent> --sync'))
+          for (const s of syncs) console.log(s.text)
+          return runnerHint()
+        }
+        if (action === 'off') {
+          const { syncs } = await owner.listImportSync()
+          const which = syncs.filter((s) => (!tool || s.source === tool) && (!who || s.handle === who || s.agent === who))
+          if (!which.length) return console.log(c.dim(syncs.length ? 'No sync like that is on' : 'No syncs on'))
+          for (const s of which) {
+            await clientFromState(state, s.agent).setImportSync(s.source, false)
+            console.log(`Off: ${s.text}`)
+          }
+          return
+        }
+        if (action === 'on' && isSource(tool)) {
+          const agent = await agentName(state, who ?? values.agent, cmd, true)
+          const { syncs } = await clientFromState(state, agent).setImportSync(tool, true)
+          const s = syncs.find((x) => x.source === tool)
+          if (s) console.log(`On: ${s.text}`)
+          return runnerHint()
+        }
+        throw new UsageError('use import sync [list], import sync on <tool> <handle>, or import sync off [tool] [handle]', cmd)
+      }
       if (!isSource(source)) throw new UsageError('use import <chatgpt|claude-code|codex|opencode|pi|hermes|letta|letta-code|atif> [path] --agent <handle>', cmd)
       const agent = await agentName(state, agentArg, cmd, true)
       // A whole Letta agent: by its ID through Letta's API, or an export folder it made (memory and archive too).
@@ -3048,6 +3081,13 @@ async function main() {
       }
       const client = clientFromState(state, agent)
       const filters = { ...(since !== undefined ? { since } : {}), ...(values.project ? { project: values.project } : {}) }
+      if (values.sync) {
+        // From now on, its new conversations come as they finish (src/import-sync.ts); this import brings the rest.
+        if (values['dry-run']) throw new UsageError('--sync turns a sync on; leave out --dry-run', cmd)
+        const { syncs } = await client.setImportSync(source, true)
+        const s = syncs.find((x) => x.source === source)
+        if (s) console.log(`Sync on: ${s.text}${registrations(state).length ? '' : ' (on a computer with the runner: languid computer setup)'}. Turn it off: languid import sync off ${source}`)
+      }
       const p = progress()
       const { sourceName } = await import('./import/types.ts')
       const tool = sourceName(source)
@@ -3867,7 +3907,7 @@ async function runComputer(state: ReturnType<typeof loadState>) {
   // Not in a cloud sandbox, which only runs tools.
   if (!(idleS > 0) && state.server?.url && state.server?.token) {
     const bg = await import('./import-background.ts')
-    void bg.importWorker({ client: (agent) => LanguidClient.fromState(loadState(), agent), log: (s) => console.log(stamp(), s) }).catch((e) => console.error(`imports stopped: ${e instanceof Error ? e.message : e}`))
+    void bg.importWorker({ client: (agent) => LanguidClient.fromState(loadState(), agent), syncs: () => LanguidClient.fromState(loadState(), '').listImportSync(), log: (s) => console.log(stamp(), s) }).catch((e) => console.error(`imports stopped: ${e instanceof Error ? e.message : e}`))
   }
   let revoked = 0
   await Promise.all(regs.map(async (r) => {

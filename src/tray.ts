@@ -578,7 +578,7 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
 }
 
 /** A home's going background imports (src/import-background.ts), one line each; Languid.swift reads the same files. */
-export function importLines(languidHome: string): string[] {
+export function importLines(languidHome: string, now = Date.now()): string[] {
   let names: string[]
   try {
     names = fs.readdirSync(path.join(languidHome, 'imports'))
@@ -586,8 +586,15 @@ export function importLines(languidHome: string): string[] {
     return []
   }
   const out: string[] = []
+  // The syncs that are on (src/import-sync.ts), in the service's words, while the runner keeps doing rounds.
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(languidHome, 'imports', 'sync.json'), 'utf8')) as { shown?: unknown; at?: string }
+    if (Array.isArray(s.shown) && s.at && now - Date.parse(s.at) < 15 * 60_000) for (const t of s.shown) if (typeof t === 'string') out.push(`Sync: ${t}`)
+  } catch {
+    // No syncs on this computer.
+  }
   for (const f of names.sort()) {
-    if (!f.endsWith('.json') || f === 'runner.json') continue
+    if (!f.endsWith('.json') || f === 'runner.json' || f === 'sync.json') continue
     try {
       const r = JSON.parse(fs.readFileSync(path.join(languidHome, 'imports', f), 'utf8')) as { status?: string; line?: string }
       if ((r.status === 'queued' || r.status === 'running') && typeof r.line === 'string') out.push(`Importing ${r.line}`)

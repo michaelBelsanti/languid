@@ -69,7 +69,8 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid agent app-password create <handle> <name>` | Make an app password and print it once, in your own terminal |
 | `languid agent app-password revoke <handle> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
 | `languid agent export <handle>` | Print every thread as an [ATIF trajectory](trajectories.md), one per line |
-| `languid import <source> [path] --agent <handle>` | [Import conversations](import.md) from ChatGPT, Claude Code, Codex, OpenCode, pi and other tools. `--since`, `--project`, `--dry-run`, `--no-wait`, `--detach`, `--foreground`. With the runner, it runs in the background |
+| `languid import <source> [path] --agent <handle>` | [Import conversations](import.md) from ChatGPT, Claude Code, Codex, OpenCode, pi and other tools. `--since`, `--project`, `--dry-run`, `--no-wait`, `--detach`, `--foreground`, `--sync`. With the runner, it runs in the background |
+| `languid import sync [on <tool> <handle> \| off [tool] [handle]]` | List, turn on or turn off [syncs](import.md#keep-a-tool-in-sync): a tool's new conversations come into an agent as they finish, on computers with the runner |
 | `languid import letta <letta agent id> --agent <name>` | [Import a whole Letta agent](import.md#import-a-letta-agent) with `LETTA_API_KEY`, making the agent if needed. `--restart` sends it again from the start |
 | `languid import status [job]` | [How an import is going](import.md#check-on-an-import), or your latest imports |
 | `languid thread list <handle>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |

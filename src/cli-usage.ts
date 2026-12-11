@@ -90,13 +90,14 @@ export const COMMANDS: Record<string, string[]> = {
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   import: [
-    'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait] [--detach] [--foreground]',
+    'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait] [--detach] [--foreground] [--sync]',
     '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, hermes, letta, letta-code or atif',
-    '    no path: read the tool\'s usual folder; again: adds only what\'s new',
+    '    no path: read the tool\'s usual folder; again: adds only what\'s new; with the runner, it runs in the background; --sync keeps the tool in sync',
     'languid import letta <agent-…> --agent <name> [--restart] [--dry-run]  the whole Letta agent, pulled from Letta\'s API: every conversation, memory and archive (LETTA_API_KEY)',
     'languid import letta <messages.jsonl> <handle>  only message files you saved from Letta, as history',
     'languid import status [job]  how an import is going, or your latest imports',
-    'languid import cancel [job]  stop an import on Languid; what it saved stays',
+    'languid import cancel [job]  stop an import, on this computer\'s runner or on Languid; what it saved stays',
+    'languid import sync [on <tool> <handle> | off [tool] [handle]]  list, turn on or off syncs: a tool\'s new conversations come in as they finish (needs the runner)',
   ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
   routines: [

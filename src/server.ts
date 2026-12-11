@@ -49,6 +49,7 @@ import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
 import { STRIP_RULES } from './import/strip.ts'
 import { importBudget } from './import-budget.ts'
 import { sourceName } from './import/types.ts'
+import { syncText, withSync, type ShownSync } from './import-sync.ts'
 import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
@@ -5841,6 +5842,24 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.importTranscripts': async (input, caller) => imports.importTranscripts(input, caller),
     // Stop an import (`languid import cancel`): its uploads go, what it wrote stays.
     'ai.languid.agent.cancelImport': async (input, caller) => imports.cancelImport(input, caller),
+    // Turn a tool's sync into the agent on or off (src/import-sync.ts; `languid import <tool> <agent> --sync`,
+    // `languid import sync off`). Only through here, by its owner: the config's importSync counts only when sealed.
+    'ai.languid.agent.setImportSync': async (input, caller) => {
+      const h = await store(input?.agent, caller.did)
+      if (typeof input?.source !== 'string' || typeof input?.on !== 'boolean') throw invalid('source (a tool) and on (true or false) are required')
+      let next
+      try {
+        next = withSync(h.importSync(), input.source, input.on)
+      } catch (e) {
+        throw invalid(e instanceof Error ? e.message : String(e))
+      }
+      if (JSON.stringify(next) !== JSON.stringify(h.importSync())) {
+        await withLock(h.entry.name, () => h.updateConfig({ importSync: next.length ? next : undefined }))
+        log(`${h.entry.name}: ${input.source} sync ${input.on ? 'on' : 'off'}`)
+      }
+      const handle = h.entry.agent.handle ?? h.entry.name
+      return { syncs: next.map((s) => ({ ...s, agent: h.entry.name, handle, text: syncText(s, handle) })) }
+    },
     // How much of a dry run's conversations the agent has already (`languid import --dry-run`): reads only.
     'ai.languid.agent.checkImport': async (input, caller) => imports.checkImport(input, caller),
     'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
@@ -7380,6 +7399,20 @@ export function createService(opts: ServeOptions) {
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
   queries['ai.languid.agent.getImport'] = async (input, caller) => imports.getImport(input, caller)
+  // Every sync the caller turned on, across their agents (src/import-sync.ts): what a runner imports as it goes.
+  queries['ai.languid.agent.listImportSync'] = async (_input, caller) => {
+    const syncs: ShownSync[] = []
+    for (const name of agentsOf(reads.view(), caller.did)) {
+      const h = await store(name, caller.did).catch((e: unknown) => {
+        log(`listImportSync: ${name} not loaded: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
+      if (!h) continue
+      const handle = h.entry.agent.handle ?? h.entry.name
+      for (const s of h.importSync()) syncs.push({ ...s, agent: h.entry.name, handle, text: syncText(s, handle) })
+    }
+    return { syncs }
+  }
   // What `languid import` may leave out before it uploads: only what the adapters never read (src/import/strip.ts).
   queries['ai.languid.agent.importRules'] = async ({ source }) => (typeof source === 'string' && Object.hasOwn(STRIP_RULES, source) ? { rules: STRIP_RULES[source] } : {})
   queries['ai.languid.train.getJob'] = async (input, caller) => {

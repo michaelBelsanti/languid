@@ -20,6 +20,19 @@ The command uploads the files, and Languid writes the conversations while they u
 
 If this computer runs the [runner](computers.md) (`languid computer setup`), the runner does the import in the background. The command shows how it goes, and Ctrl-C only stops showing it, so you can close the terminal. The import also goes on after the runner restarts or the computer wakes from sleep. `--detach` hands the import over and returns at once. The menu bar or tray icon shows each import while it goes. `--foreground` runs it in the terminal instead.
 
+### Keep a tool in sync
+
+`--sync` also turns on a sync: from then on, your computers with the runner bring that tool's new conversations into the agent as they finish. A conversation counts as finished once it has had no changes for 10 minutes. The runner checks every 5 minutes, and anything it brings is written as part of the same allowance an import uses. A sync never brings conversations from before you turned it on: the import you ran with `--sync` brings those.
+
+```sh
+languid import claude-code <handle> --sync   # import now, then keep in sync
+languid import sync                          # list the syncs that are on
+languid import sync off                      # turn every sync off
+languid import sync off claude-code          # or just one tool's
+```
+
+Syncs are off until you turn one on, and each is for one tool and one agent. Only you can turn one on. The menu bar or tray icon lists the syncs that are on.
+
 Without the runner, the import runs in the terminal. Keep it open until the upload is done: after that, Languid's servers finish the import even if you close the terminal or Languid restarts. If the command stops early, run it again, and it goes on from there. `--no-wait` returns once the upload is done.
 
 To see what an import would bring, add `--dry-run`. The command reads the files on this computer the same way Languid does, and uploads none of them. Then it sends Languid your agent's name, the tool's name, and two things for each conversation: the tool's own ID for it, such as a Claude Code session ID, and how many messages it has. Languid compares them with your agent's threads and answers with counts:
