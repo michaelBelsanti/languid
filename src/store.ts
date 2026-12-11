@@ -25,7 +25,7 @@ import {
   type ToolResultMessage,
   type UserMessage,
 } from '@earendil-works/pi-ai'
-import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
+import { SpaceRepo, type Actor, type SpaceRecord, type SpaceWrite } from './atproto/space.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import type { Models } from '@earendil-works/pi-ai'
 import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
@@ -473,9 +473,70 @@ export function approverRecords<T>(records: Rec<T>[], did: string): Rec<T>[] {
 /** A PDS refusal for a scope the sign-in lacks. */
 const isScopeMissing = (e: unknown) => e instanceof XrpcError && e.status === 403 && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message))
 
+/** The `space:` grant for writing one collection in an agent space, as the account itself. */
+export const agentCollectionScope = (collection: string) => `space:${NSID.spaceAgent}?collection=${collection}&action=read_self&action=create&action=update&action=delete`
+
+/**
+ * The agent's own space, written as the agent. An agent on its owner's account whose sign-in predates a collection is
+ * refused (ScopeMissingError, 2026-12-10: Void's ai.languid.file): every such write, whatever made it, tells the server
+ * (AgentStore.onScopeMissing: keep the scope for the next sign-in, so the owner's Inbox has one sign-in card), and the
+ * error says plainly that the owner must sign in again. It stays an XrpcError, so callers can still tell what it was.
+ */
+export class AgentRepo extends SpaceRepo {
+  private readonly entry: AgentEntry
+  constructor(session: Actor, entry: AgentEntry) {
+    super(session, entry.space)
+    this.entry = entry
+  }
+
+  private refused(e: unknown, collections: string[]): unknown {
+    if (!this.entry.self || !isScopeMissing(e) || !collections.length) return e
+    const list = [...new Set(collections)]
+    AgentStore.onScopeMissing?.(this.entry, list)
+    const err = e as XrpcError
+    err.message = `Your sign-in doesn't let Languid write ${list.join(', ')} records in your space yet (${err.detail ?? err.error}). Your owner has to sign in to Languid again to allow it; they have a sign-in card in their Inbox. Try again after they have.`
+    return err
+  }
+
+  override async create(collection: string, record: Record<string, unknown>, rkey?: string) {
+    try {
+      return await super.create(collection, record, rkey)
+    } catch (e) {
+      throw this.refused(e, [collection])
+    }
+  }
+
+  override async put(collection: string, rkey: string, record: Record<string, unknown>) {
+    try {
+      return await super.put(collection, rkey, record)
+    } catch (e) {
+      throw this.refused(e, [collection])
+    }
+  }
+
+  override async applyWrites(writes: SpaceWrite[]) {
+    try {
+      return await super.applyWrites(writes)
+    } catch (e) {
+      throw this.refused(e, writes.map((w) => w.collection))
+    }
+  }
+
+  override async delete(collection: string, rkey: string) {
+    try {
+      return await super.delete(collection, rkey)
+    } catch (e) {
+      throw this.refused(e, [collection])
+    }
+  }
+}
+
 export class AgentStore {
-  /** Told when an agent's sign-in doesn't reach memory files (server.ts: keep the scope, and the Inbox asks to sign in). */
-  static onFilesRefused?: (entry: AgentEntry) => void
+  /**
+   * Told when the space refuses an agent's write for a scope its sign-in lacks (AgentRepo): server.ts keeps the scope
+   * for the owner's next sign-in, and their Inbox asks them to sign in.
+   */
+  static onScopeMissing?: (entry: AgentEntry, collections: string[]) => void
   state: State
   entry: AgentEntry
   session: AgentSession
@@ -599,7 +660,7 @@ export class AgentStore {
     this.state = state
     this.entry = entry
     this.session = session
-    this.repo = new SpaceRepo(session, entry.space)
+    this.repo = new AgentRepo(session, entry)
     this.hooks = hooks
     this.handles.set(entry.agent.did, entry.agent.handle)
     if (state.owner) this.handles.set(state.owner.did, state.owner.handle)
@@ -1325,7 +1386,6 @@ export class AgentStore {
       // Most often the sign-in this agent writes with was granted before files existed (an agent on its owner's own
       // account): until it covers ai.languid.file, changes keep going to the blocks (putFile).
       this.filesRefused = true
-      if (isScopeMissing(e)) AgentStore.onFilesRefused?.(this.entry)
       for (const p of planned) this.files.set(p.value.path, { uri: p.block.uri, cid: p.block.cid, collection: NSID.block, rkey: p.block.rkey, value: p.value })
     }
   }

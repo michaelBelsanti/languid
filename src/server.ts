@@ -141,7 +141,7 @@ import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
 import { GroupIndex, groupsEnabled } from './groups.ts'
-import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
+import { AgentStore, agentCollectionScope, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
   ACCESS_TTL_MS,
   answerRpc,
@@ -692,17 +692,21 @@ export function createService(opts: ServeOptions) {
     log(`EVAL BREACH refused: ${b.what} (${b.run.kind}${b.run.agent ? ` for ${b.run.agent}` : ''})`)
     ops.event({ level: 'error', kind: 'eval-breach', message: `an eval run (${b.run.kind}) tried ${b.what}; refused, nothing sent`, ...(b.run.agent ? { subject: b.run.agent } : {}) })
   })
-  // An agent on its owner's account whose sign-in doesn't reach memory files (store.ts): keep the files scope for the next
-  // sign-in, so the owner's Inbox shows one "sign in to allow" card until a sign-in grants it. Once per agent per start.
-  const filesAsked = new Set<string>()
-  AgentStore.onFilesRefused = (entry) => {
-    if (!entry.self || filesAsked.has(entry.agent.did)) return
-    filesAsked.add(entry.agent.did)
+  // An agent on its owner's account whose sign-in doesn't reach a collection of its space (store.ts AgentRepo: memory
+  // files, or any collection added after the sign-in): keep that collection's scope for the next sign-in, so the owner's
+  // Inbox shows one "sign in to allow" card until a sign-in grants it. Once per agent and collection per start.
+  const scopesAsked = new Set<string>()
+  AgentStore.onScopeMissing = (entry, collections) => {
+    if (!entry.self) return
+    const fresh = collections.filter((c) => /^[a-z][a-z0-9-]*(\.[a-zA-Z0-9-]+){2,}$/.test(c) && !scopesAsked.has(`${entry.agent.did} ${c}`))
+    if (!fresh.length) return
+    for (const c of fresh) scopesAsked.add(`${entry.agent.did} ${c}`)
+    const scopes = fresh.map((c) => (c === NSID.file ? FILES_SPACE_SCOPE : agentCollectionScope(c)))
     try {
-      keepScopes(entry.agent.did, [FILES_SPACE_SCOPE])
-      log(`${entry.name}: its sign-in doesn't reach memory files; kept ${FILES_SPACE_SCOPE} for its owner's next sign-in`)
+      keepScopes(entry.agent.did, scopes)
+      log(`${entry.name}: its sign-in doesn't reach ${fresh.join(', ')}; kept ${scopes.join(' ')} for its owner's next sign-in`)
     } catch (e) {
-      log(`${entry.name}: files scope not kept: ${e instanceof Error ? e.message : e}`)
+      log(`${entry.name}: scope for ${fresh.join(', ')} not kept: ${e instanceof Error ? e.message : e}`)
     }
   }
   // Replies go only to posts that exist (src/reply-guard.ts): refusals, and checks a lookup failure skipped, go to ops.
