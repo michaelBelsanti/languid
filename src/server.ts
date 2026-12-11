@@ -959,6 +959,8 @@ export function createService(opts: ServeOptions) {
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
+  /** Change the state's flexible steps (src/flex-lane.ts) and save it. */
+  const editFlexSteps = (fn: (s: State) => void) => editState(fn)
   /**
    * Who runs a model at Sail's flex speed for an owner (src/flex-lane.ts): their own Sail key for a `sail` model. Languid's
    * own Sail key for a model its credit pays for waits on LANGUID_FLEX_CREDIT=on (Cameron, 2026-12-11: owners' own Sail
@@ -1852,11 +1854,7 @@ export function createService(opts: ServeOptions) {
               on: () => st.backgroundSpeed() === 'flex',
               client: (m) => flexClient(payer, m),
               peek: reads.view,
-              update: (fn) => {
-                const s = readState()
-                fn(s)
-                saveState(s)
-              },
+              update: editFlexSteps,
               // Billed as the step it is: a model that returns the answer, behind the same meter as every call.
               bill: (model, message, options, ownKey) => {
                 const answer = Promise.resolve(message)
@@ -8906,13 +8904,11 @@ export function createService(opts: ServeOptions) {
    * no run took in FLEX_ORPHAN_MS (the agent went back to Now, or was deleted) is billed as it stands and dropped.
    */
   const reconcileFlexSteps = async () => {
-    const mark = (key: string, change: (f: NonNullable<State['flexSteps']>[string]) => void) => {
-      const state = readState()
-      const f = state.flexSteps?.[key]
-      if (!f) return
-      change(f)
-      saveState(state)
-    }
+    const mark = (key: string, change: (f: NonNullable<State['flexSteps']>[string]) => void) =>
+      editFlexSteps((state) => {
+        const f = state.flexSteps?.[key]
+        if (f) change(f)
+      })
     const ready = (key: string) => mark(key, (f) => Object.assign(f, { ready: true, readyAt: new Date().toISOString() }))
     for (const [key, f] of Object.entries(reads.view().flexSteps ?? {})) {
       const age = Date.now() - Date.parse(f.at)
@@ -8922,14 +8918,14 @@ export function createService(opts: ServeOptions) {
           const client = f.ownKey ? undefined : sail
           const j = client ? await client.fetch(f.sail).catch((e) => (e instanceof SailError && e.status === 404 ? undefined : Promise.reject(e))) : undefined
           const u = j?.usage
-          const state = readState()
-          if (!state.flexSteps?.[key]) continue
-          delete state.flexSteps[key]
-          // On the owner's own key Sail bills them; on Languid's, the answer is charged as it stands.
-          if (u && (j.status === 'completed' || j.status === 'incomplete')) {
-            chargeInference(state, f.owner, f.agent, f.model, 'flex', { inputTokens: Number(u.input_tokens) || 0, cachedTokens: Number(u.input_tokens_details?.cached_tokens) || 0, outputTokens: Number(u.output_tokens) || 0 }, new Date(), 'machine')
-          }
-          saveState(state)
+          editFlexSteps((state) => {
+            if (!state.flexSteps?.[key]) return
+            delete state.flexSteps[key]
+            // On the owner's own key Sail bills them; on Languid's, the answer is charged as it stands.
+            if (u && (j.status === 'completed' || j.status === 'incomplete')) {
+              chargeInference(state, f.owner, f.agent, f.model, 'flex', { inputTokens: Number(u.input_tokens) || 0, cachedTokens: Number(u.input_tokens_details?.cached_tokens) || 0, outputTokens: Number(u.output_tokens) || 0 }, new Date(), 'machine')
+            }
+          })
           log(`flex step ${key} dropped: finished at Sail and no run took it`)
           continue
         }
