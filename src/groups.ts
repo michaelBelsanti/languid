@@ -21,7 +21,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { checkHost, IdentityError, PLC_URL, resolveRepo, verifiedHandle } from './atproto/identity.ts'
+import { IdentityError, PLC_URL, resolveRepo, verifiedHandle } from './atproto/identity.ts'
+import { safeFetch } from './net-guard.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
 import { formatSpaceUri, parseSpaceUri, sameSpaceUri, spaceUriForm } from './space-uri.ts'
 import { home } from './state.ts'
@@ -128,20 +129,21 @@ async function readAnswer(res: Response, origin: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-/** One XRPC call to a host outside the installation: address-checked, no redirects, capped answer. */
+/** One XRPC call to a host outside the installation: address-checked as it connects, no redirects, capped answer. */
 export async function remoteXrpc<T>(endpoint: string, nsid: string, opts: { params?: Record<string, string | number | undefined>; body?: unknown; token?: string; headers?: Record<string, string>; trusted: string[]; signal?: AbortSignal }): Promise<T> {
   const url = new URL(`/xrpc/${nsid}`, endpoint)
   for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined) url.searchParams.set(k, String(v))
-  await checkHost(url, opts.trusted)
   const timeout = AbortSignal.timeout(XRPC_TIMEOUT_MS)
   // identity: undici would inflate a gzip answer itself, before any size check could stop it.
   const headers: Record<string, string> = { accept: 'application/json', 'accept-encoding': 'identity' }
   if (opts.token) headers.authorization = `Bearer ${opts.token}`
   Object.assign(headers, opts.headers)
   if (opts.body !== undefined) headers['content-type'] = 'application/json'
-  const res = await fetch(url, {
+  // Checked as the socket connects (src/net-guard.ts), so a DNS answer can't change in between.
+  const res = await safeFetch(url, {
+    trusted: opts.trusted,
+    error: (m) => new IdentityError(m),
     method: opts.body !== undefined ? 'POST' : 'GET',
-    redirect: 'manual',
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,

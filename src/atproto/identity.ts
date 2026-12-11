@@ -3,12 +3,13 @@
 //
 // The agent picks the repo, and a DID document can name any URL as its PDS, so every request to a
 // host the operator didn't configure goes through guardedFetch: https only, no redirects, no private,
-// loopback, link-local or tailnet (100.64/10) addresses, a timeout and a size cap. The address check
-// happens before connecting; fetch resolves the name again, so a DNS answer that changes between the
-// two (rebinding) is not covered.
+// loopback, link-local or tailnet (100.64/10) addresses, a timeout and a size cap. The addresses are
+// checked as the socket connects (src/net-guard.ts), so a DNS answer that changes between a check
+// and the connection (rebinding) can't get past it.
 
 import dns from 'node:dns/promises'
 import net from 'node:net'
+import { safeFetch } from '../net-guard.ts'
 
 const TIMEOUT_MS = 10_000
 const MAX_BYTES = 4 * 1024 * 1024
@@ -89,7 +90,11 @@ export function isPrivateAddress(address: string): boolean {
   return true
 }
 
-/** Refuse hosts an agent must not reach, unless the operator configured them (`trusted` origins). */
+/**
+ * Refuse hosts an agent must not reach, unless the operator configured them (`trusted` origins). An
+ * early answer only: the connection itself must still go through src/net-guard.ts, which checks the
+ * addresses it connects to.
+ */
 export async function checkHost(u: URL, trusted: string[]) {
   if (trusted.includes(u.origin)) return
   if (u.protocol !== 'https:') throw new IdentityError(`refusing ${u.origin}: only https hosts can be read`)
@@ -99,13 +104,13 @@ export async function checkHost(u: URL, trusted: string[]) {
   if (addresses.some(isPrivateAddress)) throw new IdentityError(`refusing ${host}: it resolves to a private address`)
 }
 
-/** GET a URL after checking its host. Redirects are not followed. */
+/** GET a URL, its host checked as it connects. Redirects are not followed. */
 async function guardedGet(url: string, trusted: string[], signal?: AbortSignal): Promise<{ status: number; ok: boolean; text: string }> {
   const u = new URL(url)
-  await checkHost(u, trusted)
   const timeout = AbortSignal.timeout(TIMEOUT_MS)
-  const res = await fetch(u, {
-    redirect: 'manual',
+  const res = await safeFetch(u, {
+    trusted,
+    error: (m) => new IdentityError(m),
     headers: { accept: 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })

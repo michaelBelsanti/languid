@@ -15,6 +15,7 @@ import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } fro
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
+import { safeFetch } from './net-guard.ts'
 import { audioType, MAX_AUDIO_BYTES } from './transcribe.ts'
 import type { HearAudio } from './inbound/heard.ts'
 import type { Addressing } from './inbound/addressing.ts'
@@ -251,10 +252,13 @@ export interface WakeAgent {
   hear?: HearAudio
 }
 
-/** Downloads a file Colibri serves, at most `max` bytes (MAX_IMAGE_BYTES); https only. Throws why it couldn't. */
+/**
+ * Downloads a file Colibri serves, at most `max` bytes (MAX_IMAGE_BYTES); https only, every address (redirects too)
+ * checked as it connects (src/net-guard.ts). Throws why it couldn't.
+ */
 async function fetchFile(url: string, max = MAX_IMAGE_BYTES): Promise<ArrayBuffer | undefined> {
   if (!url.startsWith('https://')) throw new Error('not https')
-  const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) })
+  const r = await safeFetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   if (Number(r.headers.get('content-length') ?? 0) > max) throw new Error('too big')
   const b = await r.arrayBuffer()

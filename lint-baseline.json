@@ -3,7 +3,7 @@
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 130,
     "suspicious/noEmptyBlockStatements": 220,
-    "suspicious/noExplicitAny": 1251
+    "suspicious/noExplicitAny": 1239
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -39,7 +39,7 @@
       "suspicious/noExplicitAny": 7
     },
     "src/atproto/service-proxy.ts": {
-      "suspicious/noExplicitAny": 6
+      "suspicious/noExplicitAny": 2
     },
     "src/atproto/space.ts": {
       "suspicious/noExplicitAny": 4
@@ -214,7 +214,7 @@
       "suspicious/noExplicitAny": 6
     },
     "src/mcp-net.ts": {
-      "suspicious/noExplicitAny": 6
+      "suspicious/noExplicitAny": 2
     },
     "src/mcp-oauth.ts": {
       "languid/silentCatch": 2,
@@ -400,7 +400,7 @@
     },
     "src/web-search.ts": {
       "suspicious/noEmptyBlockStatements": 1,
-      "suspicious/noExplicitAny": 10
+      "suspicious/noExplicitAny": 6
     },
     "src/work-index.ts": {
       "suspicious/noExplicitAny": 1

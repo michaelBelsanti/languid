@@ -11,10 +11,10 @@
 // serviceEndpoint is checked against the SSRF guard (https only, no private/loopback/tailnet/6PN
 // addresses, and never back into this Languid service itself).
 
-import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
-import { checkHost, didDocument, IdentityError, isPrivateAddress, PLC_URL, xrpcUrl } from './identity.ts'
+import { guardedLookup } from '../net-guard.ts'
+import { checkHost, didDocument, IdentityError, PLC_URL, xrpcUrl } from './identity.ts'
 import { XrpcError, type AgentSession } from './xrpc.ts'
 
 const HANDLE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/
@@ -172,16 +172,7 @@ export async function resolveService(
 }
 
 /** Socket-level DNS check for direct service-auth calls (prevents DNS rebinding, like web-search.ts). */
-function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void) {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return cb(err, '')
-    const list = addresses as dns.LookupAddress[]
-    if (!list.length) return cb(new IdentityError(`cannot resolve ${hostname}`) as any, '')
-    if (list.some((a) => isPrivateAddress(a.address))) return cb(new IdentityError(`refusing ${hostname}: it resolves to a private address`) as any, '')
-    if ((options as any).all) return cb(null, list)
-    cb(null, list[0].address, list[0].family)
-  })
-}
+const lookup = guardedLookup((m) => new IdentityError(m))
 
 /**
  * Direct XRPC call (with an optional bearer token for service-auth JWTs), without following
@@ -227,7 +218,7 @@ async function directServiceCall(
       url,
       {
         method: opts.method,
-        ...(isTrusted ? {} : { lookup: guardedLookup as any }),
+        ...(isTrusted ? {} : { lookup }),
         headers,
         signal,
       },

@@ -6,13 +6,13 @@
 // connects, so a DNS answer can't change in between), checks every redirect hop the same way, caps
 // time and size, and turns HTML into plain text with links. What comes back is web text: untrusted.
 
-import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import zlib from 'node:zlib'
 import { decodeBody } from './decode-body.ts'
 import { isPrivateAddress } from './atproto/identity.ts'
+import { guardedLookup } from './net-guard.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
@@ -310,17 +310,8 @@ export const FETCH_MAX_CHARS = 40_000
 
 export class FetchError extends Error {}
 
-/** A lookup that refuses names resolving to addresses an agent must not reach, checked as the socket connects. */
-function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void) {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return cb(err, '')
-    const list = addresses as dns.LookupAddress[]
-    if (!list.length) return cb(new FetchError(`cannot resolve ${hostname}`) as any, '')
-    if (list.some((a) => isPrivateAddress(a.address))) return cb(new FetchError(`refusing ${hostname}: it resolves to a private address`) as any, '')
-    if ((options as any).all) return cb(null, list)
-    cb(null, list[0].address, list[0].family)
-  })
-}
+/** A lookup that refuses names resolving to addresses an agent must not reach, checked as the socket connects (src/net-guard.ts). */
+const lookup = guardedLookup((m) => new FetchError(m))
 
 /** Why `raw` isn't a URL an agent may fetch, or the URL. */
 export function fetchableUrl(raw: unknown): URL {
@@ -354,7 +345,7 @@ function getOnce(u: URL, signal: AbortSignal): Promise<{ status: number; headers
       u,
       {
         method: 'GET',
-        lookup: guardedLookup as any,
+        lookup,
         signal,
         headers: {
           'user-agent': 'Mozilla/5.0 (compatible; LanguidFetch/1.0; +https://languid.ai)',

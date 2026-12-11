@@ -4,13 +4,13 @@
 // (checked as the socket connects, so DNS rebinding can't get past it), never Languid's own origin,
 // and redirects are handed back to the caller rather than followed.
 
-import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import { Readable } from 'node:stream'
 import { isPrivateAddress } from './atproto/identity.ts'
 import type { McpFetch } from './mcp-client.ts'
+import { guardedLookup } from './net-guard.ts'
 
 export class UnsafeUrl extends Error {}
 
@@ -48,16 +48,7 @@ const sameOrigin = (s: string, u: URL) => {
   }
 }
 
-function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void) {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return cb(err, '')
-    const list = addresses as dns.LookupAddress[]
-    if (!list.length) return cb(new UnsafeUrl(`cannot resolve ${hostname}`) as any, '')
-    if (list.some((a) => isPrivateAddress(a.address))) return cb(new UnsafeUrl(`refusing ${hostname}: it resolves to a private address`) as any, '')
-    if ((options as any).all) return cb(null, list)
-    cb(null, list[0].address, list[0].family)
-  })
-}
+const lookup = guardedLookup((m) => new UnsafeUrl(m))
 
 /**
  * A fetch for MCP servers and OAuth endpoints with the checks above. Responses stream (event
@@ -79,7 +70,7 @@ export function guardedMcpFetch(o: GuardOptions = {}): McpFetch {
         {
           method: init.method,
           headers: { 'user-agent': 'Languid-MCP/1 (+https://languid.ai)', ...init.headers, ...(init.body !== undefined ? { 'content-length': String(Buffer.byteLength(init.body)) } : {}) },
-          ...(trusted ? {} : { lookup: guardedLookup as any }),
+          ...(trusted ? {} : { lookup }),
           signal: init.signal,
         },
         (res) => {

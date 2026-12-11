@@ -9,7 +9,8 @@
 // which is what a later version's `prev` names.
 
 import crypto from 'node:crypto'
-import { checkHost, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { safeFetch } from './net-guard.ts'
 import { filesOf, type BlobRef } from './sites.ts'
 
 export const TILE_NSID = 'ing.dasl.masl'
@@ -324,12 +325,13 @@ export function tileChanged(uri: string) {
 export class TileReader {
   private readonly kept = new Map<string, { at: number; v: Promise<TileView | undefined> }>()
   private readonly localPds: () => string
-  private readonly fetcher: typeof fetch
+  /** Tests' own fetch; otherwise safeFetch, which checks each address as it connects. */
+  private readonly fetcher?: typeof fetch
   private readonly log: (line: string) => void
 
   constructor(o: { localPds: () => string; fetch?: typeof fetch; log?: (line: string) => void }) {
     this.localPds = o.localPds
-    this.fetcher = o.fetch ?? fetch
+    this.fetcher = o.fetch
     this.log = o.log ?? (() => undefined)
     readers.add(this)
   }
@@ -358,8 +360,8 @@ export class TileReader {
 
   private async bytes(url: string, trusted: string[], max: number): Promise<Buffer> {
     const u = new URL(url)
-    await checkHost(u, trusted)
-    const res = await this.fetcher(u, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const signal = AbortSignal.timeout(TIMEOUT_MS)
+    const res = this.fetcher ? await this.fetcher(u, { redirect: 'manual', signal }) : await safeFetch(u, { trusted, signal })
     if (!res.ok || !res.body) throw new Error(`${u.pathname}: ${res.status}`)
     const reader = res.body.getReader()
     const chunks: Uint8Array[] = []
