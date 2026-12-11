@@ -12283,7 +12283,8 @@ export function createService(opts: ServeOptions) {
       tools: (h.mcp as AgentMcp).servers().map((s) => ({
         slug: s.slug,
         name: s.url ? (() => { try { return new URL(s.url).host.replace(/^(api|mcp)\./, '') } catch { return s.slug } })() : (s.server ?? s.slug),
-        ...(s.url && !mcpHost().signedIn((h.mcp as AgentMcp).principal(s), s.url) && mcpHost().needsSignIn((h.mcp as AgentMcp).principal(s), s.url) ? { signedOut: true } : {}),
+        // A stored sign-in the server refuses (revoked, or a refresh that failed) counts too: the owner signs in again.
+        ...(s.url && mcpHost().needsSignIn((h.mcp as AgentMcp).principal(s), s.url) ? { signedOut: true } : {}),
       })),
       ...(thread ? { machineLines: await machineLinesOf(h, caller.did, thread) } : {}),
       // A Slow turn waiting at Sail is not cut off: the thread says it waits for compute.

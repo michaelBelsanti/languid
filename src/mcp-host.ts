@@ -118,6 +118,12 @@ interface PendingSignIn {
 export type Probe = { status: 'ok'; tools: McpTool[] } | { status: 'auth'; message: string } | { status: 'error'; message: string }
 
 const SIGN_IN_MS = 10 * 60_000
+/**
+ * How long a server that refused the stored credential (or wanted one) isn't asked again with it. Every turn used to
+ * ask after a minute, so a revoked or never-finished sign-in failed on each run (2026-12-11: Linear 6 times in half an
+ * hour); the owner's new sign-in is tried at once.
+ */
+export const AUTH_RETRY_MS = 30 * 60_000
 const hostOf = (u: string) => {
   try {
     return new URL(u).host
@@ -134,8 +140,11 @@ export class McpHost {
   private ops: (e: McpOpsEvent) => void
   private cache = new Map<string, { at: number; tools: McpTool[] }>()
   private skillCache = new Map<string, { at: number; skills: McpSkill[] }>()
-  /** Servers that just failed: turns don't wait on them again for a minute. */
-  private failed = new Map<string, { at: number; error: unknown }>()
+  /**
+   * Servers that just failed: turns don't wait on them again for a minute. One that wants a sign-in isn't asked again
+   * with the same credential (or none) for AUTH_RETRY_MS: a new sign-in changes `cred` and is tried at once.
+   */
+  private failed = new Map<string, { at: number; error: unknown; cred: string }>()
   private clients = new Map<string, HttpMcpClient>()
   private pending = new Map<string, PendingSignIn>()
   private refreshing = new Map<string, Promise<McpCredential | undefined>>()
@@ -182,6 +191,13 @@ export class McpHost {
     return !hit || hit.at < f.at
   }
 
+  /** Which stored credential a request used: a hash, so a new sign-in shows as a change. 'none' when there's none. */
+  private credMark(owner: string, url: string): string {
+    const c = this.creds.get(owner, canonicalResource(url))
+    if (!c) return 'none'
+    return crypto.createHash('sha256').update(JSON.stringify(c)).digest('base64url').slice(0, 16)
+  }
+
   /** How the owner is signed in to this server, if at all. */
   signedIn(owner: string, url: string): 'oauth' | 'key' | undefined {
     return this.creds.get(owner, canonicalResource(url))?.kind
@@ -208,7 +224,11 @@ export class McpHost {
         const next: McpCredential = { ...c, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, ...(t.scope ? { scope: t.scope } : {}) }
         this.creds.set(owner, next)
         return next
-      } catch {
+      } catch (e) {
+        // The reason only (an OAuth error code or an HTTP status), never the response: it could carry a token.
+        const said = e instanceof Error ? e.message : String(e)
+        const why = /invalid_grant|invalid_client|unauthorized_client|invalid_scope|invalid_request/.exec(said)?.[0] ?? /\b[45]\d\d\b/.exec(said)?.[0] ?? 'other'
+        this.event('warn', url, 'refresh', Date.now(), `error=${why}`)
         return undefined
       }
     })().finally(() => this.refreshing.delete(k))
@@ -241,7 +261,11 @@ export class McpHost {
     const hit = this.cache.get(k)
     if (hit && !o.fresh && Date.now() - hit.at < this.ttlMs) return hit.tools
     const failed = this.failed.get(k)
-    if (failed && !o.fresh && Date.now() - failed.at < 60_000) throw failed.error
+    if (failed && !o.fresh) {
+      const auth = failed.error instanceof McpError && failed.error.kind === 'auth'
+      const age = Date.now() - failed.at
+      if (age < 60_000 || (auth && age < AUTH_RETRY_MS && failed.cred === this.credMark(owner, url))) throw failed.error
+    }
     const started = Date.now()
     try {
       const tools = await this.withAuth(owner, url, (c) => c.listTools(o.signal))
@@ -251,7 +275,7 @@ export class McpHost {
       this.event('info', url, 'list', started, `tools=${tools.length}`, o.subject)
       return tools
     } catch (e) {
-      this.failed.set(k, { at: Date.now(), error: e })
+      this.failed.set(k, { at: Date.now(), error: e, cred: this.credMark(owner, url) })
       while (this.failed.size > 1000) this.failed.delete(this.failed.keys().next().value!)
       this.event('warn', url, 'list', started, `error=${e instanceof McpError ? e.kind : 'other'}`, o.subject)
       throw e

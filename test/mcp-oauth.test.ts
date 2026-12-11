@@ -22,10 +22,14 @@ interface Fake {
   challenge?: string
   registrations: number
   tokens: any[]
+  /** Requests to the MCP endpoint. */
+  calls: number
+  /** The refresh token no longer works (the owner revoked Languid there). */
+  revoked?: boolean
 }
 
 async function fakeServers(t: { after: (f: () => void) => void }, o: { cimd?: boolean } = {}): Promise<Fake> {
-  const fake: Fake = { origin: '', url: '', valid: new Set(), registrations: 0, tokens: [] }
+  const fake: Fake = { origin: '', url: '', valid: new Set(), registrations: 0, tokens: [], calls: 0 }
   const server = http.createServer((req, res) => {
     let raw = ''
     req.on('data', (c) => (raw += c))
@@ -36,6 +40,7 @@ async function fakeServers(t: { after: (f: () => void) => void }, o: { cimd?: bo
         res.end(JSON.stringify(body))
       }
       if (u.pathname === '/mcp') {
+        fake.calls++
         const token = (req.headers.authorization ?? '').replace(/^Bearer /, '')
         if (!fake.valid.has(token)) return json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${fake.origin}/.well-known/oauth-protected-resource/mcp", scope="read"` })
         const body = JSON.parse(raw)
@@ -69,7 +74,7 @@ async function fakeServers(t: { after: (f: () => void) => void }, o: { cimd?: bo
           fake.valid.add('tok1')
           return json(200, { access_token: 'tok1', token_type: 'Bearer', refresh_token: 'r1', expires_in: 3600 })
         }
-        if (f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === 'r1') {
+        if (f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === 'r1' && !fake.revoked) {
           fake.valid.add('tok2')
           return json(200, { access_token: 'tok2', token_type: 'Bearer', expires_in: 3600 })
         }
@@ -173,4 +178,41 @@ test('the SSRF guard refuses http, private and local addresses, credentials in U
   assert.equal(checkMcpUrl('https://mcp.linear.app/mcp').host, 'mcp.linear.app')
   // A public name that resolves to a private address is refused as the socket connects.
   await assert.rejects(guardedMcpFetch()('https://localtest.me/mcp', { method: 'POST', headers: {}, body: '{}' }), /private address|cannot resolve|ENOTFOUND|EAI_AGAIN/)
+})
+
+test('a sign-in the server stops taking: the refresh failure is logged, turns stop asking with it, and a new sign-in works at once', async (t) => {
+  const fake = await fakeServers(t)
+  const { h, events } = host(t, fake)
+  const owner = 'did:plc:owner'
+  const signIn = async () => {
+    const go = new URL(await h.startSignIn(owner, 'scout', fake.url))
+    fake.challenge = go.searchParams.get('code_challenge')!
+    await h.finishSignIn(owner, new URLSearchParams({ state: go.searchParams.get('state')!, code: 'abc', iss: fake.origin }))
+  }
+  await signIn()
+  assert.equal((await h.tools(owner, fake.url, { fresh: true })).length, 1)
+
+  // Revoked at the server: the token and the refresh token both stop working.
+  fake.valid.clear()
+  fake.revoked = true
+  await assert.rejects(h.tools(owner, fake.url, { fresh: true }), (e: any) => e.kind === 'auth')
+  assert.ok(events.some((m) => /mcp refresh host=\S+ error=invalid_grant/.test(m)), 'the failed refresh is in the ops log')
+  assert.ok(events.every((m) => !/tok\d|r1/.test(m)))
+  // A sign-in is stored, but the server refuses it: the owner is asked to sign in again.
+  assert.equal(h.signedIn(owner, fake.url), 'oauth')
+  assert.equal(h.needsSignIn(owner, fake.url), true)
+
+  // Later turns (past the tool cache and the first minute) don't ask the server again with the same dead sign-in.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const calls = fake.calls
+  t.mock.timers.tick(15 * 60_000)
+  await assert.rejects(h.tools(owner, fake.url), (e: any) => e.kind === 'auth')
+  assert.equal(fake.calls, calls, 'no request with the refused credential')
+  t.mock.timers.reset()
+
+  // The owner signs in again: the next turn uses it straight away.
+  fake.revoked = false
+  await signIn()
+  assert.deepEqual((await h.tools(owner, fake.url)).map((x) => x.name), ['list_issues'])
+  assert.equal(h.needsSignIn(owner, fake.url), false)
 })
