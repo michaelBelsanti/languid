@@ -60,14 +60,27 @@ test('a 👎 becomes a case: the moment held out, an exact check for the loop, a
   assert.equal(practice.length, 2)
   assert.ok(practice.every((e) => !e.holdout && !e.recorded && !e.recordedReply && e.messages.at(-1)?.text !== 'weather in Paris?'))
   assert.equal(practice[0].messages.at(-1)?.text, 'what about Rome?')
-  // Examples: the conversation before the 👎'd turn, the practice message, the reply that passed; never the 👎'd turn.
+  // A turn that searched: no written replies (one written without the tools would make things up); its episodes replay with them.
+  assert.equal(set.train, undefined)
+  assert.equal(set.pairs, undefined)
+  assert.deepEqual(caseCriteria([c]).map((k) => k.refs), [[src.uri], [src.uri]])
+})
+
+test('a 👎 on a turn that made no calls: practice examples and preference pairs, never the 👎’d turn', async () => {
+  const t = traj()
+  const turn = t.steps[4] as { tool_calls?: unknown; observation?: unknown }
+  delete turn.tool_calls
+  delete turn.observation
+  const { case: c, set } = await buildCase(t, src, { ask: fakeAsk })
+  assert.deepEqual(c.checks.map((k) => k.kind), ['code'], 'no loop, no Repeats')
+  // Examples: the conversation before the 👎'd turn, the practice message, the reply that passed.
   assert.equal(set.train?.length, 2)
   const ex = set.train![0]
   assert.deepEqual(ex.messages.map((m) => m.role), ['system', 'user', 'assistant', 'user', 'assistant'])
   assert.equal(ex.messages.at(-1)?.content, 'Rome is warm today.')
   assert.ok(!JSON.stringify(set.train).includes('Paris'), 'the held-out moment is never in training data')
   assert.equal(set.pairs?.[0]?.rejected, 'Rome is warm today!!!')
-  assert.deepEqual(caseCriteria([c]).map((k) => k.refs), [[src.uri], [src.uri]])
+  assert.equal(c.practice.filter((p) => p.reply).length, 2)
 })
 
 test('a 👎 without a note: the examiner says what was wrong, and the case says it inferred it', async () => {

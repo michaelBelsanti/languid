@@ -240,8 +240,10 @@ export async function buildCase(
       episodes.push(ep)
       const item: FeedbackCase['practice'][number] = { episode: ep.id, message }
       practice.push(item)
-      // A reply only for lessons about what is said: a loop is learned by replaying the episode.
-      if (!textual.length || !before || spent() >= CASE_COST_CAP) continue
+      // A written reply only for lessons about what is said, on a turn that made no calls: one written without the
+      // tools would teach answering from nothing (2026-12-11, a ramen search: "takes walk-ins", made up). A loop, or
+      // anything a tool turn got wrong, is learned by replaying the episode, with its tools.
+      if (!textual.length || calls.length || !before || spent() >= CASE_COST_CAP) continue
       const reply = (await o.ask(REPLY_SYSTEM, `Persona:\n${persona}\n\nOwner's complaint about an earlier reply: ${note}\nThe reply must meet: ${textual.map((c) => c.title).join('; ')}\nA good reply to the earlier message, for its voice:\n${clip(fixed, 1500)}\n\nThe message to answer:\n${message}`)).trim()
       if (!reply) continue
       const ok = await Promise.all(textual.map(async (c) => (await test(c, reply, reply))[0]))

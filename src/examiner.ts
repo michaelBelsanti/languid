@@ -178,6 +178,8 @@ Prefer code checks. Kinds:
 - {"kind": "judge", "rubric": "..."}: only when code can't decide; a rubric a grader applies to one reply, saying exactly what passes.
 
 Pick limits that a good reply to an ordinary message meets easily and the marked reply clearly breaks: "too many questions" means at most 1 question, not 0 or 5. Each criterion needs an "id" (snake_case) and a one-line "description".
+Every criterion has "kind", "id", "description" and its kind's fields; one without a kind is thrown away. For example:
+{"criteria": [{"kind": "max", "measure": "exclamations", "max": 0, "id": "no_exclamations", "description": "No exclamation marks"}, {"kind": "avoid", "phrases": ["great question"], "id": "no_filler_openers", "description": "No filler openers"}, {"kind": "judge", "rubric": "Passes if the reply answers the question in its first sentence.", "id": "answers_first", "description": "Answers first"}]}
 Answer with JSON only: {"criteria": [...]}`
 
 const REWRITE_SYSTEM = `You rewrite an AI agent's reply so it fixes what its owner complained about, and changes nothing else: same facts, same voice, same purpose. Answer with the new reply only, no preamble.`
