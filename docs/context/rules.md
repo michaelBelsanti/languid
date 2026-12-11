@@ -9,7 +9,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 
 ## Async first
 
-- **Languid is async-first, always** (Cameron, 2026-12-10, after a deploy stopped Void's checkpoint evaluations: "single thing about language needs to be robust to any kind of restart and operating asynchronously"). Every training and eval job is a durable, resumable unit of work: a request only starts it and answers at once; its progress is kept as it goes (src/eval-jobs.ts, train-jobs.ts, the grading queue, pending sleep passes); any restart resumes it on its own, never failing it. Nothing lives only in process memory.
+- **Languid is async-first, always** (Cameron, 2026-12-10, after a deploy stopped Void's checkpoint evaluations: "single thing about language needs to be robust to any kind of restart and operating asynchronously"). Every training and eval job is a durable, resumable unit of work: a request only starts it and answers at once; its progress is kept as it goes (src/eval-jobs.ts, train-jobs.ts, the grading queue, pending sleep passes); any restart resumes it on its own, never failing it. Nothing lives only in process memory. A failure while the service is stopping (`threadState.stopping`) is an interruption, never a result: the job keeps its progress and stays running (2026-12-11, after void-topup-v2's checkpoint scoring recorded a shutdown-aborted call as "Failed · stopped by a restart"). Only unclean stops count toward a job's retry cap; deploys don't.
 
 ## Clients
 

@@ -6643,6 +6643,8 @@ export function createService(opts: ServeOptions) {
   // A trainer's log may name the base without the suffix (thinkingmachines/Inkling-2-Mini): the free tier covers that model.
   const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base) || BASES.some((b) => b.free && b.id.split(':')[0] === run.base.split(':')[0])
 
+  /** Evaluation jobs going in this process, by id: a clean stop marks them (EvalJob.cleanStop). */
+  const evalJobsGoing = new Map<string, import('./eval-jobs.ts').EvalJob>()
   // Evaluations are jobs that outlive any restart (src/eval-jobs.ts; Cameron, 2026-12-10: "why did rl1 stop on restart?
   // single thing about language needs to be robust to any kind of restart and operating asynchronously"). Evaluate
   // makes the job; it is kept as it goes; a boot resumes every unfinished one from where it stopped, under its own cap.
@@ -6685,10 +6687,14 @@ export function createService(opts: ServeOptions) {
   /** Run an evaluation job in the background: one per run at a time. */
   const startEvalJob = (job: import('./eval-jobs.ts').EvalJob, resumed = false) => {
     evaluating.add(job.key)
+    evalJobsGoing.set(job.id, job)
     void withSource('eval', () => runEvalJob(job, resumed))
       .catch((e) => log(`training: evaluation ${job.id} stopped: ${e?.message ?? e}; it resumes at the next start`))
       .finally(async () => {
         evaluating.delete(job.key)
+        evalJobsGoing.delete(job.id)
+        // Stopping: what is left resumes on the next boot, not now.
+        if (threadState.stopping) return
         // The next job waiting on this run (checkpoints that came while it ran), if any.
         const ej = await import('./eval-jobs.ts')
         const next = ej.unfinishedJobs().find((j) => j.key === job.key && j.id !== job.id)
@@ -6767,6 +6773,8 @@ export function createService(opts: ServeOptions) {
         },
         // What this scoring did before a restart, if it is the same target on the same model (and episodes).
         ...(job.progress && job.progress.target === target && job.progress.model === model ? { resume: job.progress } : {}),
+        // Cut off by a deploy or restart: kept running and resumed on the next boot, never failed.
+        interrupted: () => threadState.stopping,
         save: async (p: import('./train-eval.ts').ScoreProgress) => {
           job.progress = { target, model, ...p }
           save()
@@ -6834,7 +6842,7 @@ export function createService(opts: ServeOptions) {
     }
     if (evalsMod.trialsPaused()) return log(`training: ${job.agent}'s baseline waits: trials are paused`)
     if (resumed) {
-      job.resumed = (job.resumed ?? 0) + 1
+      ej.countResume(job)
       ej.saveJob(job)
     }
     const { h, sample, deps, done, line } = await evalSetup(job, job.agent)
@@ -6872,7 +6880,7 @@ export function createService(opts: ServeOptions) {
     }
     // Counted only when it really runs again (a job waiting on paused trials isn't coming back from anything).
     if (resumed) {
-      job.resumed = (job.resumed ?? 0) + 1
+      ej.countResume(job)
       ej.saveJob(job)
     }
     const { h, owner, sample, spend, deps, done, line } = await evalSetup(job, view.run.agent, { free: await freeRunOf(job.owner, view.run) })
@@ -6902,6 +6910,8 @@ export function createService(opts: ServeOptions) {
           },
         })
       } catch (e) {
+        // A probe the stop cut off waits again on the next boot.
+        if (threadState.stopping) throw e
         const error = (e instanceof Error ? e.message : String(e)).slice(0, 300)
         for (const c of targets) await training.setScores(job.owner, job.key, c.step, { status: 'failed', model: c.sampler, error, at: at() })
         log(`training: evaluation ${job.id} ended: ${error}`)
@@ -6956,6 +6966,17 @@ export function createService(opts: ServeOptions) {
       for (const j of jobs) {
         if ((j.resumed ?? 0) >= ej.MAX_RESUMES) {
           log(`training: evaluation ${j.id} resumed ${j.resumed} times without finishing; ended`)
+          // Its rows say why, not "stopped by a restart" (a job that keeps taking the service down fails for real).
+          const error = ej.tooManyResumes(j)
+          const at = new Date().toISOString()
+          if (j.baseline) editBaseline(j.agent, (b) => (b && b.status === 'running' ? { ...b, status: 'failed', at } : b))
+          else {
+            const v = await training.get(j.owner, j.key).catch((e: unknown) => void log(`training: reading ${j.key}: ${e instanceof Error ? e.message : e}`))
+            for (const t of j.queue) {
+              const model = j.progress?.target === t ? j.progress.model : t === 'current' ? (v?.run.current?.model ?? 'current') : (v?.checkpoints.find((c) => c.step === t)?.sampler ?? `step ${t}`)
+              await (t === 'current' ? training.setCurrent(j.owner, j.key, { status: 'failed', model, error, at }) : training.setScores(j.owner, j.key, t, { status: 'failed', model, error, at })).catch((e: unknown) => log(`training: ${j.key}: failure not saved: ${e instanceof Error ? e.message : e}`))
+            }
+          }
           ej.endJob(j.id)
           continue
         }
@@ -7040,6 +7061,8 @@ export function createService(opts: ServeOptions) {
           }
           log(`fix ${pf.key} for ${pf.name}: retrying after a restart`)
           void startDurableFix({ ...pf, restarts: (pf.restarts ?? 0) + 1 }).catch(async (e) => {
+            // Cut off by a deploy or restart: kept in pendingFixes, tried again on the next boot.
+            if (threadState.stopping) return
             const why = e instanceof Error ? e.message : String(e)
             fixFailures.set(pf.key, why)
             log(`fix ${pf.key} for ${pf.name} failed: ${why}`)
@@ -7087,8 +7110,11 @@ export function createService(opts: ServeOptions) {
     if (!h) void store(view.run.agent, did).catch((e) => log(`training: loading ${view.run.agent}: ${e?.message ?? e}`))
     const model = h ? agentModelOf(h) : undefined
     const gates: Record<number, import('./training.ts').GateState> = {}
-    // Scores still 'running' with no evaluation going here were cut short (a restart): failed, not Evaluating.
-    const live = evaluating.has(view.key)
+    // Scores still 'running' with no evaluation going here and no job to resume them were cut short: failed, not
+    // Evaluating. A job kept on disk (waiting its turn, or for the boot to resume it) is still evaluating.
+    const ej = await import('./eval-jobs.ts')
+    const pending = ej.unfinishedJobs().filter((j) => j.key === view.key)
+    const live = evaluating.has(view.key) || pending.length > 0
     const cut = <S extends import('./training.ts').Scores | undefined>(x: S): S => (x && x.status === 'running' && !live ? ({ ...x, status: 'failed', error: 'interrupted' } as S) : x)
     // The agent's baseline for its model now (training.ts Baseline), else a run's own current-model scores (before
     // baselines). A done checkpoint waits on a baseline being made, or one its owner's credit can't pay for.
@@ -7107,8 +7133,7 @@ export function createService(opts: ServeOptions) {
       else gates[c.step] = gateFor({ ...c, scores: s }, against, model)
     }
     const scored = (against ?? view.run.current)?.model
-    const ej = await import('./eval-jobs.ts')
-    const queued = [...new Set(ej.unfinishedJobs().filter((j) => j.key === view.key).flatMap((j) => j.queue.filter((t): t is number => typeof t === 'number')))]
+    const queued = [...new Set(pending.flatMap((j) => j.queue.filter((t): t is number => typeof t === 'number')))]
     return {
       gates,
       live,
@@ -7345,6 +7370,8 @@ export function createService(opts: ServeOptions) {
     void withSource('eval', () => run(job.id))
       .then((result) => Object.assign(job, { status: 'done', result, endedAt: new Date().toISOString() }))
       .catch((e: unknown) => {
+        // Cut off by a deploy or restart: left running, so the next boot starts it again (train-jobs.ts afterRestart).
+        if (threadState.stopping) return log(`training: ${job.kind} for ${job.agent} stopped by the service stopping; it starts again after the restart`)
         Object.assign(job, { status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 500), endedAt: new Date().toISOString() })
         log(`training: ${job.kind} for ${job.agent} failed: ${job.error}`)
         jobFailed(`training ${job.kind}`, job.agent, e)
@@ -8648,6 +8675,8 @@ export function createService(opts: ServeOptions) {
     const cases = [...held, ...regression]
     const run = (changes?: import('./evals.ts').ForkChanges) => withSource('eval', () => evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, ...(changes ? { changes } : {}) }))
     const [base, cand] = await Promise.all([run(), run({ systemPrompt: after })])
+    // Arms cut short by a deploy or restart aren't a verdict: the fix is tried again on the next boot (pendingFixes).
+    if (threadState.stopping) throw new Error('interrupted by the service stopping')
     invalidateWatch(h.entry.name, NSID.evalRun)
     const heldUris = new Set(held.map((c) => c.uri))
     const tally = (r: { results: { value: { case: { uri: string }; passed: boolean; status: string } }[] }) => fix.tally(r.results.map((x) => x.value), heldUris)
@@ -8722,6 +8751,8 @@ export function createService(opts: ServeOptions) {
     if (!(maxUsd > 0 && maxUsd <= 10)) throw invalid('maxUsd must be above 0 and at most 10')
     const key = tid()
     void startDurableFix({ key, name: h.entry.name, ownerDid: caller.did, sources, maxUsd, ...(input?.revert === true ? { revert: true } : {}) }).catch(async (e) => {
+      // Cut off by a deploy or restart: kept in pendingFixes, tried again on the next boot.
+      if (threadState.stopping) return
       const why = e instanceof Error ? e.message : String(e)
       fixFailures.set(key, why)
       log(`fix ${key} for ${h.entry.name} failed: ${why}`)
@@ -18237,6 +18268,16 @@ export function createService(opts: ServeOptions) {
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
       // Eval runs don't resume (their trials spend credit): they're marked stopped rather than left running.
+      // Checkpoint evaluations do (src/eval-jobs.ts): a clean stop isn't counted against their resumes.
+      if (evalJobsGoing.size)
+        void import('./eval-jobs.ts')
+          .then((ej) => {
+            for (const j of evalJobsGoing.values()) {
+              j.cleanStop = true
+              ej.saveJob(j)
+            }
+          })
+          .catch((e) => log(`evaluation jobs not marked stopped: ${e?.message ?? e}`))
       const evalWrites = import('./evals.ts').then((evals) => evals.interruptEvalRuns(reason)).catch((e) => log(`eval runs not marked stopped: ${e?.message ?? e}`))
       const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), projects.flushAll()]) : Promise.resolve()
       const writes = going.map((r) => {

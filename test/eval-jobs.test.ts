@@ -76,3 +76,69 @@ test('a restart mid-evaluation: the job is kept on disk, resumes from its progre
   assert.deepEqual(ej.unfinishedJobs(), [])
   fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
 })
+
+test('a deploy mid-evaluation: replays its stop cut off are not failures; nothing is recorded failed, the job resumes and finishes under its cap', async () => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-evaljobs-'))
+  const ej = await import('../src/eval-jobs.ts')
+  const { ScoringInterrupted } = await import('../src/train-eval.ts')
+  const trials = 1
+  const job = ej.newJob({ id: 'run2-a', owner: 'did:plc:o', key: 'run2', agent: 'void', request: { current: false, trials, maxCost: 2 }, steps: [20], scoreCurrent: false })
+  ej.saveJob(job)
+  let stopping = false
+  let calls = 0
+  const recorded: Scores[] = []
+  const deps = (spend: { max: number; spent: number }) => ({
+    trials,
+    record: async (s: Scores) => void recorded.push(s),
+    spend,
+    episodes: async () => ({ set, version: 'v1' }),
+    evals: async () => ({ passed: 1, trials: 1 }),
+    // After 5 replays the service starts stopping, and every model call after that is aborted.
+    step: () =>
+      (async () => {
+        if (++calls > 5) {
+          stopping = true
+          throw new Error('This operation was aborted')
+        }
+        return { text: 'ok', calls: [], costUsd: 0 }
+      }) as never,
+    interrupted: () => stopping,
+    save: async (p: ScoreProgress) => {
+      job.progress = { target: 20, model: 'm/ck20', ...p, cost: 0.01 * p.results.length }
+      ej.saveJob(job)
+    },
+  })
+  await assert.rejects(scoreModel('m/ck20', deps({ max: 2, spent: 0 })), ScoringInterrupted)
+  assert.ok(!recorded.some((s) => s.status === 'failed'), 'nothing recorded as failed')
+  assert.equal(recorded.at(-1)?.status, 'running', 'the row stays running')
+  const kept = ej.unfinishedJobs()[0]
+  assert.equal(kept.progress?.results.length, 5, 'only the replays that finished are kept')
+  assert.ok(kept.progress!.results.every((r) => !r.error), 'no cut-off replay is kept as a failure')
+
+  // The next boot resumes it: only the 7 replays left run, and what was spent before counts against the cap.
+  stopping = false
+  calls = -100
+  const spend = { max: 2, spent: kept.spent }
+  const { scores } = await scoreModel('m/ck20', { ...deps(spend), resume: kept.progress })
+  assert.equal(scores.status, 'done', scores.error ?? '')
+  assert.equal(scores.stopping?.trials, set.episodes.length)
+  assert.equal(calls, -100 + 7, 'only unfinished replays ran again')
+  assert.equal(scores.cost, kept.progress!.cost, 'the earlier spend is counted once')
+  fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+})
+
+test('a resume after a clean stop (a deploy) is not counted against MAX_RESUMES; a crash is, and the job then fails for real', async () => {
+  const ej = await import('../src/eval-jobs.ts')
+  const { failReason } = await import('../src/training.ts')
+  const job = ej.newJob({ id: 'run3-a', owner: 'did:plc:o', key: 'run3', agent: 'void', request: { current: false, trials: 1, maxCost: 2 }, steps: [1], scoreCurrent: false })
+  for (let i = 0; i < 50; i++) {
+    job.cleanStop = true
+    ej.countResume(job)
+  }
+  assert.equal(job.resumed ?? 0, 0, 'fifty deploys count for nothing')
+  assert.equal(job.cleanStop, undefined)
+  for (let i = 0; i < ej.MAX_RESUMES; i++) ej.countResume(job)
+  assert.equal(job.resumed, ej.MAX_RESUMES)
+  const error = ej.tooManyResumes(job)
+  assert.equal(failReason({ status: 'failed', model: 'm', error, at: new Date().toISOString() }), 'kept stopping the service')
+})

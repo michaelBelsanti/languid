@@ -29,8 +29,10 @@ export interface EvalJob {
   queue: EvalTarget[]
   /** The target being scored, and how far it got. */
   progress?: { target: EvalTarget; model: string } & ScoreProgress
-  /** How many restarts it has come back from. */
+  /** How many times it came back from a stop that wasn't clean (a crash, an out-of-memory kill): what MAX_RESUMES caps. */
   resumed?: number
+  /** It was going when the service stopped cleanly (a deploy): its next resume isn't counted against MAX_RESUMES. */
+  cleanStop?: boolean
   /** An agent's baseline (training.ts Baseline), not a run's: its key is `baseline:<agent>`. */
   baseline?: boolean
   /** Score on everything held out, not the fixed sample the baseline is on (its scores then don't compare). */
@@ -39,8 +41,14 @@ export interface EvalJob {
   updatedAt: string
 }
 
-/** A job that comes back this many times without finishing is ended (something in it keeps taking the service down). */
+/**
+ * A job that comes back this many times from an unclean stop without finishing is ended (something in it keeps taking
+ * the service down). Deploys, which stop the service cleanly many times an hour, aren't counted.
+ */
 export const MAX_RESUMES = 10
+
+/** What the rows of a job ended at MAX_RESUMES say: a real error, never "stopped by a restart". */
+export const tooManyResumes = (j: Pick<EvalJob, 'resumed'>) => `the evaluation kept stopping the service (${j.resumed ?? MAX_RESUMES} tries); evaluate again`
 
 const dir = () => path.join(home(), 'eval-jobs')
 const fileOf = (id: string) => path.join(dir(), `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`)
@@ -84,4 +92,10 @@ export function unfinishedJobs(): EvalJob[] {
 export function newJob(o: { id: string; owner: string; key: string; agent: string; request: EvalJob['request']; steps: number[]; scoreCurrent: boolean }): EvalJob {
   const at = new Date().toISOString()
   return { id: o.id, owner: o.owner, key: o.key, agent: o.agent, request: o.request, spent: 0, queue: [...(o.scoreCurrent ? ['current' as const] : []), ...o.steps], startedAt: at, updatedAt: at }
+}
+
+/** Count a resume against MAX_RESUMES unless the stop before it was clean. */
+export function countResume(job: EvalJob): void {
+  if (!job.cleanStop) job.resumed = (job.resumed ?? 0) + 1
+  delete job.cleanStop
 }
