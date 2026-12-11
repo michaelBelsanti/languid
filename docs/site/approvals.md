@@ -1,6 +1,6 @@
 # Approvals for apps
 
-Build an app that sends your agent work and lets you approve or deny the actions your agent asks about. For example, your app shows "Delete old drafts: `rm drafts/*.md` on laptop" with **Allow** and **Deny**. This page covers the four methods an app can use. For a script you can run right away, see the [Developer API](developer-api.md).
+Build an app that sends your agent work and lets you approve or deny the actions your agent asks about. For example, your app shows "Read https://example.com/pricing" with **Allow** and **Deny**. This page covers the four methods an app can use. For a script you can run right away, see the [Developer API](developer-api.md).
 
 ## Which actions wait for an answer
 
@@ -52,8 +52,21 @@ Each request can be answered once. Developers can read how requests and answers 
 | The signed-in person's own agents only | `404 AgentNotFound` |
 | Start runs with `approval` set to `"ask"` or `"deny"` | `403 OwnerSessionRequired` |
 | See requests from runs on Languid | Requests from pi are hidden from apps, and answering one gets `403 OwnerSessionRequired`. Answer those in pi or the [Inbox](/inbox). |
+| Approve reading a web page, data your agent's scripts save, their requests to other services, and sharing an error report | `403 OwnerSessionRequired` |
+| Answer without `always` | `403 OwnerSessionRequired` |
 
-Scripts you run yourself send `Authorization: Bearer` with an API key from [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)).
+An app can deny any request. Some requests only you can approve, in your [Inbox](/inbox):
+
+- commands, file edits and other actions on a computer
+- [MCP tools](tools.md)
+- questions from a [routine](routines.md) run
+- requests for more access, and messages from people your agent doesn't know yet
+- changes your agent proposes to their own instructions
+- any **Always allow**
+
+When an app approves one of these, the answer isn't saved. The request keeps waiting in your Inbox.
+
+Scripts you run yourself send `Authorization: Bearer` with an API key from [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)). A script with your API key can approve all of these.
 
 ## Start a run that asks
 
@@ -154,7 +167,7 @@ An answer is a record in your own account, so you can also give it without Langu
 
 ### Save an Always allow rule
 
-Offer it only when the request has `always`. `always: true` approves and saves a rule:
+Offer it only when the request has `always`, and only in a script with an [API key](developer-api.md#get-an-api-key). An app signed in with OAuth gets `403 OwnerSessionRequired`. `always: true` approves and saves a rule:
 
 | Request's `always` | Runs without asking from now on | Response `rule` |
 |---|---|---|
@@ -223,5 +236,5 @@ The response has the record's `uri` and `cid`, or the same errors as `approval.a
 1. Start runs with `approval: "ask"`.
 2. On load, call `approval.list`. Add a card per `approval` event; remove it on the matching `decision`.
 3. Head each card with your agent's reason (`intention`), then the tool, the computer and the command or data.
-4. Offer **Allow**, **Deny**, and **Always allow** when `always` is present ("Always allow `rm` on laptop"). Show the time left until `expiresAt`.
+4. Offer **Allow** and **Deny**. Show the time left until `expiresAt`. If **Allow** gets `403 OwnerSessionRequired`, the request is one only the person can approve ([above](#sign-people-in-with-oauth)): show a link to their [Inbox](/inbox) in its place.
 5. Answer from your server, so the token stays there. On a 409, drop the card.

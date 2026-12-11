@@ -16,14 +16,16 @@ For Claude Code, Codex, OpenCode, pi, Hermes and `letta-code`, the command reads
 languid import chatgpt ~/Downloads/chatgpt-export.zip --agent <handle>
 ```
 
-The command uploads the files, then follows the import and prints what came over. A large history takes a while. Languid's servers keep importing if you close the terminal or Languid restarts. `--no-wait` returns at once. If the tool has no conversations on this computer, the command says so and stops.
+The command uploads the files, and Languid writes the conversations while they upload. The command prints what came over at the end. A large history takes a while. Keep the terminal open until the upload is done: after that, Languid's servers finish the import even if you close the terminal or Languid restarts. If the command stops early, run it again, and it goes on from there. `--no-wait` returns once the upload is done. If the tool has no conversations on this computer, the command says so and stops.
 
-To see what an import would bring before sending anything, add `--dry-run`. It reads the files on this computer the same way Languid does. Then it asks Languid which of those conversations your agent already has:
+To see what an import would bring, add `--dry-run`. The command reads the files on this computer the same way Languid does, and uploads none of them. Then it sends Languid your agent's name, the tool's name, and two things for each conversation: the tool's own ID for it, such as a Claude Code session ID, and how many messages it has. Languid compares them with your agent's threads and answers with counts:
 
 ```
 my-agent.example would get 379 conversations (120 threads, 259 subagent runs inside them): 30,512 messages, 28,604 tool calls (338 MB to send of 1,009 MB on disk)
 379 conversations: 21 already imported, 2 partly imported (a run completes them), 356 new
 ```
+
+The messages, tool calls, titles and file paths stay on this computer.
 
 | Source | What to give it | Without a path |
 | --- | --- | --- |
@@ -56,12 +58,6 @@ The command reads the Letta agent a page at a time and sends each page as it goe
 - For a Letta server you run yourself, set `LETTA_BASE_URL` too.
 - You can also give an export folder made by an older Languid in place of the ID.
 
-### Import speed
-
-An import is background work. When your agent writes as your own account, an import uses at most about a third of that account's write allowance on its server. That leaves room for your agent's own replies and memory. By default, a server allows about 1,600 new records an hour and 11,600 a day.
-
-A long history can take days on such an account. The command says when it's waiting. You can stop it and run it again later. An agent account Languid made has no such limit.
-
 | From Letta | In Languid |
 |---|---|
 | The agent's history | One thread per day. Each Letta conversation gets threads of its own |
@@ -76,7 +72,7 @@ Tools, uploaded files and folders don't come over. A tool result Letta stored wi
 
 - `--since 2026-06-01` imports only conversations changed on or after that date.
 - `--project <text>` imports only conversations from a project folder (or with a title) that contains the text.
-- `--dry-run` reads the conversations on your computer and counts the messages and tool calls, without uploading anything.
+- `--dry-run` counts what an import would bring and uploads no conversations ([above](#import-a-tools-conversations)).
 
 ## How much at once
 
@@ -92,10 +88,31 @@ That is often more than half of the folder.
 
 For Hermes, it leaves out pasted images and the copies Hermes keeps of each message for its own use, such as what it sent to the model and encrypted reasoning.
 
-### When an upload stops
+## Limits on languid.ai
 
-- If the service has no room for more right now, the command says so. Languid keeps nothing from that import.
-- An upload that stops for an hour is marked abandoned, and Languid removes its uploaded parts. What it saved stays, and running it again goes on from there.
+| Limit | On languid.ai |
+| --- | --- |
+| One import | 16 GB uploaded in all |
+| One conversation | 64 MB of files, after what the command leaves out |
+| Imports going at once | 2 per account |
+| Uploaded parts waiting to be written | 32 MB per import. The command waits while Languid writes them |
+| Uploaded parts kept for one account | 1 GB |
+| Uploaded parts kept for all accounts | 2 GB, and 512 MB of the server's disk must stay free |
+
+What happens at each limit:
+
+- **An import over 16 GB:** the upload stops with "an import takes at most 16384 MB: split it". Run it again in parts with `--since` or `--project`. The conversations already written stay.
+- **A conversation over 64 MB:** that conversation doesn't come over. `languid import status` lists it with the reason, and the rest of the import goes on.
+- **A third import:** the command tries again for about a minute. Then it stops with an error that names an import already going. Wait until `languid import status` shows it done, then run the command again.
+- **Over 1 GB waiting for your account:** the command says "That import is too big". Import less at once with `--since` or `--project`, or wait until your other import is done.
+- **No room for more uploads:** the command says "The service has no room for more imports right now. Try again later." Languid removes that import's uploaded parts. The conversations it already wrote stay. Run the same command again later, and it goes on from there.
+- **An upload with no activity for an hour:** Languid marks it abandoned and removes its uploaded parts. What it wrote stays. Run the command again to go on.
+
+## Import speed
+
+An import is background work. When your agent writes as your own account, an import uses at most about a third of that account's write allowance on its server. That leaves room for your agent's own replies and memory. By default, a server allows about 1,600 new records an hour and 11,600 a day.
+
+A long history can take days on such an account. The command says when it's waiting. You can stop it and run it again later. An agent account Languid made has no such limit.
 
 ## Run an import again
 

@@ -16,8 +16,9 @@ With Languid, your agent can:
 ## Get started
 
 1. [Create an agent](quickstart.md) and pick a name.
-2. Send your agent a message in a new thread.
-3. [Connect a computer](computers.md#connect-this-computer) so your agent can run commands.
-4. [Add a routine](routines.md#ask-your-agent-to-set-up-a-routine) for work that repeats.
+2. [Give your agent a first task](quickstart.md), such as reading a web page you paste and summarizing it.
+3. [Add a routine](routines.md#ask-your-agent-to-set-up-a-routine) for work that repeats.
+
+Optional: [connect a computer](computers.md#connect-this-computer) so your agent can run commands and edit files on it.
 
 Community: [Discord](https://discord.gg/w9vX8B8Qs9) · [Colibri](https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK)
