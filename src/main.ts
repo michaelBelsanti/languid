@@ -1745,6 +1745,7 @@ const CLI_OPTIONS = {
   bearer: { type: 'boolean' },
   'x-api-key': { type: 'boolean' },
   'new-key': { type: 'boolean', default: false },
+  'no-key': { type: 'boolean', default: false },
   context: { type: 'string' },
   metrics: { type: 'string' },
   rollouts: { type: 'string' },
@@ -3311,11 +3312,11 @@ async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, 
   console.log(c.green(`Connected ${conn.name}`) + c.dim(conn.hint ? ` with the key ending ${conn.hint}.` : '.'))
 }
 
-type ServerFlags = { url?: string; models?: string; bearer?: boolean; 'x-api-key'?: boolean; 'new-key'?: boolean; context?: string; 'max-tokens'?: string; thinking?: boolean; 'no-thinking'?: boolean; images?: boolean; 'no-images'?: boolean }
+type ServerFlags = { url?: string; format?: string; 'no-key'?: boolean; models?: string; bearer?: boolean; 'x-api-key'?: boolean; 'new-key'?: boolean; context?: string; 'max-tokens'?: string; thinking?: boolean; 'no-thinking'?: boolean; images?: boolean; 'no-images'?: boolean }
 
 const quoteArg = (s: string) => (/^[\w.-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`)
 
-/** `languid connect server` and `languid disconnect server`: the owner's own Anthropic-compatible servers (src/custom-endpoints.ts). */
+/** `languid connect server` and `languid disconnect server`: the owner's own Anthropic- or OpenAI-compatible servers (src/custom-endpoints.ts). */
 async function serverCommand(client: LanguidClient, cmd: string, rest: string[], v: ServerFlags) {
   const name = rest.join(' ').trim()
   if (!name) throw new UsageError(cmd === 'disconnect' ? 'which server? languid disconnect server <name>' : 'give the server a name: languid connect server <name> --url <address>', cmd)
@@ -3328,9 +3329,12 @@ async function serverCommand(client: LanguidClient, cmd: string, rest: string[],
   }
   if (!existing && !v.url) throw new UsageError('give the server\'s address with --url, such as --url https://models.example.com', cmd)
   if (v.bearer && v['x-api-key']) throw new UsageError('pick one of --bearer and --x-api-key', cmd)
+  const format = v.format === undefined ? undefined : v.format.toLowerCase()
+  if (format !== undefined && format !== 'openai' && format !== 'anthropic') throw new UsageError('--format is openai or anthropic', cmd)
   const toggle = (on?: boolean, off?: boolean) => (on && off ? undefined : on ? true : off ? false : undefined)
   let key = ''
-  if (!existing || v['new-key']) {
+  if (v['no-key'] && v['new-key']) throw new UsageError('pick one of --no-key and --new-key', cmd)
+  if (!v['no-key'] && (!existing || v['new-key'])) {
     if (process.stdin.isTTY) {
       console.log("Paste the server's API key. It's sent to Languid only, and isn't shown.")
       key = await readSecret('API key: ')
@@ -3341,6 +3345,7 @@ async function serverCommand(client: LanguidClient, cmd: string, rest: string[],
   const saved = await client.saveServer({
     ...(existing ? { server: existing.id } : { name }),
     ...(v.url ? { baseUrl: v.url } : {}),
+    ...(format ? { format } : {}),
     ...(key.trim() ? { key: key.trim() } : {}),
     ...(v.bearer ? { auth: 'bearer' } : v['x-api-key'] ? { auth: 'x-api-key' } : {}),
     ...(v.models !== undefined ? { models: v.models } : {}),

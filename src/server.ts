@@ -60,7 +60,7 @@ import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, isTuned, localCustomCalls, tunedFor } from './custom-endpoints.ts'
+import { CustomEndpoints, EndpointError, type EndpointView, formatOf, isCustomProvider, isTuned, localCustomCalls, tunedFor } from './custom-endpoints.ts'
 import { KEY_CONNECTIONS, type KeyConnection, type KeyStatus, keyPage, modelsPage } from './models-page.ts'
 import { addServerPage, editServerPage } from './own-server-section.ts'
 import { AuthStreaks } from './auth-streaks.ts'
@@ -445,7 +445,7 @@ export interface ServeOptions {
   /** Sail for owners' own keys (tests): a client for a key. */
   sailFor?: (key: string) => Sail
   openrouter?: OpenRouterConnections
-  /** Owners' own Anthropic-compatible servers (custom-endpoints.ts). */
+  /** Owners' own Anthropic- or OpenAI-compatible servers (custom-endpoints.ts). */
   customEndpoints?: CustomEndpoints
   /**
    * Rate limits (src/limits.ts); false turns them off. The client-address header defaults to
@@ -957,7 +957,7 @@ export function createService(opts: ServeOptions) {
   }
   type KeyId = keyof typeof keyById
   const isKeyId = (id: string): id is KeyId => Object.hasOwn(keyById, id)
-  /** Owners' own Anthropic-compatible servers: each is a provider of its own, `custom-<id>`. */
+  /** Owners' own Anthropic- or OpenAI-compatible servers: each is a provider of its own, `custom-<id>`. */
   const customEndpoints = opts.customEndpoints ?? new CustomEndpoints({ selfOrigins: () => [serviceOrigin(), ...(opts.url ? [opts.url] : []), DEFAULT_SERVICE] })
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
@@ -4822,6 +4822,7 @@ export function createService(opts: ServeOptions) {
     id: e.id,
     name: e.name,
     baseUrl: e.baseUrl,
+    format: formatOf(e),
     auth: e.auth,
     hint: e.hint,
     models: e.models.map((m) => ({ id: m.id, name: m.name, value: `${e.provider}/${m.id}` })),
@@ -9092,7 +9093,7 @@ export function createService(opts: ServeOptions) {
     else await keyById[id].remove(caller.did, await chatgpt.runtime(caller.did))
     return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
   }
-  // Add one of the owner's own Anthropic-compatible model servers, or change one (`server`: its id or
+  // Add one of the owner's own Anthropic- or OpenAI-compatible model servers, or change one (`server`: its id or
   // name). Languid sends the server a test message first. When changing, no key keeps the saved one.
   procedures['ai.languid.connection.saveServer'] = async (input, caller) => {
     const text = (k: string) => {
@@ -9110,6 +9111,7 @@ export function createService(opts: ServeOptions) {
       const saved = await customEndpoints.save(caller.did, {
         name: text('name') ?? existing?.name,
         baseUrl: text('baseUrl') ?? existing?.baseUrl,
+        format: text('format'),
         key: text('key'),
         auth: text('auth') ?? existing?.auth,
         models: models ?? existing?.models.map((m) => m.id).join(','),
@@ -15469,6 +15471,7 @@ export function createService(opts: ServeOptions) {
             const saved = await customEndpoints.save(who.did, {
               name: form.get('name') ?? '',
               baseUrl: form.get('baseUrl') ?? '',
+              format: form.get('format') ?? '',
               key: form.get('key') ?? '',
               auth: form.get('auth') ?? '',
               models: form.get('models') ?? '',

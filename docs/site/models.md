@@ -161,19 +161,25 @@ One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
 ### Connect your own model server
 
-Use this for a model you host yourself, or a gateway such as LiteLLM. The server must accept requests in the format of Anthropic's Messages API (`POST /v1/messages`). Whoever runs the server pays for what your agent uses there. It spends no Languid credit.
+Use this for a model you host yourself, a gateway such as LiteLLM, or a hosted service. The server must accept requests in one of two formats:
+
+- **Anthropic Messages** (`POST /v1/messages`), or
+- **OpenAI Chat Completions** (`POST /v1/chat/completions`), which Ollama, vLLM, LM Studio, llama.cpp's server, Together, Groq and co/core speak.
+
+Whoever runs the server pays for what your agent uses there. It spends no Languid credit.
 
 1. On [Model connections](/settings/models#own-server), choose **Add** on the **Your own server** row.
 2. Fill in:
    - **Name:** what the model menus call the server, such as Home GPU.
-   - **Server address:** the address before `/v1/messages`, such as `https://models.example.com`. Pasting it with `/v1` or `/v1/messages` on the end works too.
-   - **API key:** the key your server checks.
-   - **Send the key as:** the `x-api-key` header, as Anthropic does, or an `Authorization: Bearer` header. Pick the one your server reads.
+   - **Server address:** the address before `/v1`, such as `https://models.example.com`. Pasting it with `/v1`, `/v1/messages` or `/v1/chat/completions` on the end works too.
+   - **API format:** **Anthropic Messages** or **OpenAI Chat Completions**, whichever your server speaks.
+   - **API key:** the key your server checks. An OpenAI-format server without a key, such as Ollama, can leave it empty.
+   - **Send the key as:** the `x-api-key` header, as Anthropic does, or an `Authorization: Bearer` header. Pick the one your server reads. The OpenAI format always uses `Authorization: Bearer`.
    - **Model ids:** the ids your server accepts, separated by commas. Leave it empty if the server lists its models at `GET /v1/models`.
    - **Context window** and **Longest reply:** in tokens. They start at 128,000 and 8,192. A model your server lists with its own window (`context_length` or `max_model_len` in `GET /v1/models`) uses that, up to this setting.
-   - **The models can think before they answer:** turn this on only if the server accepts Anthropic's `thinking` setting.
+   - **The models can think before they answer:** turn this on only if the server accepts Anthropic's `thinking` setting, or, for the OpenAI format, `reasoning_effort`.
    - **The models can read images:** turn this on if the models take images.
-3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows your server's error.
+3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows your server's error. For the OpenAI format, the test message offers the model a tool, because agents need tools: a model that refuses tools fails here.
 4. Pick one of the server's models in the chat's Model menu, under **Your own servers**.
 
 To change a saved server, choose **Edit** on its row, change what you need and choose **Save changes**.
@@ -185,6 +191,8 @@ To change a saved server, choose **Edit** on its row, change what you need and c
 
 From a terminal, `languid connect server "Home GPU" --url https://models.example.com --models my-model` adds a server and asks for its key.
 
+- Add `--format openai` for an OpenAI-format server. An address ending in `/chat/completions` picks it too.
+- Add `--no-key` for a server without a key.
 - Add `--bearer` to send the key as `Authorization: Bearer`.
 - Add `--context`, `--max-tokens`, `--thinking` or `--images` as needed.
 - The same command with a saved server's name changes it. Add `--new-key` to replace the key.
@@ -194,6 +202,22 @@ What Languid sends your server:
 
 - Requests to `{address}/v1/messages` with streaming on, the `anthropic-version: 2023-06-01` header and your key, and no `anthropic-beta` header. A server that answers with one JSON reply instead of a stream works too.
 - Your agent's tools as standard `tools`, with `tool_use` and `tool_result` blocks. If your server rejects `cache_control`, Languid sends the request again without it.
+
+For the OpenAI format:
+
+- Requests to `{address}/v1/chat/completions` with streaming on, `stream_options.include_usage`, `max_tokens`, and your key as `Authorization: Bearer` (no header without a key). The instructions go as a `system` message. Languid sends no `store`, `prompt_cache_key` or strict tools. A server that rejects `stream_options` gets the request again without it, and one that answers with one JSON reply instead of a stream works too.
+- Your agent's tools as standard `tools`, with `tool_calls` and `tool` messages. Thinking comes back in `reasoning` or `reasoning_content`. Thinking written into the reply as `<think>` tags shows as text.
+- A server that sends no token counts works; Languid estimates the size of the conversation instead.
+
+Some addresses for the OpenAI format:
+
+| Server | Address |
+| --- | --- |
+| Ollama | `http://localhost:11434` (self-hosted Languid), or your tunnel's address |
+| vLLM, LM Studio, llama.cpp | your server's address, such as `https://gpu.example.com` |
+| Together | `https://api.together.xyz` |
+| Groq | `https://api.groq.com/openai` |
+| co/core | `https://cocore.dev` |
 
 On languid.ai, the address must start with `https://` and reach a public internet address. A self-hosted Languid can allow `http://` and addresses on your own network with `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`.
 
