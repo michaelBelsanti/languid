@@ -10,6 +10,8 @@
   <a href="https://languid.ai">languid.ai</a> ·
   <a href="https://languid.ai/docs">Docs</a> ·
   <a href="https://languid.ai/docs/self-host">Self-host</a> ·
+  <a href="https://discord.gg/w9vX8B8Qs9">Discord</a> ·
+  <a href="https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK">Colibri</a> ·
   <a href="LICENSE">MIT</a>
 </p>
 

@@ -19,3 +19,5 @@ With Languid, your agent can:
 2. Send your agent a message in a new thread.
 3. [Connect a computer](computers.md#connect-this-computer) so your agent can run commands.
 4. [Add a routine](routines.md#ask-your-agent-to-set-up-a-routine) for work that repeats.
+
+Community: [Discord](https://discord.gg/w9vX8B8Qs9) · [Colibri](https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK)

@@ -221,3 +221,7 @@ The request is [../requests/fine-tuning-on-languid.md](../requests/fine-tuning-o
 ## Inbox: repeated asks (2026-11-27)
 
 Identical waiting asks (same agent, tool, arguments, computer, MCP server and routine; same thread for chat asks) show as one Inbox card with a count ("7 runs are waiting on this"), and Allow, Always allow or Deny answers every request behind it (`groupApprovals` in `src/inbox-page.ts`). Each request stays its own record on the PDS. Tool questions (elicitations) are never merged. The Machines list tags a Machine with how many runs wait on the owner.
+
+## Community
+
+- Official communities (Cameron, 2026-12-11; Discord preferred, listed first): Discord https://discord.gg/w9vX8B8Qs9, Colibri https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK. Linked from README, the docs Overview and the official front page's footer (`COMMUNITY_LINKS` in src/web.ts).

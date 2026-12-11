@@ -2847,6 +2847,9 @@ function createAccountForm(): string {
  * The landing page. `signIn` is the service's origin when sign-in is on, or why it is off.
  * `error` and `handle` come back from a failed attempt so the form can be fixed and resent.
  */
+/** Languid's communities, Discord first (Cameron, 2026-12-11): on the official service's front page. */
+export const COMMUNITY_LINKS: [string, string][] = [['Discord', 'https://discord.gg/w9vX8B8Qs9'], ['Colibri', 'https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK']]
+
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
   attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean; /** A path on this site to go to once signed in (/plans). */ next?: string } = {},
@@ -2912,6 +2915,7 @@ export function landingPage(
         : '') +
       `<footer class="foot">${officialService() ? '' : `<p>A self-hosted install at ${esc(new URL(origin).host)}.</p>`}` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
+      (officialService() ? COMMUNITY_LINKS.map(([name, url]) => `<a href="${url}">${name}</a>`).join('') : '') +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · MIT</span>` : '') +
       `</p></footer></div><script src="${DOCS_JS_HREF}" defer></script>`,
     { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE + LANDING_GARDEN_STYLE, script: 'signin' },
