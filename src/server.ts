@@ -18268,7 +18268,18 @@ export function createService(opts: ServeOptions) {
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
       // Eval runs don't resume (their trials spend credit): they're marked stopped rather than left running.
-      // Checkpoint evaluations do (src/eval-jobs.ts): a clean stop isn't counted against their resumes.
+      // Checkpoint evaluations do (src/eval-jobs.ts), and training jobs and imports: a clean stop isn't counted
+      // against their restart caps, only crashes are.
+      for (const j of trainJobs.values())
+        if (j.status === 'running') {
+          j.cleanStop = true
+          saveTrainJob(j)
+        }
+      try {
+        imports.markCleanStop()
+      } catch (e: unknown) {
+        log(`imports not marked stopped: ${e instanceof Error ? e.message : e}`)
+      }
       if (evalJobsGoing.size)
         void import('./eval-jobs.ts')
           .then((ej) => {

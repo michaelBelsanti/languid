@@ -80,7 +80,10 @@ export interface ImportJob {
   counts: ImportCounts
   skipped: Record<string, number>
   errors: { transcript: string; error: string }[]
+  /** How many times it went on after an unclean stop (a crash): what MAX_RESTARTS caps. Deploys aren't counted. */
   restarts?: number
+  /** It was running when the service stopped cleanly (a deploy): its next start isn't counted against MAX_RESTARTS. */
+  cleanStop?: boolean
   /** Records the transcript at the cursor has written so far: counted once however often it is read. */
   pending?: { written: number }
   /** The last time it wrote a record, or moved past a transcript: a pause or a save doesn't move it. */
@@ -344,13 +347,15 @@ export function afterRestart(now = Date.now()): ImportJob[] {
   const run: ImportJob[] = []
   for (const j of listImportJobs()) {
     if (j.status === 'running' || j.status === 'queued') {
-      if (j.status === 'running' && (j.restarts ?? 0) >= MAX_RESTARTS) {
-        Object.assign(j, { status: 'failed', error: `stopped by ${MAX_RESTARTS} restarts in a row: run it again`, endedAt: new Date(now).toISOString() })
+      const clean = j.cleanStop === true
+      delete j.cleanStop
+      if (j.status === 'running' && !clean && (j.restarts ?? 0) >= MAX_RESTARTS) {
+        Object.assign(j, { status: 'failed', error: `it kept stopping the service (${MAX_RESTARTS} tries): run it again`, endedAt: new Date(now).toISOString() })
         saveImportJob(j)
         dropChunks(j.id)
         continue
       }
-      if (j.status === 'running') j.restarts = (j.restarts ?? 0) + 1
+      if (j.status === 'running' && !clean) j.restarts = (j.restarts ?? 0) + 1
       j.status = 'queued'
       saveImportJob(j)
       run.push(j)

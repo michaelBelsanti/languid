@@ -23,5 +23,19 @@ test('a job that keeps getting cut off stops after many restarts in a row, visib
   const { keep, resume } = afterRestart({ gen: job({ id: 'gen', restarts: MAX_RESTARTS }) }, now)
   assert.equal(resume.length, 0)
   assert.equal(keep.gen.status, 'failed')
-  assert.match(keep.gen.error ?? '', /restarts in a row: run it again/)
+  assert.match(keep.gen.error ?? '', /kept stopping the service \(10 tries\): run it again/)
+})
+
+test('a start after a clean stop (a deploy) is not counted against MAX_RESTARTS; only crashes are', () => {
+  let jobs: Record<string, TrainJobState> = { gen: job({ id: 'gen', restarts: MAX_RESTARTS }) }
+  for (let i = 0; i < 50; i++) {
+    jobs.gen.cleanStop = true
+    const { keep, resume } = afterRestart(jobs, now)
+    assert.equal(resume.length, 1, 'a deploy never fails it')
+    assert.equal(keep.gen.restarts, MAX_RESTARTS)
+    assert.equal(keep.gen.cleanStop, undefined)
+    jobs = keep
+  }
+  // The next stop was a crash: over the cap, it fails.
+  assert.equal(afterRestart(jobs, now).keep.gen.status, 'failed')
 })
