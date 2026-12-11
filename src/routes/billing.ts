@@ -5,7 +5,7 @@ import { hostedAgentsOf } from '../agent-tier.ts'
 import { billingPage } from '../billing-page.ts'
 import { plansPage } from '../plans-page.ts'
 import type { RunnerHub } from '../hub.ts'
-import { MANAGED_MARKUP } from '../owners.ts'
+import { MANAGED_MARKUP, ownerSpent } from '../owners.ts'
 import { INCLUDED_HOURS, SANDBOX_COMPUTER, type SandboxProvider } from '../sandboxes.ts'
 import { saveState, updateState } from '../state.ts'
 import { simplePage, type Page } from '../web.ts'
@@ -148,7 +148,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
       notice,
       stripe: !!stripe,
       tax: !!stripe?.tax,
-      credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd, spent: o.spentUsd ?? 0 },
+      credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - ownerSpent(state, who.did)), budget: o.budgetUsd, spent: ownerSpent(state, who.did) },
       markupPct: Math.round(MANAGED_MARKUP * 100),
       grants: grantsOf(state, who.did),
       sandboxes: !!sandboxes,

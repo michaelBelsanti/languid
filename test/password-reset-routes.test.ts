@@ -131,6 +131,8 @@ test('forgot password → email → reset at the PDS, with no way to tell accoun
   const after = loadState()
   assert.equal(after.sessions?.[hashToken(tok)], undefined)
   assert.ok(after.sessions?.[hashToken(other)])
+  const { resetEntryFor } = await import('../src/password-reset.ts')
+  assert.equal(resetEntryFor(after, did), undefined)
   assert.equal(after.passwordResets?.[did], undefined)
   assert.match(await (await fetch(`${url}/?reset=done`)).text(), /Password changed\. Sign in with your new password\./)
   await settle()

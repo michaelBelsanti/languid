@@ -7,6 +7,7 @@
 
 import { createHash } from 'node:crypto'
 import { displayNameOf, type State } from './state.ts'
+import { hostStore } from './host-store.ts'
 
 /** Model sign-in failures in a row before a routine is turned off. */
 export const PAUSE_AFTER = 3
@@ -61,6 +62,25 @@ export function connectionName(provider: string): string {
   return CONNECTIONS[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1)
 }
 
+const allPauses = (s: Pick<State, 'routinePauses'>) => hostStore()?.allKv<RoutinePauses>('routinePauses') ?? s.routinePauses ?? {}
+const agentPauses = (s: Pick<State, 'routinePauses'>, agent: string) => hostStore()?.getKv<RoutinePauses>('routinePauses', agent) ?? s.routinePauses?.[agent]
+
+function mutateAgentPauses(s: State, agent: string, fn: (p: RoutinePauses) => void) {
+  const hs = hostStore()
+  if (hs) {
+    const p: RoutinePauses = structuredClone(hs.getKv<RoutinePauses>('routinePauses', agent) ?? {})
+    fn(p)
+    if (p.failures && !Object.keys(p.failures).length) delete p.failures
+    if (p.paused && !Object.keys(p.paused).length) delete p.paused
+    if (!p.failures && !p.paused) hs.deleteKv('routinePauses', agent)
+    else hs.setKv('routinePauses', agent, p)
+    return
+  }
+  const p = ((s.routinePauses ??= {})[agent] ??= {})
+  fn(p)
+  tidy(s, agent)
+}
+
 const tidy = (s: State, agent: string) => {
   const p = s.routinePauses?.[agent]
   if (!p) return
@@ -72,52 +92,54 @@ const tidy = (s: State, agent: string) => {
 
 /** Count one more sign-in failure of a routine. Returns how many in a row. */
 export function countFailure(s: State, agent: string, rkey: string): number {
-  const p = ((s.routinePauses ??= {})[agent] ??= {})
-  const n = (p.failures?.[rkey] ?? 0) + 1
-  ;(p.failures ??= {})[rkey] = n
+  let n = 0
+  mutateAgentPauses(s, agent, (p) => {
+    n = (p.failures?.[rkey] ?? 0) + 1
+    ;(p.failures ??= {})[rkey] = n
+  })
   return n
 }
 
 /** Remember that a routine was turned off here. */
 export function markPaused(s: State, agent: string, rkey: string, pause: PausedRoutine) {
-  const p = ((s.routinePauses ??= {})[agent] ??= {})
-  ;(p.paused ??= {})[rkey] = pause
-  if (p.failures) delete p.failures[rkey]
-  tidy(s, agent)
+  mutateAgentPauses(s, agent, (p) => {
+    ;(p.paused ??= {})[rkey] = pause
+    if (p.failures) delete p.failures[rkey]
+  })
 }
 
 /** A routine's run worked: its count starts over. */
 export function clearFailures(s: State, agent: string, rkey: string) {
-  const p = s.routinePauses?.[agent]
-  if (!p?.failures) return
-  delete p.failures[rkey]
-  tidy(s, agent)
+  if (!agentPauses(s, agent)?.failures) return
+  mutateAgentPauses(s, agent, (p) => {
+    if (p.failures) delete p.failures[rkey]
+  })
 }
 
 /** Forget a routine: the owner turned it on or deleted it, the owner turned it on or deleted it, or it was turned back on here. */
 export function clearRoutine(s: State, agent: string, rkey: string) {
-  const p = s.routinePauses?.[agent]
-  if (!p) return
-  if (p.failures) delete p.failures[rkey]
-  if (p.paused) delete p.paused[rkey]
-  tidy(s, agent)
+  if (!agentPauses(s, agent)) return
+  mutateAgentPauses(s, agent, (p) => {
+    if (p.failures) delete p.failures[rkey]
+    if (p.paused) delete p.paused[rkey]
+  })
 }
 
 /** The routines of `agent` turned off here, with their pause, for one provider or all. */
 export function pausedRoutines(s: Pick<State, 'routinePauses'>, agent: string, provider?: string): [string, PausedRoutine][] {
-  return Object.entries(s.routinePauses?.[agent]?.paused ?? {}).filter(([, p]) => !provider || p.provider === provider)
+  return Object.entries(agentPauses(s, agent)?.paused ?? {}).filter(([, p]) => !provider || p.provider === provider)
 }
 
 /** Whether a routine has a failure or a pause to clear, so callers can skip writing state. */
 export function tracked(s: Pick<State, 'routinePauses'>, agent: string, rkey: string): boolean {
-  const p = s.routinePauses?.[agent]
+  const p = agentPauses(s, agent)
   return !!(p?.failures?.[rkey] || p?.paused?.[rkey])
 }
 
 /** The owner's Inbox cards: one per agent and provider with routines turned off here. */
 export function pauseCards(s: Pick<State, 'routinePauses'> & { agents: { readonly [name: string]: Parameters<typeof displayNameOf>[0] & { owner: string } } }, owner: string): RoutinePauseCard[] {
   const out: RoutinePauseCard[] = []
-  for (const [agent, p] of Object.entries(s.routinePauses ?? {})) {
+  for (const [agent, p] of Object.entries(allPauses(s))) {
     const entry = Object.hasOwn(s.agents, agent) ? s.agents[agent] : undefined
     if (!entry || entry.owner !== owner) continue
     const by = new Map<string, number>()

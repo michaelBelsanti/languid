@@ -13,7 +13,7 @@ import zlib from 'node:zlib'
 import { decodeBody } from './decode-body.ts'
 import { isPrivateAddress } from './atproto/identity.ts'
 import { guardedLookup } from './net-guard.ts'
-import { budgetLeft, managedPrice } from './owners.ts'
+import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
@@ -292,10 +292,7 @@ export function chargeSearch(state: State, did: string, agent: string, provider:
     recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged: 0, ownKey: true }, { fallback: 'search' })
     return 0
   }
-  if (o) {
-    o.spentUsd = (o.spentUsd ?? 0) + charged
-    o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
-  }
+  if (o) addOwnerSpend(did, charged, cost, (fn) => fn(state))
   recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged }, { fallback: 'search' })
   return charged
 }

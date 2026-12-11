@@ -16,6 +16,8 @@
 import { comailConfig, type ComailConfig, emailOf, emailVerified, type MailGuard, mailGuard, sendEmail, settingsOf } from './notify.ts'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
+import { hostStore } from './host-store.ts'
+import { ownerSpent } from './owners.ts'
 
 /** Every kind of account email. A test pins this list. */
 export const ACCOUNT_MAIL_KINDS = ['invite', 'confirm', 'credit-low', 'credit-out', 'alpha-notice', 'password-reset', 'password-changed'] as const
@@ -40,17 +42,34 @@ export function accountEmail(state: StateView, did: string): string | undefined 
   return emailVerified(s) ? emailOf(s) : undefined
 }
 
-export const wasSent = (state: StateView, did: string, kind: DedupedKind, period: string) => state.accountMail?.sent?.[did]?.[kind]?.period === period
+const mailState = (state: StateView): AccountMailState | undefined => hostStore()?.getKv<AccountMailState>('accountMail', 'self') ?? state.accountMail
+
+function mutateMail(state: State, fn: (m: AccountMailState) => void) {
+  const hs = hostStore()
+  if (hs) {
+    const m: AccountMailState = structuredClone(hs.getKv<AccountMailState>('accountMail', 'self') ?? state.accountMail ?? {})
+    fn(m)
+    hs.setKv('accountMail', 'self', m)
+    return
+  }
+  state.accountMail ??= {}
+  fn(state.accountMail)
+}
+
+export const wasSent = (state: StateView, did: string, kind: DedupedKind, period: string) => mailState(state)?.sent?.[did]?.[kind]?.period === period
 
 export function markSent(state: State, did: string, kind: DedupedKind, period: string, now = new Date()) {
-  state.accountMail ??= {}
-  state.accountMail.sent ??= {}
-  ;(state.accountMail.sent[did] ??= {})[kind] = { period, at: now.toISOString() }
+  mutateMail(state, (m) => {
+    m.sent ??= {}
+    ;(m.sent[did] ??= {})[kind] = { period, at: now.toISOString() }
+  })
 }
 
 export function unmarkSent(state: State, did: string, kind: DedupedKind, period: string) {
-  const e = state.accountMail?.sent?.[did]
-  if (e?.[kind]?.period === period) delete e[kind]
+  mutateMail(state, (m) => {
+    const e = m.sent?.[did]
+    if (e?.[kind]?.period === period) delete e[kind]
+  })
 }
 
 // ---- the emails ---------------------------------------------------------------------------------
@@ -143,7 +162,7 @@ export function creditCrossings(state: StateView, low = CREDIT_LOW_USD): CreditC
   const out: CreditCrossing[] = []
   for (const [did, o] of Object.entries(state.owners ?? {})) {
     if (o.test || o.budgetUsd === undefined || o.budgetUsd <= 0) continue
-    const leftUsd = o.budgetUsd - (o.spentUsd ?? 0)
+    const leftUsd = o.budgetUsd - ownerSpent(state, did)
     const kind = leftUsd < 0.005 ? 'credit-out' : leftUsd <= low ? 'credit-low' : undefined
     if (!kind) continue
     const period = o.budgetUsd.toFixed(2)
@@ -159,29 +178,32 @@ export function creditCrossings(state: StateView, low = CREDIT_LOW_USD): CreditC
  * `save` is called with the state after marking, before any send; a failed send is unmarked.
  */
 export async function checkCredit(o: { read: () => State; save: (s: State) => void; origin: string; deps: MailDeps; now?: Date }): Promise<{ sent: number; marked: number }> {
-  const state = o.read()
+  const hs = hostStore()
+  const state = hs ? undefined : o.read()
+  const view: StateView = state ?? (o.read() as StateView)
   const now = o.now ?? new Date()
-  const first = !state.accountMail?.since
-  const due = creditCrossings(state)
+  const first = !mailState(view)?.since
+  const due = creditCrossings(view)
   if (first) {
-    state.accountMail ??= {}
-    state.accountMail.since = now.toISOString()
+    mutateMail(view as State, (m) => {
+      m.since = now.toISOString()
+    })
   }
   if (!due.length && !first) return { sent: 0, marked: 0 }
-  for (const c of due) markSent(state, c.did, c.kind, c.period, now)
-  o.save(state)
+  for (const c of due) markSent(view as State, c.did, c.kind, c.period, now)
+  if (!hs && state) o.save(state)
   if (first) return { sent: 0, marked: due.length }
   let sent = 0
   for (const c of due) {
-    const to = accountEmail(state, c.did)
+    const to = accountEmail(view, c.did)
     if (!to) continue
     const r = await sendAccountEmail(o.deps, c.kind, to, c.kind === 'credit-low' ? creditLowEmail(c.leftUsd, o.origin) : creditOutEmail(o.origin))
     if (r.outcome === 'sent') sent++
     else if (r.outcome === 'limited' || r.outcome === 'failed') {
       // Try again on the next pass.
-      const s = o.read()
+      const s = hs ? (view as State) : o.read()
       unmarkSent(s, c.did, c.kind, c.period)
-      o.save(s)
+      if (!hs) o.save(s)
     }
   }
   return { sent, marked: due.length }
@@ -199,4 +221,4 @@ export function alphaRecipients(state: StateView): { did: string; handle: string
 }
 
 /** Those who already had it. */
-export const alphaSentCount = (state: StateView) => Object.values(state.accountMail?.sent ?? {}).filter((e) => e['alpha-notice']?.period === ALPHA_PERIOD).length
+export const alphaSentCount = (state: StateView) => Object.values(mailState(state)?.sent ?? {}).filter((e) => e['alpha-notice']?.period === ALPHA_PERIOD).length

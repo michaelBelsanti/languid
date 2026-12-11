@@ -17,6 +17,7 @@
 
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
+import { hostStore } from './host-store.ts'
 
 export const METER_DAYS = 90
 /** Sample an agent's storage at most this often. */
@@ -98,9 +99,8 @@ export const zeroRuntime = (): RuntimeTotals => ({
 
 const dayOf = (at: Date | string) => (typeof at === 'string' ? at : at.toISOString()).slice(0, 10)
 
-/** The totals for `did`'s `agent` on the day of `at`, made if need be; old days dropped. */
-function row(state: State, did: string, agent: string, at: Date | string): RuntimeTotals {
-  const m = ((state.meter ??= {})[did] ??= { days: {} })
+/** The totals for `agent` on the day of `at` inside `m`, made if need be; old days dropped. */
+function rowIn(m: OwnerMeter, agent: string, at: Date | string): RuntimeTotals {
   const day = dayOf(at)
   const t = ((m.days[day] ??= {})[agent] ??= zeroRuntime())
   const cutoff = new Date(Date.parse(`${day}T00:00:00Z`) - METER_DAYS * 86_400_000).toISOString().slice(0, 10)
@@ -108,45 +108,68 @@ function row(state: State, did: string, agent: string, at: Date | string): Runti
   return t
 }
 
+/** Mutate `did`'s meter in `host.sqlite` when open, otherwise in `state.meter`. */
+function mutateMeter(state: State | undefined, did: string, fn: (m: OwnerMeter) => void) {
+  const hs = hostStore()
+  if (hs) {
+    hs.changeMeter(did, fn)
+    return
+  }
+  const m = ((state!.meter ??= {})[did] ??= { days: {} })
+  fn(m)
+}
+
 /** A step (one model call made by advance()) ended. Its tokens are counted to whoever paid for them. */
 export function meterStep(state: State, did: string, agent: string, call: { input: number; output: number; cached: number; ownKey?: boolean; failed?: boolean }, at: Date = new Date()) {
-  const t = row(state, did, agent, at)
-  t.steps++
-  if (call.failed) t.failedSteps++
-  const k = call.ownKey ? t.ownKey : t.hosted
-  k.calls++
-  k.input += call.input
-  k.output += call.output
-  k.cached += call.cached
+  mutateMeter(state, did, (m) => {
+    const t = rowIn(m, agent, at)
+    t.steps++
+    if (call.failed) t.failedSteps++
+    const k = call.ownKey ? t.ownKey : t.hosted
+    k.calls++
+    k.input += call.input
+    k.output += call.output
+    k.cached += call.cached
+  })
 }
 
 /** A model call that wasn't a step (titles, compaction, the auto-approve check): its tokens only. */
 export function meterCall(state: State, did: string, agent: string, call: { input: number; output: number; cached: number; ownKey?: boolean }, at: Date = new Date()) {
-  const t = row(state, did, agent, at)
-  const k = call.ownKey ? t.ownKey : t.hosted
-  k.calls++
-  k.input += call.input
-  k.output += call.output
-  k.cached += call.cached
+  mutateMeter(state, did, (m) => {
+    const t = rowIn(m, agent, at)
+    const k = call.ownKey ? t.ownKey : t.hosted
+    k.calls++
+    k.input += call.input
+    k.output += call.output
+    k.cached += call.cached
+  })
 }
 
 /** A run ended (src/runs.ts): count it by kind, with its tool calls by placement. */
 export function meterRun(state: State, did: string, agent: string, run: { kind: 'chat' | 'helper' | 'machine' | 'wakeup'; durationMs: number; tools?: Partial<Record<Placement, number>> }, at: Date = new Date()) {
-  const t = row(state, did, agent, at)
-  if (run.kind === 'machine') t.machineRuns++
-  else if (run.kind === 'wakeup') t.wakeups++
-  else t.runs++
-  t.runMs += Math.max(0, run.durationMs || 0)
-  for (const p of ['runner', 'sandbox', 'service'] as const) t.toolCalls[p] += run.tools?.[p] ?? 0
+  mutateMeter(state, did, (m) => {
+    const t = rowIn(m, agent, at)
+    if (run.kind === 'machine') t.machineRuns++
+    else if (run.kind === 'wakeup') t.wakeups++
+    else t.runs++
+    t.runMs += Math.max(0, run.durationMs || 0)
+    for (const p of ['runner', 'sandbox', 'service'] as const) t.toolCalls[p] += run.tools?.[p] ?? 0
+  })
 }
 
 export function meterTranscription(state: State, did: string, agent: string, seconds: number, at: Date = new Date()) {
-  if (Number.isFinite(seconds) && seconds > 0) row(state, did, agent, at).transcriptionSeconds += seconds
+  if (!Number.isFinite(seconds) || seconds <= 0) return
+  mutateMeter(state, did, (m) => {
+    rowIn(m, agent, at).transcriptionSeconds += seconds
+  })
 }
 
 /** The owner's sandbox ran `seconds`, ending at `at`. Counted to the owner (agent ''), not an agent. */
 export function meterSandbox(state: State, did: string, seconds: number, at: Date = new Date()) {
-  if (Number.isFinite(seconds) && seconds > 0) row(state, did, '', at).sandboxSeconds += seconds
+  if (!Number.isFinite(seconds) || seconds <= 0) return
+  mutateMeter(state, did, (m) => {
+    rowIn(m, '', at).sandboxSeconds += seconds
+  })
 }
 
 /** The cloud sandbox's computer name (sandboxes.ts SANDBOX_COMPUTER), here so this needn't load Modal's SDK. */
@@ -157,13 +180,14 @@ export const placementOf = (computer: unknown): Placement => (typeof computer ==
 
 /** Whether `agent`'s storage is due a new sample. */
 export function storageDue(state: StateView, did: string, agent: string, now = Date.now()): boolean {
-  const s = state.meter?.[did]?.storage?.[agent]
+  const s = (hostStore()?.getMeter(did) ?? state.meter?.[did])?.storage?.[agent]
   return !s || now - Date.parse(s.at) >= STORAGE_SAMPLE_MS
 }
 
 export function meterStorage(state: State, did: string, agent: string, sample: Omit<StorageSample, 'at'>, at: Date = new Date()) {
-  const m = ((state.meter ??= {})[did] ??= { days: {} })
-  ;(m.storage ??= {})[agent] = { at: at.toISOString(), ...sample }
+  mutateMeter(state, did, (m) => {
+    ;(m.storage ??= {})[agent] = { at: at.toISOString(), ...sample }
+  })
 }
 
 /** Measure what some records take: their count, their bytes as JSON, and the blobs (images) they refer to, each counted once. */
@@ -211,7 +235,7 @@ export function fairUseLimit(env: NodeJS.ProcessEnv = process.env): number | und
 
 /** Steps `agent` has taken today (UTC). */
 export function stepsToday(state: StateView, did: string, agent: string, now = new Date()): number {
-  return state.meter?.[did]?.days[dayOf(now)]?.[agent]?.steps ?? 0
+  return (hostStore()?.getMeter(did) ?? state.meter?.[did])?.days[dayOf(now)]?.[agent]?.steps ?? 0
 }
 
 /** Why `agent` may not take another step today, or undefined. Checked before each step's model call (owners.ts meteredModels). */
@@ -284,7 +308,7 @@ export interface CostEstimate {
  * and the Modal bill by sandbox seconds, each owner's sandbox time then shared among their agents by
  * the tool calls they sent it. Model and transcription spend aren't here: usage.ts has them, at cost.
  */
-export function estimateCosts(state: StateView, bills: Bills): CostEstimate {
+export function estimateCosts(state: StateView, bills: Bills, metersOverride?: Record<string, OwnerMeter>): CostEstimate {
   const per = new Map<string, AgentCost>()
   const ownerSandbox = new Map<string, number>()
   const key = (o: string, a: string) => `${o}\0${a}`
@@ -297,7 +321,8 @@ export function estimateCosts(state: StateView, bills: Bills): CostEstimate {
     }
     return c
   }
-  for (const [owner, m] of Object.entries(state.meter ?? {})) {
+  const meters = metersOverride ?? hostStore()?.allMeters() ?? state.meter ?? {}
+  for (const [owner, m] of Object.entries(meters)) {
     for (const [day, agents] of Object.entries(m.days)) {
       if (day < bills.from || day >= bills.to) continue
       for (const [agent, t] of Object.entries(agents)) {

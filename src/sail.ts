@@ -6,9 +6,10 @@
 
 import crypto from 'node:crypto'
 import type { State } from './state.ts'
-import { budgetLeft, managedPrice } from './owners.ts'
+import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
 import type { StateView } from './state-access.ts'
+import { hostStore } from './host-store.ts'
 
 export const SAIL_URL = 'https://api.sailresearch.com/v1'
 
@@ -89,7 +90,8 @@ export function sailCost(model: string, speed: Speed, u: Usage): number {
 
 /** Unsettled Sail completions belonging to `did`. */
 export function pendingCompletions(state: StateView, did: string): [string, Completion][] {
-  return Object.entries(state.completions ?? {}).filter(([, c]) => c.owner === did && !c.billed)
+  const all = hostStore()?.allKv<Completion>('completions') ?? state.completions ?? {}
+  return Object.entries(all).filter(([, c]) => c.owner === did && !c.billed)
 }
 
 /** Conservative worst-case charge (with Languid markup) for a deferred Sail job before submission. */
@@ -110,10 +112,7 @@ export function chargeInference(state: State, did: string, agent: string, model:
   const cost = sailCost(model, speed, u)
   const o = state.owners?.[did]
   const charged = o ? managedPrice(cost, o) : 0
-  if (o) {
-    o.spentUsd = (o.spentUsd ?? 0) + charged
-    o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
-  }
+  if (o) addOwnerSpend(did, charged, cost, (fn) => fn(state))
   recordUsage(state, did, { at: now.toISOString(), agent, model: `sail/${model}`, input: u.inputTokens, output: u.outputTokens, cached: u.cachedTokens, cost, charged, source: 'api' })
   return charged
 }
@@ -121,10 +120,26 @@ export function chargeInference(state: State, did: string, agent: string, model:
 export const newCompletionId = () => crypto.randomBytes(12).toString('base64url')
 
 /** Drop settled background calls past COMPLETION_TTL_MS; unsettled jobs stay until reconciled. */
-export function pruneCompletions(state: State, now = Date.now()) {
-  for (const [id, c] of Object.entries(state.completions ?? {})) {
-    if (c.billed && now - Date.parse(c.at) > COMPLETION_TTL_MS) delete state.completions![id]
+export function pruneCompletions(state: State, now = Date.now()): number {
+  const hs = hostStore()
+  if (hs) {
+    let removed = 0
+    for (const [id, c] of Object.entries(hs.allKv<Completion>('completions'))) {
+      if (c.billed && now - Date.parse(c.at) > COMPLETION_TTL_MS) {
+        hs.deleteKv('completions', id)
+        removed++
+      }
+    }
+    return removed
   }
+  let removed = 0
+  for (const [id, c] of Object.entries(state.completions ?? {})) {
+    if (c.billed && now - Date.parse(c.at) > COMPLETION_TTL_MS) {
+      delete state.completions![id]
+      removed++
+    }
+  }
+  return removed
 }
 
 /** Sail's response as status, text and usage. */

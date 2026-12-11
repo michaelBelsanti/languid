@@ -19,6 +19,7 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   const { loadState, saveState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
   const { createService } = await import('../src/server.ts')
+  const { hostStore } = await import('../src/host-store.ts')
   const { LanguidClient } = await import('../src/client.ts')
   const { hashToken } = await import('../src/hub.ts')
   const state = loadState()
@@ -68,7 +69,7 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   const r1 = (await client.createMachine({ name: 'Morning notes', goal: 'Write the morning notes.', trigger: every })).machine
   const r2 = (await client.createMachine({ name: 'Evening notes', goal: 'Write the evening notes.', trigger: every })).machine
   const enabled = async (rkey: string) => (await client.listMachines()).machines.find((m) => m.rkey === rkey)?.value.enabled
-  const pauses = () => loadState().routinePauses?.[entry.name]
+  const pauses = () => hostStore()?.getKv<import('../src/routine-pause.ts').RoutinePauses>('routinePauses', entry.name) ?? loadState().routinePauses?.[entry.name]
   const cards = async () => {
     const res = await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` }, redirect: 'manual' })
     const html = await res.text()

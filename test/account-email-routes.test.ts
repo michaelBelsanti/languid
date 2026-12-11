@@ -74,6 +74,8 @@ test('/admin/email, invite emails and the confirm link', async (t) => {
   // A test goes to the admin only and records nothing.
   assert.match(await (await post('/admin/email', { action: 'alpha-test' })).text(), /Test sent to admin@mail\.test/)
   assert.deepEqual(sent.map((m) => m.to), ['admin@mail.test'])
+  const { hostStore } = await import('../src/host-store.ts')
+  assert.equal(hostStore()?.getKv<{ sent?: unknown }>('accountMail', 'self')?.sent, undefined)
   assert.equal(loadState().accountMail?.sent, undefined)
 
   // Sending needs the box ticked and the count on the page.

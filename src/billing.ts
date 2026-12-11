@@ -19,6 +19,7 @@
 import crypto from 'node:crypto'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
+import { hostStore } from './host-store.ts'
 
 /**
  * Monthly subscriptions: a cloud sandbox, a volume that keeps its files, and Familiars. A Familiar is an agent with an
@@ -150,7 +151,7 @@ export function grantCredit(state: State, id: string, grant: CreditGrant): boole
   if (!o) return false
   state.creditGrants = { ...state.creditGrants, [id]: grant }
   // As /admin's Add: an owner with no budget gets one of what they've spent plus the grant.
-  const base = o.budgetUsd ?? o.spentUsd ?? 0
+  const base = o.budgetUsd ?? hostStore()?.getCounters(grant.did)?.spentUsd ?? o.spentUsd ?? 0
   o.budgetUsd = Math.max(0, Math.round((base + grant.usd) * 100) / 100)
   return true
 }

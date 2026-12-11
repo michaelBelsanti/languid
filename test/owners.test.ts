@@ -52,6 +52,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const { createService } = await import('../src/server.ts')
   const { hashToken } = await import('../src/hub.ts')
   const { LanguidClient } = await import('../src/client.ts')
+  const { hostStore } = await import('../src/host-store.ts')
+  const { ownerLastSeen, ownerSpent } = await import('../src/owners.ts')
 
   const pds = fakePds()
   const pdsPort = await freePort()
@@ -197,7 +199,9 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal(openDone.status, 303)
     assert.equal(new URL(openDone.headers.get('location')!).host, 'pds.invalid')
     const wren = pds.accounts.get('wren.languid.test')!
-    assert.deepEqual(loadState().owners?.[wren.did], { ...loadState().owners?.[wren.did], handle: 'wren.languid.test', budgetUsd: 0, spentUsd: 0, open: true })
+    const wrenEntry = loadState().owners?.[wren.did]
+    assert.deepEqual(wrenEntry, { ...wrenEntry, handle: 'wren.languid.test', budgetUsd: 0, open: true })
+    assert.equal(ownerSpent(loadState(), wren.did), 0)
     const wrenWeb = `lgs_${'n'.repeat(43)}`
     addWebSession({ did: wren.did, handle: 'wren.languid.test' }, wrenWeb)
     const wrenCookie = { ...html, cookie: `languid_session=${wrenWeb}` }
@@ -444,9 +448,12 @@ test('owner invites, sign-up, and budgets', async (t) => {
   // Cross-site and non-form posts are refused.
   assert.equal((await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '1' }, 'https://evil.example')).status, 403)
   // Add credit to an unlimited owner: a budget of what they've spent plus it.
-  const before = loadState()
-  before.owners![made.did].spentUsd = 1.5
-  saveState(before)
+  if (hostStore()) hostStore()!.addSpend(made.did, 1.5, 0)
+  else {
+    const before = loadState()
+    before.owners![made.did].spentUsd = 1.5
+    saveState(before)
+  }
   let r = await adminPost(aliceCookie, { action: 'add', owner: made.did, usd: '5' })
   assert.equal(r.status, 303)
   assert.equal(loadState().owners![made.did].budgetUsd, 6.5)
@@ -507,10 +514,10 @@ test('owner invites, sign-up, and budgets', async (t) => {
   withRobin.sessions![hashToken(robinWeb)] = { did: made.did, handle: 'robin.languid.test', kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() }
   saveState(withRobin)
   await fetch(`${url}/usage`, { headers: { cookie: `languid_session=${robinWeb}` } })
-  const seenAt = loadState().owners![made.did].lastSeenAt
+  const seenAt = ownerLastSeen(loadState(), made.did)
   assert.ok(seenAt && Date.now() - Date.parse(seenAt) < 60_000)
   await fetch(`${url}/usage`, { headers: { cookie: `languid_session=${robinWeb}` } })
-  assert.equal(loadState().owners![made.did].lastSeenAt, seenAt)
+  assert.equal(ownerLastSeen(loadState(), made.did), seenAt)
   assert.match(await (await fetch(`${url}/admin/owners/robin.languid.test`, { headers: { cookie: aliceCookie } })).text(), /Last seen<\/dt><dd><span class="num">/)
   // Browser errors: kept only for owners who share usage, scrubbed, ten a minute per session.
   const robinCookie = `languid_session=${robinWeb}`

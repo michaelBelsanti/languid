@@ -17,6 +17,7 @@ import { knownAccounts } from './manager.ts'
 import { validEmail } from './notify.ts'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
+import { hostStore } from './host-store.ts'
 
 export interface PasswordResetEntry {
   /** sha256 (hex) of the link's token. */
@@ -36,12 +37,19 @@ export const PER_IP_HOURLY = 10
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
 
+const resetsOf = (state: Pick<StateView, 'passwordResets'>): Record<string, PasswordResetEntry> => hostStore()?.allKv<PasswordResetEntry>('passwordResets') ?? state.passwordResets ?? {}
+
 /** Make a new reset link token for `did`, replacing any older one. Returns the token (only its hash is kept). */
 export function issueResetToken(state: State, did: string, now = Date.now()): string {
   const token = crypto.randomBytes(32).toString('base64url')
   pruneResets(state, now)
-  state.passwordResets ??= {}
-  state.passwordResets[did] = { hash: hash(token), expiresAt: new Date(now + RESET_TTL_MS).toISOString(), createdAt: new Date(now).toISOString() }
+  const entry: PasswordResetEntry = { hash: hash(token), expiresAt: new Date(now + RESET_TTL_MS).toISOString(), createdAt: new Date(now).toISOString() }
+  const hs = hostStore()
+  if (hs) hs.setKv('passwordResets', did, entry)
+  else {
+    state.passwordResets ??= {}
+    state.passwordResets[did] = entry
+  }
   return token
 }
 
@@ -49,7 +57,7 @@ export function issueResetToken(state: State, did: string, now = Date.now()): st
 export function resetTokenOwner(state: Pick<StateView, 'passwordResets'>, token: string, now = Date.now()): string | undefined {
   if (!TOKEN.test(token)) return undefined
   const h = Buffer.from(hash(token))
-  for (const [did, e] of Object.entries(state.passwordResets ?? {})) {
+  for (const [did, e] of Object.entries(resetsOf(state))) {
     if (Date.parse(e.expiresAt) <= now) continue
     if (e.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(e.hash), h)) return did
   }
@@ -59,15 +67,39 @@ export function resetTokenOwner(state: Pick<StateView, 'passwordResets'>, token:
 /** Use up `token`: delete it and return its owner, or undefined when it isn't a live link. */
 export function consumeResetToken(state: State, token: string, now = Date.now()): string | undefined {
   const did = resetTokenOwner(state, token, now)
-  if (did) delete state.passwordResets![did]
+  if (did) {
+    const hs = hostStore()
+    if (hs) hs.deleteKv('passwordResets', did)
+    else delete state.passwordResets![did]
+  }
   return did
 }
 
+export function resetEntryFor(state: Pick<StateView, 'passwordResets'>, did: string): PasswordResetEntry | undefined {
+  return resetsOf(state)[did]
+}
+
+export function restoreResetToken(state: State, did: string, entry: PasswordResetEntry) {
+  const hs = hostStore()
+  if (hs) {
+    if (!hs.getKv('passwordResets', did)) hs.setKv('passwordResets', did, entry)
+    return
+  }
+  if (!state.passwordResets?.[did]) state.passwordResets = { ...state.passwordResets, [did]: entry }
+}
+
 export function clearResetTokens(state: State, did: string) {
-  if (state.passwordResets) delete state.passwordResets[did]
+  const hs = hostStore()
+  if (hs) hs.deleteKv('passwordResets', did)
+  else if (state.passwordResets) delete state.passwordResets[did]
 }
 
 export function pruneResets(state: State, now = Date.now()) {
+  const hs = hostStore()
+  if (hs) {
+    for (const [did, e] of Object.entries(hs.allKv<PasswordResetEntry>('passwordResets'))) if (Date.parse(e.expiresAt) <= now) hs.deleteKv('passwordResets', did)
+    return
+  }
   for (const [did, e] of Object.entries(state.passwordResets ?? {})) if (Date.parse(e.expiresAt) <= now) delete state.passwordResets![did]
 }
 

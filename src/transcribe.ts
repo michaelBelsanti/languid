@@ -5,7 +5,7 @@
 // markup. Without an OpenRouter key, Whisper on Together. With LANGUID_TRANSCRIBE_URL, any OpenAI-compatible
 // speech-to-text server (speaches, whisper.cpp, vLLM, OpenAI itself), which costs owners nothing here.
 import type { State } from './state.ts'
-import { budgetLeft, managedPrice } from './owners.ts'
+import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
 import { meterTranscription } from './meter.ts'
 import type { StateView } from './state-access.ts'
@@ -135,10 +135,7 @@ export function chargeTranscription(state: State, did: string, agent: string, se
   const cost = providerCost !== undefined && Number.isFinite(providerCost) && providerCost >= 0 ? providerCost : (Math.max(1, Math.ceil(seconds)) / 60) * (to?.perMinute ?? PRICE_PER_MINUTE)
   const o = state.owners?.[did]
   const charged = o ? managedPrice(cost, o) : 0
-  if (o) {
-    o.spentUsd = (o.spentUsd ?? 0) + charged
-    o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
-  }
+  if (o) addOwnerSpend(did, charged, cost, (fn) => fn(state))
   recordUsage(state, did, { at: now.toISOString(), agent, model: used.model ?? to?.usage ?? TRANSCRIBE_MODEL, input: 0, output: 0, cached: 0, cost, charged, source: 'voice' })
   meterTranscription(state, did, agent, seconds, now)
   return charged

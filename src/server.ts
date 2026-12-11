@@ -33,7 +33,7 @@ import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
 import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
-import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, tracked } from './routine-pause.ts'
+import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
@@ -62,7 +62,7 @@ import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepHostStateOutOfState, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
@@ -119,6 +119,7 @@ import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
 import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
+import { HostStore, hostStore, useHostStore } from './host-store.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
 import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, type BillingEntry } from './billing.ts'
@@ -137,7 +138,7 @@ import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEA
 import { aboutYouPage } from './about-you-page.ts'
 import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './about-page.ts'
-import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
@@ -648,6 +649,13 @@ export function createService(opts: ServeOptions) {
   sealStateAsService(true)
   /** A fresh, private copy of the state, for read-modify-write paths only: reads go through `reads` below (src/state-access.ts). */
   const readState = opts.state ?? loadState
+  /** Run `fn` on a fresh read-modify-write copy of state.json and save it back. */
+  const editState = <T>(fn: (s: State) => T): T => {
+    const s = readState()
+    const out = fn(s)
+    saveState(s)
+    return out
+  }
   /** The state for reading only, parsed once per change on disk (src/state.ts): for hot paths that never write. */
   const peekState = opts.state ?? peekStateOnDisk
   /** Typed read-only accessors over peekState (src/state-access.ts): for every read that doesn't write back. */
@@ -770,6 +778,32 @@ export function createService(opts: ServeOptions) {
     book = undefined
     ownBook = false
     ops.event(errorEvent('error', 'bug', e, { message: 'usage.sqlite would not open; usage stays in state.json' }))
+  }
+  // High-churn host runtime state lives in host.sqlite, not state.json (src/host-store.ts). Tests injecting
+  // an in-memory opts.state keep their own object; disk-backed services move state.json sections once.
+  let host: HostStore | undefined
+  let ownHostStore = false
+  if (!opts.state) {
+    const hostFile = path.join(home(), 'host.sqlite')
+    try {
+      const shared = hostStore()?.file === hostFile ? hostStore() : undefined
+      ownHostStore = !shared
+      const hs = shared ?? new HostStore(hostFile)
+      host = hs
+      const s = loadState()
+      const moved = hs.importFromState(s, home())
+      useHostStore(hs)
+      keepHostStateOutOfState(true)
+      if (moved.length) {
+        saveState(s)
+        log(`host-store: moved ${moved.join(', ')} from state.json to host.sqlite`)
+      }
+    } catch (e) {
+      if (ownHostStore) host?.close()
+      host = undefined
+      ownHostStore = false
+      ops.event(errorEvent('error', 'bug', e, { message: 'host.sqlite would not open; host runtime state stays in state.json' }))
+    }
   }
   // Which threads have work left, and how far each space's op log was read: pointers only (docs/work.md#index).
   const workIndex = new WorkIndex(path.join(home(), 'work-index.sqlite'))
@@ -1190,7 +1224,7 @@ export function createService(opts: ServeOptions) {
   const stubIdleThreads = (h: Harness) => {
     const name = h.entry.name
     // A thread admitted for chat recovery is checked against its records' proofs, which need whole values.
-    const admitted = reads.view().chatAdmissions ?? {}
+    const admitted = hostStore()?.allAdmissions() ?? reads.view().chatAdmissions ?? {}
     // parked() sorts the thread's messages and scans every call: for each of an agent's threads on
     // every sweep that held the event loop for most of a minute (2026-12-02, an agent with a long
     // history). Only a thread with an unanswered approval request can be parked, so ask only those.
@@ -1226,7 +1260,7 @@ export function createService(opts: ServeOptions) {
   }
   // Routines whose model's sign-in is gone (src/routine-pause.ts): turned off after PAUSE_AFTER failures in a row, with
   // one Inbox card per agent and provider, and turned back on once the sign-in changes or a run on that provider works.
-  const editPauses = (fn: (st: State) => void) => updateState(readState(), fn)
+  const editPauses = (fn: (st: State) => void) => (hostStore() ? fn({} as State) : editState(fn))
   /** When each agent's paused routines' sign-ins were last looked at, by agent name. */
   const pauseChecked = new Map<string, number>()
   const PAUSE_CHECK_MS = 5 * 60_000
@@ -1276,8 +1310,9 @@ export function createService(opts: ServeOptions) {
   }
   /** A run of `name` on `provider` worked: its routine's count starts over, and routines paused for that provider go on. */
   function runWorked(name: string, provider: string, rkey?: string) {
-    if (!reads.view().routinePauses?.[name]) return
-    if (rkey && reads.view().routinePauses?.[name]?.failures?.[rkey]) editPauses((st) => clearFailures(st, name, rkey))
+    const pauses = hostStore()?.getKv<RoutinePauses>('routinePauses', name) ?? reads.view().routinePauses?.[name]
+    if (!pauses) return
+    if (rkey && pauses.failures?.[rkey]) editPauses((st) => clearFailures(st, name, rkey))
     if (!pausedRoutines(reads.view(), name, provider).length) return
     void store(name, null).then((h) => resumeRoutines(h, provider, 'a run worked')).catch((e: unknown) => log(`${name}: resuming routines failed: ${e instanceof Error ? e.message : String(e)}`))
   }
@@ -1750,37 +1785,65 @@ export function createService(opts: ServeOptions) {
         await systemNote.load()
         st.system = systemBlock()
         st.chatAdmission = (thread, { message, approval }, op) => {
-          const state = readState()
+          const hs = hostStore()
           const key = chatAdmissionKey(entry.space, thread)
-          const prior = state.chatAdmissions?.[key]
-          if (op === 'check') return prior?.message === message
-          if (op === 'admit') (state.chatAdmissions ??= {})[key] = { ...(prior?.message === message ? prior : undefined), message, approval }
-          else if (prior?.message === message) delete state.chatAdmissions![key]
-          saveState(state)
-          return true
+          if (hs) {
+            const prior = hs.getAdmission(key)
+            if (op === 'check') return prior?.message === message
+            if (op === 'admit') hs.setAdmission(key, { ...(prior?.message === message ? prior : undefined), message, approval })
+            else if (prior?.message === message) hs.deleteAdmission(key)
+            return true
+          }
+          return editState((state) => {
+            const prior = state.chatAdmissions?.[key]
+            if (op === 'check') return prior?.message === message
+            if (op === 'admit') (state.chatAdmissions ??= {})[key] = { ...(prior?.message === message ? prior : undefined), message, approval }
+            else if (prior?.message === message) delete state.chatAdmissions![key]
+            return true
+          })
         }
         st.chatApprovalMode = (thread, message) => {
-          const admission = reads.view().chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
+          const key = chatAdmissionKey(entry.space, thread)
+          const admission = hostStore()?.getAdmission(key) ?? reads.view().chatAdmissions?.[key]
           return admission?.message === message ? admission.approval : undefined
         }
         st.chatApprovalReleased = (thread, call, op) => {
-          const state = readState()
-          const admission = state.chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
-          if (op === 'check') return admission?.released?.includes(call) === true
-          if (!admission || admission.released?.includes(call)) return false
-          ;(admission.released ??= []).push(call)
-          saveState(state)
-          return true
+          const hs = hostStore()
+          const key = chatAdmissionKey(entry.space, thread)
+          if (hs) {
+            const admission = hs.getAdmission(key)
+            if (op === 'check') return admission?.released?.includes(call) === true
+            if (!admission || admission.released?.includes(call)) return false
+            hs.setAdmission(key, { ...admission, released: [...(admission.released ?? []), call] })
+            return true
+          }
+          return editState((state) => {
+            const admission = state.chatAdmissions?.[key]
+            if (op === 'check') return admission?.released?.includes(call) === true
+            if (!admission || admission.released?.includes(call)) return false
+            ;(admission.released ??= []).push(call)
+            return true
+          })
         }
         st.chatBatches = (thread, batch) => {
-          const state = readState()
-          const admission = state.chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
-          if (!batch) return admission?.batches ?? []
-          if (!admission) throw new Error('chat recovery admission is missing')
-          const batches = (admission.batches ??= [])
-          batches.push(batch)
-          saveState(state)
-          return batches
+          const hs = hostStore()
+          const key = chatAdmissionKey(entry.space, thread)
+          if (hs) {
+            const admission = hs.getAdmission(key)
+            if (!batch) return admission?.batches ?? []
+            if (!admission) throw new Error('chat recovery admission is missing')
+            const batches = [...(admission.batches ?? []), batch]
+            hs.setAdmission(key, { ...admission, batches })
+            return batches
+          }
+          return editState((state) => {
+            const admission = state.chatAdmissions?.[key]
+            if (!batch) return admission?.batches ?? []
+            if (!admission) throw new Error('chat recovery admission is missing')
+            const batches = (admission.batches ??= [])
+            batches.push(batch)
+            return batches
+          })
         }
         st.onCompacted = (e) => {
           const message = `${e.trigger} compaction of thread ${e.thread} on ${e.provider}/${e.model} (${e.via === 'context' ? 'cached request' : 'transcript fallback'}): ${e.tokensBefore} -> ${e.tokensAfter} tokens, ${e.messages} messages summarized; input ${e.usage.input}, cache read ${e.usage.cacheRead}, cache write ${e.usage.cacheWrite}, output ${e.usage.output}`
@@ -2397,11 +2460,8 @@ export function createService(opts: ServeOptions) {
     if (t - (lastSeenWritten.get(did) ?? 0) < LAST_SEEN_EVERY_MS) return
     lastSeenWritten.set(did, t)
     try {
-      const st = readState()
-      const o = st.owners?.[did]
-      if (!o) return
-      o.lastSeenAt = new Date(t).toISOString()
-      saveState(st)
+      if (!reads.view().owners?.[did]) return
+      setOwnerLastSeen(did, new Date(t).toISOString(), editState)
     } catch (e: any) {
       log(`last seen for ${did} not saved: ${e?.message ?? e}`)
     }
@@ -2694,8 +2754,11 @@ export function createService(opts: ServeOptions) {
   // UTC day, skipped when the owner has no credit.
   // The queue is kept in a file (grade-queue.json) as it changes, so a restart grades what was waiting instead of
   // dropping it (Cameron, 2026-12-10: everything robust to any restart). A reply is taken off only once graded.
+  type GradeJob = { name: string; owner: string; thread: string; via?: string; startedAt: string; finishedAt: string }
   const GRADE_QUEUE_FILE = path.join(home(), 'grade-queue.json')
-  const gradeQueue: { name: string; owner: string; thread: string; via?: string; startedAt: string; finishedAt: string }[] = (() => {
+  const gradeQueue: GradeJob[] = (() => {
+    const fromHost = hostStore()?.getKv<GradeJob[]>('gradeQueue', 'queue')
+    if (Array.isArray(fromHost)) return fromHost.slice(0, 100)
     try {
       const had = JSON.parse(fs.readFileSync(GRADE_QUEUE_FILE, 'utf8'))
       return Array.isArray(had) ? had.slice(0, 100) : []
@@ -2703,7 +2766,15 @@ export function createService(opts: ServeOptions) {
       return []
     }
   })()
-  const keepGradeQueue = () => void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
+  const keepGradeQueue = () => {
+    const hs = hostStore()
+    if (hs) {
+      if (gradeQueue.length) hs.setKv('gradeQueue', 'queue', gradeQueue)
+      else hs.deleteKv('gradeQueue', 'queue')
+      return
+    }
+    void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
+  }
   const gradeSpent = new Map<string, { day: string; usd: number }>()
   const gradeQuestionsCache = new Map<string, { at: number; questions: import('./episode-checks.ts').Criterion[] }>()
   let grading = false
@@ -2834,12 +2905,20 @@ export function createService(opts: ServeOptions) {
     try {
       const owner = h.entry.owner
       const agent = h.entry.name
-      const state = readState()
-      meterRun(state, owner, agent, { kind: rec.kind, durationMs: rec.durationMs, tools: tally?.tools ?? { service: rec.toolCalls } })
-      if (storageDue(state, owner, agent)) {
-        meterStorage(state, owner, agent, { location: storageLocation(h.entry.pds, state.pds), ...measureRecords(h.allRecords()), ...(h.stubbedThreads().length ? { partial: true } : {}) })
+      if (hostStore()) {
+        const view = reads.view() as State
+        meterRun(view, owner, agent, { kind: rec.kind, durationMs: rec.durationMs, tools: tally?.tools ?? { service: rec.toolCalls } })
+        if (storageDue(view, owner, agent)) {
+          meterStorage(view, owner, agent, { location: storageLocation(h.entry.pds, view.pds), ...measureRecords(h.allRecords()), ...(h.stubbedThreads().length ? { partial: true } : {}) })
+        }
+        return
       }
-      saveState(state)
+      editState((state) => {
+        meterRun(state, owner, agent, { kind: rec.kind, durationMs: rec.durationMs, tools: tally?.tools ?? { service: rec.toolCalls } })
+        if (storageDue(state, owner, agent)) {
+          meterStorage(state, owner, agent, { location: storageLocation(h.entry.pds, state.pds), ...measureRecords(h.allRecords()), ...(h.stubbedThreads().length ? { partial: true } : {}) })
+        }
+      })
     } catch (e) {
       log(`${h.entry.name}: metering run ${rec.thread} failed: ${e instanceof Error ? e.message : e}`)
     }
@@ -2876,9 +2955,11 @@ export function createService(opts: ServeOptions) {
     let charged = 0
     if (v.usage && (v.usage.input || v.usage.output)) {
       try {
-        const state = readState()
-        charged = chargeCheck(state, owner, name, v.usage).charged
-        saveState(state)
+        if (hostStore() && usageBook()) {
+          charged = chargeCheck(reads.view() as State, owner, name, v.usage).charged
+        } else {
+          charged = editState((state) => chargeCheck(state, owner, name, v.usage!).charged)
+        }
       } catch (e: any) {
         log(`${label}: auto check not billed: ${e?.message ?? e}`)
       }
@@ -3345,8 +3426,9 @@ export function createService(opts: ServeOptions) {
 
   /** Startup discovery reads only the private intent collection; only affected agents load history. */
   async function discoverChats() {
-    const state = readState()
-    const activeSpaces = new Set(Object.keys(state.chatAdmissions ?? {}).map((key) => key.slice(0, key.lastIndexOf('/'))))
+    const state = reads.view()
+    const admissions = hostStore()?.allAdmissions() ?? state.chatAdmissions ?? {}
+    const activeSpaces = new Set(Object.keys(admissions).map((key) => key.slice(0, key.lastIndexOf('/'))))
     const undiscovered = new Map(Object.values(state.agents).filter((e) => activeSpaces.has(e.space)).map((e) => [e.name, e.space]))
     const affected = new Map<string, Harness>()
     const sweep = async () => {
@@ -3368,7 +3450,7 @@ export function createService(opts: ServeOptions) {
             const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
             const proof = chatProof(recoverySecret, entry.space, entry.agent.did)
             if ((await repo.list<ChatIntent>(NSID.chatIntent)).some((r) => {
-              const adm = state.chatAdmissions?.[chatAdmissionKey(space, r.rkey)]
+              const adm = (hostStore()?.allAdmissions() ?? state.chatAdmissions)?.[chatAdmissionKey(space, r.rkey)]
               return !!adm && adm.message === r.value?.message && validChatProof(proof, r.collection, r.rkey, r.value)
             })) {
               affected.set(name, await store(name, entry.owner))
@@ -4376,7 +4458,7 @@ export function createService(opts: ServeOptions) {
     'ai.languid.thread.activity': async ({ agent, thread }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof thread !== 'string' || !h.threads.some((t) => t.rkey === thread)) throw new XrpcHttpError(404, 'ThreadNotFound', 'no such thread')
-      const pending = (reads.view().tasks ?? []).filter((t) => t.agent === agent && t.parent === thread).length
+      const pending = allTasks().filter((t) => t.agent === agent && t.parent === thread).length
       const last = runs.list().findLast((r) => r.agent === agent && r.thread === thread)?.id ?? ''
       return { pending, run: runs.activeFor(agent, thread)?.id ?? '', last }
     },
@@ -4488,7 +4570,7 @@ export function createService(opts: ServeOptions) {
   queries['ai.languid.session.get'] = async (_input, caller) => {
     const state = reads.view()
     const o = state.owners?.[caller.did]
-    const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)) } : {}
+    const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: Number(ownerSpent(state, caller.did).toFixed(4)) } : {}
     // agentHandles: each agent's handle by name, so `languid chat <handle>` needs no describe per agent.
     const mine = Object.values(state.agents).filter((a) => a.owner === caller.did)
     const agentHandles = Object.fromEntries(mine.map((a) => [a.name, a.agent.handle]))
@@ -4777,13 +4859,19 @@ export function createService(opts: ServeOptions) {
   /** How long the owner has to answer an MCP server's question before the server hears "cancel". */
   const MCP_QUESTION_MS = 24 * 60 * 60_000
   const mcpTaskWatch = new McpTaskWatch({
-    list: () => (reads.view().mcpTasks ?? []) as readonly ParkedMcpTask[],
+    list: () => (hostStore() ? Object.values(hostStore()!.allKv<ParkedMcpTask>('mcpTasks')) : (reads.view().mcpTasks ?? [])) as readonly ParkedMcpTask[],
     update: (change) => {
-      const st = readState()
-      const next = change([...(st.mcpTasks ?? [])])
-      if (next.length) st.mcpTasks = next
-      else delete st.mcpTasks
-      saveState(st)
+      const hs = hostStore()
+      if (hs) {
+        const next = change(Object.values(hs.allKv<ParkedMcpTask>('mcpTasks')))
+        hs.replaceKvNamespace('mcpTasks', Object.fromEntries(next.map((t) => [`${t.agent}:${t.call}`, t])))
+        return
+      }
+      editState((st) => {
+        const next = change([...(st.mcpTasks ?? [])])
+        if (next.length) st.mcpTasks = next
+        else delete st.mcpTasks
+      })
     },
     poll: (t, signal) => mcpHost().task(t.principal ?? t.owner, t.url, t.taskId ?? '', signal),
     cancel: (t, signal) => (t.taskId ? mcpHost().cancelTask(t.principal ?? t.owner, t.url, t.taskId, signal) : Promise.resolve()),
@@ -5069,9 +5157,10 @@ export function createService(opts: ServeOptions) {
       .map(([did, o]) => {
         const agents = agentsOf(state, did)
         const subjects = new Set([did, ...agents, ...agents.map((n) => state.agents[n]?.agent.did).filter(Boolean)])
+        const lastSeenAt = ownerLastSeen(state, did)
         return {
           did, handle: o.handle, createdAt: o.createdAt,
-          ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}),
+          ...(lastSeenAt ? { lastSeenAt } : {}),
           ...(o.invite ? { invite: o.invite } : {}),
           agents,
           steps: events.filter((e) => e.owner === did).map((e) => ({ step: e.step, at: e.createdAt, ...(e.detail ? { detail: e.detail } : {}) })),
@@ -6834,9 +6923,18 @@ export function createService(opts: ServeOptions) {
   // pending forever). One per agent and kind at a time.
   // Kept in state.json (src/train-jobs.ts): a restart starts free jobs again and fails the others with a reason.
   type TrainJob = import('./train-jobs.ts').TrainJobState
-  const trainJobs = new Map<string, TrainJob>(Object.entries(reads.view().trainingJobs ?? {}))
+  const trainJobs = new Map<string, TrainJob>(Object.entries(hostStore()?.allKv<TrainJob>('trainingJobs') ?? reads.view().trainingJobs ?? {}))
   /** Change the saved jobs (one write path for them). */
-  const editTrainJobs = (fn: (all: Record<string, TrainJob>) => void) => editTrainingState((st) => fn((st.trainingJobs ??= {})))
+  const editTrainJobs = (fn: (all: Record<string, TrainJob>) => void) => {
+    const hs = hostStore()
+    if (hs) {
+      const all = hs.allKv<TrainJob>('trainingJobs')
+      fn(all)
+      hs.replaceKvNamespace('trainingJobs', all)
+      return
+    }
+    editTrainingState((st) => fn((st.trainingJobs ??= {})))
+  }
   const saveTrainJob = (j: TrainJob) => {
     try {
       editTrainJobs((all) => {
@@ -7786,6 +7884,8 @@ export function createService(opts: ServeOptions) {
   const SLEEPS_FILE = path.join(home(), 'pending-sleeps.json')
   type PendingSleep = { name: string; owner: string; hours: number; maxUsd: number; pass: string; restarts?: number }
   const pendingSleeps = (): PendingSleep[] => {
+    const hs = hostStore()
+    if (hs) return Object.values(hs.allKv<PendingSleep>('pendingSleeps'))
     try {
       const v = JSON.parse(fs.readFileSync(SLEEPS_FILE, 'utf8'))
       return Array.isArray(v) ? v : []
@@ -7793,7 +7893,14 @@ export function createService(opts: ServeOptions) {
       return []
     }
   }
-  const keepSleeps = (list: PendingSleep[]) => void writeFileAtomicQuiet(SLEEPS_FILE, JSON.stringify(list))
+  const keepSleeps = (list: PendingSleep[]) => {
+    const hs = hostStore()
+    if (hs) {
+      hs.replaceKvNamespace('pendingSleeps', Object.fromEntries(list.map((p) => [p.pass, p])))
+      return
+    }
+    void writeFileAtomicQuiet(SLEEPS_FILE, JSON.stringify(list))
+  }
   const askedSleep = (p: PendingSleep) => {
     keepSleeps([...pendingSleeps().filter((x) => x.pass !== p.pass), p])
     return sleepAgent(p.name, p.owner, { hours: p.hours, maxUsd: p.maxUsd, pass: p.pass }).finally(() => keepSleeps(pendingSleeps().filter((x) => x.pass !== p.pass)))
@@ -7996,6 +8103,14 @@ export function createService(opts: ServeOptions) {
     await new SpaceRepo(owner, h.entry.space).put(sleep.SLEEP_NSID, pass, record).catch((e: unknown) => {
       if (!(e instanceof XrpcError && e.status === 403)) throw e
       log(`sleep pass ${pass} for ${name}: record kept on the service (${e.message.slice(0, 120)})`)
+      const hs = hostStore()
+      if (hs) {
+        const mine = { ...(hs.getKv<Record<string, Record<string, unknown>>>('sleepPasses', name) ?? {}) }
+        mine[pass] = record as unknown as Record<string, unknown>
+        for (const old of Object.keys(mine).sort().slice(0, Math.max(0, Object.keys(mine).length - 20))) delete mine[old]
+        hs.setKv('sleepPasses', name, mine)
+        return
+      }
       editTrainingState((st) => {
         const mine = ((st.sleepPasses ??= {})[name] ??= {})
         mine[pass] = record as unknown as Record<string, unknown>
@@ -8285,7 +8400,7 @@ export function createService(opts: ServeOptions) {
     if (typeof input?.pass === 'string' && input.pass) {
       const failed = sleepFailures.get(input.pass)
       if (failed) return { pass: input.pass, error: failed }
-      const kept = reads.view().sleepPasses?.[h.entry.name]?.[input.pass]
+      const kept = (hostStore()?.getKv<Record<string, Record<string, unknown>>>('sleepPasses', h.entry.name) ?? reads.view().sleepPasses?.[h.entry.name])?.[input.pass]
       if (kept) return { pass: input.pass, ...kept }
       const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, input.pass).catch((e: unknown) => {
         if (e instanceof XrpcError && e.status === 403) return null
@@ -8295,7 +8410,7 @@ export function createService(opts: ServeOptions) {
       return rec ? { pass: input.pass, ...rec.value } : { pass: input.pass, running: true, ...(progress ? { progress } : {}) }
     }
     const list = await home.list<Record<string, unknown>>(sleep.SLEEP_NSID).catch((e: unknown) => (log(`sleep passes for ${h.entry.name} not listed: ${e instanceof Error ? e.message : e}`), []))
-    const kept = Object.entries(reads.view().sleepPasses?.[h.entry.name] ?? {}).map(([rkey, value]) => ({ rkey, value }))
+    const kept = Object.entries(hostStore()?.getKv<Record<string, Record<string, unknown>>>('sleepPasses', h.entry.name) ?? reads.view().sleepPasses?.[h.entry.name] ?? {}).map(([rkey, value]) => ({ rkey, value }))
     return { passes: [...list, ...kept].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ pass: r.rkey, ...r.value })) }
   }
 
@@ -8317,7 +8432,7 @@ export function createService(opts: ServeOptions) {
           const h = await store(name, entry.owner)
           if (!h.config.evals?.sleep) continue
           // After a restart, a pass already made today isn't made again.
-          const kept = Object.values(reads.view().sleepPasses?.[name] ?? {}).map((r) => ({ value: r as { createdAt?: string } }))
+          const kept = Object.values(hostStore()?.getKv<Record<string, Record<string, unknown>>>('sleepPasses', name) ?? reads.view().sleepPasses?.[name] ?? {}).map((r) => ({ value: r as { createdAt?: string } }))
           const latest = [...(await new SpaceRepo(await ownerActor(entry.owner), h.entry.space).list<{ createdAt?: string }>(sleep.SLEEP_NSID).catch(() => [])), ...kept].map((r) => r.value.createdAt ?? '').sort().at(-1)
           if (latest?.startsWith(day)) continue
           await sleepAgent(name, entry.owner, { hours: 24, maxUsd: 0.5 })
@@ -8367,15 +8482,30 @@ export function createService(opts: ServeOptions) {
     const done = r.status === 'completed' || r.status === 'incomplete' || r.status === 'failed' || r.status === 'cancelled'
     let costUsd: number | undefined
     if (done) {
-      const state = readState()
-      const stored = state.completions?.[id]
-      if (stored && !stored.billed) {
-        if (r.usage) costUsd = chargeInference(state, job.owner, job.agent, job.model, job.speed, r.usage)
-        stored.billed = true
-        stored.settled = 'billed'
-        delete stored.reservedUsd
-        pruneCompletions(state)
-        saveState(state)
+      const hs = hostStore()
+      if (hs) {
+        const stored = hs.getKv<SailCompletion>('completions', id)
+        if (stored && !stored.billed) {
+          if (r.usage) {
+            if (usageBook()) costUsd = chargeInference(reads.view() as State, job.owner, job.agent, job.model, job.speed, r.usage)
+            else costUsd = editState((state) => chargeInference(state, job.owner, job.agent, job.model, job.speed, r.usage!))
+          }
+          const updated: SailCompletion = { ...stored, billed: true, settled: 'billed' }
+          delete updated.reservedUsd
+          hs.setKv('completions', id, updated)
+          pruneCompletions(reads.view() as State)
+        }
+      } else {
+        editState((state) => {
+          const stored = state.completions?.[id]
+          if (stored && !stored.billed) {
+            if (r.usage) costUsd = chargeInference(state, job.owner, job.agent, job.model, job.speed, r.usage)
+            stored.billed = true
+            stored.settled = 'billed'
+            delete stored.reservedUsd
+            pruneCompletions(state)
+          }
+        })
       }
     }
     return {
@@ -8396,7 +8526,8 @@ export function createService(opts: ServeOptions) {
   const reconcileCompletions = () => {
     if (sailReconciling) return sailReconciling
     sailReconciling = (async () => {
-      const pending = Object.entries(reads.view().completions ?? {}).filter(([, c]) => !c.billed)
+      const hs = hostStore()
+      const pending = Object.entries(hs?.allKv<SailCompletion>('completions') ?? reads.view().completions ?? {}).filter(([, c]) => !c.billed)
       if (!pending.length) return
       let expiredChanged = false
       for (const [id, job] of pending) {
@@ -8405,19 +8536,34 @@ export function createService(opts: ServeOptions) {
           sailFinished(id, job, r)
         } catch (e: any) {
           if (e instanceof SailError && e.status === 404) {
-            const state = readState()
-            const stored = state.completions?.[id]
-            if (stored && !stored.billed) {
-              const reserved = stored.reservedUsd ?? 0
-              stored.billed = true
-              stored.settled = 'expired'
-              delete stored.reservedUsd
-              pruneCompletions(state)
-              saveState(state)
-              expiredChanged = true
-              const msg = `deferred completion ${id} (sail/${job.model}, reserved $${reserved.toFixed(4)}) expired at Sail before billing`
-              log(msg)
-              ops.event({ level: 'warn', kind: 'other', subject: job.owner, method: 'ai.languid.model.complete', message: msg })
+            if (hs) {
+              const stored = hs.getKv<SailCompletion>('completions', id)
+              if (stored && !stored.billed) {
+                const reserved = stored.reservedUsd ?? 0
+                const updated: SailCompletion = { ...stored, billed: true, settled: 'expired' }
+                delete updated.reservedUsd
+                hs.setKv('completions', id, updated)
+                pruneCompletions(reads.view() as State)
+                expiredChanged = true
+                const msg = `deferred completion ${id} (sail/${job.model}, reserved $${reserved.toFixed(4)}) expired at Sail before billing`
+                log(msg)
+                ops.event({ level: 'warn', kind: 'other', subject: job.owner, method: 'ai.languid.model.complete', message: msg })
+              }
+            } else {
+              editState((state) => {
+                const stored = state.completions?.[id]
+                if (stored && !stored.billed) {
+                  const reserved = stored.reservedUsd ?? 0
+                  stored.billed = true
+                  stored.settled = 'expired'
+                  delete stored.reservedUsd
+                  pruneCompletions(state)
+                  expiredChanged = true
+                  const msg = `deferred completion ${id} (sail/${job.model}, reserved $${reserved.toFixed(4)}) expired at Sail before billing`
+                  log(msg)
+                  ops.event({ level: 'warn', kind: 'other', subject: job.owner, method: 'ai.languid.model.complete', message: msg })
+                }
+              })
             }
           } else {
             log(`sail reconcile ${id} failed: ${e?.message ?? e}`)
@@ -8425,10 +8571,11 @@ export function createService(opts: ServeOptions) {
         }
       }
       if (!expiredChanged) {
-        const state = readState()
-        const before = Object.keys(state.completions ?? {}).length
-        pruneCompletions(state)
-        if (Object.keys(state.completions ?? {}).length !== before) saveState(state)
+        if (hs) pruneCompletions(reads.view() as State)
+        else {
+          const state = readState()
+          if (pruneCompletions(state)) saveState(state)
+        }
       }
     })().finally(() => {
       sailReconciling = undefined
@@ -8544,12 +8691,19 @@ export function createService(opts: ServeOptions) {
       const job = { owner: caller.did, agent, model, speed: speed as SailSpeed }
       const r = await sail.create({ ...job, system, maxTokens: effectiveMaxTokens, messages: messages.map((m: any) => ({ role: m.role, content: m.content })) }).catch(sailFailed)
       const id = newCompletionId()
-      const state = readState()
-      pruneCompletions(state)
-      ;(state.completions ??= {})[id] = { ...job, sail: r.id, at: new Date().toISOString(), reservedUsd }
-      saveState(state)
+      const hs = hostStore()
+      const completion: SailCompletion = { ...job, sail: r.id, at: new Date().toISOString(), reservedUsd }
+      if (hs) {
+        pruneCompletions(reads.view() as State)
+        hs.setKv('completions', id, completion)
+      } else {
+        editState((state) => {
+          pruneCompletions(state)
+          ;(state.completions ??= {})[id] = completion
+        })
+      }
       log(`ai.languid.model.complete ${agent} sail/${model} ${speed} queued`)
-      return sailFinished(id, state.completions[id], r)
+      return sailFinished(id, completion, r)
     }
     if (typeof input?.model !== 'string' || !input.model.trim()) throw invalid('model is a Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash')
     const asked = input.model.trim()
@@ -8597,15 +8751,21 @@ export function createService(opts: ServeOptions) {
     // What the provider billed is charged even when the call failed or was cut off: it still generated those tokens.
     const u = r.usage
     const cost = u?.cost?.total ?? 0
-    const state = readState()
-    const o = state.owners?.[caller.did]
-    const charged = o ? managedPrice(cost) : 0
-    if (o) {
-      o.spentUsd = (o.spentUsd ?? 0) + charged
-      o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
+    const hs = hostStore()
+    let charged = 0
+    if (hs && usageBook()) {
+      const o = reads.view().owners?.[caller.did]
+      charged = o ? managedPrice(cost) : 0
+      if (o) addOwnerSpend(caller.did, charged, cost)
+      if (cost > 0 || r.stopReason !== 'error') recordUsage(reads.view() as State, caller.did, { at: new Date().toISOString(), agent, model: name, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
+    } else {
+      editState((state) => {
+        const o = state.owners?.[caller.did]
+        charged = o ? managedPrice(cost) : 0
+        if (o) addOwnerSpend(caller.did, charged, cost, (fn) => fn(state))
+        if (cost > 0 || r.stopReason !== 'error') recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: name, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
+      })
     }
-    if (cost > 0 || r.stopReason !== 'error') recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: name, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
-    saveState(state)
     if (r.stopReason === 'error' || r.stopReason === 'aborted') {
       log(`ai.languid.model.complete ${agent} ${name} failed: ${r.errorMessage ?? r.stopReason}`)
       throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
@@ -8623,7 +8783,7 @@ export function createService(opts: ServeOptions) {
   }
 
   queries['ai.languid.model.getCompletion'] = async ({ id }: GetCompletionParams, caller) => {
-    const completions = reads.view().completions ?? {}
+    const completions = hostStore()?.allKv<SailCompletion>('completions') ?? reads.view().completions ?? {}
     const job = typeof id === 'string' && Object.hasOwn(completions, id) ? completions[id] : undefined
     if (!job || typeof id !== 'string' || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
     const r = await sail.get(job.sail).catch((e) => {
@@ -9544,7 +9704,7 @@ export function createService(opts: ServeOptions) {
         })
         const avatar = avatarOf(who.did)
         const o = state.owners?.[who.did]
-        const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
+        const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - ownerSpent(state, who.did))
         // Each other account's avatar, which also warms it for a switch.
         const accounts = otherAccounts(req.headers.cookie).map((s) => {
           const avatar = avatarOf(s.did)
@@ -11186,7 +11346,7 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'tasks') {
         own()
         const th = url.searchParams.get('thread') ?? ''
-        const pending = (reads.view().tasks ?? []).filter((t) => t.agent === name && t.parent === th).length
+        const pending = allTasks().filter((t) => t.agent === name && t.parent === th).length
         const live = runs.activeFor(name, th)
         return send(200, { pending, run: live?.id ?? '' })
       }
@@ -14426,6 +14586,7 @@ export function createService(opts: ServeOptions) {
           })
         }
         await gone(did)
+        hostStore()?.deleteOwner(did)
         const s = readState()
         delete s.owners![did]
         for (const [k, v] of Object.entries(s.sessions ?? {})) if (v.did === did) delete s.sessions![k]
@@ -14568,7 +14729,7 @@ export function createService(opts: ServeOptions) {
         summary: {
           // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
           ...(houseModels()[0] === INKLING ? { house: 'Inkling 2 Small' } : {}),
-          ...(budget?.budgetUsd !== undefined ? { creditLeft: Math.max(0, budget.budgetUsd - (budget.spentUsd ?? 0)) } : {}),
+          ...(budget?.budgetUsd !== undefined ? { creditLeft: Math.max(0, budget.budgetUsd - ownerSpent(state, who.did)) } : {}),
         },
       })
       const shown = page(status, 'Model connections · Languid', main, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} })
@@ -14890,7 +15051,7 @@ export function createService(opts: ServeOptions) {
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
-      tasks: thread ? (state.tasks ?? []).filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
+      tasks: thread ? allTasks().filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
       machineCard: await machineCardContext(h, caller.did, zone),
       // The details panel: what this thread's runs cost, and the agent's MCP servers (signed out when its last listing asked for a sign-in).
       ...(thread ? { spentUsd: h.runRecords().filter((r) => r.value.thread === thread && !r.value.ownKey).reduce((n, r) => n + (r.value.chargedUsdMicros ?? 0), 0) / 1e6 } : {}),
@@ -14911,7 +15072,7 @@ export function createService(opts: ServeOptions) {
             },
           }
         : {}),
-      ...(o?.budgetUsd !== undefined ? { budget: { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } } : {}),
+      ...(o?.budgetUsd !== undefined ? { budget: { budgetUsd: o.budgetUsd, spentUsd: ownerSpent(state, caller.did) } } : {}),
     })
   }
 
@@ -15406,15 +15567,36 @@ export function createService(opts: ServeOptions) {
     return said.at(-1) ?? ''
   }
 
-  /** A task not yet delivered (state.tasks), by agent and the task's thread. */
-  const taskEntry = (agent: string, thread: string): PendingTask | undefined => (reads.view().tasks ?? []).find((t) => t.agent === agent && t.thread === thread)
+  /** Pending tasks not yet delivered, in host.sqlite when open (or state.tasks). */
+  function allTasks(): readonly PendingTask[] {
+    const hs = hostStore()
+    return hs ? Object.values(hs.allKv<PendingTask>('tasks')) : (reads.view().tasks ?? [])
+  }
+  /** A task not yet delivered, by agent and the task's thread. */
+  const taskEntry = (agent: string, thread: string): PendingTask | undefined =>
+    hostStore()?.getKv<PendingTask>('tasks', `${agent}:${thread}`) ?? (reads.view().tasks ?? []).find((t) => t.agent === agent && t.thread === thread)
+  function addTask(task: PendingTask) {
+    const hs = hostStore()
+    if (hs) {
+      hs.setKv('tasks', `${task.agent}:${task.thread}`, task)
+      return
+    }
+    editState((state) => {
+      state.tasks = [...(state.tasks ?? []), task]
+    })
+  }
   function dropTask(agent: string, thread: string) {
-    const state = readState()
-    const left = (state.tasks ?? []).filter((t) => !(t.agent === agent && t.thread === thread))
-    if (left.length === (state.tasks ?? []).length) return
-    if (left.length) state.tasks = left
-    else delete state.tasks
-    saveState(state)
+    const hs = hostStore()
+    if (hs) {
+      hs.deleteKv('tasks', `${agent}:${thread}`)
+      return
+    }
+    editState((state) => {
+      const left = (state.tasks ?? []).filter((t) => !(t.agent === agent && t.thread === thread))
+      if (left.length === (state.tasks ?? []).length) return
+      if (left.length) state.tasks = left
+      else delete state.tasks
+    })
   }
   /** A function that does its work only the first time it's called. */
   const once = (f: () => void) => {
@@ -15458,9 +15640,7 @@ export function createService(opts: ServeOptions) {
       await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
       return { text: `The task didn't start: ${e?.message ?? e}`, isError: true }
     }
-    const state = readState()
-    state.tasks = [...(state.tasks ?? []), { agent, owner, thread: child.rkey, parent: from.thread, approval, via: parentRun?.via ?? 'agent', startedAt: child.value.createdAt }]
-    saveState(state)
+    addTask({ agent, owner, thread: child.rkey, parent: from.thread, approval, via: parentRun?.via ?? 'agent', startedAt: child.value.createdAt })
     log(`${agent}: task ${child.rkey} for call ${from.call} on ${from.thread} (writes: ${approval})`)
     void driveTask(agent, child.rkey)
     return {
@@ -15877,9 +16057,9 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  /** After a boot: start or deliver every task the last process didn't finish (state.tasks). */
+  /** After a boot: start or deliver every task the last process didn't finish. */
   async function resumeTasks() {
-    const tasks = reads.view().tasks ?? []
+    const tasks = allTasks()
     if (tasks.length) log(`${tasks.length} task(s) to finish after the restart`)
     for (const t of tasks) {
       if (runs.busy(t.agent, t.thread)) continue
@@ -15895,7 +16075,7 @@ export function createService(opts: ServeOptions) {
       if (!id) return undefined
       return runs.approvalsWaiting(id) > 0 ? 'waiting for approval' : 'running'
     }
-    for (const t of reads.view().tasks ?? []) {
+    for (const t of allTasks()) {
       if (t.agent !== agent) continue
       const id = runs.activeId(agent, t.thread)
       seen.add(t.thread)
@@ -17491,6 +17671,13 @@ export function createService(opts: ServeOptions) {
           keepUsageOutOfState(false)
         }
         book.close()
+      }
+      if (ownHostStore && host) {
+        if (hostStore() === host) {
+          useHostStore(undefined)
+          keepHostStateOutOfState(false)
+        }
+        host.close()
       }
       await chatgpt.close()
       hub.close()

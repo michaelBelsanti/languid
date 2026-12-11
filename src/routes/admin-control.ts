@@ -11,6 +11,7 @@ import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 import { isAdmin } from '../admins.ts'
 import { allUsage } from '../usage.ts'
+import { hostStore } from '../host-store.ts'
 
 /** What a kept run shows the control room. */
 interface ControlRoomRun {
@@ -70,7 +71,7 @@ export function adminControlRoutes(ctx: PageCtx, deps: AdminControlDeps): Route[
           computers: keys.length,
           cloud: cloudKeys.length,
           cloudAwake: cloudKeys.filter((k) => hub.online(k)).length,
-          tasks: state.tasks?.length ?? 0,
+          tasks: hostStore() ? Object.keys(hostStore()!.allKv('tasks')).length : (state.tasks?.length ?? 0),
           version: languidVersion(),
           bootedAt,
         },

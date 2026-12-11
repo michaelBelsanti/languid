@@ -19,6 +19,7 @@ import { NSID, ownerSpaceRef } from './records.ts'
 import { detectSpaceUriForm, isSpaceUri } from './space-uri.ts'
 import { chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { exportSpaces, importSpaces, stateInNewForm, toNewForm, type MoveActor, type Resign } from './spaces-move.ts'
+import { HostStore } from './host-store.ts'
 import { home, loadState, previousSpacesOf, saveState, type State } from './state.ts'
 
 export const moveDir = () => path.join(home(), 'spaces-move')
@@ -161,8 +162,17 @@ export async function serveSpacesMove(mode: string, host: string, port: number) 
           await actor.session.call('com.atproto.repo.putRecord', { body: { repo: entry.agent.did, collection: NSID.agentOwner, rkey: 'self', record: next } })
         }
       }
-      // state.json, in the new form; the work index rebuilds itself.
+      // state.json, in the new form; chatAdmissions in host.sqlite too; the work index rebuilds itself.
       saveState(JSON.parse(stateInNewForm(JSON.stringify(loadState()))))
+      const hostFile = path.join(home(), 'host.sqlite')
+      if (fs.existsSync(hostFile)) {
+        const hs = new HostStore(hostFile)
+        try {
+          hs.rewriteAdmissions((k, v) => [JSON.parse(stateInNewForm(JSON.stringify(k))), JSON.parse(stateInNewForm(JSON.stringify(v)))])
+        } finally {
+          hs.close()
+        }
+      }
       for (const f of ['work-index.sqlite', 'work-index.sqlite-wal', 'work-index.sqlite-shm']) fs.rmSync(path.join(home(), f), { force: true })
       fs.writeFileSync(path.join(dir, 'imported.json'), JSON.stringify({ at: new Date().toISOString(), ...report }, null, 1), { mode: 0o600 })
       log('state.json rewritten; remove LANGUID_SPACES_MOVE to start the service')

@@ -39,6 +39,7 @@ import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, ge
 import { detectSpaceUriForm } from './space-uri.ts'
 import { agentLabel, allAgents, matchAgents, type AccountAgent } from './agent-directory.ts'
 import { billsFrom, costReport, estimateCosts } from './meter.ts'
+import { openReadOnlyMeters } from './host-store.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -2311,7 +2312,7 @@ async function main() {
         } catch (e) {
           throw new UsageError((e as Error).message, 'admin')
         }
-        const estimate = estimateCosts(state, bills)
+        const estimate = estimateCosts(state, bills, openReadOnlyMeters(home()))
         if (values.json) return console.log(JSON.stringify(estimate, null, 2))
         const names = Object.fromEntries(Object.entries(state.owners ?? {}).map(([did, o]) => [did, o.handle]))
         if (!estimate.agents.length) return console.log(c.dim(`nothing metered from ${bills.from} to ${bills.to}; the meter fills on the service host as agents run`))

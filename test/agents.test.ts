@@ -13,6 +13,7 @@ import { test } from 'node:test'
 import { type AssistantMessage, type ToolResultMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { isContextUpdate } from '../src/prompt-context.ts'
+import { hostStore } from '../src/host-store.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -169,7 +170,8 @@ test('tasks return at once, run on child threads, wake their thread with the res
   assert.equal(woke.length, 1, 'the result is delivered once')
   assert.equal(woke[0].value.via, 'task')
   assert.equal(woke[0].value.author, scout.agent.did)
-  assert.equal(loadState().tasks, undefined, 'nothing is left to deliver')
+  const pendingTasks = () => Object.keys(hostStore()?.allKv('tasks') ?? {}).length || (loadState().tasks?.length ?? 0)
+  assert.equal(pendingTasks(), 0, 'nothing is left to deliver')
   // The result wakes the thread with a run of its own, or joins the starting run if that is still going
   // (here, the run stands in for what the owner typed; pi's own turns aren't service-side runs).
   await eventually("pi's idle watcher showing the answer", async () => piShown.at(-1) === 'It is 42.')
@@ -202,7 +204,7 @@ test('tasks return at once, run on child threads, wake their thread with the res
   for (const r of six) assert.equal(r.isError, false, r.output)
   const h2 = await eventually('six results', async () => {
     const h = await fresh()
-    return h.messages.filter((m) => m.value.thread === run2.thread && m.value.task).length === 6 && !loadState().tasks && h
+    return h.messages.filter((m) => m.value.thread === run2.thread && m.value.task).length === 6 && !Object.keys(hostStore()?.allKv('tasks') ?? {}).length && !loadState().tasks && h
   })
   const delivered = h2.messages.filter((m) => m.value.thread === run2.thread && m.value.task).map((m) => /Did (\d)\./.exec(m.value.parts.map((p: any) => p.text ?? '').join(''))?.[1])
   assert.deepEqual(delivered.sort(), ['1', '2', '3', '4', '5', '6'])
@@ -363,6 +365,7 @@ test("a task's result waits for a client's turn in its thread to end, and never 
   })
   assert.equal(run.status, 'done', run.error ?? '')
   assert.ok(run.events.some((e) => e.type === 'text' && e.text === 'Got it: 42.'), 'the result is answered after the turn')
+  assert.equal(Object.keys(hostStore()?.allKv('tasks') ?? {}).length, 0, 'delivered')
   assert.equal(loadState().tasks, undefined, 'delivered')
 })
 
@@ -442,7 +445,7 @@ test('with one run slot, tasks wait in line, show in <running>, and every result
   const h = await eventually('three results', async () => {
     const h = new Harness(loadState(), loadState().agents[scout.name], await agentSession(loadState(), scout), models)
     await h.load()
-    return h.messages.filter((m) => m.value.thread === run.thread && m.value.task).length === 3 && !loadState().tasks && h
+    return h.messages.filter((m) => m.value.thread === run.thread && m.value.task).length === 3 && !Object.keys(hostStore()?.allKv('tasks') ?? {}).length && !loadState().tasks && h
   })
   assert.ok(h.messages.some((m) => m.value.thread === run.thread && m.value.role === 'assistant' && m.value.parts.some((p: any) => p.text === 'Noted.')), 'the thread answered the results')
   // Everything was given back: a new run starts.
@@ -502,5 +505,6 @@ test('a task the last process left behind is finished and delivered after a rest
     return h.messages.some((m) => m.value.thread === parent.rkey && m.value.role === 'assistant' && m.value.parts.some((p: any) => p.text === 'Great, found.')) && h
   })
   assert.equal(h.messages.filter((m) => m.value.task === child.rkey).length, 1)
+  assert.equal(Object.keys(hostStore()?.allKv('tasks') ?? {}).length, 0)
   assert.equal(loadState().tasks, undefined)
 })

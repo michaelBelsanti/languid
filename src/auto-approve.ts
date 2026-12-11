@@ -19,7 +19,7 @@
 // ask, as Ask first does. Every verdict goes to the ops log without arguments or request text.
 
 import type { State } from './state.ts'
-import { budgetLeft, managedPrice } from './owners.ts'
+import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage, type UsageSource } from './usage.ts'
 import { isMcpName } from './mcp-config.ts'
 import type { StateView } from './state-access.ts'
@@ -335,10 +335,7 @@ export function chargeCheck(state: State, did: string, agent: string, usage: { i
   if (!usage.input && !usage.output) return { cost: 0, charged: 0 }
   const o = state.owners?.[did]
   const charged = o ? managedPrice(cost, o) : 0
-  if (o) {
-    o.spentUsd = (o.spentUsd ?? 0) + charged
-    o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
-  }
+  if (o) addOwnerSpend(did, charged, cost, (fn) => fn(state))
   recordUsage(state, did, { at: now.toISOString(), agent, model: AUTO_MODEL, input: usage.input, output: usage.output, cached: 0, cost, charged, source })
   return { cost, charged }
 }

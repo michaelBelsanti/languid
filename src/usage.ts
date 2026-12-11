@@ -112,7 +112,7 @@ export class UsageBook {
     this.file = file
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true })
     this.db = new DatabaseSync(file)
-    this.db.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS owner_usage (did TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);')
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE IF NOT EXISTS owner_usage (did TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);')
     for (const r of this.db.prepare('SELECT did, value FROM owner_usage').all() as { did: string; value: string }[]) this.rows.set(r.did, JSON.parse(r.value))
   }
 

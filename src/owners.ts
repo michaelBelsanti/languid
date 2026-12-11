@@ -17,9 +17,11 @@ import { hashToken } from './hub.ts'
 import { flatRate } from './models.ts'
 import { canonicalModelId, canonicalModelRef } from './model-aliases.ts'
 import type { OwnerEntry, State } from './state.ts'
-import { recordUsage, usageTag } from './usage.ts'
+import type { Completion } from './sail.ts'
+import { recordUsage, usageBook, usageTag } from './usage.ts'
 import { FairUseError, fairUseLimit, fairUseRefusal, meterCall, meterStep, STEP_OPTION } from './meter.ts'
 import type { StateView } from './state-access.ts'
+import { hostStore } from './host-store.ts'
 
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
@@ -84,15 +86,45 @@ export const MANAGED_MARKUP = 0.05
  */
 export const managedPrice = (costUsd: number, owner?: { noMarkup?: boolean }) => (owner?.noMarkup ? costUsd : costUsd * (1 + MANAGED_MARKUP))
 
+export const ownerSpent = (state: StateView | undefined, did: string) => hostStore()?.getCounters(did)?.spentUsd ?? state?.owners?.[did]?.spentUsd ?? 0
+export const ownerProviderCost = (state: StateView | undefined, did: string) => hostStore()?.getCounters(did)?.providerCostUsd ?? state?.owners?.[did]?.providerCostUsd ?? 0
+export const ownerLastSeen = (state: StateView | undefined, did: string) => hostStore()?.getCounters(did)?.lastSeenAt ?? state?.owners?.[did]?.lastSeenAt
+
+export function addOwnerSpend(did: string, chargedUsd: number, providerCostUsd: number, editState?: (fn: (s: State) => void) => void) {
+  const hs = hostStore()
+  if (hs) {
+    hs.addSpend(did, chargedUsd, providerCostUsd)
+    return
+  }
+  editState?.((s) => {
+    const o = s.owners?.[did]
+    if (!o) return
+    o.spentUsd = (o.spentUsd ?? 0) + chargedUsd
+    o.providerCostUsd = (o.providerCostUsd ?? 0) + providerCostUsd
+  })
+}
+
+export function setOwnerLastSeen(did: string, iso: string, editState?: (fn: (s: State) => void) => void) {
+  const hs = hostStore()
+  if (hs) {
+    hs.setLastSeen(did, iso)
+    return
+  }
+  editState?.((s) => {
+    if (s.owners?.[did]) s.owners[did].lastSeenAt = iso
+  })
+}
+
 /** What an owner may still spend, in US dollars, or undefined when they have no budget. */
 export function budgetLeft(state: StateView, did: string): number | undefined {
   const o = state.owners?.[did]
   if (o?.budgetUsd === undefined) return undefined
+  const completions = hostStore()?.allKv<Completion>('completions') ?? state.completions ?? {}
   let reserved = 0
-  for (const c of Object.values(state.completions ?? {})) {
+  for (const c of Object.values(completions)) {
     if (c.owner === did && !c.billed && c.reservedUsd) reserved += c.reservedUsd
   }
-  return o.budgetUsd - (o.spentUsd ?? 0) - reserved
+  return o.budgetUsd - ownerSpent(state, did) - reserved
 }
 
 export class BudgetError extends Error {}
@@ -171,7 +203,7 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
   }
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined
-  const spent = state.owners![did].spentUsd ?? 0
+  const spent = ownerSpent(state, did)
   if (left <= 0) return `you've used your $${state.owners![did].budgetUsd} of Languid credit ($${spent.toFixed(2)} spent); add credit on Billing (/billing), or connect your own key on Model connections (/settings/models)`
   // A model with no price (a subscription login, say) can't be metered.
   if (!model.cost || (model.cost.input === 0 && model.cost.output === 0)) return 'that model has no price this service can meter, so it is not available to accounts with a budget'
@@ -275,18 +307,22 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
         const seen = peek().owners?.[did]
         if (seen?.noMarkup && !ownKey) charged = managedPrice(cost, seen)
         if (used) Object.assign(message, { languidCharge: { cost, charged: seen ? charged : 0 } })
-        update((state) => {
+        const applyUsage = (state: State | undefined) => {
           if (step) {
-            meterStep(state, did, agent, { ...toks, failed: message?.stopReason === 'error' || message?.stopReason === 'aborted' })
+            meterStep(state as State, did, agent, { ...toks, failed: message?.stopReason === 'error' || message?.stopReason === 'aborted' })
             counted = true
-          } else meterCall(state, did, agent, toks)
+          } else meterCall(state as State, did, agent, toks)
           if (!used) return
-          const o = state.owners?.[did]
+          const o = state ? state.owners?.[did] : seen
           if (o && charged) {
-            o.spentUsd = (o.spentUsd ?? 0) + charged
-            o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
+            if (hostStore()) {
+              hostStore()!.addSpend(did, charged, cost)
+            } else {
+              ;(o as OwnerEntry).spentUsd = ((o as OwnerEntry).spentUsd ?? 0) + charged
+              ;(o as OwnerEntry).providerCostUsd = ((o as OwnerEntry).providerCostUsd ?? 0) + cost
+            }
           }
-          recordUsage(state, did, {
+          recordUsage(state as State, did, {
             at: new Date().toISOString(),
             agent,
             model: `${model.provider}/${model.id}`,
@@ -298,14 +334,18 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
             charged: o ? charged : 0,
             ...(ownKey ? { ownKey: true } : {}),
           }, { tag })
-        })
+        }
+        if (hostStore() && usageBook()) applyUsage(undefined)
+        else update((state) => applyUsage(state))
       })
       .catch((e) => {
         log(`metering a model call for ${did} failed: ${e?.message ?? e}`)
         // A stream that rejects is a failed step all the same.
         if (!step || counted) return
         try {
-          update((state) => meterStep(state, did, agent, { input: 0, output: 0, cached: 0, ownKey, failed: true }))
+          const failStep = (state: State | undefined) => meterStep(state as State, did, agent, { input: 0, output: 0, cached: 0, ownKey, failed: true })
+          if (hostStore()) failStep(undefined)
+          else update((state) => failStep(state))
         } catch (err) {
           log(`metering a failed step for ${did} failed: ${err instanceof Error ? err.message : err}`)
         }
@@ -336,6 +376,9 @@ export function parseDollars(v: string | null): number | undefined {
 }
 
 /** An owner's record, for `languid admin owners`. */
-export function ownerSummary(did: string, o: OwnerEntry) {
-  return { did, handle: o.handle, createdAt: o.createdAt, budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)), providerCostUsd: Number((o.providerCostUsd ?? 0).toFixed(4)), model: o.model }
+export function ownerSummary(did: string, o: OwnerEntry, counters?: { spentUsd?: number; providerCostUsd?: number }) {
+  const c = hostStore()?.getCounters(did)
+  const spent = counters?.spentUsd ?? c?.spentUsd ?? o.spentUsd ?? 0
+  const provider = counters?.providerCostUsd ?? c?.providerCostUsd ?? o.providerCostUsd ?? 0
+  return { did, handle: o.handle, createdAt: o.createdAt, budgetUsd: o.budgetUsd, spentUsd: Number(spent.toFixed(4)), providerCostUsd: Number(provider.toFixed(4)), model: o.model }
 }

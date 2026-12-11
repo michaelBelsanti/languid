@@ -2,7 +2,7 @@
 // service's PDS (src/password-reset.ts has the rules: no account enumeration, hashed single-use tokens).
 import type http from 'node:http'
 import { accountEmail, type MailDeps, sendAccountEmail } from '../account-email.ts'
-import { checkNewPassword, clearResetTokens, consumeResetToken, HourlyLimiter, PASSWORD_MAX, PASSWORD_MIN, PER_ACCOUNT_HOURLY, PER_IP_HOURLY, passwordChangedEmail, type PasswordResetEntry, type ResetDeps, requestReset, resetTokenOwner, revokeWebSessions } from '../password-reset.ts'
+import { checkNewPassword, clearResetTokens, consumeResetToken, HourlyLimiter, PASSWORD_MAX, PASSWORD_MIN, PER_ACCOUNT_HOURLY, PER_IP_HOURLY, passwordChangedEmail, type PasswordResetEntry, type ResetDeps, requestReset, resetEntryFor, resetTokenOwner, restoreResetToken, revokeWebSessions } from '../password-reset.ts'
 import { saveState, type State } from '../state.ts'
 import { esc, flowPage, type Page, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -142,7 +142,8 @@ export function passwordResetRoutes(ctx: PageCtx, deps: PasswordResetRouteDeps):
     let did: string | undefined
     let entry: PasswordResetEntry | undefined
     write((s) => {
-      entry = s.passwordResets?.[resetTokenOwner(s, token) ?? '']
+      const owner = resetTokenOwner(s, token)
+      entry = owner ? resetEntryFor(s, owner) : undefined
       did = consumeResetToken(s, token)
     })
     if (!did || !entry) return writePage(req, res, resetGonePage())
@@ -150,9 +151,7 @@ export function passwordResetRoutes(ctx: PageCtx, deps: PasswordResetRouteDeps):
       await deps.setPassword(did, form.get('password')!)
     } catch (e) {
       log(`password reset failed at the PDS: ${e instanceof Error ? e.message : e}`)
-      write((s) => {
-        if (!s.passwordResets?.[did!]) s.passwordResets = { ...s.passwordResets, [did!]: entry! }
-      })
+      write((s) => restoreResetToken(s, did!, entry!))
       return writePage(req, res, resetPasswordPage(token, { error: "Your password didn't change. Try again in a minute.", status: 502 }))
     }
     let signedOut = 0

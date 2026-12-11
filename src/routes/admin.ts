@@ -3,7 +3,7 @@ import type http from 'node:http'
 import { adminOwnerPage, adminPage, type AdminView, COHORTS, inviteQr } from '../admin.ts'
 import { COMP, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
 import { failedSignups, firstSessionOf, type Funnel, type FunnelEvent, funnelRows } from '../funnel.ts'
-import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerSummary, parseDollars } from '../owners.ts'
+import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerLastSeen, ownerSpent, ownerSummary, parseDollars } from '../owners.ts'
 import { saveState } from '../state.ts'
 import { inviteEmail, type MailDeps, sendAccountEmail } from '../account-email.ts'
 import { validEmail } from '../notify.ts'
@@ -68,7 +68,8 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
       const openInvites = openInviteUses(state)
       const funnelOwners = Object.entries(state.owners ?? {}).filter(([, o]) => !o.test).map(([did, o]) => {
         const firstSession = firstSessionOf(state, did)
-        return { did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0, ...(firstSession ? { firstSession } : {}), ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}) }
+        const lastSeenAt = ownerLastSeen(state, did)
+        return { did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0, ...(firstSession ? { firstSession } : {}), ...(lastSeenAt ? { lastSeenAt } : {}) }
       })
       const cohort = url.searchParams.get('cohort') ?? ''
       return adminPage({
@@ -152,7 +153,7 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
       const did = findOwnerDid(state, form.get('owner'))
       if (!did) return back('There is no such owner.', true)
       const o = state.owners![did]
-      const spent = o.spentUsd ?? 0
+      const spent = ownerSpent(state, did)
       if (action === 'add') {
         grantCredit(state, `admin:${crypto.randomUUID()}`, { did, usd: amount!, source: 'admin', at: new Date().toISOString() })
         o.budgetUsd = Math.min(100_000, o.budgetUsd!)
@@ -198,12 +199,13 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
       opsSpace.open().then((repo) => visits.list(repo)).catch((e: any) => (log(`visits: couldn't read: ${e?.message ?? e}`), undefined)),
     ])
     const summary = ownerSummary(did, o)
+    const lastSeenAt = ownerLastSeen(state, did)
     return writePage(req, res, adminOwnerPage({
       did, handle: o.handle, createdAt: o.createdAt, agents,
       spentUsd: summary.spentUsd,
       ...(summary.budgetUsd !== undefined ? { budgetUsd: summary.budgetUsd } : {}),
       ...(summary.providerCostUsd ? { providerCostUsd: summary.providerCostUsd } : {}),
-      ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}),
+      ...(lastSeenAt ? { lastSeenAt } : {}),
       funnel: steps.filter((e) => e.owner === did),
       events: events.filter((e) => e.subject && subjects.has(e.subject)),
       fromMemory,
@@ -247,7 +249,8 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         return { name: n, loaded: false, messages: 0, threads: 0, via: {}, failedReplies: 0, machines: 0, machinesOn: 0 } satisfies AgentActivity
       })))
       const s = ownerSummary(did, o)
-      owners.push({ did, handle: o.handle, createdAt: o.createdAt, ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}), ...(o.invite ? { invite: o.invite } : {}), spentUsd: s.spentUsd, ...(s.budgetUsd !== undefined ? { budgetUsd: s.budgetUsd } : {}), agents })
+      const lastSeenAt = ownerLastSeen(state, did)
+      owners.push({ did, handle: o.handle, createdAt: o.createdAt, ...(lastSeenAt ? { lastSeenAt } : {}), ...(o.invite ? { invite: o.invite } : {}), spentUsd: s.spentUsd, ...(s.budgetUsd !== undefined ? { budgetUsd: s.budgetUsd } : {}), agents })
     }
     const subjects = new Set(owners.flatMap((o) => [o.did, ...o.agents.map((a) => a.name), ...o.agents.map((a) => state.agents[a.name]?.agent.did).filter(Boolean)]))
     const agentNames = new Set(owners.flatMap((o) => o.agents.map((a) => a.name)))

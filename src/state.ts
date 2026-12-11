@@ -173,11 +173,13 @@ export interface PendingTask {
   startedAt: string
 }
 
+export type ChatAdmission = { message: string; approval: import('./records.ts').ChatIntent['approval']; released?: string[]; batches?: { reply: string; calls: string[] }[] }
+
 export interface State {
   /** On the service host: routines' secret links (src/webhooks.ts), by the SHA-256 of each id; the id itself sealed. */
   webhooks?: Record<string, import('./webhooks.ts').WebhookEntry>
   /** Host-only active chat admissions: keyed by space and thread. */
-  chatAdmissions?: Record<string, { message: string; approval: import('./records.ts').ChatIntent['approval']; released?: string[]; batches?: { reply: string; calls: string[] }[] }>
+  chatAdmissions?: Record<string, ChatAdmission>
   /** On the service host: balanced and flex inference calls on Sail (sail.ts) by id, without their content. */
   completions?: Record<string, import('./sail.ts').Completion>
   /** On the service host: tasks still to finish or deliver. */
@@ -387,6 +389,12 @@ export function keepUsageOutOfState(on: boolean) {
   usageElsewhere = on
 }
 
+let hostStateElsewhere = false
+/** High-churn host tables live in host.sqlite (src/host-store.ts) from now on: saveState leaves them out of state.json. */
+export function keepHostStateOutOfState(on: boolean) {
+  hostStateElsewhere = on
+}
+
 let sealsAsService = false
 /**
  * The service seals the secrets in its own state.json (createService calls this). Nothing else seals a file that
@@ -417,6 +425,26 @@ export function saveState(state: State) {
   const target = file()
   const sealed = sealsAsService || sealedOnDisk(target) ? mapSecrets(state, seal) : { ...state }
   if (usageElsewhere) delete sealed.usage
+  if (hostStateElsewhere) {
+    delete sealed.meter
+    delete sealed.chatAdmissions
+    delete sealed.trainingJobs
+    delete sealed.routinePauses
+    delete sealed.completions
+    delete sealed.tasks
+    delete sealed.mcpTasks
+    delete sealed.accountMail
+    delete sealed.passwordResets
+    delete sealed.sleepPasses
+    if (sealed.owners) {
+      sealed.owners = Object.fromEntries(
+        Object.entries(sealed.owners).map(([did, o]) => {
+          const { spentUsd: _s, providerCostUsd: _p, lastSeenAt: _l, ...rest } = o
+          return [did, rest]
+        }),
+      )
+    }
+  }
   writeFileAtomic(target, JSON.stringify(sealed, null, 2))
   checked = undefined
 }

@@ -1,7 +1,7 @@
 // /usage: what spent the signed-in owner's credit, when and why, over today or the last 7, 30 or 90 days.
 // /billing/usage leads there too.
 import type http from 'node:http'
-import { MANAGED_MARKUP } from '../owners.ts'
+import { MANAGED_MARKUP, ownerSpent } from '../owners.ts'
 import { displayNameOf } from '../state.ts'
 import { USAGE_RANGES, usagePage, type UsageView } from '../usage-page.ts'
 import { summarizeUsage, type AgentRun } from '../usage.ts'
@@ -47,7 +47,7 @@ export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
     for (const agent of new Set([...summary.byMachine.map((m) => m.agent), ...summary.runs.filter((r) => r.machine).map((r) => r.agent)])) {
       for (const [rkey, name] of deps.machineNames?.(agent) ?? []) machineNames[`${agent}/${rkey}`] = name
     }
-    const credit = o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd }
+    const credit = o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - ownerSpent(state, who.did)), budget: o.budgetUsd }
     const sandbox = deps.sandbox?.(state, who.did)
     return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100), machineNames, zone: zoneOf(req), ...(sandbox ? { sandbox } : {}) }))
   }

@@ -79,6 +79,7 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   const { AgentStore } = await import('../src/store.ts')
   const { NSID } = await import('../src/records.ts')
   const { chatAdmissionKey, chatProof, chatProofSecret } = await import('../src/chat-proof.ts')
+  const { HostStore } = await import('../src/host-store.ts')
   const { LanguidClient } = await import('../src/client.ts')
   const faux = fauxProvider()
   const model = faux.getModel()
@@ -106,13 +107,17 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
     const h = new AgentStore(loadState(), entry, await agentSession(loadState(), entry))
     h.chatProof = chatProof(chatProofSecret(token), entry.space, entry.agent.did)
     h.chatAdmission = (thread, { message, approval }, op) => {
-      const state = loadState()
       const key = chatAdmissionKey(entry.space, thread)
-      if (op === 'check') return state.chatAdmissions?.[key]?.message === message
-      assert.equal(op, 'admit')
-      ;(state.chatAdmissions ??= {})[key] = { message, approval }
-      saveState(state)
-      return true
+      const hs = new HostStore(path.join(home, 'host.sqlite'))
+      try {
+        const state = loadState()
+        if (op === 'check') return (hs.getAdmission(key) ?? state.chatAdmissions?.[key])?.message === message
+        assert.equal(op, 'admit')
+        hs.setAdmission(key, { message, approval })
+        return true
+      } finally {
+        hs.close()
+      }
     }
     await h.load()
     return h
@@ -203,8 +208,16 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
     expiresAt: new Date(Date.now() + 600_000).toISOString(), createdAt: new Date().toISOString(),
   })
   const replay = await seed('retired-input')
+  {
+    const hs = new HostStore(path.join(home, 'host.sqlite'))
+    try {
+      hs.deleteAdmission(chatAdmissionKey(entry.space, replay))
+    } finally {
+      hs.close()
+    }
+  }
   const admissions = loadState()
-  delete admissions.chatAdmissions![chatAdmissionKey(entry.space, replay)]
+  delete admissions.chatAdmissions?.[chatAdmissionKey(entry.space, replay)]
   saveState(admissions) // Simulate a copied record restored after the host retired its admission.
   const finished = await seed('completed-input')
   await h.persistAssistant(finished, fauxAssistantMessage('already answered'), { durableChat: true })
