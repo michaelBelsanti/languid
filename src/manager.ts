@@ -430,6 +430,7 @@ export async function trainingAuthority(read: () => State, save: (s: State) => v
  */
 export async function openAgentSpace(authority: Authority, name: string, members: string[]): Promise<string> {
   const space = agentSpaceRef(authority.did, name)
+  let made = false
   try {
     await authority.call('com.atproto.space.getSpace', { params: { space } })
   } catch (e) {
@@ -437,12 +438,45 @@ export async function openAgentSpace(authority: Authority, name: string, members
     const created = await authority.call('com.atproto.space.createSpace', {
       body: { spaceType: NSID.spaceAgent, skey: name, policy: { $type: 'com.atproto.memberspace.policy' } },
     })
+    made = true
     if (!sameSpaceUri(created.space, space)) throw new Error(`createSpace returned ${created.space}, expected ${space}`)
   }
-  await authority.call('com.atproto.memberspace.putMembers', {
-    body: { space, members: members.map((did) => ({ did, read: true, write: true })) },
-  })
+  try {
+    await putMembersRetrying(authority, space, members)
+  } catch (e) {
+    // A space made just now and left without members only uses up the name: delete it. A space
+    // that was already there keeps its records (a re-run migration needs them).
+    if (made) {
+      try {
+        await authority.call('com.atproto.space.deleteSpace', { body: { space } })
+      } catch (cleanup) {
+        console.warn(`languid: could not delete the empty space ${space} after putMembers failed: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`)
+      }
+    }
+    throw e
+  }
   return space
+}
+
+/** The longest a rate-limited putMembers waits before trying again; a longer Retry-After fails at once. */
+export const PUT_MEMBERS_MAX_WAIT_MS = 20_000
+const PUT_MEMBERS_TRIES = 4
+
+/** putMembers, tried again after a 429: as long as Retry-After asks (up to PUT_MEMBERS_MAX_WAIT_MS), else 1, 2, 4 s. */
+async function putMembersRetrying(authority: Authority, space: string, members: string[]): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await authority.call('com.atproto.memberspace.putMembers', {
+        body: { space, members: members.map((did) => ({ did, read: true, write: true })) },
+      })
+      return
+    } catch (e) {
+      if (!(e instanceof XrpcError && e.status === 429) || attempt + 1 >= PUT_MEMBERS_TRIES) throw e
+      const wait = e.retryAfterMs ?? 1000 * 2 ** attempt
+      if (wait > PUT_MEMBERS_MAX_WAIT_MS) throw e
+      await new Promise((r) => setTimeout(r, wait))
+    }
+  }
 }
 
 /**

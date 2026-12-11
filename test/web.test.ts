@@ -8,6 +8,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import type { PdsCall } from '../src/atproto/xrpc.ts'
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -892,6 +893,55 @@ test('M9: createAgent deletes newly created PDS account if openAgentSpace fails'
     /boom/,
   )
   assert.deepEqual(deletedDids, [createdDid], 'newly created PDS account is cleaned up on openAgentSpace failure')
+})
+
+test('openAgentSpace retries a rate-limited putMembers, and deletes a space it made when putMembers still fails', async () => {
+  const { openAgentSpace, agentSpaceRef } = await import('../src/manager.ts')
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  const limited = (nsid: string, ms: number) => Object.assign(new XrpcError(nsid, 429, 'RateLimitExceeded', 'Rate Limit Exceeded'), { retryAfterMs: ms })
+  const run = (opts: { exists: boolean; fails: number; retryAfterMs?: number }) => {
+    const calls: string[] = []
+    let failures = 0
+    const call = async (nsid: string, o?: { body?: { skey?: string } }) => {
+      calls.push(nsid)
+      if (nsid === 'com.atproto.space.getSpace') {
+        if (opts.exists) return {}
+        throw new XrpcError(nsid, 400, 'SpaceNotFound', 'not found')
+      }
+      if (nsid === 'com.atproto.space.createSpace') return { space: agentSpaceRef('did:plc:owner123', String(o?.body?.skey)) }
+      if (nsid === 'com.atproto.memberspace.putMembers') {
+        if (failures++ < opts.fails) throw limited(nsid, opts.retryAfterMs ?? 1)
+        return {}
+      }
+      if (nsid === 'com.atproto.space.deleteSpace') return {}
+      throw new Error(`unexpected ${nsid}`)
+    }
+    return { calls, open: () => openAgentSpace({ did: 'did:plc:owner123', call: call as unknown as PdsCall }, 'demo-bot', ['did:plc:owner123']) }
+  }
+  const puts = (calls: string[]) => calls.filter((c) => c === 'com.atproto.memberspace.putMembers').length
+
+  // Two 429s, then it goes through.
+  const ok = run({ exists: false, fails: 2 })
+  await ok.open()
+  assert.equal(puts(ok.calls), 3)
+  assert.ok(!ok.calls.includes('com.atproto.space.deleteSpace'))
+
+  // Still limited after every try: the new space goes, so the name isn't used up.
+  const gaveUp = run({ exists: false, fails: 99 })
+  await assert.rejects(gaveUp.open(), /Rate Limit/)
+  assert.equal(puts(gaveUp.calls), 4)
+  assert.equal(gaveUp.calls.at(-1), 'com.atproto.space.deleteSpace')
+
+  // A Retry-After longer than the cap fails at once (and still cleans up).
+  const long = run({ exists: false, fails: 99, retryAfterMs: 10 * 60_000 })
+  await assert.rejects(long.open(), /Rate Limit/)
+  assert.equal(puts(long.calls), 1)
+  assert.equal(long.calls.at(-1), 'com.atproto.space.deleteSpace')
+
+  // A space that was already there is never deleted.
+  const reopened = run({ exists: true, fails: 99 })
+  await assert.rejects(reopened.open(), /Rate Limit/)
+  assert.ok(!reopened.calls.includes('com.atproto.space.deleteSpace'))
 })
 
 test('pages link the home-screen manifest and icon, and the CSP lets the manifest load', async () => {
