@@ -48,8 +48,8 @@ async function fakePds(o: { blob?: Buffer } = {}) {
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'languid-avatars-'))
 
 /** The route behind a real HTTP server; `signedIn` decides whether a request may make the service look an account up. */
-async function routeServer(avatars: Avatars, signedIn: boolean) {
-  const ctx = { logins: {}, signIn: { origin: 'http://x' }, webSession: () => (signedIn ? { did: 'did:plc:owner' } : undefined) } as unknown as PageCtx
+async function routeServer(avatars: Avatars, signedIn: boolean, limited = false) {
+  const ctx = { logins: {}, signIn: { origin: 'http://x' }, limit: () => (limited ? 30 : 0), webSession: () => (signedIn ? { did: 'did:plc:owner' } : undefined) } as unknown as PageCtx
   const [route] = avatarRoutes(ctx, { avatars })
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
@@ -163,6 +163,20 @@ test('signed out, the route serves only what is cached and makes no lookups', as
   const warm = await fetch(`${srv.base}/avatar/${DID}`)
   assert.equal(warm.headers.get('content-type'), 'image/png')
   await warm.arrayBuffer()
+})
+
+test('signed in past the page rate, the route makes no lookups', async (t) => {
+  const pds = await fakePds()
+  t.after(pds.close)
+  const dir = tmpDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const avatars = new Avatars({ dir, localPds: () => pds.url, background: false })
+  const srv = await routeServer(avatars, true, true)
+  t.after(srv.close)
+  const cold = await fetch(`${srv.base}/avatar/${DID}`)
+  assert.equal(cold.headers.get('x-avatar'), 'none')
+  await cold.arrayBuffer()
+  assert.equal(pds.hits.record, 0)
 })
 
 test('a blob that is not an image, or over 1 MB, is never stored or served', async (t) => {

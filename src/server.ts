@@ -299,6 +299,8 @@ function tooMany(res: http.ServerResponse, retry: number, message = `too many re
   res.end(JSON.stringify({ error: 'RateLimitExceeded', message }))
 }
 
+const SIGN_IN_ALIASES = new Set(['/login', '/log-in', '/signin', '/sign-in'])
+
 /** A 303 See Other to `location`, never cached. */
 function seeOther(res: http.ServerResponse, location: string) {
   res.writeHead(303, { location, 'cache-control': 'no-store' })
@@ -13819,6 +13821,8 @@ export function createService(opts: ServeOptions) {
       return send(200, serviceDidDocument(appDid, where.origin))
     }
     if (MCP_PATHS.has(url.pathname)) return mcpRequest(url, req, res, ip)
+    // Common guesses at the sign-in address land on the sign-in form instead of a 404.
+    if (SIGN_IN_ALIASES.has(url.pathname) && (req.method === 'GET' || req.method === 'HEAD')) return seeOther(res, '/#sign-in')
     if (url.pathname === '/signup') {
       try {
         return await signupRequest(url, req, res, ip)

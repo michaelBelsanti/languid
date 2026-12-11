@@ -38,7 +38,9 @@ export function avatarRoutes(ctx: PageCtx, deps: { avatars: Avatars }): Route[] 
           return res.end(req.method === 'HEAD' ? undefined : 'Not an account DID.')
         }
         const who = ctx.logins && 'origin' in ctx.signIn ? ctx.webSession(req.headers.cookie) : undefined
-        const pic = await deps.avatars.get(did, { fetch: !!who })
+        // Looking an account up costs an outbound fetch and cache space: at most the page rate per signed-in owner;
+        // past it, only what's already cached.
+        const pic = await deps.avatars.get(did, { fetch: !!who && !ctx.limit('pages', `avatar:${who.did}`) })
         if (!pic) {
           res.writeHead(200, { ...base, 'content-type': 'image/svg+xml', 'cache-control': NONE_CACHE, 'x-avatar': 'none' })
           return res.end(req.method === 'HEAD' ? undefined : NONE)

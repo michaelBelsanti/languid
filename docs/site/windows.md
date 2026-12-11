@@ -4,7 +4,7 @@ Set up Languid on a Windows PC: make your account, install the `languid` command
 
 You need this page only to let your agent work on your PC, or to chat from PowerShell. To talk to your agent in the browser, with nothing to install, see the [Quick start](quickstart.md).
 
-> Windows support is new and lightly tested. Languid is a preview, so keep anything important or sensitive away from it.
+> Windows support is new and lightly tested. If something doesn’t work, tell us on [Discord](https://discord.gg/w9vX8B8Qs9).
 
 You need:
 
