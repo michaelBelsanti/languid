@@ -15204,7 +15204,7 @@ export function createService(opts: ServeOptions) {
       }
       // Straight on to signing in at the PDS, rather than a page with one more button to press.
       try {
-        return page(remember(await logins!.startWeb(handle, req.headers.origin)))
+        return page(remember(await logins!.startWeb(handle, req.headers.origin, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ip)))
       } catch (e: any) {
         log(`sign-in after sign-up as ${handle} didn't start: ${e?.message ?? e}`)
         return page(remember(signupDonePage(handle, (signIn as { origin: string }).origin)))
@@ -15935,7 +15935,7 @@ export function createService(opts: ServeOptions) {
     if (!logins) return writePage(req, res, spaceRequestPage({ ...view, status: 503, error: 'Sign-in is off on this service.' }))
     try {
       const handle = await expandHandle(typed)
-      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny', ...(view.host === 'colibri' ? { scope: COLIBRI_MOD_SCOPE } : {}) }))
+      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny', ...(view.host === 'colibri' ? { scope: COLIBRI_MOD_SCOPE } : {}) }, undefined, undefined, ip))
     } catch (e) {
       if (e instanceof LoginError) return writePage(req, res, spaceRequestPage({ ...view, status: e.status, error: e.message, handle: typed }))
       throw e
@@ -16499,9 +16499,9 @@ export function createService(opts: ServeOptions) {
         const typed = form.get('handle') ?? ''
         try {
           // A server's address instead of a handle: the person picks their account at that server.
-          if (/^[a-z]+:\/\//i.test(typed.trim())) return page(await logins.startServer(typed, req.headers.origin, false, form.get('next') ?? undefined))
+          if (/^[a-z]+:\/\//i.test(typed.trim())) return page(await logins.startServer(typed, req.headers.origin, false, form.get('next') ?? undefined, ip))
           const handle = await expandHandle(typed)
-          return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined))
+          return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined, undefined, undefined, undefined, undefined, undefined, undefined, ip))
         } catch (e) {
           // Back to the form, with the reason and what was typed.
           if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle: typed, status: e.status, notInvited: e.code === 'not-invited' }))
@@ -16512,7 +16512,7 @@ export function createService(opts: ServeOptions) {
         // A new atproto account, made at the server the person picks (Bluesky's by default), then straight back here signed in.
         const server = new URLSearchParams(await readText(req, MAX_BODY.register)).get('server') || 'bsky.social'
         try {
-          return page(await logins.startServer(server, req.headers.origin, true))
+          return page(await logins.startServer(server, req.headers.origin, true, undefined, ip))
         } catch (e) {
           if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, status: e.status }))
           throw e
@@ -16584,7 +16584,7 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
       // The public halves of the client's signing keys, which authorization servers check its token requests against.
       if (req.method === 'GET' && url.pathname === '/oauth/jwks.json') return send(200, protocol?.jwks?.() ?? { keys: [] })
-      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle))
+      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle, ip))
       if (req.method === 'POST' && url.pathname === '/oauth/login/poll') {
         const { login, secret } = await readJson(req, MAX_BODY.register)
         return send(200, logins.poll(login, secret))

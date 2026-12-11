@@ -171,6 +171,8 @@ export const ACCOUNTS_COOKIE = 'languid_accounts'
 /** How long a sign-in link lasts. Long enough to make an account at a PDS, check email for a code and come back. */
 const LOGIN_TTL_MS = 30 * 60_000
 const MAX_PENDING = 200
+/** Sign-ins in progress from one client (an IPv4 address or an IPv6 /64, limits.ts client): one can't take every slot. */
+const MAX_PENDING_PER_CLIENT = 10
 /** A browser opened a terminal's sign-in link that has run out, or was already used. */
 const LINK_GONE = 'this sign-in link timed out. Go back to the window where you typed languid login, and a new link opens by itself. You can also use Languid here on the web, with nothing to install.'
 /** The terminal asked about a sign-in that has run out (the CLI starts a new one by itself). */
@@ -590,6 +592,8 @@ interface Login {
   state?: string
   did?: string
   status: 'pending' | 'signed-in' | 'approved' | 'denied'
+  /** Who started it, hashed (limits.ts client: an address or IPv6 /64), for the per-client cap. */
+  client?: string
   reason?: string
   /** Web sign-in: the page on this service to land on afterwards, such as an app's approval page. */
   next?: string
@@ -855,20 +859,27 @@ export class Logins {
     return this.sessionCookie(token, maxAge)
   }
 
-  private reserve() {
+  private reserve(client?: string): string | undefined {
     this.sweep()
+    const key = client ? sha(`login-client:${client}`).slice(0, 24) : undefined
+    if (key) {
+      let mine = 0
+      for (const l of this.pending.values()) if (l.client === key && l.status === 'pending') mine++
+      if (mine >= MAX_PENDING_PER_CLIENT) throw new LoginError(429, 'too many sign-ins in progress from here; try again in a few minutes')
+    }
     if (this.pending.size >= MAX_PENDING) throw new LoginError(429, 'too many sign-ins in progress; try again in a few minutes')
+    return key
   }
 
   /**
    * The CLI starts a login. `secret` is the CLI's alone; `url` and `code` are for the owner. Without
    * a handle, the browser that opens `url` says who: its own session, or the account typed there.
    */
-  start(handle?: unknown) {
+  start(handle?: unknown, client?: string) {
     const h = handle === undefined || handle === null || handle === '' ? '' : parseHandle(handle)
-    this.reserve()
+    const key = this.reserve(client)
     const secret = rand()
-    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, named: h, createdAt: Date.now(), status: 'pending' }
+    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, named: h, createdAt: Date.now(), status: 'pending', ...(key ? { client: key } : {}) }
     this.pending.set(l.id, l)
     this.save()
     return {
@@ -886,14 +897,14 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant, move?: string, by?: string): Promise<Page> {
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant, move?: string, by?: string, client?: string): Promise<Page> {
     if ((intent === 'link-agent' || intent === 'move-agent') && !owner) throw new LoginError(400, 'sign in first')
     if (intent === 'move-agent' && !move) throw new LoginError(400, 'no agent to move')
     if (intent === 'space-grant' && !grant) throw new LoginError(400, 'no request to answer')
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
     if (!h.startsWith('did:') && !h.includes('.')) throw new LoginError(400, `Type your whole handle, including the part after the dot, like ${h}.bsky.social.`, 'not-found')
-    this.reserve()
+    const key = this.reserve(client)
     // Before the trip to the PDS: a handle that names nobody, or an account this service won't let in,
     // gets its answer here, before anyone types a password on their PDS. A resolver that's down falls
     // through to the PDS as before.
@@ -916,7 +927,7 @@ export class Logins {
       }
       resolved = did ?? undefined
     }
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' || intent === 'move-agent' ? { owner } : {}), ...(intent === 'move-agent' ? { move } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}), ...(by ? { by } : {}) }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' || intent === 'move-agent' ? { owner } : {}), ...(intent === 'move-agent' ? { move } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}), ...(by ? { by } : {}), ...(key ? { client: key } : {}) }
     let to: URL
     try {
       to = await this.authorizeAll(h, l.state!, (all) => this.scopeFor(h, resolved, intent, grant, all))
@@ -937,11 +948,11 @@ export class Logins {
    * account there, or with `create`, makes a new one there (OAuth `prompt=create`). Any atproto host
    * works: bsky.social, a self-hosted PDS, another provider. The handle is learned on the way back.
    */
-  async startServer(server: unknown, originHeader: string | undefined, create: boolean, next?: unknown): Promise<Page> {
+  async startServer(server: unknown, originHeader: string | undefined, create: boolean, next?: unknown, client?: string): Promise<Page> {
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const url = parseServer(server, this.origin.startsWith('http:'))
-    this.reserve()
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: '', createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next) }
+    const key = this.reserve(client)
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: '', createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(key ? { client: key } : {}) }
     let to: URL
     try {
       // Another server than Languid's own: the account may run as its own agent, so ask once for all of it.
