@@ -1,6 +1,6 @@
 # Developing Languid
 
-Running Languid from a checkout against a local dev stack, and the reference for its CLI, service and runner. To use Languid, read the [docs](https://languid.ai/docs). To run your own service, read [Self-host](hosting.md).
+Running Languid from a checkout against a local dev stack, and the reference for its CLI, service and runner. How the pieces work inside is in [design.md](design.md). To use Languid, read the [docs](https://languid.ai/docs). To run your own service, read [Self-host](self-hosting.md) or [Host on Fly.io](hosting.md).
 
 ## Quick start
 
@@ -52,7 +52,7 @@ Agents are used through [pi](https://pi.dev) with the extension in `packages/pi-
 
 - before every request, pi fetches the context from the service (`ai.languid.agent.getContext`), which compiles it from the agent's records. pi's own session file is just a local cache.
 - every user turn, assistant turn and tool result is written back as records.
-- tools are the agent's block tools, `xrpc` (scripts that look up records; see [Scripts: the xrpc tool](#scripts-the-xrpc-tool)), and pi's own built-ins (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`), with one extra optional argument, `computer`. Every tool also takes a required `call_intention`, listed first: a few words saying what the call is for, which the web chat, `languid run` and pi's approval question show as the call's label (the same field Identity uses). A call without one is refused before anything runs or anyone is asked; the field is removed before the tool's implementation sees its arguments. The service records each call, and the runner on that computer executes it with pi's implementation, so pi shows its usual diffs and output. Without `computer`, a call runs on the session's computer; relative paths resolve in pi's directory when that computer is the one pi runs on, and in home on other computers. Calls to different computers run at the same time. Without `--languid`, the extension's built-ins run locally like pi's.
+- tools are the agent's block tools, `xrpc` (scripts that look up records; see [Scripts: the xrpc tool](design.md#scripts-the-xrpc-tool)), and pi's own built-ins (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`), with one extra optional argument, `computer`. Every tool also takes a required `call_intention`, listed first: a few words saying what the call is for, which the web chat, `languid run` and pi's approval question show as the call's label (the same field Identity uses). A call without one is refused before anything runs or anyone is asked; the field is removed before the tool's implementation sees its arguments. The service records each call, and the runner on that computer executes it with pi's implementation, so pi shows its usual diffs and output. Without `computer`, a call runs on the session's computer; relative paths resolve in pi's directory when that computer is the one pi runs on, and in home on other computers. Calls to different computers run at the same time. Without `--languid`, the extension's built-ins run locally like pi's.
 - pi asks before each `bash`, `edit` or `write` call; `read`, `grep`, `find` and `ls` run without asking. The question offers: yes once, yes for that tool on that computer for this session, always yes for that tool on that computer, or no. "Always" is saved in the agent's space (an `ai.languid.computer.permissions` record), shared with the web chat's "Always allow", so it holds wherever you use the agent. `/approvals` lists the rules and removes them. Rules older versions of pi saved in `~/.languid/state.json` move into the agent's space the next time pi attaches. `--languid-yes` skips every question. Print mode (`-p`) has no way to ask, so it denies those calls unless `--languid-yes` is given.
 - model calls go through the service (pi provider `languid`): the service calls the model named in the agent's `ai.languid.agent.config` record with its own credentials, so pi needs no model keys. `/model` lists the service's models as `languid/<provider>/<id>`; choosing one saves it to the record. Choosing a non-languid model is refused.
 - each pi session gets its own languid thread; resuming the session (`--continue`, `/resume`) continues that thread.
@@ -64,6 +64,27 @@ Steering, Esc to stop, model selection and the terminal UI are pi's own.
 `languid run` has no one to ask, so it denies `bash`, `edit` and `write` unless you pass `--yes`. When `languid serve` is running, the run happens inside the service (`ai.languid.agent.run`), and the CLI streams its events. Otherwise it runs in-process, without computer tools (runners connect to the service).
 
 Local credentials (account passwords, runner tokens) are kept in `~/.languid/state.json` (mode 0600; override the location with `LANGUID_HOME`). Secrets never go in records.
+
+## Checks and the dev stack
+
+`just check` typechecks, lints and runs the tests, and `just lint` runs the lint ratchet alone ([AGENTS.md](../AGENTS.md#checks)). Work in a git worktree of your own, never the main checkout ([context/rules.md](context/rules.md#git-and-worktrees)).
+
+```sh
+pnpm typecheck
+pnpm test        # e2e against ./dev/stack (faux model, real PDS, real runner)
+just test test/chat.test.ts   # some tests; starts this checkout's stack if needed
+./dev/stack logs pds
+./dev/stack status  # every checkout's stack
+bun run languid admin prune   # delete dev PDS accounts your state doesn't know about
+./dev/stack reset   # delete all dev identities
+just check-modal    # `just check` in a Modal sandbox: no Docker or CPU here (about 4 minutes)
+```
+
+Each git worktree runs its own dev stack (PDS and PLC), with its own ports, data in its own `.dev/` and its own PDS admin password, so worktrees never share one. The main checkout uses :2583 and :2582; a worktree's ports come from a hash of its path (PLC 20000+10n+2, PDS 20000+10n+3; set `LANGUID_DEV_SLOT` to pick n) and are written to `.dev/stack.env`, which `just` and `pnpm test` load. Worktree stacks stop after 20 idle minutes (`LANGUID_DEV_IDLE_MIN`), at most 8 run at once (`LANGUID_DEV_MAX_STACKS`), and `just check` starts one again. `just dev-gc` removes stacks whose worktree is gone; `just wt-remove <path>` stops a worktree's stack and removes the worktree.
+
+### Page routes
+
+A page or browser endpoint lives in `src/routes/<area>.ts`: a function that takes the shared `PageCtx` (`src/routes/ctx.ts`) and an explicit deps object for anything else it needs from `createService`, and returns `Route`s. `server.ts` lists them in its route table, which the dispatcher tries in order before its if-chain. A route's `match(url, req)` can look at the method: a route that serves only GET and HEAD should say so there, so other methods go on to the if-chain instead of getting an answer of the route's own. Files held in memory (the icon, page scripts) are one table in `src/routes/static-files.ts`. `test/routes-dispatch.test.ts` pins what each path answers for a signed-out visitor, the installation owner and another owner, and fails when a `match: (url) =>` path in `src/routes/` has no rows; add rows when you add or move a route, and keep the existing ones passing unchanged. Agent pages (`/agents/<handle>/…`) stay in the if-chain for now, after the step that swaps a handle for the agent's name.
 
 ## Installing the CLI
 
@@ -138,7 +159,7 @@ Once signed in, `languid agent create <name>` asks the service for an agent: an 
 
 For any of this to work, authorization servers must be able to resolve the space type `ai.languid.space.agent`: `languid admin publish-lexicon` (on the service host) publishes its declaration from the installation owner's repo and prints the DNS record that points at it (`_lexicon.space.languid.ai`), or for the dev PDS, the `PDS_LEXICON_AUTHORITY_DID` line for `.dev/pds.env`. Without it a PDS refuses the sign-in ("Unable to retrieve space declarations"), and caches that refusal for five minutes.
 
-Not there yet: per-owner model keys (owners use the service's, within their budget). Agent names are unique per service, not per owner (computer names are per owner: two owners can each have a `laptop`). A signed-in owner's public repo gets no `agent.link` record, since the grant doesn't cover it. Not tried: an owner whose PDS is a different one from the service's.
+Agent names are unique per service, not per owner (computer names are per owner: two owners can each have a `laptop`). A signed-in owner's public repo gets no `agent.link` record, since the grant doesn't cover it. Owners on other PDSes, Bluesky's included, sign in since the Spaces beta (2026-12-01; see [context/spaces-compat.md](context/spaces-compat.md)).
 
 ### Inviting owners
 
@@ -148,7 +169,7 @@ The installation owner invites people. Each invite is a one-time link to the ser
 languid admin invite-owner --budget 10 --model openrouter/deepseek/deepseek-v4-flash   # prints the link; --days 7 by default, --uses 20 for a room
 languid admin owners                      # who signed up, their agents, and what their model calls have cost
 languid admin signups [hours]             # who signed up lately (default 48 h), each sign-up step they reached, problems logged (--json)
-languid admin budget alice.languid.ai 20  # change a budget; `unlimited` removes it
+languid admin budget alice.languid.ai 20  # set an owner's credit in dollars; `unlimited` removes the limit
 ```
 
 - The service keeps only a hash of each invite code. A link works once; if making the account fails (the handle is taken, the PDS is down), the link still works.
@@ -156,9 +177,14 @@ languid admin budget alice.languid.ai 20  # change a budget; `unlimited` removes
 - `--model` is the model the owner's new agents get when they don't name one.
 - `admin prune` never deletes an invited owner's account.
 
-#### Budgets
+#### Credit
 
-Model calls run on the service's credentials. An owner with a budget (in US dollars) can spend that much: every model call their agents make (pi turns, `languid run`, compaction summaries) is refused once it's spent, with `402 BudgetExhausted`, and each call's cost is added when it ends. The cost is pi-ai's: the provider's billed cost when it reports one (OpenRouter does), otherwise the catalog price. A model with no price (a subscription login) can't be metered, so owners with a budget can't use one. The installation owner, and owners invited without `--budget`, have no limit. Owners see what's left on the service's page.
+Model calls on the service's own keys spend the owner's Languid credit, in US dollars (`budgetUsd` and `spentUsd` on the owner in the service's `state.json`; `budgetRefusal` and `meteredModels` in `src/owners.ts`). Every such call their agents make (chat turns, pi turns, `languid run`, routines, compaction summaries) is refused with `402 BudgetExhausted` once the credit is spent, and each call's charge is added when it ends: pi-ai's cost (the provider's billed cost when it reports one, as OpenRouter does, otherwise the catalog price) plus 5% (`MANAGED_MARKUP`).
+
+- Credit pays only for the service's house models (`houseModels()`: `LANGUID_HOUSE_MODELS`, else `LANGUID_GUEST_MODEL`). A service that names neither, such as a dev stack or a self-hosted one, lets credit pay for any model on its keys. Otherwise any other model needs the owner's own key, plan or model server, connected at `/settings/models`; calls on those aren't charged.
+- A model with no price can't be metered, so owners with a credit limit can't use one on the service's keys.
+- The installation owner, and owners invited without `--budget`, have no limit. The CLI flags and the `state.json` fields still say "budget"; everything a person reads says credit.
+- Owners buy credit on `/billing` (Stripe) and see what they spent on `/usage`. Product rules for credit are in [context/product.md](context/product.md#models-and-credit).
 
 ### Rate limits
 
@@ -215,12 +241,8 @@ With `--computer <name>`, the agent's computer tools run on that computer unless
 
 The runner also indexes user-installed [Agent Skills](skills.md) from `~/.agents/skills/*/SKILL.md`. Agents see a bounded name, description, source computer and path index, then read guidance on demand with normal tool permissions. Discovery does not install software, change PATH or grant tools.
 
-How it's secured:
+How runners are kept safe (joining, calls, background jobs, at most once) is in [design.md](design.md#how-runners-are-secured).
 
-- **Joining.** The invite code (96 random bits) proves you sent it, expires, and works once. The service writes the computer's `ai.languid.computer.node` record into each invited agent's space and returns a runner token. The computer keeps the token; the service keeps only its SHA-256.
-- **Calls.** Runner endpoints (`ai.languid.runner.poll`, `ai.languid.runner.result`) accept only a runner token, and a runner gets only the calls assigned to its computer. The owner's token doesn't work there, and a runner token doesn't work anywhere else. `languid computer remove` revokes the token, and the runner exits.
-- **Background jobs.** `bash` runs each command as a job (`src/jobs.ts`). If it finishes within 10s, the call returns its output as usual. Otherwise the call returns the output so far and a job id, and the command keeps running with no time limit (unless the call passed `timeout`). The service records an `ai.languid.tool.job` record, and the agent's context lists recent jobs in `<jobs>`. The job's shell writes its output to `~/.languid/jobs/<id>/output.log` and its exit code to a file. Because the runner doesn't write either one, a job survives the runner restarting. The runner reports each job's end (`ai.languid.runner.jobDone`) once it can reach the service, with the last 50 lines of output. `job_stop` kills a job's whole process group. At most 32 jobs run at once per computer, and finished jobs' logs are deleted after 7 days. By default it sees the result in `<jobs>` on its next turn. `languid routines jobs <agent> on` opts into a separate, bounded tool-free review when a recorded job ends; see [wakeups](routines.md).
-- **At most once.** A call the runner loses (it restarted, or a poll response never arrived) fails with an error saying so, rather than being sent again, since a shell command may already have run. Calls an online runner doesn't pick up within 30s, or doesn't finish within 660s, fail; the runner is told to kill a call that timed out.
 
 ## Permissions
 
@@ -240,168 +262,3 @@ Anything no rule covers asks you first, in the web chat or on Discord. See `src/
 ## Automated reviews
 
 `languid routines add <agent> --at <ISO-time> [--every <seconds>] <prompt…>` creates a record-backed schedule. `languid routines jobs <agent> on` opts into reviews of completed background jobs. Each wakeup gets one bounded, tool-free model response in its own thread; pending work is recovered from records after restart. See [wakeups](routines.md) for commands, ATProto records, and limits.
-
-## How it works
-
-```
- owner ──▶ pi + pi-languid ─┐            ┌──▶ model (pi-ai)
-           Harness (headless) ─▶ AgentStore
-                                 │  ▲
-                   space records │  │ compile context every request
-                (blocks, msgs,   ▼  │
-                 calls, results) PDS (Spaces)
-                                 │
-                                 └◀──HTTPS long poll── runner on owner's computer (pi's tools)
-```
-
-- **manager** (`src/manager.ts`) creates the accounts on the installation's PDS: the owner (once per installation) and an account per agent. Each agent's space is `at://<owner DID>/space/ai.languid.space.agent/<agent name>`, a memberspace whose authority is the owner's own account, with the owner and agent as read/write members. The manager creates it as the owner: with the installation owner's password, or for an owner who signed in, through the OAuth session they granted (`ai.languid.agent.create`). There are no extra accounts. The manager also writes public `agent.profile`/`agent.owner` records on the agent, `agent.link` on the installation owner, and the initial config, blocks and tool definitions in the space.
-
-  Older agents have a space under an account the installation made: one per owner (`<owner>-spaces`, in `state.authorities`), or before that one per agent (`<name>-space`, skey `self`). `languid admin migrate-authority <agent> [--apply]` moves one under its owner's DID (`src/migrate.ts`; installation owner's agents only): it copies every record of the agent's repo in the old space into the new one, keeping collection, rkey and value (rewriting any mention of the old space ref, such as the public `agent.owner` record's `space`), checks the counts and values per collection, and only then switches the agent's space in `state.json`. Old spaces and their authority accounts are left in place for deletion by hand. The alpha's own migration endpoints don't fit: their archives name the space they came from, so they move a space between hosts under the same ref, not to a new ref. The service reopens an agent's store when its space changes, but run the migration while the agent is idle.
-- **store** (`src/store.ts`) is the agent's state in its space, shared by every client. It loads the agent's records, compiles the model context from them, persists turns as records, and executes languid tools (block edits and xrpc scripts in-process, computer tools on a runner).
-- **service** (`src/server.ts`, `languid serve`) is the only reader and writer of agent records. Clients call it over XRPC with a bearer token that stands for an owner (a `languid login` session, or the installation's token), and see only that owner's agents; agent credentials never leave it. Sign-in is in `src/oauth.ts`; its pages are under `/oauth/`. It serializes writes per agent, since Spaces has no compare-and-swap.
-
-  | method | type | what |
-  | --- | --- | --- |
-  | `ai.languid.agent.getContext` | query | the next request's full transcript, compiled from records |
-  | `ai.languid.agent.describe` | query | name, DID, space, model, blocks, computers, threads |
-  | `ai.languid.thread.create` | procedure | new thread |
-  | `ai.languid.thread.list` | query | the agent's threads, most recently active first, with message counts and a preview |
-  | `ai.languid.message.record` | procedure | record a user/assistant/toolResult message; for assistant messages, returns the computer and whether it needs approval, plus a tool-call `ref` for tools that can ask about individual XRPC methods |
-  | `ai.languid.tool.execute` | procedure | run a recorded call (block edits in the service, computer tools on runners); `approved: true` can allow a computer write but does not approve XRPC methods |
-  | `ai.languid.tool.stream` | streaming procedure | execute the recorded arguments of a method tool (`callId`, `ref`); Pi reads NDJSON `approval`, `decision` and `result` events. Each request is answered through `approval.answer` or the web Inbox. Requires an owner login or installation token; disconnecting cancels pending requests. |
-  | `ai.languid.agent.setModel` | procedure | change the agent's model |
-  | `ai.languid.agent.run` | procedure | start a run inside the service (`prompt`, optional `thread` or `continue`, `approval`: `"ask"`, `"allow"` or `"deny"`; older clients pass `approveWrites`); returns `{run, thread}` right away |
-  | `ai.languid.agent.getRun` | query | a run's status and its events (text, tool calls, results, and `approval` events with the `request` URI to answer) from `since` on |
-  | `ai.languid.agent.stopRun` | procedure | stop a run (`run`) as the web chat's Stop does: the turn ends and its waiting approvals are denied; `{stopped: false}` when it had already ended |
-  | `ai.languid.approval.list` | query | calls waiting for the owner's yes (`thread` optional): each open `ai.languid.approval.request` with its URI, tool, arguments, intention, computer, always-allow rule, expiry and the run waiting on it |
-  | `ai.languid.approval.answer` | procedure | answer one (`request` URI, `approved`, optional `always` and `via`): writes the owner's `ai.languid.tool.approval` and wakes the run or tool; `NotWaiting` (409) once it's answered, expired or nothing waits on it. Pi method requests allow only a one-time answer from the owner, not an app token. |
-  | `ai.languid.model.list` | query | models the service has credentials for |
-  | `ai.languid.model.stream` | procedure | one model call for an agent's thread, streamed as NDJSON pi-ai events; context from records, model from the config record, the service's keys |
-  | `ai.languid.thread.compact` | procedure | summarize the thread's older messages now (pi's `/compact`); `force: false` only if over the threshold |
-  | `ai.languid.session.get` / `.delete` | query / procedure | who the caller is and their agents; end a login session |
-  | `ai.languid.agent.create` | procedure | create an agent for the caller: `{ name, model? }`; its space is made under the caller's DID |
-  | `ai.languid.computer.invite` | procedure | one-time join code (`agents`, `ttlMinutes`) |
-  | `ai.languid.computer.list` | query | registered computers and whether their runners are connected |
-  | `ai.languid.computer.attach` | procedure | attach a registered computer to existing agents (`name`, `agents`); same owner only |
-  | `ai.languid.computer.remove` | procedure | delete a computer's records and revoke its runner token |
-  | `ai.languid.computer.register` | procedure | a new computer joins with an invite code; returns its runner token (no owner token) |
-  | `ai.languid.runner.poll` / `.result` | procedure | the runner's long poll for calls and its results (runner token) |
-  | `ai.languid.runner.jobDone` | procedure | a background job ended; only the agent whose call started it, on that computer, accepts it (runner token) |
-
-  The `ai.languid.computer.*` methods above (not the permissions ones) were `ai.languid.machine.*` until Nov 15. The service still answers the old names, and still sends the old field names (`machine`, `machines`) alongside the new, for runners and CLIs installed before then.
-
-  Service-side runs use pi's credentials on the service host, so subscription logins work there too. Each thread has one run at a time, and an agent's threads run at the same time, each holding one of the owner's concurrent model streams (`TooManyRuns` past the limit). A message sent into a thread that already has a run joins it (`accepted: "queued"`, with the run to follow and where its events start): the run answers it at its next model request, or goes round again if it arrived during the last one. The message is a record before the call returns. A client can pass its own `clientMessageId`; sending the same one again returns the first message (`accepted: "duplicate"`) instead of starting another turn. While a run is active, pi can't record into its thread (`ThreadBusy`); it waits for the run to end. While idle, pi asks `ai.languid.thread.activity` (tasks out, the running run, the latest run) every 3 seconds while tasks are out and every 30 otherwise, and shows the answer of any run it didn't start, such as a finished task waking the thread (`src/pi-wake.ts`). By default no one is asked, so `bash`, `edit` and `write` are denied; `approval: "allow"` (or `approveWrites: true`) runs them, and `approval: "ask"` waits for the owner to answer each over `ai.languid.approval.answer`, as the web chat does, denying it after 5 minutes. Edits to existing records (blocks, config) go through one exclusive lock in the store, so a run and a pi session can't overwrite each other's block edits.
-
-- **client** (`src/client.ts`) wraps those calls.
-- **pi-languid** (`packages/pi-languid`) attaches pi to an agent through the client (see above).
-- **harness** (`src/harness.ts`) runs the agent headlessly (`languid run`; later the hosted harness) with its own loop (`ThreadTurn`). Each thread's turn has its own loop over the agent's one shared store, so threads run at the same time. Each model call is a step through a lane (`advance()` in `src/step.ts`, as routine runs take theirs); then the reply's tool calls run (in parallel, or one after another when one takes the agent's lock) and the loop goes round while there is more to answer. languid owns the state. User messages are records before a turn sees them, and a turn runs while its thread ends in one, which is how a message sent mid-turn gets answered. Before every model call, the turn rebuilds the transcript from records: system prompt, then in-context blocks in full, then other blocks by label, then computers, then the thread: its latest summary, if any, and the messages after it. Each assistant turn (plus a `tool.call` per call) and tool result is written as a record. Each assistant message records the newest message its context had (`contextEnd`), so a message that arrived while it was written goes after it in the transcript. A call's record exists before the call runs.
-- **runner** (`src/runner.ts`) executes computer tools on the computer it runs on, taking calls from the service's **hub** (`src/hub.ts`), which keeps a queue per computer. The store assigns each call to exactly one computer (pinned if the model or session names one, otherwise an online computer, the service's own first), so runners never race.
-
-### Compaction
-
-When a thread's next request would come within `reserveTokens` (16k, or a quarter of a small window) of the model's context window, the service summarizes its older messages before calling the model (`src/compaction.ts`):
-
-- **Summary records.** The summary goes in an `ai.languid.conversation.summary` record naming the first message kept verbatim. The compiled thread becomes that summary, then the messages after it. Messages are never deleted, so evicted turns stay in the space for search later.
-- **Recent turns kept whole.** About `keepRecentTokens` (20k) of the newest messages stay verbatim, starting at a user turn when possible, and capped so the result fits with room to grow. A manual `/compact` keeps only the latest turn.
-- **Rolling summaries.** Each summary folds in the previous one. Spans too big for one request are summarized in passes. The agent's own model writes it, in the first person, with lookup hints for details it had to leave out. Blocks aren't repeated, since they're always in context.
-- **Memory pressure.** Past 80% of the threshold, the system prompt tells the agent its oldest messages are about to be summarized, so it can save what matters to its blocks first.
-- **pi.** pi's `/compact`, its automatic compaction and its overflow recovery all call the service, so pi never summarizes its own copy.
-
-Tune per agent with `compaction: { reserveTokens, keepRecentTokens }` in the config record. The approach borrows from pi (token-based cut, rolling summary) and Codex (summary as a handoff, the user's words kept).
-
-### Scripts: the xrpc tool
-
-The agent looks things up by writing JavaScript, not by calling one tool per lookup. `xrpc` runs a script in pi's QuickJS sandbox (`@earendil-works/pi-codemode`; `src/codemode.ts`) whose only capability is calling XRPC methods: no fetch, timers, modules, filesystem or Intl. Calls inside a script can run in parallel, and only the script's output enters the context.
-
-```js
-const [msgs, notes] = await Promise.all([
-  tools.ai_languid_memory_searchRecords({ collection: 'ai.languid.conversation.message', text: 'deploy' }),
-  tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: 'notes' }),
-])
-return { hits: msgs.records.length, notes: notes.value.value }
-```
-
-Methods (`src/methods.ts`):
-
-| method | type | what |
-| --- | --- | --- |
-| `com.atproto.repo.describeRepo` | query | a repo's DID, handle and collections |
-| `com.atproto.repo.listRecords` | query | one collection, newest first, paged; long strings shortened |
-| `com.atproto.repo.getRecord` | query | one record in full (a block: collection `ai.languid.memory.block`, rkey its label) |
-| `ai.languid.memory.searchRecords` | query | the agent's own records by exact field values (`where`) and text, leaving out the turn the script runs in |
-| `ai.languid.memory.createBlock` / `appendBlock` / `replaceBlock` / `rewriteBlock` | procedure | block edits, with the block tools' checks |
-| `ai.languid.memory.pinBlock` | procedure | pin a block (`pinned: true`, shown in full every turn) or unpin it (listed by label); changes nothing else, so it works on read-only blocks |
-
-- **Where reads go.** Without `repo` (or with `"self"`), the repo methods read the agent's own space from the service's copy, so they see exactly what the context is compiled from. With a handle or DID, they make unauthenticated queries to that account's PDS. Those requests never carry the agent's token, refuse private, loopback and tailnet addresses (`src/atproto/identity.ts`), don't follow redirects, and time out after 10 s. Addresses are checked as the socket connects (`src/net-guard.ts`), so DNS rebinding can't get past the check. The installation's own PDS and PLC (`LANGUID_PLC`, default plc.directory) are exempt, which is how a dev stack's handles resolve. A DID the configured PLC doesn't know is looked up on plc.directory, so a dev service still reads real accounts.
-- **Discovery.** The system prompt lists the methods the agent's policy allows and the collections in its space, under `<xrpc>`. That depends only on the policy, so it doesn't change between turns. Inside a script, `ALL_TOOLS` lists the methods, `describeTool(name)` returns one's TypeScript declaration, and `searchTools(query)` finds them by words.
-- **Policy** (`src/policy.ts`). Each call is decided by method, collection, and repo (`self` or `network`), first matching rule wins, and nothing matched means denied. Methods no rule could allow are hidden. The default allows the three repo reads anywhere and `ai.languid.memory.*`. Set `policy` in the config record to change it, for example to read only conversations:
-
-  ```json
-  { "rules": [{ "method": "com.atproto.repo.*", "collection": "ai.languid.conversation.*", "effect": "allow" }] }
-  ```
-
-  A malformed policy allows nothing. `approve` is accepted, but scripts can't ask the owner yet, so it denies for now. Below every policy is a floor: `com.atproto.server.*`, `admin.*`, `identity.*`, `space.*` and `temp.*` are never callable, and nor are generic record writes to `ai.languid.*` collections.
-- **Records.** The methods a script called (arguments, status, errors, duration) are recorded on its `tool.result`, as `nestedCalls`.
-- **Limits.** 60 s and 64 MB per script; output past 30,000 characters is cut off.
-- `xrpc` doesn't take the agent's write lock; its block edits take it one at a time, so a slow network read doesn't hold up other edits. `block_load` is gone: agents created before this have their prompt's mention of it rewritten when the service loads them.
-
-### Records
-
-| NSID | rkey | where |
-| --- | --- | --- |
-| `ai.languid.agent.owner` | self | agent public repo |
-| `ai.languid.agent.link` | agent DID | owner public repo |
-| `ai.languid.owner.profile` | self | owner space (`at://<owner>/space/ai.languid.space.owner/self`) |
-| `ai.languid.agent.config` | self | agent space |
-| `ai.languid.memory.block` | label | agent space |
-| `ai.languid.conversation.thread` | tid | agent space |
-| `ai.languid.conversation.message` | tid | agent space |
-| `ai.languid.conversation.summary` | tid | agent space |
-| `ai.languid.tool.definition` | name | agent space |
-| `ai.languid.tool.call` | tid | agent space |
-| `ai.languid.tool.result` | tid | agent space |
-| `ai.languid.computer.node` | computer name | agent space (see below); `ai.languid.machine.node` until Nov 15, moved when the service opens the agent |
-| `ai.languid.computer.permissions` | computer name | agent space |
-
-Shapes are in `src/records.ts`. The conversation and tool records have lexicons in `lexicons/` (shared types in `ai.languid.conversation.defs`; `test/chat-lexicons.test.ts` checks them against those shapes), published with `languid admin publish-lexicon conversation` and `publish-lexicon tool`; message parts carry `type`, not `$type`, so the lexicon has one part object rather than a union. `src/methods.ts` describes the xrpc methods' inputs and outputs as JSON Schema. Arbitrary model JSON (tool arguments, schemas) is stored as JSON strings, because the atproto data model has no floats.
-
-## What the Spaces alpha does and doesn't give us
-
-Verified against the alpha PDS image of the Nov 12 release (PDS 0.5.57; `atproto@d4def6e` per its release notes):
-
-- Space refs look like `at://<authority DID>/space/<type>/<skey>`. A record URI appends `/<repo DID>/<collection>/<rkey>`.
-- `createSpace` anchors the space on the calling account, so the owner's account is the authority of its agents' spaces. Over OAuth it needs the scope `space:<type>?manage=create` (members: `manage=update`); the authority defaults to the granting account, and the PDS must be able to resolve the space type's lexicon. `skey` is chosen by the caller (languid uses the agent name), so one authority holds many spaces of a type.
-- `deleteSpace` deletes only the authority's own repo in the space; other members' repos stay until each member clears its own (`clearRecords`).
-- **No compare-and-swap.** `space.putRecord` has no `swapRecord` and `space.applyWrites` has no `swapCommit`. languid runs one harness per agent, and the agent is the only writer to its own repo in the space.
-- Each member writes only its own repo. Reading another member's repo needs a space credential (`getDelegationToken` → `authorizeSpaceSync` → signed request). A bearer session gets `RepoNotFound`.
-- `listRecords` returns records in descending rkey order and has no ordering parameter (`reverse` was removed Nov 12 and is ignored); `SpaceRepo.list` sorts what it gets.
-- Members are set in batches: `memberspace.putMembers` takes `{ space, members: [{ did, read, write }] }`. `createSpace` and `getSpace` return the ref as `space`.
-- Migration has `exportSpaceMeta`/`importSpaceMeta` and `getRepo`/`importRepo` (STAR files).
-
-## Deviations from the design
-
-- `computer.node` records live in the **agent's** repo in its space, not the owner's, because cross-member reads need space credentials, which aren't implemented yet.
-- A block is pinned (`pinned: true`: shown in full every turn, under `<pinned_blocks>`) or unpinned (listed by label and description under `<unpinned_blocks>`, and read with `getRecord`). The agent pins and unpins with `block_pin { label, pinned }`, which changes only that flag. Blocks written before the rename carry `inContext` instead; the service rewrites them as `pinned` when it loads the agent, and updates the system prompt's sentences about blocks the same way.
-- A block can name a `subject` DID, the account it is about (the agent sets it with `block_create`, as `self`, `owner`, a handle or a DID). The harness renders the subject's current verified handle and relation on the block tag, so blocks never hold a copy of a handle. New agents' `persona` is about the agent and `owner` about the owner; older `owner` blocks are migrated on load, dropping the "My owner's handle is …" line.
-- User turns are written into the agent's repo, with the sender's DID in `author` (the authenticated caller on the service; the owner for a local `languid run`) and the client in `via`: an open label, with `cli`, `pi`, `web` and `api` the recommended ones; any client can send its own short lowercase label (`discord`, say), and a turn without one is `api`. The model sees each one in an envelope: `<message from="alice.languid.ai" did="did:plc:…" relation="owner" via="pi" at="…" uri="at://…" cid="…">…</message>`. `uri` and `cid` identify the stored message record. `from` is shown only for a handle that resolves back to the DID. The system prompt's `<messages>` section, rendered by the harness rather than stored in the config, explains the envelope.
-
-What's left to build is in [ROADMAP.md](../ROADMAP.md).
-
-## Development
-
-```sh
-pnpm typecheck
-pnpm test        # e2e against ./dev/stack (faux model, real PDS, real runner)
-just test test/chat.test.ts   # some tests; starts this checkout's stack if needed
-./dev/stack logs pds
-./dev/stack status  # every checkout's stack
-bun run languid admin prune   # delete dev PDS accounts your state doesn't know about
-./dev/stack reset   # delete all dev identities
-just check-modal    # `just check` in a Modal sandbox: no Docker or CPU here (about 4 minutes)
-```
-
-Each git worktree runs its own dev stack (PDS and PLC), with its own ports, data in its own `.dev/` and its own PDS admin password, so worktrees never share one. The main checkout uses :2583 and :2582; a worktree's ports come from a hash of its path (PLC 20000+10n+2, PDS 20000+10n+3; set `LANGUID_DEV_SLOT` to pick n) and are written to `.dev/stack.env`, which `just` and `pnpm test` load. Worktree stacks stop after 20 idle minutes (`LANGUID_DEV_IDLE_MIN`), at most 8 run at once (`LANGUID_DEV_MAX_STACKS`), and `just check` starts one again. `just dev-gc` removes stacks whose worktree is gone; `just wt-remove <path>` stops a worktree's stack and removes the worktree.
-
-### Page routes
-
-A page or browser endpoint lives in `src/routes/<area>.ts`: a function that takes the shared `PageCtx` (`src/routes/ctx.ts`) and an explicit deps object for anything else it needs from `createService`, and returns `Route`s. `server.ts` lists them in its route table, which the dispatcher tries in order before its if-chain. A route's `match(url, req)` can look at the method: a route that serves only GET and HEAD should say so there, so other methods go on to the if-chain instead of getting an answer of the route's own. Files held in memory (the icon, page scripts) are one table in `src/routes/static-files.ts`. `test/routes-dispatch.test.ts` pins what each path answers for a signed-out visitor, the installation owner and another owner, and fails when a `match: (url) =>` path in `src/routes/` has no rows; add rows when you add or move a route, and keep the existing ones passing unchanged. Agent pages (`/agents/<handle>/…`) stay in the if-chain for now, after the step that swaps a handle for the agent's name.
