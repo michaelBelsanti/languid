@@ -134,3 +134,34 @@ test('a redirect to a private address is refused on that hop; trusted origins st
   t.after(loop.close)
   await assert.rejects(safeFetch(loop.origin, { trusted: [loop.origin], redirect: 'follow', maxRedirects: 3 }), /more than 3 redirects/)
 })
+
+test('local and cloud-private names are refused by name, before any lookup', async (t) => {
+  const dnsStub = stubDns(() => [{ address: '93.184.216.34', family: 4 }])
+  t.after(dnsStub.restore)
+  for (const host of ['localhost', 'a.localhost', 'metadata.google.internal', 'languid-pds.internal', 'languid-pds.flycast', 'printer.local', 'metadata', 'router.home.arpa']) {
+    await assert.rejects(safeFetch(`https://${host}/x`), (e: unknown) => e instanceof UnsafeAddress && /local name/.test((e as Error).message), host)
+  }
+  assert.equal(dnsStub.calls(), 0)
+})
+
+test('the OAuth client fetch: private names, literals and redirect hops are refused; trusted origins go through', async (t) => {
+  const { oauthFetch } = await import('../src/oauth.ts')
+  const dnsStub = stubDns((h) => (h === 'evil.example' ? [{ address: '10.0.0.7', family: 4 }] : [{ address: '127.0.0.1', family: 4 }]))
+  t.after(dnsStub.restore)
+  const inside = await server((_req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'))
+  t.after(inside.close)
+  const bounce = await server((_req, res) => res.writeHead(302, { location: `${inside.origin}/secret` }).end())
+  t.after(bounce.close)
+  const f = oauthFetch([bounce.origin])
+  // A PDS or authorization server named by someone's DID document, resolving to a private address.
+  await assert.rejects(f('https://evil.example/.well-known/oauth-protected-resource', { redirect: 'manual' }))
+  await assert.rejects(f('https://169.254.169.254/latest/meta-data/', { redirect: 'manual' }))
+  await assert.rejects(f('https://[::ffff:7f00:1]/', { redirect: 'manual' }))
+  // A trusted origin answers; its redirect is handed back, not followed to the private address.
+  const hitsBefore = inside.hits()
+  const r = await f(`${bounce.origin}/go`, { redirect: 'follow' })
+  assert.equal(r.status, 302)
+  assert.equal(inside.hits(), hitsBefore, 'the private address was never reached')
+  const direct = await oauthFetch([inside.origin])(`${inside.origin}/ok`)
+  assert.deepEqual(await direct.json(), { ok: true })
+})

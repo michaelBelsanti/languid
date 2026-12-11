@@ -100,7 +100,7 @@ test('private, loopback, link-local and tailnet addresses are refused', async ()
   for (const a of ['8.8.8.8', '100.128.0.1', '2606:4700::1111', '::ffff:1.1.1.1']) assert.ok(!isPrivateAddress(a), a)
 
   await assert.rejects(guardedFetch('http://example.com/x', []), /only https/)
-  await assert.rejects(guardedFetch('https://localhost/x', []), /private address/)
+  await assert.rejects(guardedFetch('https://localhost/x', []), /private address|local name/)
   await assert.rejects(guardedFetch('https://127.0.0.1/x', []), /private address/)
   await assert.rejects(guardedFetch('https://[::1]/x', []), /private address/)
 })

@@ -16,6 +16,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 2.12.0
         version: 2.12.0(zod@3.25.76)
+      '@atproto-labs/fetch-node':
+        specifier: 0.4.5
+        version: 0.4.5
       '@atproto/lexicon':
         specifier: 0.7.19
         version: 0.7.19

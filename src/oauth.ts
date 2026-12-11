@@ -21,6 +21,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
+import { safeDispatchFetchWrap } from '@atproto-labs/fetch-node'
+import { checkUrl, guardedLookup } from './net-guard.ts'
 
 /**
  * Each OAuth request signs a DPoP proof with the session's key, and the client makes that key anew from its stored
@@ -350,6 +352,40 @@ function fileStore<T>(file: string, ttlMs?: number) {
 }
 
 /**
+ * The fetch the OAuth client uses: the installation's own PDS and PLC (`trusted`) through the global fetch (which
+ * carries the PDS's bypass key and private route, src/pds-bypass.ts), redirects handed back; everything else through an undici dispatcher
+ * whose connect lookup is net-guard's, and whose every hop must pass net-guard's URL policy.
+ */
+export function oauthFetch(trusted: string[], lookup = guardedLookup()): typeof fetch {
+  const origins = new Set(trusted.flatMap((t) => {
+    try {
+      return [new URL(t).origin]
+    } catch {
+      return []
+    }
+  }))
+  const guarded = safeDispatchFetchWrap({
+    fetch: (input, init) => globalThis.fetch(input, init),
+    lookup,
+    checkUrl: (u) => {
+      if (origins.has(u.origin)) return undefined
+      try {
+        checkUrl(u)
+        return undefined
+      } catch (e) {
+        return (e instanceof Error ? e.message : String(e)) as never
+      }
+    },
+  })
+  return ((input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const origin = URL.canParse(url) ? new URL(url).origin : ''
+    // A trusted origin's redirect is handed back, never followed past the checks.
+    return origins.has(origin) ? globalThis.fetch(input, { ...init, redirect: 'manual' }) : guarded(input, init)
+  }) as typeof fetch
+}
+
+/**
  * The real protocol, on @atproto/oauth-client-node (PKCE, PAR and DPoP are inside it).
  * `resolver` is an XRPC host that resolves handles (the service's PDS); `plc` overrides the PLC
  * directory and `allowHttp` permits an http PDS, both for the dev stack.
@@ -379,6 +415,9 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   }
   const locks = new Map<string, Promise<unknown>>()
   const client = new NodeOAuthClient({
+    // The DID document of whoever signs in names their PDS, and the PDS names its authorization server: every
+    // request there is checked as it connects (src/net-guard.ts), on every redirect hop.
+    ...(opts.allowHttp ? {} : { fetch: oauthFetch([opts.resolver, opts.plc ?? 'https://plc.directory']) }),
     clientMetadata: metadata as any,
     ...(keys.length ? { keyset: keys.map((k) => new JoseKey({ ...k, alg: 'ES256', key_ops: ['sign'] } as never)) } : {}),
     stateStore: fileStore<NodeSavedState>(path.join(opts.dir, 'state.json'), LOGIN_TTL_MS),

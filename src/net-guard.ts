@@ -65,6 +65,9 @@ export function checkUrl(u: URL, o: { allowHttp?: boolean; error?: MakeError } =
   const host = u.hostname.replace(/^\[|\]$/g, '')
   // An address literal never goes through a lookup: check it here.
   if (net.isIP(host) && isPrivateAddress(host)) throw error(`refusing ${host}: it resolves to a private address`)
+  // Names only a local network or a cloud's private DNS answers (metadata.google.internal, Fly's .internal and
+  // .flycast, localhost): refused by name too, whatever they resolve to.
+  if (!net.isIP(host) && (!host.includes('.') || /(^|\.)(localhost|internal|flycast|local|home\.arpa)\.?$/i.test(host))) throw error(`refusing ${host}: a local name`)
 }
 
 /** One request, through the guarded lookup and agent, as a Response whose body streams. */
