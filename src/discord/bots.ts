@@ -10,7 +10,7 @@ import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from '../images.ts'
-import { readCapped } from '../net-guard.ts'
+import { discard, readCapped } from '../net-guard.ts'
 import { audioType, MAX_AUDIO_BYTES } from '../transcribe.ts'
 import { heardNote, type Heard } from '../inbound/heard.ts'
 import { isTransientModelError } from '../harness.ts'
@@ -750,7 +750,12 @@ export class DiscordBots {
     for (const a of m.attachments ?? []) {
       const type = String(a.content_type ?? '').split(';')[0]
       if (IMAGE_TYPES.has(type) && a.size <= MAX_IMAGE_BYTES && images.length < MAX_IMAGES) {
-        const bytes = await discordFile(a.url, MAX_IMAGE_BYTES, 15_000).catch(() => undefined)
+        let bytes: Uint8Array | undefined
+        try {
+          bytes = await discordFile(a.url, MAX_IMAGE_BYTES, 15_000)
+        } catch (err) {
+          this.host.log(`discord ${e.name}: an image attachment couldn't be fetched: ${err instanceof Error ? err.message : String(err)}`)
+        }
         // The bytes say what it is, not the message's content_type.
         const kind = bytes ? sniffImage(bytes) : undefined
         if (bytes && kind) {
@@ -1015,7 +1020,7 @@ export async function discordFile(url: string, max: number, ms: number): Promise
   if (u.protocol !== 'https:' || !DISCORD_FILE_HOSTS.has(u.hostname) || u.port || u.username || u.password) throw new Error('not a Discord file URL')
   const r = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(ms) })
   if (!r.ok) {
-    await r.body?.cancel().catch(() => undefined)
+    await discard(r.body)
     throw new Error(`HTTP ${r.status}`)
   }
   return readCapped(r, max)

@@ -1,7 +1,7 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 2,
-    "languid/silentCatch": 129,
+    "languid/silentCatch": 128,
     "suspicious/noEmptyBlockStatements": 220,
     "suspicious/noExplicitAny": 1239
   },
@@ -118,7 +118,7 @@
       "suspicious/noExplicitAny": 9
     },
     "src/discord/bots.ts": {
-      "languid/silentCatch": 11,
+      "languid/silentCatch": 10,
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 10
     },

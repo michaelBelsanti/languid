@@ -15,7 +15,7 @@ import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } fro
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from './images.ts'
-import { readCapped, safeFetch } from './net-guard.ts'
+import { discard, readCapped, safeFetch } from './net-guard.ts'
 import { audioType, MAX_AUDIO_BYTES } from './transcribe.ts'
 import type { HearAudio } from './inbound/heard.ts'
 import type { Addressing } from './inbound/addressing.ts'
@@ -260,7 +260,7 @@ async function fetchFile(url: string, max = MAX_IMAGE_BYTES): Promise<ArrayBuffe
   if (!url.startsWith('https://')) throw new Error('not https')
   const r = await safeFetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) })
   if (!r.ok) {
-    await r.body?.cancel().catch(() => undefined)
+    await discard(r.body)
     throw new Error(`HTTP ${r.status}`)
   }
   // Read as it streams, stopping at `max`: a body that lies about its length never fills memory.
