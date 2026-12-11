@@ -14,6 +14,8 @@ function files(): string[] {
   return [
     ...src,
     'src/web.ts',
+    'src/web-assets.ts',
+    'src/web-scripts.ts',
     'src/agent-settings.ts',
     'src/computers.ts',
     'src/computer-risk.ts',
