@@ -344,7 +344,10 @@ const threadInfo = new Lru<string, ThreadView>(500, 5 * 60_000)
 async function getThread(w: WakeAgent, ref: string): Promise<ThreadView | undefined> {
   const hit = threadInfo.get(ref)
   if (hit) return hit
-  const r = (await w.call(SYNC.getThread, { method: 'GET', params: { thread: ref } }).catch(() => undefined)) as { thread?: ThreadView } | undefined
+  const r = (await w.call(SYNC.getThread, { method: 'GET', params: { thread: ref } }).catch((e) => {
+    console.warn(`colibri getThread(${ref}) failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  })) as { thread?: ThreadView } | undefined
   if (r?.thread) threadInfo.set(ref, r.thread)
   return r?.thread
 }
@@ -352,7 +355,10 @@ async function getThread(w: WakeAgent, ref: string): Promise<ThreadView | undefi
 async function getChannel(w: WakeAgent, ref: string): Promise<{ name?: string; description?: string }> {
   const hit = channelInfo.get(ref)
   if (hit) return hit
-  const r = (await w.call(SYNC.getChannel, { method: 'GET', params: { channel: ref } }).catch(() => undefined)) as { channel?: { name?: string; description?: string } } | undefined
+  const r = (await w.call(SYNC.getChannel, { method: 'GET', params: { channel: ref } }).catch((e) => {
+    console.warn(`colibri getChannel(${ref}) failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  })) as { channel?: { name?: string; description?: string } } | undefined
   const v = { ...(str(r?.channel?.name) ? { name: r.channel.name } : {}), ...(str(r?.channel?.description) ? { description: r.channel.description } : {}) }
   channelInfo.set(ref, v)
   return v
@@ -400,7 +406,10 @@ export async function colibriWake(
   }
 
   // What came before, oldest first: for the routing (sticky, the thread's owner) and the block.
-  const listed = (await w.call(COLIBRI.listMessages, { method: 'GET', params: { channel: place, limit: HISTORY } }).catch(() => undefined)) as { messages?: unknown[] } | undefined
+  const listed = (await w.call(COLIBRI.listMessages, { method: 'GET', params: { channel: place, limit: HISTORY } }).catch((e) => {
+    console.warn(`colibri listMessages(${place}) failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  })) as { messages?: unknown[] } | undefined
   const read = (listed?.messages ?? []).map((v) => readMessage(v, place)).filter((x): x is ColibriMsg => !!x)
   const history = read.filter((x) => x.uri !== m.uri && x.at <= m.at).sort((a, b) => a.at - b.at)
   // A notification's message has no attachments: the listing's copy does.

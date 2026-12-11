@@ -467,7 +467,7 @@ export class HttpMcpClient {
         t = next.pollIntervalMs || !t.pollIntervalMs ? next : { ...next, pollIntervalMs: t.pollIntervalMs }
       } catch (e) {
         if (o.signal?.aborted) {
-          await this.cancelTask(t.taskId, AbortSignal.timeout(10_000)).catch(() => undefined)
+          await this.cancelTask(t.taskId, AbortSignal.timeout(10_000)).catch((e) => console.warn(`mcp-client: cancelTask(${t.taskId}) failed: ${e instanceof Error ? e.message : e}`))
           throw new McpError('cancelled', 'cancelled; Languid asked the server to stop the task')
         }
         throw e
@@ -481,7 +481,7 @@ export class HttpMcpClient {
    * when it won't say. Asked once per client.
    */
   async discover(signal?: AbortSignal): Promise<Record<string, unknown> | undefined> {
-    if (this.mode === 'unknown') await this.request('ping', {}, signal).catch(() => undefined)
+    if (this.mode === 'unknown') await this.request('ping', {}, signal).catch((e) => console.warn(`mcp-client: discover ping failed: ${e instanceof Error ? e.message : e}`))
     if (this.mode !== '2026') return undefined
     this.discovered ??= this.send2026('server/discover', {}, signal)
       .then((r) => (r?.capabilities && typeof r.capabilities === 'object' ? (r.capabilities as Record<string, unknown>) : {}))

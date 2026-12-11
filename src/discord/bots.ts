@@ -409,12 +409,16 @@ export class DiscordBots {
       got = requestPairing(b.pairing, { id, name, ...(m.author?.username ? { handle: String(m.author.username) } : {}), chat: String(m.channel_id) })
       b.pairing = got.list
     })
-    if (!got?.request) return void (await this.post(e, m.channel_id, PAIRING_FULL).catch(() => undefined))
-    await this.post(e, m.channel_id, pairingReply(got.request.code)).catch(() => undefined)
+    const warn = (what: string, err: unknown) => {
+      this.host.log(`discord ${e.name}: ${what}: ${err instanceof Error ? err.message : err}`)
+      return undefined
+    }
+    if (!got?.request) return void (await this.post(e, m.channel_id, PAIRING_FULL).catch((err) => warn('pairing limit reply failed', err)))
+    await this.post(e, m.channel_id, pairingReply(got.request.code)).catch((err) => warn('pairing code reply failed', err))
     if (got.fresh) {
       this.note(e.appId, `${name} asked to pair`)
-      const dm = await this.resolve(e, 'dm').catch(() => undefined)
-      if (dm) await this.post(e, dm.id, `Pairing request from ${safeName(name).replace(/:\/\//g, ' ')}${m.author?.username ? ` (@${m.author.username})` : ''}, code ${got.request.code}. Approve it in your Languid Inbox.`).catch(() => undefined)
+      const dm = await this.resolve(e, 'dm').catch((err) => warn('resolve owner DM failed', err))
+      if (dm) await this.post(e, dm.id, `Pairing request from ${safeName(name).replace(/:\/\//g, ' ')}${m.author?.username ? ` (@${m.author.username})` : ''}, code ${got.request.code}. Approve it in your Languid Inbox.`).catch((err) => warn('pairing DM to owner failed', err))
     }
   }
 
@@ -440,7 +444,12 @@ export class DiscordBots {
     })
     if (!taken) return false
     this.note(appId, `${approve ? 'paired' : 'turned down'} ${taken.name}`)
-    if (approve) await this.post(e, taken.chat, pairedReply(e.name)).catch(() => undefined)
+    if (approve) {
+      await this.post(e, taken.chat, pairedReply(e.name)).catch((err) => {
+        this.host.log(`discord ${e.name}: paired notice failed: ${err instanceof Error ? err.message : err}`)
+        return undefined
+      })
+    }
     return true
   }
 
@@ -483,7 +492,10 @@ export class DiscordBots {
     const live = this.live.get(e.appId)
     if (/^\d{5,25}$/.test(to) || /^<#\d+>$/.test(to)) {
       const id = to.replace(/\D/g, '')
-      const c = await rest(e.token, 'GET', `/channels/${id}`).catch(() => undefined)
+      const c = await rest(e.token, 'GET', `/channels/${id}`).catch((err) => {
+        this.host.log(`discord ${e.name}: channel lookup ${id} failed: ${err instanceof Error ? err.message : err}`)
+        return undefined
+      })
       if (!c?.guild_id || !live?.guilds.has(c.guild_id)) return undefined
       return { id, name: `#${c.name}` }
     }
@@ -500,7 +512,10 @@ export class DiscordBots {
   private async channelName(e: DiscordBotEntry, id: string): Promise<string | undefined> {
     const known = this.channelNames.get(id)
     if (known) return known
-    const c = await rest(e.token, 'GET', `/channels/${id}`).catch(() => undefined)
+    const c = await rest(e.token, 'GET', `/channels/${id}`).catch((err) => {
+      this.host.log(`discord ${e.name}: channel name ${id} failed: ${err instanceof Error ? err.message : err}`)
+      return undefined
+    })
     const name = c?.type === 1 ? 'your DMs' : typeof c?.name === 'string' && c.name ? `#${c.name}` : undefined
     if (name) this.channelNames.set(id, name)
     return name
@@ -512,7 +527,10 @@ export class DiscordBots {
     for (const [gid, gname] of this.live.get(e.appId)?.guilds ?? []) {
       const channels: any[] = (await rest(e.token, 'GET', `/guilds/${gid}/channels`).catch(() => [])) ?? []
       for (const c of channels) if (c.type === 0 || c.type === 5) out.push({ id: c.id, name: c.name, guild: gname, thread: false })
-      const active: any = await rest(e.token, 'GET', `/guilds/${gid}/threads/active`).catch(() => undefined)
+      const active: any = await rest(e.token, 'GET', `/guilds/${gid}/threads/active`).catch((err) => {
+        this.host.log(`discord ${e.name}: active threads in ${gid} failed: ${err instanceof Error ? err.message : err}`)
+        return undefined
+      })
       for (const t of active?.threads ?? []) out.push({ id: t.id, name: t.name, guild: gname, thread: true })
     }
     return out
@@ -599,7 +617,10 @@ export class DiscordBots {
     const live = this.live.get(appId)
     const known = live?.channels.get(id)
     if (known) return known
-    const c = await rest(token, 'GET', `/channels/${id}`).catch(() => undefined)
+    const c = await rest(token, 'GET', `/channels/${id}`).catch((err) => {
+      this.host.log(`discord ${appId}: channel ${id} failed: ${err instanceof Error ? err.message : err}`)
+      return undefined
+    })
     const info: { type: number; name?: string; guild?: string; owner?: string; recipient?: string } = { type: c?.type ?? 0, name: c?.name, ...(c?.guild_id ? { guild: c.guild_id } : {}), ...(c?.owner_id ? { owner: String(c.owner_id) } : {}), ...(c?.recipients?.[0]?.id ? { recipient: String(c.recipients[0].id) } : {}) }
     live?.channels.set(id, info)
     return info
@@ -634,7 +655,10 @@ export class DiscordBots {
 
   /** The messages before `before` in a channel, newest first as Discord gives them; none when it won't say. */
   private async history(e: DiscordBotEntry, channel: string, before: string): Promise<DiscordMessage[]> {
-    const list = await rest(e.token, 'GET', `/channels/${channel}/messages?before=${before}&limit=${HISTORY_MESSAGES}`).catch(() => undefined)
+    const list = await rest(e.token, 'GET', `/channels/${channel}/messages?before=${before}&limit=${HISTORY_MESSAGES}`).catch((err) => {
+      this.host.log(`discord ${e.name}: history in ${channel} failed: ${err instanceof Error ? err.message : err}`)
+      return undefined
+    })
     if (!Array.isArray(list)) return []
     for (const h of list) if (h?.author?.bot && h.author.id) this.seenBots.set(String(h.author.id), String(h.author.global_name ?? h.author.username ?? h.author.id))
     return list
@@ -749,7 +773,10 @@ export class DiscordBots {
     for (const a of m.attachments ?? []) {
       const type = String(a.content_type ?? '').split(';')[0]
       if (IMAGE_TYPES.has(type) && a.size <= MAX_IMAGE_BYTES && images.length < MAX_IMAGES) {
-        const bytes = await fetch(a.url).then((r) => (r.ok ? r.arrayBuffer() : undefined)).catch(() => undefined)
+        const bytes = await fetch(a.url).then((r) => (r.ok ? r.arrayBuffer() : undefined)).catch((err) => {
+          this.host.log(`discord ${e.name}: image fetch failed: ${err instanceof Error ? err.message : err}`)
+          return undefined
+        })
         if (bytes && bytes.byteLength <= MAX_IMAGE_BYTES) {
           images.push({ data: Buffer.from(bytes).toString('base64'), mimeType: type })
           attachments.push(`[image: ${a.filename}]`)

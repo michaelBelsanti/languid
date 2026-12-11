@@ -518,7 +518,7 @@ export default function languid(pi: ExtensionAPI) {
           if (ctx.hasUI) ctx.ui.setStatus('languid-connect', ctx.ui.theme.fg('accent', `${current.name}: enter ${code} at ${url}`))
         }, { signal: controller.signal })
         if (conn.status === 'connected') {
-          await refreshModels().catch(() => undefined)
+          await refreshModels().catch((e) => console.warn(`languid: model list refresh failed: ${e instanceof Error ? e.message : e}`))
           return ctx.ui.notify(`languid: connected ${conn.name}. /model lists its models.`, 'info')
         }
         if (conn.status === 'error') return ctx.ui.notify(`languid: ${conn.name} didn't connect. The code may have expired${id === 'chatgpt' ? ', or device-code sign-in is off in ChatGPT\'s security settings' : ', or the sign-in was declined'}.`, 'error')
@@ -531,7 +531,7 @@ export default function languid(pi: ExtensionAPI) {
     if (!key?.trim()) return
     try {
       const conn = await c.setConnectionKey(id, key.trim())
-      await refreshModels().catch(() => undefined)
+      await refreshModels().catch((e) => console.warn(`languid: model list refresh failed: ${e instanceof Error ? e.message : e}`))
       ctx.ui.notify(`languid: connected ${conn.name}${conn.hint ? ` with the key ending ${conn.hint}` : ''}. /model lists its models.`, 'info')
     } catch (e) {
       ctx.ui.notify(`languid: ${current.name} didn't connect: ${errorText(e)}`, 'error')

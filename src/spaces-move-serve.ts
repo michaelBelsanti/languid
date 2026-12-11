@@ -152,7 +152,10 @@ export async function serveSpacesMove(mode: string, host: string, port: number) 
         if (entry.self) continue
         const actor = actors.find((a) => a.did === entry.agent.did)
         if (!actor) continue
-        const got = await actor.session.call('com.atproto.repo.getRecord', { params: { repo: entry.agent.did, collection: NSID.agentOwner, rkey: 'self' } }).catch(() => undefined)
+        const got = await actor.session.call('com.atproto.repo.getRecord', { params: { repo: entry.agent.did, collection: NSID.agentOwner, rkey: 'self' } }).catch((e) => {
+          log(`spaces-move: getRecord agentOwner for ${entry.name} failed: ${e instanceof Error ? e.message : e}`)
+          return undefined
+        })
         const next = got && toNewForm(got.value)
         if (got && JSON.stringify(next) !== JSON.stringify(got.value)) {
           await actor.session.call('com.atproto.repo.putRecord', { body: { repo: entry.agent.did, collection: NSID.agentOwner, rkey: 'self', record: next } })

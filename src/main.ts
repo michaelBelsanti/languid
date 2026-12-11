@@ -475,7 +475,10 @@ async function acpCommand(arg: string | undefined) {
     return { client, computer }
   }
   if (!arg) {
-    const known = await fetchOwnerAgentHandles(loadState()).catch(() => undefined)
+    const known = await fetchOwnerAgentHandles(loadState()).catch((e) => {
+      console.error(`languid acp: couldn't list agents: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     throw new UsageError(`missing <handle> argument${known ? yourHandles(known) : ''}`, 'acp')
   }
   // Signed in: check the handle now, so a wrong one fails at once, on stderr, where the client logs it.
@@ -1006,7 +1009,10 @@ async function publishLexicon(state: ReturnType<typeof loadState>, force: boolea
   const session = await Session.login(state.pds, owner.did, owner.password)
   const where = { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: record.id }
   const uri = `at://${owner.did}/${where.collection}/${where.rkey}`
-  const current = await session.call('com.atproto.repo.getRecord', { params: where }).catch(() => undefined)
+  const current = await session.call('com.atproto.repo.getRecord', { params: where }).catch((e) => {
+    if (!(e instanceof XrpcError && (e.error === 'RecordNotFound' || e.status === 400 || e.status === 404))) throw e
+    return undefined
+  })
   // The PDS hands records back with their keys reordered (DAG-CBOR), so compare with keys sorted.
   const canon = (v: unknown): string => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x))
   const same = !!current && canon(current.value?.defs) === canon(record.defs)
@@ -1358,7 +1364,10 @@ async function reportCrash(e: any) {
       ...(languidVersion() ? { version: languidVersion() } : {}),
       platform: `${process.platform}/${process.arch}`,
     }),
-  ).catch(() => undefined)
+  ).catch((err) => {
+    console.error(c.dim(`(error report failed: ${err instanceof Error ? err.message : err})`))
+    return undefined
+  })
   if (!r?.rkey) return
   if (r.decided) return console.error(c.dim(`(a report of this error was saved for ${agent}${r.shared ? ' and shared' : ''})`))
   if (!process.stdin.isTTY || !process.stderr.isTTY) return console.error(c.dim(`(a report of this error was saved for ${agent}; to share reports so it can be fixed: languid errors share ${agent})`))
@@ -1974,7 +1983,10 @@ async function main() {
         if (signedInOnly || (!state.owner && (await serviceUp(state)))) {
           const names = await fetchOwnerAgents(state)
           if (!names.length) return console.log(values.json ? '[]' : c.dim('no agents yet; create one with: languid agent create <name>'))
-          const infos = await Promise.all(names.map((n) => clientFromState(state, n).describe().catch(() => undefined)))
+          const infos = await Promise.all(names.map((n) => clientFromState(state, n).describe().catch((e) => {
+            console.error(c.dim(`  ${n}: ${e instanceof Error ? e.message : e}`))
+            return undefined
+          })))
           if (values.json) {
             return console.log(JSON.stringify(names.map((n, i) => {
               const a = infos[i]
@@ -2063,7 +2075,10 @@ async function main() {
       })
       harness.feedback = await cliFeedback(state, entry.name)
       await harness.load()
-      const auth = await harness.models.getAuth(harness.config.provider as any).catch(() => undefined)
+      const auth = await harness.models.getAuth(harness.config.provider as any).catch((e) => {
+        console.error(c.dim(`model auth check for ${harness.config.provider} failed: ${e instanceof Error ? e.message : e}`))
+        return undefined
+      })
       if (!auth) throw new Error(`no credentials for ${harness.config.provider}: log in with pi (/login) or set its API key`)
       let thread = values.continue ? harness.latestThread()?.rkey : values.thread
       if (values.continue && !thread) console.error(c.dim('no earlier thread; starting a new one'))

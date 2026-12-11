@@ -133,7 +133,11 @@ export async function writeSuggestions(models: Models, o: { agent: string; memor
     const slash = TITLE_MODEL.indexOf('/')
     const model = models.getModel(TITLE_MODEL.slice(0, slash) as any, TITLE_MODEL.slice(slash + 1))
     if (!model) return undefined
-    if (!(await models.getAuth(model.provider as any).catch(() => undefined))) return undefined
+    const auth = await models.getAuth(model.provider as any).catch((e) => {
+      console.warn(`home-suggest: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
+    if (!auth) return undefined
     const prompt =
       `The agent is called ${o.agent}.\n\n${o.owner ? `What the owner told Languid about themselves (match their goal, and their technical level in the wording):\n${o.owner}\n\n` : ''}What the agent remembers:\n${o.memory.slice(0, 4000) || '(nothing yet)'}\n\n` +
       `Recent threads, newest first:\n${o.titles.slice(0, 12).map((t) => `- ${t}`).join('\n') || '(none yet)'}`

@@ -185,7 +185,10 @@ export async function requestReset(deps: ResetDeps, input: string, ip: string): 
     const found = candidateOwners(deps.view(), input, domain)
     let dids = found.dids
     if (!dids.length && found.handle && found.handle.endsWith(domain) && deps.resolveHandle) {
-      const did = await deps.resolveHandle(found.handle).catch(() => null)
+      const did = await deps.resolveHandle(found.handle).catch((e) => {
+        console.warn(`password-reset: resolveHandle(${found.handle}) failed: ${e instanceof Error ? e.message : e}`)
+        return null
+      })
       if (did) dids = [did]
     }
     let sent = 0

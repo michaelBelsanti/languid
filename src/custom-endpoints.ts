@@ -283,7 +283,7 @@ async function readCapped(res: Response, max = 1_000_000): Promise<string> {
     if (done) break
     size += value.byteLength
     if (size > max) {
-      await reader.cancel().catch(() => undefined)
+      await reader.cancel().catch((e) => console.warn(`custom endpoint reader cancel failed: ${e instanceof Error ? e.message : e}`))
       throw new Error('the server sent too much')
     }
     chunks.push(value)
@@ -299,7 +299,7 @@ export async function discoverModels(root: string, style: AuthStyle, key: string
   try {
     const res = await f(`${root}/v1/models?limit=${MAX_MODELS}`, { method: 'GET', headers: requestHeaders(style, key), signal: AbortSignal.timeout(10_000) })
     if (!res.ok) {
-      await res.body?.cancel().catch(() => undefined)
+      await res.body?.cancel().catch((e) => console.warn(`custom endpoint body cancel failed: ${e instanceof Error ? e.message : e}`))
       return undefined
     }
     const json = JSON.parse(await readCapped(res))
@@ -696,7 +696,7 @@ export class CustomEndpoints {
   }
 
   private async forget(runtime: ModelRuntime, provider: string) {
-    await runtime.removeRuntimeApiKey(provider).catch(() => undefined)
+    await runtime.removeRuntimeApiKey(provider).catch((e) => console.warn(`custom endpoint ${provider}: removeRuntimeApiKey failed: ${e instanceof Error ? e.message : e}`))
     try {
       runtime.unregisterProvider(provider)
     } catch {

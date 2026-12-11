@@ -142,7 +142,7 @@ export class StallProfiler {
   stop() {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
-    void this.session?.post('Profiler.stop').catch(() => undefined)
+    void this.session?.post('Profiler.stop').catch((e) => console.warn(`stall-profile: Profiler.stop failed: ${e instanceof Error ? e.message : e}`))
     this.session?.disconnect()
     this.session = undefined
   }

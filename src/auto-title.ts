@@ -59,7 +59,11 @@ export async function suggestTitle(
     const slash = TITLE_MODEL.indexOf('/')
     const model = models.getModel(TITLE_MODEL.slice(0, slash) as any, TITLE_MODEL.slice(slash + 1))
     if (!model) return miss(`no model ${TITLE_MODEL}`)
-    if (!(await models.getAuth(model.provider as any).catch(() => undefined))) return miss(`no key for ${model.provider}`)
+    const auth = await models.getAuth(model.provider as any).catch((e) => {
+      console.warn(`auto-title: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
+    if (!auth) return miss(`no key for ${model.provider}`)
     const reply = o.reply?.replace(/\s+/g, ' ').trim()
     const prompt = `First message:\n${text.slice(0, 4000)}` + (reply ? `\n\nReply:\n${reply.slice(0, 2000)}` : '')
     const signal = AbortSignal.timeout(o.timeoutMs ?? 20_000)

@@ -477,10 +477,16 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       const { session, state } = await client.callback(params)
       // A new sign-in: new tokens and a new DPoP key; sessions made before it are dropped (liveSession).
       live.delete(session.did)
-      const info = await session.getTokenInfo(false).catch(() => undefined)
+      const info = await session.getTokenInfo(false).catch((e) => {
+        console.warn(`oauth callback getTokenInfo(${session.did}) failed: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
       // A sign-in started from a server rather than a handle learns the handle here: only one that
       // resolves back to this DID.
-      const handle = await verifiedHandle(session.did, opts.resolver, AbortSignal.timeout(5000)).catch(() => undefined)
+      const handle = await verifiedHandle(session.did, opts.resolver, AbortSignal.timeout(5000)).catch((e) => {
+        console.warn(`oauth verifiedHandle(${session.did}) failed: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
       return { did: session.did, state: state ?? null, ...(info ? { scope: info.scope, pds: info.aud } : {}), ...(handle ? { handle } : {}) }
     },
     async act(did) {
@@ -488,8 +494,15 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       return async (nsid, opts = {}) => oauthCall(await liveSession(did), nsid, opts)
     },
     async granted(did) {
-      const session = await client.restore(did).catch(() => undefined)
-      const info = await session?.getTokenInfo(false).catch(() => undefined)
+      const session = await client.restore(did).catch((e) => {
+        const msg = e instanceof Error ? e.message : String(e)
+        if (!/deleted|not found|unknown session/i.test(msg)) console.warn(`oauth restore(${did}) failed: ${msg}`)
+        return undefined
+      })
+      const info = await session?.getTokenInfo(false).catch((e) => {
+        console.warn(`oauth getTokenInfo(${did}) failed: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
       return info ? { scope: info.scope, pds: info.aud } : undefined
     },
     async agent(did) {
@@ -984,14 +997,26 @@ export class Logins {
     if (intent === 'space-grant') {
       // An owner here keeps what their sign-in grants (a narrower grant would replace it); anyone else grants only this.
       if (!did && handle.startsWith('did:')) did = handle
-      if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
+      if (!did && this.protocol.resolve) {
+        did =
+          (await this.protocol.resolve(handle).catch((e) => {
+            console.warn(`oauth resolve(${handle}) failed: ${e instanceof Error ? e.message : e}`)
+            return null
+          })) ?? undefined
+      }
       const base = did && this.kept(did) ? await this.scopeFor(handle, did) : 'atproto'
       return `${base} ${grant?.scope === COLIBRI_MOD_SCOPE ? COLIBRI_MOD_SCOPE : SPACE_MEMBERS_SCOPE}`
     }
     if (!did && handle.startsWith('did:')) did = handle
     if (intent === 'self-agent' || intent === 'link-agent') return this.withExtras(did, all)
     if (!this.agentScope) return OAUTH_SCOPE
-    if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
+    if (!did && this.protocol.resolve) {
+      did =
+        (await this.protocol.resolve(handle).catch((e) => {
+          console.warn(`oauth resolve(${handle}) failed: ${e instanceof Error ? e.message : e}`)
+          return null
+        })) ?? undefined
+    }
     return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? this.withExtras(did, all) : OAUTH_SCOPE
   }
 
@@ -1156,7 +1181,7 @@ export class Logins {
     if (result.scope !== undefined && !grantsSpaces(result.scope) && !(l.intent === 'space-grant' && l.grant?.scope === COLIBRI_MOD_SCOPE)) {
       l.did = result.did
       this.fail(l, `${result.did}'s PDS${result.pds ? ` (${result.pds})` : ''} doesn't support Spaces`)
-      await this.protocol.forget(result.did).catch(() => undefined)
+      await this.protocol.forget(result.did).catch((e) => console.warn(`oauth forget(${result.did}) failed: ${e instanceof Error ? e.message : e}`))
       if (l.kind === 'cli') throw new LoginError(403, `${l.handle}'s PDS doesn't support atproto Spaces yet, which Languid keeps everything in. Sign in again once it does.`)
       this.pending.delete(l.id)
       this.save()
@@ -1175,7 +1200,7 @@ export class Logins {
         return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
       } finally {
         // An owner's sign-in is what their agents work through: it stays.
-        if (!this.kept(result.did)) await this.protocol.forget(result.did).catch(() => undefined)
+        if (!this.kept(result.did)) await this.protocol.forget(result.did).catch((e) => console.warn(`oauth forget(${result.did}) failed: ${e instanceof Error ? e.message : e}`))
       }
     }
     // An account the owner already has, signed in to run as their agent: it never becomes an owner or gets a session,
@@ -1191,7 +1216,7 @@ export class Logins {
         return { status: 303, headers: { location: `${this.origin}${next}`, 'set-cookie': clearFlow, 'cache-control': 'no-store' }, body: '' }
       } catch (e: unknown) {
         // The agent's account isn't kept signed in when nothing was made of it.
-        await this.protocol.forget(result.did).catch(() => undefined)
+        await this.protocol.forget(result.did).catch((e) => console.warn(`oauth forget(${result.did}) failed: ${e instanceof Error ? e.message : e}`))
         const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't run ${l.handle} as your agent: ${e instanceof Error ? e.message : String(e)}`))
         return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
       }

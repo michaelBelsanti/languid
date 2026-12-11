@@ -163,7 +163,12 @@ export async function exchangeOpenRouterCode(code: string, verifier: string, fet
   } catch {
     throw new KeyError('Couldn’t reach OpenRouter to finish connecting. Try again in a minute.')
   }
-  const body = res.ok ? await res.json().catch(() => undefined) : (await res.body?.cancel().catch(() => {}), undefined)
+  const body = res.ok
+    ? await res.json().catch((e) => {
+        console.warn(`model-keys: OpenRouter exchange JSON invalid: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
+    : (await res.body?.cancel().catch((e) => console.warn(`model-keys: body cancel failed: ${e instanceof Error ? e.message : e}`)), undefined)
   if (!body || typeof body.key !== 'string') throw new KeyError('OpenRouter didn’t finish connecting. Try again.')
   return body.key
 }

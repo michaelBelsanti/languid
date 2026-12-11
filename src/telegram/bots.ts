@@ -506,7 +506,11 @@ export class TelegramBots {
     await this.say(e.key, chat, pairingReply(got.request.code))
     if (got.fresh) {
       this.note(e.key, `${name} asked to pair.`)
-      if (e.user) await this.post(e, { chat: e.user }, `Pairing request from ${safeName(name).replace(/:\/\//g, ' ')}${from.username ? ` (@${from.username})` : ''}, code ${got.request.code}. Approve it in your Inbox: ${this.host.origin()}/inbox`).catch(() => undefined)
+      if (e.user) {
+        await this.post(e, { chat: e.user }, `Pairing request from ${safeName(name).replace(/:\/\//g, ' ')}${from.username ? ` (@${from.username})` : ''}, code ${got.request.code}. Approve it in your Inbox: ${this.host.origin()}/inbox`).catch((err) => {
+          this.host.log(`telegram ${e.key}: pairing notice to owner failed: ${err instanceof Error ? err.message : err}`)
+        })
+      }
     }
   }
 
@@ -984,7 +988,10 @@ export class TelegramBots {
   /** /new: in a DM, a new topic (its own thread, in the sidebar); elsewhere, the next message starts a new thread here. */
   private async newThread(e: TelegramEntry, place: Place, priv: boolean) {
     if (priv) {
-      const topic = await this.api(this.tokenOf(e), 'createForumTopic', { chat_id: place.chat, name: 'New thread' }).catch(() => undefined)
+      const topic = await this.api(this.tokenOf(e), 'createForumTopic', { chat_id: place.chat, name: 'New thread' }).catch((err) => {
+        this.host.log(`telegram ${e.key}: createForumTopic in ${place.chat} failed: ${err instanceof Error ? err.message : err}`)
+        return undefined
+      })
       if (topic?.message_thread_id) {
         const at = { chat: place.chat, topic: topic.message_thread_id as number }
         this.host.update((s) => {

@@ -141,7 +141,10 @@ export function createGroups(deps: GroupsDeps) {
     const raw = await hostCall<Parameters<typeof groupView>[0]>(session, host, ATGRP.getGroup, { params: { group: host.did }, localPds: deps.localPds() })
     const view = groupView(raw, host)
     const h = await deps.store(agent)
-    const settings = await settingsOf(h, host.did).catch(() => undefined)
+    const settings = await settingsOf(h, host.did).catch((e) => {
+      log(`groups: settings for ${agent} in ${host.did} unreadable: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     index.update(session.did, (a) => {
       if (!view.member && !view.pending) {
         delete a.groups[host.did]
@@ -293,12 +296,16 @@ export function createGroups(deps: GroupsDeps) {
   async function purge(agent: string, group: string) {
     const session = await deps.session(agent)
     const members = formatSpaceUri({ spaceDid: group, spaceType: ATGRP.members, skey: 'self' }, 'new')
-    await new SpaceRepo(session, members).delete(ATGRP.confirmation, 'self').catch(() => undefined)
+    await new SpaceRepo(session, members).delete(ATGRP.confirmation, 'self').catch((e) => {
+      log(`groups: confirmation for ${agent} in ${group} not deleted: ${e instanceof Error ? e.message : e}`)
+    })
     await session.call('com.atproto.space.deleteSpace', { body: { space: notesSpaceOf(session.did, group) } }).catch((e) => {
       if (!(e instanceof XrpcError && e.error === 'SpaceNotFound')) log(`groups: ${agent}'s notes space for ${group} not deleted: ${e instanceof Error ? e.message : e}`)
     })
     const h = await deps.store(agent)
-    await new SpaceRepo(h.session, h.entry.space).delete(NSID.groupSettings, group).catch(() => undefined)
+    await new SpaceRepo(h.session, h.entry.space).delete(NSID.groupSettings, group).catch((e) => {
+      log(`groups: settings for ${agent} in ${group} not deleted: ${e instanceof Error ? e.message : e}`)
+    })
     index.update(session.did, (a) => {
       delete a.groups[group]
     })
@@ -336,7 +343,10 @@ export function createGroups(deps: GroupsDeps) {
     const session = await deps.session(agent)
     const inv = index.of(session.did).invites[group]
     if (!inv) return undefined
-    const raw = await hostCall<Parameters<typeof groupView>[0]>(session, { did: inv.group, endpoint: inv.host, serviceDid: inv.hostDid }, ATGRP.getGroup, { params: { group }, localPds: deps.localPds() }).catch(() => undefined)
+    const raw = await hostCall<Parameters<typeof groupView>[0]>(session, { did: inv.group, endpoint: inv.host, serviceDid: inv.hostDid }, ATGRP.getGroup, { params: { group }, localPds: deps.localPds() }).catch((e) => {
+      log(`groups: preview for ${agent} of ${group} failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     return raw ? groupView(raw, { did: inv.group, handle: inv.handle }) : undefined
   }
 
@@ -372,7 +382,9 @@ export function createGroups(deps: GroupsDeps) {
     const g = index.group(agentDid, p.spaceDid)
     if (!g) return
     if (kind === 'spaceDeleted' || kind === 'registrationExpired') {
-      await refresh(agent, hostOf(g)).catch(() => undefined)
+      await refresh(agent, hostOf(g)).catch((e) => {
+        log(`groups: refresh for ${agent} in ${g.group} failed: ${e instanceof Error ? e.message : e}`)
+      })
       const now = index.group(agentDid, p.spaceDid)
       if (now?.mainSpace && kind === 'registrationExpired') await registerSpace(agent, now, now.mainSpace)
       return
@@ -463,7 +475,9 @@ export function createGroups(deps: GroupsDeps) {
         const x = a.groups[g.group]
         if (x) x.questions = (x.questions ?? []).filter((y) => y.uri !== q.uri)
       })
-      await setCard(agent, g.group, q.thread, { state: 'working' }).catch(() => undefined)
+      await setCard(agent, g.group, q.thread, { state: 'working' }).catch((e) => {
+        log(`groups: card for ${agent}/${q.thread} not updated: ${e instanceof Error ? e.message : e}`)
+      })
       return true
     }
     return false
@@ -566,7 +580,10 @@ export function createGroups(deps: GroupsDeps) {
 
   /** A task ended (server.ts deliverTask): its card says done or failed. */
   async function taskEnded(agent: string, thread: string, failed: boolean) {
-    const session = await deps.session(agent).catch(() => undefined)
+    const session = await deps.session(agent).catch((e) => {
+      log(`groups: session for ${agent} unavailable on taskEnd: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     const t = session && groupOfThread(session.did, thread)
     if (!t || t.role !== 'task') return
     await setCard(agent, t.group.group, thread, { state: failed ? 'failed' : 'done' }).catch((e) => log(`groups: card for ${agent}/${thread} not updated: ${e instanceof Error ? e.message : e}`))
@@ -576,7 +593,9 @@ export function createGroups(deps: GroupsDeps) {
   async function threadWaiting(agent: string, agentDid: string, thread: string) {
     const t = groupOfThread(agentDid, thread)
     if (!t || t.role !== 'task') return
-    await setCard(agent, t.group.group, thread, { state: 'needsYou', note: 'Waiting on the agent’s owner' }).catch(() => undefined)
+    await setCard(agent, t.group.group, thread, { state: 'needsYou', note: 'Waiting on the agent’s owner' }).catch((e) => {
+      log(`groups: card for ${agent}/${thread} not updated: ${e instanceof Error ? e.message : e}`)
+    })
   }
 
   // ---- the tools
@@ -660,7 +679,11 @@ export function createGroups(deps: GroupsDeps) {
       const record: Record<string, unknown> = { text: text.slice(0, 3000), createdAt: new Date().toISOString(), ...(replyRef ? { reply: { root: replyRef, parent: replyRef } } : {}) }
       const out = await new SpaceRepo(h.session, space).create(collection, record)
       // A task thread's result posted by its coordinator: the card links to it.
-      if (typeof params.resultOf === 'string' && g.cards?.some((c) => c.thread === params.resultOf)) await setCard(h.entry.name, g.group, params.resultOf, { result: out.uri }).catch(() => undefined)
+      if (typeof params.resultOf === 'string' && g.cards?.some((c) => c.thread === params.resultOf)) {
+        await setCard(h.entry.name, g.group, params.resultOf, { result: out.uri }).catch((e) => {
+          log(`groups: card for ${h.entry.name}/${params.resultOf} result not updated: ${e instanceof Error ? e.message : e}`)
+        })
+      }
       return ok(`Posted in ${g.handle}'s ${spaceLabel(g, space)}: ${out.uri}`)
     } catch (e) {
       return fail(e)
@@ -725,7 +748,9 @@ export function createGroups(deps: GroupsDeps) {
       const x = a.groups[t.group.group]
       if (x) x.questions = [...(x.questions ?? []).filter((q) => q.thread !== thread), { uri, thread, requester: card.requester, askedAt: new Date().toISOString() }]
     })
-    await setCard(h.entry.name, t.group.group, thread, { state: 'needsYou', note: 'Waiting on the member who asked' }).catch(() => undefined)
+    await setCard(h.entry.name, t.group.group, thread, { state: 'needsYou', note: 'Waiting on the member who asked' }).catch((e) => {
+      log(`groups: card for ${h.entry.name}/${thread} not updated: ${e instanceof Error ? e.message : e}`)
+    })
     return ok(`Asked. End your turn: the answer comes back to this thread (from ${card.requester}, or from an admin after a day).`)
   }
 
@@ -795,7 +820,11 @@ export function createGroups(deps: GroupsDeps) {
       const agent = deps.agentByDid(agentDid)
       if (!agent) continue
       const a = index.of(agentDid)
-      if (a.inbox && (a.inbox.registeredUntil ?? 0) - RENEW_EARLY_MS < now) await ensureInbox(agent.name).catch(() => undefined)
+      if (a.inbox && (a.inbox.registeredUntil ?? 0) - RENEW_EARLY_MS < now) {
+        await ensureInbox(agent.name).catch((e) => {
+          log(`groups: ${agent.name}'s inbox renewal failed: ${e instanceof Error ? e.message : e}`)
+        })
+      }
       for (const g of Object.values(a.groups)) {
         if (g.status !== 'member' || !g.mainSpace) continue
         if ((g.registered?.[g.mainSpace] ?? 0) - RENEW_EARLY_MS < now) await registerSpace(agent.name, g, g.mainSpace)

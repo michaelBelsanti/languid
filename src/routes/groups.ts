@@ -69,10 +69,16 @@ export function groupMethods(d: GroupsRouteDeps): { queries: Record<string, Hand
         const name = d.ownAgent(agent, caller)
         const did = d.agentDid(name)
         // The agent's inbox for invites is made (and registered for notices) the first time anyone looks.
-        await groups.ensureInbox(name).catch(() => undefined)
+        await groups.ensureInbox(name).catch((e) => console.warn(`groups: ${name}'s inbox not ready: ${e instanceof Error ? e.message : e}`))
         const h = await d.store(name)
         const out = []
-        for (const p of groups.index.groups(did)) out.push(groupSummary(p, await groups.settingsOf(h, p.group).catch(() => undefined)))
+        for (const p of groups.index.groups(did)) {
+          const settings = await groups.settingsOf(h, p.group).catch((e) => {
+            console.warn(`groups: settings for ${name} in ${p.group} unreadable: ${e instanceof Error ? e.message : e}`)
+            return undefined
+          })
+          out.push(groupSummary(p, settings))
+        }
         const invites = Object.values(groups.index.of(did).invites).map((i) => ({ did: i.group, handle: i.handle, ...(i.displayName ? { displayName: i.displayName } : {}), createdAt: i.createdAt }))
         return { groups: out, invites }
       },
@@ -130,7 +136,9 @@ export function groupMethods(d: GroupsRouteDeps): { queries: Record<string, Hand
           change.mainSpace = mainSpace
         }
         const settings = await groups.putSettings(await d.store(name), p.group, change)
-        if (change.mainSpace) await groups.refresh(name, groups.hostOf(p)).catch(() => undefined)
+        if (change.mainSpace) {
+          await groups.refresh(name, groups.hostOf(p)).catch((e) => console.warn(`groups: refresh ${name} in ${p.group} failed: ${e instanceof Error ? e.message : e}`))
+        }
         return { group: groupSummary(groups.index.group(did, p.group) ?? p, settings) }
       },
     },
@@ -226,7 +234,9 @@ export function groupRoutes(ctx: PageCtx, d: GroupPagesDeps): Route[] {
             dailyCapCents: capUsd === undefined ? undefined : Math.round(capUsd * 100),
             ...(main && p.spaces.some((s) => s.uri === main && s.read) ? { mainSpace: main } : {}),
           })
-          if (main && main !== p.mainSpace) await groups.refresh(agent.name, groups.hostOf(p)).catch(() => undefined)
+          if (main && main !== p.mainSpace) {
+            await groups.refresh(agent.name, groups.hostOf(p)).catch((e) => log(`groups: refresh ${agent.name} in ${p.group} failed: ${e instanceof Error ? e.message : e}`))
+          }
           return back({ text: 'Saved.' }, manageUrl(agent.name, p.group))
         }
         return back({ text: 'Pick an action.', error: true })
@@ -253,7 +263,10 @@ export function groupRoutes(ctx: PageCtx, d: GroupPagesDeps): Route[] {
     // Opening the page reads the group again: the host says what the agent's role allows now.
     if (groupsEnabled().on) await groups.refresh(agent.name, groups.hostOf(p)).catch((e) => log(`groups: ${agent.name} couldn't read ${p.handle}: ${e instanceof Error ? e.message : e}`))
     const now = groups.index.group(agent.did, p.group) ?? p
-    const settings = await groups.settingsOf(await d.store(agent.name), p.group).catch(() => undefined)
+    const settings = await groups.settingsOf(await d.store(agent.name), p.group).catch((e) => {
+      log(`groups: settings for ${agent.name} in ${p.group} unreadable: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     const path = manageUrl(agent.name, p.group)
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), consume)

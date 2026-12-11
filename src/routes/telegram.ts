@@ -26,7 +26,10 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     if (req.method !== 'POST') return send(405)
     const bot = /^\/telegram\/hook\/(languid|\d{5,15})$/.exec(url.pathname)?.[1]
     if (!bot) return send(404)
-    const raw = await readText(req, 256 * 1024).catch(() => undefined)
+    const raw = await readText(req, 256 * 1024).catch((e) => {
+      ctx.log(`telegram webhook ${bot}: readText failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (raw === undefined) return send(413)
     const header = req.headers['x-telegram-bot-api-secret-token']
     if (!telegram.hook(bot, typeof header === 'string' ? header : undefined, raw)) {

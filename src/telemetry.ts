@@ -413,7 +413,10 @@ export class AgentTelemetry {
     if (!waiting.length) return []
     const notes: string[] = []
     for (const r of waiting) {
-      const feedback = (await this.repo.get<Feedback>(NSID.telemetryFeedback, r.value.feedback).catch(() => undefined))?.value
+      const feedback = (await this.repo.get<Feedback>(NSID.telemetryFeedback, r.value.feedback).catch((e) => {
+        console.warn(`telemetry: couldn't read feedback ${r.value.feedback} for reply: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      }))?.value
       await this.repo.put(NSID.telemetryFeedbackReply, r.rkey, { ...r.value, delivered: true })
       notes.push(replyNote(r.value, feedback))
     }

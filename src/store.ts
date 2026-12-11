@@ -1593,7 +1593,10 @@ export class AgentStore {
   /** Look up and cache a DID's verified handle. Best effort: an unknown handle leaves the envelope with the DID alone. */
   async learnHandle(did: string) {
     if (this.handles.has(did)) return
-    const handle = await verifiedHandle(did, this.state.pds).catch(() => undefined)
+    const handle = await verifiedHandle(did, this.state.pds).catch((e) => {
+      console.warn(`${this.entry.name}: verifiedHandle(${did}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (handle) this.handles.set(did, handle)
   }
 
@@ -4103,13 +4106,17 @@ export class AgentStore {
   async loadImages(thread: string): Promise<void> {
     const live = this.liveMessages(thread)
     for (const m of live) {
-      for (const p of m.value.parts) if (p.type === 'image') await this.imageData(p).catch(() => undefined)
+      for (const p of m.value.parts) {
+        if (p.type === 'image') await this.imageData(p).catch((e) => console.warn(`${this.entry.name}: imageData(${p.image?.ref.$link ?? p.sha256 ?? ''}) failed: ${e instanceof Error ? e.message : e}`))
+      }
     }
     const messages = new Set(live.map((m) => m.rkey))
     const calls = new Set(this.calls.filter((c) => messages.has(c.value.message)).map((c) => c.rkey))
     for (const r of this.results) {
       if (!calls.has(r.value.call)) continue
-      for (const p of r.value.content ?? []) if (p.type === 'image') await this.imageData(p).catch(() => undefined)
+      for (const p of r.value.content ?? []) {
+        if (p.type === 'image') await this.imageData(p).catch((e) => console.warn(`${this.entry.name}: imageData(${p.image?.ref.$link ?? p.sha256 ?? ''}) failed: ${e instanceof Error ? e.message : e}`))
+      }
     }
   }
 

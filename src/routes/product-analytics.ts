@@ -225,7 +225,10 @@ export function productAnalyticsRoutes(ctx: PageCtx, deps: ProductAnalyticsDeps)
         },
       })
     }
-    const p = await projects.get(who.did, id).catch(() => undefined)
+    const p = await projects.get(who.did, id).catch((e) => {
+      ctx.log(`product-analytics: get project ${id} failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!p) return writePage(req, res, notFoundPage(url.pathname))
     const base = `/analytics/${p.id}`
     return formPage(ctx, req, res, {

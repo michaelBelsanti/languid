@@ -54,7 +54,10 @@ export async function facetsOf(text: string, resolve: (handle: string) => Promis
   for (const m of text.matchAll(MENTION_RE)) {
     const handle = m[3].replace(/\.+$/, '')
     const start = (m.index ?? 0) + m[1].length
-    const did = await resolve(handle.toLowerCase()).catch(() => undefined)
+    const did = await resolve(handle.toLowerCase()).catch((e) => {
+      console.warn(`bsky-post: resolve(${handle}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!did) continue
     out.push({ index: { byteStart: bytes(text.slice(0, start)), byteEnd: bytes(text.slice(0, start + 1 + handle.length)) }, features: [{ $type: 'app.bsky.richtext.facet#mention', did }] })
   }

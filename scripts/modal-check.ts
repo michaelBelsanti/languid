@@ -75,7 +75,7 @@ async function main() {
     await Promise.all([pump(run.stdout, process.stdout), pump(run.stderr, process.stderr)])
     code = await run.wait()
   } finally {
-    await sb.terminate().catch(() => undefined)
+    await sb.terminate().catch((e) => console.error(`modal-check: sandbox terminate failed: ${e instanceof Error ? e.message : e}`))
   }
   console.log(`check-modal: ${code === 0 ? 'passed' : `failed (exit ${code})`} in ${elapsed()}`)
   process.exit(code)

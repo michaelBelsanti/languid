@@ -175,7 +175,10 @@ export async function resolveGroup(identifier: string, localPds: string): Promis
   }
   const desc = await remoteXrpc<{ did?: unknown }>(repo.pds, 'com.atproto.server.describeServer', { trusted }).catch(() => ({ did: undefined }))
   const serviceDid = typeof desc.did === 'string' && desc.did.startsWith('did:') ? desc.did : `did:web:${new URL(repo.pds).host}`
-  const handle = await verifiedHandle(repo.did, localPds).catch(() => undefined)
+  const handle = await verifiedHandle(repo.did, localPds).catch((e) => {
+    console.warn(`groups: verifiedHandle(${repo.did}) failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  })
   return { did: repo.did, ...(handle ? { handle } : {}), endpoint: repo.pds, serviceDid }
 }
 

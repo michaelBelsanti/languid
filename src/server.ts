@@ -1027,7 +1027,10 @@ export function createService(opts: ServeOptions) {
       }
       const own = (await h.repo.list(collection)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
       if (collection === NSID.evalCase || collection === NSID.evalRun) {
-        const owner = await ownerActor(h.entry.owner).catch(() => undefined)
+        const owner = await ownerActor(h.entry.owner).catch((e) => {
+          log(`watchedRecords ${h.entry.name}: owner session unavailable: ${e instanceof Error ? e.message : e}`)
+          return undefined
+        })
         if (owner) {
           const fromOwner = (await new SpaceRepo(owner, h.entry.space, h.entry.owner).list(collection).catch(() => [])).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
           return [...fromOwner, ...own]
@@ -1099,7 +1102,7 @@ export function createService(opts: ServeOptions) {
         // account keeps them in a space of its own on Languid's PDS, one per agent; the owner reads it, and the
         // maintainer's views still go by the owner's sharing answer (sharedWith).
         if (entry.self) {
-          const grant = await protocol?.granted?.(entry.agent.did).catch(() => undefined)
+          const grant = await protocol?.granted?.(entry.agent.did)
           if (grant && grantsTelemetry(grant.scope)) {
             const own = new AgentTelemetry(await agentSession(reads.view(), entry), entry.owner ?? reads.installOwner())
             try {
@@ -1544,7 +1547,11 @@ export function createService(opts: ServeOptions) {
       // Turned off, no credit or no credentials: skip quietly; the next turn compacts at the threshold as usual.
       if (reads.preferences(owner)?.idleSummaries === false) return
       if (budgetRefusal(reads.view(), owner, model, ownerFunded(owner, model)) || pausedRefusal(h.entry)) return
-      if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) return
+      const auth = await h.models.getAuth(model.provider as any).catch((e) => {
+        ops.event(errorEvent('warn', 'compaction', e, { subject: h.entry.name, method: 'idleCompaction' }))
+        return undefined
+      })
+      if (!auth) return
       const end = limiter ? limiter.startStream(owner) : () => {}
       // Busy right now: try again next sweep.
       if (!end) return void idleTried.delete(runKey(name, thread))
@@ -2134,7 +2141,7 @@ export function createService(opts: ServeOptions) {
   const declaredScopes = () => Object.keys(reads.view().oauthScopes?.declared ?? {})
   /** The scopes besides SELF_AGENT_SCOPE a sign-in as this account asks for: the declared ones it holds, and the ones its owner allowed. */
   async function extraScopesOf(did: string): Promise<string[]> {
-    const grant = await protocol?.granted?.(did).catch(() => undefined)
+    const grant = await protocol?.granted?.(did)
     const known = new Set([...CLIENT_SCOPE.split(' '), ...declaredScopes()])
     const held = grant ? grant.scope.split(' ').filter((x) => known.has(x)) : []
     return [...new Set([...held, ...(reads.view().oauthScopes?.allowed?.[did] ?? [])])]
@@ -2199,7 +2206,7 @@ export function createService(opts: ServeOptions) {
       if (a.owner !== owner || !a.self) continue
       const allowed = reads.view().oauthScopes?.allowed?.[a.agent.did] ?? []
       if (!allowed.length) continue
-      const grant = await protocol?.granted?.(a.agent.did).catch(() => undefined)
+      const grant = await protocol?.granted?.(a.agent.did)
       if (!grant) continue
       const missing = expandScopes(allowed).filter((x) => !grantCovers(grant.scope, x, a.agent.did))
       if (missing.length) out.push({ agent: a.name, askName: a.agent.handle, permissions: permissionLabels(missing, (x) => extraScope(x)?.says) })
@@ -2215,7 +2222,12 @@ export function createService(opts: ServeOptions) {
     if (!h.entry.self) return undefined
     const asked = h.approvalRequest(requestUri.slice(requestUri.lastIndexOf('/') + 1))
     if (!asked || asked.uri !== requestUri || (asked.value.tool !== REQUEST_SCOPES && !asked.value.scopeChange)) return undefined
-    const change = asked.value.scopeChange ?? (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch(() => undefined))
+    const change =
+      asked.value.scopeChange ??
+      (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch((e) => {
+        ops.event(errorEvent('warn', 'xrpc', e, { subject: h.entry.name, method: 'signInAfter' }))
+        return undefined
+      }))
     if (!change || !(await scopesToSignIn(h, change)).length) return undefined
     return `${agentBase(h.entry.name)}/access/sign-in?request=${encodeURIComponent(requestUri)}`
   }
@@ -2258,7 +2270,7 @@ export function createService(opts: ServeOptions) {
   async function scopesToSignIn(h: Harness, change: ScopeChange): Promise<string[]> {
     if (!h.entry.self) return []
     const want = expandScopes([...scopesIn(change), ...(change.requests.some((r) => r.kind === 'space' && spaceHostOf(r.space) === 'colibri') ? [COLIBRI_APPVIEW_SCOPE] : [])])
-    const granted = (await protocol?.granted?.(h.entry.agent.did).catch(() => undefined))?.scope ?? ''
+    const granted = (await protocol?.granted?.(h.entry.agent.did))?.scope ?? ''
     return want.filter((x) => !grantCovers(granted, x, h.entry.agent.did))
   }
 
@@ -2376,7 +2388,11 @@ export function createService(opts: ServeOptions) {
   function sawOwner(did: string) {
     // Their pages read their agents' records from memory (the sidebar's Inbox count and threads, Home):
     // start loading any that the sweep left out of memory, so the pages after this one have them.
-    for (const name of reads.agentNamesOf(did)) if (!stores.has(name)) void store(name, null).catch(() => undefined)
+    for (const name of reads.agentNamesOf(did)) {
+      if (!stores.has(name)) {
+        void store(name, null).catch((e) => ops.event(errorEvent('warn', 'other', e, { subject: name, method: 'sawOwner' })))
+      }
+    }
     const t = Date.now()
     if (t - (lastSeenWritten.get(did) ?? 0) < LAST_SEEN_EVERY_MS) return
     lastSeenWritten.set(did, t)
@@ -2546,7 +2562,10 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
     }
-    const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+    const auth = await h.models.getAuth(model.provider as any).catch((e) => {
+      log(`${h.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
@@ -3227,7 +3246,10 @@ export function createService(opts: ServeOptions) {
     if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
     // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
     const model = h.model(th)
-    const auth = await h.models.getAuth(model).catch(() => undefined)
+    const auth = await h.models.getAuth(model).catch((e) => {
+      log(`${h.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!auth) throw new Error(`no credentials for ${model.provider}`)
     const refusal = budgetRefusal(reads.view(), h.entry.owner, model, ownerFunded(h.entry.owner, model)) ?? pausedRefusal(h.entry)
     if (refusal) throw new Error(refusal)
@@ -3425,7 +3447,10 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
     }
-    const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+    const auth = await h.models.getAuth(model.provider as any).catch((e) => {
+      log(`${h.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
@@ -5599,7 +5624,10 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
       }
-      if (!(await s.models.getAuth(model.provider as any).catch(() => undefined))) {
+      if (!(await s.models.getAuth(model.provider as any).catch((e) => {
+        log(`${s.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      }))) {
         throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
       }
       const opts = {
@@ -5763,7 +5791,7 @@ export function createService(opts: ServeOptions) {
     }
     // The owner's own recent messages, to model practice messages on: never anyone else's (Discord, say).
     const recent = [...h.threads].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).slice(0, 30).map((t) => t.rkey)
-    for (const t of recent) await h.hydrateTail(t).catch(() => undefined)
+    for (const t of recent) await h.hydrateTail(t).catch((e) => log(`${h.entry.name}: hydrateTail(${t}) failed: ${e instanceof Error ? e.message : e}`))
     const inRecent = new Set(recent)
     const samples = h.messages
       .filter((m) => inRecent.has(m.value.thread) && m.value.role === 'user' && m.value.author === h.entry.owner && !m.value.wakeup)
@@ -7834,7 +7862,7 @@ export function createService(opts: ServeOptions) {
     const threads = [...new Set(h.messages.filter((m) => m.value.createdAt >= since).map((m) => m.value.thread))]
     const days = Math.round(opts.hours / 24)
     sleepProgress(pass, `Reading ${threads.length} conversation${threads.length === 1 ? '' : 's'} from the last ${days >= 1 ? `${days} day${days === 1 ? '' : 's'}` : `${opts.hours} hours`}`)
-    for (const t of threads) await h.hydrate(t).catch(() => undefined)
+    for (const t of threads) await h.hydrate(t).catch((e) => log(`${h.entry.name}: sleep hydrate(${t}) failed: ${e instanceof Error ? e.message : e}`))
     const inWindow = new Set(threads)
     const text = (parts: { type: string; text?: string }[] | undefined) => (parts ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
     const messages = h.messages
@@ -8163,7 +8191,7 @@ export function createService(opts: ServeOptions) {
       const why = e instanceof Error ? e.message : String(e)
       fixFailures.set(key, why)
       log(`fix ${key} for ${h.entry.name} failed: ${why}`)
-      await markFix(await ownerActor(caller.did), h, key, { status: 'failed', why: why.slice(0, 500) }).catch(() => undefined)
+      await markFix(await ownerActor(caller.did), h, key, { status: 'failed', why: why.slice(0, 500) }).catch((e) => ops.event(errorEvent('warn', 'bug', e, { subject: h.entry.name, method: 'markFix' })))
     })
     return { fix: key, running: true }
   }
@@ -8533,7 +8561,10 @@ export function createService(opts: ServeOptions) {
     /** The model as Languid names it: `languid/inkling-2-small` for Inkling by either id. */
     const name = `${model.provider}/${model.id}`
     if (!(model.cost?.input > 0 || model.cost?.output > 0)) throw invalid(`${id} has no Together price, so it can't be billed`)
-    const auth = await models.getAuth('together').catch(() => undefined)
+    const auth = await models.getAuth('together').catch((e) => {
+      log(`model.complete getAuth(together) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!auth) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
     const left = budgetLeft(reads.view(), caller.did) ?? Infinity
     if (left <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
@@ -9058,7 +9089,11 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
       }
-      const auth = await s.models.getAuth(model.provider as any).catch(() => undefined)
+      const provider = model.provider
+      const auth = await s.models.getAuth(provider as any).catch((e) => {
+        log(`${s.entry.name}: stream getAuth(${provider}) failed: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
       if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
       // Near the context window: summarize older messages first. A failed compaction doesn't block the call.
       try {
@@ -9808,7 +9843,7 @@ export function createService(opts: ServeOptions) {
       if (!did) continue
       ownerProfiles.delete(did)
       ownerProfileRetry.delete(did)
-      await ownerProfileOf(did).catch(() => undefined)
+      await ownerProfileOf(did)
     }
   }
 
@@ -10172,7 +10207,7 @@ export function createService(opts: ServeOptions) {
 
   /** A new agent's Permissions mode from the owner's check-in answer in About you, if they gave one. Best effort; returns the mode. */
   async function applyPace(h: Store, did: string): Promise<'ask' | 'auto' | 'allow'> {
-    const pace = aboutAnswers(await ownerProfileOf(did).catch(() => undefined))?.pace
+    const pace = aboutAnswers(await ownerProfileOf(did))?.pace
     // No answer: left unset, so it's Auto while the owner has credit (permissionsOf).
     if (!pace) return permissionsOf(h)
     const approval = PACE_APPROVAL[pace]
@@ -10187,7 +10222,10 @@ export function createService(opts: ServeOptions) {
     const name = await makeSelfAgent(who)
     // From the welcome page: the first agent's memory Machine and first message, as for a new account.
     if (!first && !setup?.prompt) return agentBase(name)
-    const thread = await setupFirstAgent(who, name, who.handle, setup?.prompt || firstJobPrompt('hello')!).catch(() => undefined)
+    const thread = await setupFirstAgent(who, name, who.handle, setup?.prompt || firstJobPrompt('hello')!).catch((e) => {
+      ops.event(errorEvent('warn', 'bug', e, { subject: name, method: 'setupFirstAgent' }))
+      return undefined
+    })
     return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
   }
 
@@ -10198,7 +10236,7 @@ export function createService(opts: ServeOptions) {
   async function startSelfAgent(who: { did: string; handle: string }, req: http.IncomingMessage, res: http.ServerResponse, back: '/' | '/agents/new', setup?: AgentSetup) {
     const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
     if (running) return seeOther(res, agentBase(running.name))
-    const grant = await protocol?.granted?.(who.did).catch(() => undefined)
+    const grant = await protocol?.granted?.(who.did)
     if (grant && grantsSelfAgent(grant.scope)) {
       res.writeHead(200, wakingHeaders())
       res.write(wakingStart(who.handle))
@@ -10544,7 +10582,10 @@ export function createService(opts: ServeOptions) {
       .then((s) => s.call<{ value?: { displayName?: unknown } }>('com.atproto.repo.getRecord', { params: { repo: agent.did, collection: 'app.bsky.actor.profile', rkey: 'self' } }))
       .then((r) => (typeof r.value?.displayName === 'string' && r.value.displayName.trim() ? r.value.displayName.trim().slice(0, 64) : agent.handle))
       .catch(() => agent.handle)
-    const thread = await setupFirstAgent({ did: ownerDid, handle: ownerHandle }, name, display, prompt || firstJobPrompt('hello')!).catch(() => undefined)
+    const thread = await setupFirstAgent({ did: ownerDid, handle: ownerHandle }, name, display, prompt || firstJobPrompt('hello')!).catch((e) => {
+      ops.event(errorEvent('warn', 'bug', e, { subject: name, method: 'setupFirstAgent' }))
+      return undefined
+    })
     return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
   }
 
@@ -10561,7 +10602,10 @@ export function createService(opts: ServeOptions) {
     const out: InviteCard[] = []
     for (const agent of groupAgentsOf(owner)) {
       for (const inv of Object.values(groups.index.of(agent.did).invites)) {
-        const [message, view] = await Promise.all([groups.inviteMessage(agent.name, inv.group).catch(() => undefined), groups.preview(agent.name, inv.group).catch(() => undefined)])
+        const [message, view] = await Promise.all([
+          groups.inviteMessage(agent.name, inv.group).catch((e) => { log(`groups: inviteMessage for ${agent.name} failed: ${e instanceof Error ? e.message : e}`); return undefined }),
+          groups.preview(agent.name, inv.group).catch((e) => { log(`groups: preview for ${agent.name} failed: ${e instanceof Error ? e.message : e}`); return undefined }),
+        ])
         out.push({ agent, group: inv.group, handle: inv.handle, ...(inv.displayName ? { displayName: inv.displayName } : {}), ...(message ? { message } : {}), ...(view ? { roles: view.roles, spaces: view.spaces } : {}), createdAt: inv.createdAt })
       }
     }
@@ -10698,7 +10742,7 @@ export function createService(opts: ServeOptions) {
   async function homeView(req: http.IncomingMessage, did: string, handle: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
     const state = reads.view()
     // Their answers (Getting to know you) shape the suggestions and setup: read them into the cache first.
-    await ownerProfileOf(did).catch(() => undefined)
+    await ownerProfileOf(did)
     const now = Date.now()
     const latest = new Map<string, string>()
     for (const name of names) {
@@ -12121,7 +12165,12 @@ export function createService(opts: ServeOptions) {
       return { text: `Removed ${s.slug}.${s.url && s.account !== 'agent' && mcpHost().signedIn(owner, s.url) ? ' You are still signed in to it for your other agents.' : ''}` }
     }
     if (action === 'mcp-tools') {
-      const live = s.url ? await mcpHost().tools(who, s.url, { signal: AbortSignal.timeout(15_000) }).catch(() => undefined) : await m.liveTools(s)
+      const live = s.url
+        ? await mcpHost().tools(who, s.url, { signal: AbortSignal.timeout(15_000) }).catch((e) => {
+            log(`${h.entry.name}: mcp-tools probe for ${s.slug} failed: ${e instanceof Error ? e.message : e}`)
+            return undefined
+          })
+        : await m.liveTools(s)
       if (!live) return { text: `${s.slug} didn't answer, so nothing was saved.`, error: true }
       const readOnly = form.get('readonly') === '1'
       const tools: McpServerSetting['tools'] = {}
@@ -12317,19 +12366,24 @@ export function createService(opts: ServeOptions) {
       const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
       const asked = h.approvalRequest(rkey)
       if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
-      const change = asked.value.scopeChange ?? (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch(() => undefined))
+      const change =
+        asked.value.scopeChange ??
+        (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch((e) => {
+          ops.event(errorEvent('warn', 'xrpc', e, { subject: h.entry.name, method: 'scopeSignInRoute' }))
+          return undefined
+        }))
       wanted = change ? await scopesToSignIn(h, change) : []
       if (wanted.length) keepScopes(did, wanted)
     } else {
-      const granted = (await protocol?.granted?.(did).catch(() => undefined))?.scope ?? ''
+      const granted = (await protocol?.granted?.(did))?.scope ?? ''
       wanted = expandScopes(reads.view().oauthScopes?.allowed?.[did] ?? []).filter((x) => !grantCovers(granted, x, did))
       // A service's other scopes (Colibri's posting) go in the sign-in too.
       if (wanted.length) keepScopes(did, wanted)
     }
     if (!wanted.length) {
       // Already granted: whatever waited on it goes ahead now (2026-12-03: Void waited on access it had).
-      const granted = (await protocol?.granted?.(did).catch(() => undefined))?.scope
-      void resumeGranted(did, granted).catch(() => undefined)
+      const granted = (await protocol?.granted?.(did))?.scope
+      void resumeGranted(did, granted).catch((e) => ops.event(errorEvent('warn', 'bug', e, { subject: h.entry.name, method: 'resumeGranted' })))
       return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} has this access already, and gets a message to try again.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
     }
     // Declared while running, or added by a deploy: a host may still hold the metadata from before. Try anyway (its copy may
@@ -12441,7 +12495,7 @@ export function createService(opts: ServeOptions) {
     }
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), req.method === 'GET')
     // An agent on its owner's account whose sign-in lacks some of Colibri's access (threads and reactions since 2026-12-05).
-    const grant = h.entry.self ? await protocol?.granted?.(h.entry.agent.did).catch(() => undefined) : undefined
+    const grant = h.entry.self ? await protocol?.granted?.(h.entry.agent.did) : undefined
     const signIn = !!grant && !grantedExtras(grant.scope).some((e) => e.id === 'colibri')
     if (spaceId) {
       const space = spaces[0]
@@ -13206,7 +13260,7 @@ export function createService(opts: ServeOptions) {
         ...(h.entry.self
           ? await (async () => {
               // What the account's sign-in grants beyond running the agent, what its owner allowed and it doesn't have yet, and Bluesky's offers.
-              const grant = await protocol?.granted?.(h.entry.agent.did).catch(() => undefined)
+              const grant = await protocol?.granted?.(h.entry.agent.did)
               const held = new Set(grant ? grant.scope.split(' ') : [])
               const base = new Set(SELF_AGENT_SCOPE.split(' ').filter((x) => !EXTRA_SCOPES.some((e) => e.scope === x)))
               const declared = reads.view().oauthScopes?.declared ?? {}
@@ -15447,7 +15501,11 @@ export function createService(opts: ServeOptions) {
       let model, auth
       try {
         model = h.model(child)
-        auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+        const provider = model.provider
+        auth = await h.models.getAuth(provider as any).catch((e) => {
+          log(`${h.entry.name}: task getAuth(${provider}) failed: ${e instanceof Error ? e.message : e}`)
+          return undefined
+        })
         if (!auth) throw new Error(`no credentials for ${model.provider} on the service host`)
         const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model)) ?? pausedRefusal(h.entry)
         if (refusal) throw new Error(refusal)
@@ -15536,7 +15594,7 @@ export function createService(opts: ServeOptions) {
   async function handleOfDid(did: string): Promise<string> {
     const st = reads.view()
     const known = agentByDid(did)?.agent.handle ?? st.owners?.[did]?.handle ?? (st.owner?.did === did ? st.owner.handle : undefined)
-    return known ?? (await verifiedHandle(did, st.pds).catch(() => undefined)) ?? did
+    return known ?? (await verifiedHandle(did, st.pds).catch((e) => { log(`verifiedHandle(${did}) failed: ${e instanceof Error ? e.message : e}`); return undefined })) ?? did
   }
 
   /**
@@ -15571,7 +15629,10 @@ export function createService(opts: ServeOptions) {
     if (host === 'colibri') return joinColibri(h, rkey, uri, value, args.invite)
     if (host === 'group') return joinGroup(h, rkey, uri, value)
     const owner = h.entry.owner
-    const actor = await spaceAuthorityActor(authority, owner).catch(() => undefined)
+    const actor = await spaceAuthorityActor(authority, owner).catch((e) => {
+      log(`${h.entry.name}: spaceAuthorityActor(${authority}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (actor) {
       try {
         const added = await addMember(actor, space, me, access)
@@ -15734,7 +15795,11 @@ export function createService(opts: ServeOptions) {
       // The agent's own Permissions mode, as a Routine's run has: asks reach the owner (Inbox, notifications).
       await startWake({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, permissionsOf(h))
     } catch (e) {
-      if (thread) await withLock(h.entry.name, () => h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)).catch(() => undefined)
+      if (thread) {
+        await withLock(h.entry.name, () => h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)).catch((err) =>
+          ops.event(errorEvent('warn', 'bug', err, { subject: h.entry.name, method: 'tellRequester' })),
+        )
+      }
       log(`${h.entry.name}: Space answer delivered${thread ? ` to ${thread}` : ''} without a run: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
@@ -15752,7 +15817,10 @@ export function createService(opts: ServeOptions) {
     const { space, access } = req.value
     const requester = h.entry.agent.did
     const authority = parseSpaceUri(space)!.spaceDid
-    const actor = await spaceAuthorityActor(authority, who.did).catch(() => undefined)
+    const actor = await spaceAuthorityActor(authority, who.did).catch((e) => {
+      log(`${h.entry.name}: spaceAuthorityActor(${authority}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!actor) {
       return spaceRequestPage({ ...view, status: 403, error: `Only the Space's owner, ${view.space.owner}, can answer. You signed in as ${who.handle}.` })
     }
@@ -15783,7 +15851,13 @@ export function createService(opts: ServeOptions) {
   /** /space-requests/<agent DID>/<rkey>: the request, and its Approve and Deny, which sign in first. */
   async function spaceRequestRoute(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const at = parseRequestPath(url.pathname)
-    const found = at && (req.method === 'GET' || req.method === 'HEAD' || req.method === 'POST') ? await spaceRequestOf(at.agentDid, at.rkey).catch(() => undefined) : undefined
+    const found =
+      at && (req.method === 'GET' || req.method === 'HEAD' || req.method === 'POST')
+        ? await spaceRequestOf(at.agentDid, at.rkey).catch((e) => {
+            log(`spaceRequestOf(${at.agentDid}/${at.rkey}) failed: ${e instanceof Error ? e.message : e}`)
+            return undefined
+          })
+        : undefined
     if (!at || !found) return writePage(req, res, notFoundPage(url.pathname))
     const { h, req: request, decision } = found
     const view = await spaceRequestView(h, request, at.rkey)

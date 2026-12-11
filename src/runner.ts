@@ -44,7 +44,13 @@ export interface ToolContent {
 
 /** The directory tools run in: the session's working directory if it exists here, else home. */
 async function workingDir(cwd?: string) {
-  if (cwd && path.isAbsolute(cwd) && (await fs.stat(cwd).catch(() => null))?.isDirectory()) return cwd
+  if (cwd && path.isAbsolute(cwd)) {
+    const st = await fs.stat(cwd).catch((e: NodeJS.ErrnoException) => {
+      if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') console.warn(`runner: stat(${cwd}) failed: ${e?.message ?? e}`)
+      return null
+    })
+    if (st?.isDirectory()) return cwd
+  }
   return os.homedir()
 }
 

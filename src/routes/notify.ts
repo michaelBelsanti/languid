@@ -78,7 +78,10 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'MethodNotAllowed' })
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return sendJson(res, 403, { error: 'Forbidden', message: "This request didn't come from this service's own page." })
       if (!vapidKeys()) return sendJson(res, 501, { error: 'NotConfigured', message: "Browser notifications aren't available on this service yet." })
-      const body = await readJson(req, MAX_BODY.register).catch(() => undefined)
+      const body = await readJson(req, MAX_BODY.register).catch((e) => {
+        log(`notify push register bad body: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
       const state = readState()
       try {
         const d = addPushDevice(state, who.did, body?.subscription, typeof body?.label === 'string' ? body.label : '')

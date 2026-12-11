@@ -52,7 +52,10 @@ export function lettaApi(apiKey: string, base = LETTA_URL): LettaApi {
       }
       const url = `${base.replace(/\/$/, '')}${path}${q.size ? `?${q}` : ''}`
       for (let attempt = 0; ; attempt++) {
-        const r = await fetch(url, { headers: { authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(120_000) }).catch(() => null)
+        const r = await fetch(url, { headers: { authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(120_000) }).catch((e) => {
+          console.warn(`letta-export: fetch failed (attempt ${attempt + 1}): ${e instanceof Error ? e.message : e}`)
+          return null
+        })
         if (!r || ([429, 500, 502, 503, 504].includes(r.status) && attempt < 6)) {
           await r?.body?.cancel()
           await sleep(Math.min(60_000, Number(r?.headers.get('retry-after') ?? 0) * 1000 || 1000 * 2 ** attempt))

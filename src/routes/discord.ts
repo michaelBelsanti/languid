@@ -35,7 +35,16 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
     if (pic && (req.method === 'GET' || req.method === 'HEAD')) {
       const src = discord.avatarUrl(who.did, pic)
       const cached = src ? discordAvatars.get(src) : undefined
-      const img = cached ?? (src ? await fetch(src, { signal: AbortSignal.timeout(5000) }).then(async (r) => (r.ok && /^image\//.test(r.headers.get('content-type') ?? '') ? { type: r.headers.get('content-type')!, body: Buffer.from(await r.arrayBuffer()) } : undefined)).catch(() => undefined) : undefined)
+      const img =
+        cached ??
+        (src
+          ? await fetch(src, { signal: AbortSignal.timeout(5000) })
+              .then(async (r) => (r.ok && /^image\//.test(r.headers.get('content-type') ?? '') ? { type: r.headers.get('content-type')!, body: Buffer.from(await r.arrayBuffer()) } : undefined))
+              .catch((e) => {
+                ctx.log(`discord avatar fetch failed: ${e instanceof Error ? e.message : e}`)
+                return undefined
+              })
+          : undefined)
       if (!img || img.body.length > 512_000) {
         res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
         return res.end()

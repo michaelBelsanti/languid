@@ -194,7 +194,7 @@ export class ModalSandboxes implements SandboxProvider {
       await sb.stdin.writeText(`${opts.token}\n`)
       await sb.stdin.close()
     } catch (e) {
-      await sb.terminate().catch(() => undefined)
+      await sb.terminate().catch((err) => this.log(`sandbox terminate cleanup failed: ${err instanceof Error ? err.message : err}`))
       throw e
     }
     const startedAt = Date.now()

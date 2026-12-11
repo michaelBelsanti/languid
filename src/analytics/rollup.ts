@@ -131,7 +131,10 @@ export class RollupStep {
   private async rebuildWith(store: AnalyticsStore): Promise<{ cursor?: string; batches: number }> {
     const { nsid } = this.o
     // The rev first: a batch written while listing is read again next run, never missed.
-    const commit = store.latestCommit ? await store.latestCommit().catch(() => undefined) : undefined
+    const commit = store.latestCommit ? await store.latestCommit().catch((e) => {
+      console.warn(`analytics rollup: latestCommit failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    }) : undefined
     const batches = (await store.list<Batch>(nsid.eventBatch)).map((r) => r.value)
     const days = new Set(batches.map((b) => b.day))
     const earliest = [...days].sort()[0]

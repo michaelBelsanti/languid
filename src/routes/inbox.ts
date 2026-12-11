@@ -98,7 +98,13 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
         }
         if (!answered) throw first ?? new XrpcHttpError(400, 'NotWaiting', 'not waiting')
         // More access for an agent on the owner's account: Allow goes straight on to signing in again as it.
-        const signIn = action !== 'deny' && signInAfter ? await signInAfter(h, requests[0]).catch(() => undefined) : undefined
+        const signIn =
+          action !== 'deny' && signInAfter
+            ? await signInAfter(h, requests[0]).catch((e) => {
+                log(`inbox: signInAfter(${agent}) failed: ${e instanceof Error ? e.message : e}`)
+                return undefined
+              })
+            : undefined
         if (signIn) {
           log(`inbox: ${who.handle} approved ${requests[0]} for ${agent}; on to sign in`)
           return seeOther(res, signIn)

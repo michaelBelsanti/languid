@@ -155,7 +155,10 @@ export async function mentionFacets(text: string, resolve: (handle: string) => P
   const re = /(^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,})/g
   for (const m of text.matchAll(re)) {
     const handle = m[2].replace(/\.$/, '')
-    const did = await resolve(handle.toLowerCase()).catch(() => undefined)
+    const did = await resolve(handle.toLowerCase()).catch((e) => {
+      console.warn(`colibri: resolve(${handle}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (!did) continue
     const start = Buffer.byteLength(text.slice(0, m.index! + m[1].length))
     facets.push({ index: { byteStart: start, byteEnd: start + Buffer.byteLength(`@${handle}`) }, features: [{ $type: COLIBRI.mention, did }] })
@@ -530,7 +533,7 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
     const c = await pickCommunity(space)
     await call(COLIBRI.leave, { method: 'POST', body: { community: c.did } })
     // The last Space left: the agent stops being offered the Colibri tools (communities() says so).
-    await communities().catch(() => undefined)
+    await communities().catch((e) => console.warn(`colibri: communities refresh after leave failed: ${e instanceof Error ? e.message : e}`))
     return `Left ${c.name}.`
   }
 

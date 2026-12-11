@@ -709,7 +709,10 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
     { inputTokens: 0, outputTokens: 0, toolCalls: h.calls.length, durationMs: Date.now() - t0 },
   )
   const transcript = transcriptOf(h, threads, seeded)
-  const trajectory = await trialTrajectory(h, threads, seeded).catch(() => undefined)
+  const trajectory = await trialTrajectory(h, threads, seeded).catch((e) => {
+    console.warn(`evals: trialTrajectory failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  })
   return { ...(trajectory ? { trajectory } : {}), status, ...(error ? { error: show(error, 4000) } : {}), ...verdictOf(status, checks, weights), ...(configCid ? { configCid } : {}), checks, usage, ...(transcript.length ? { transcript } : {}) }
 }
 

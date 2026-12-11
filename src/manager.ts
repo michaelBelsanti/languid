@@ -521,7 +521,7 @@ export async function createAgent(
     })
   await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
   // Agents say they're bots, so apps (and group apps) can mark them.
-  await ensureBotLabel(agentSession).catch(() => undefined)
+  await ensureBotLabel(agentSession).catch((e) => console.warn(`manager: bot label for ${agent.did} failed: ${e instanceof Error ? e.message : e}`))
   // The owner's half of the link goes in the owner's public repo. Only the installation owner's:
   // a signed-in owner grants nothing on their repo.
   if (local) {
@@ -682,7 +682,7 @@ export async function createLinkedAgent(
   const t = now()
   // The one public record on the agent's side: the owner link, as every agent has.
   await session.call('com.atproto.repo.putRecord', { body: { repo: agent.did, collection: NSID.agentOwner, rkey: 'self', record: { $type: NSID.agentOwner, owner: owner.did, space, createdAt: t } } })
-  await ensureBotLabel(session).catch(() => undefined)
+  await ensureBotLabel(session).catch((e) => console.warn(`manager: bot label for ${agent.did} failed: ${e instanceof Error ? e.message : e}`))
   const repo = new SpaceRepo(session, space)
   if (!(await repo.get(NSID.agentConfig, 'self'))) {
     const model = opts.model ?? installDefaultModel() ?? DEFAULT_MODEL

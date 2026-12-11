@@ -30,7 +30,10 @@ export const ATTACHMENTS_JS = String.raw`
   async function shrink(file) {
     // A GIF may move, so it goes as it is.
     if (file.type === 'image/gif') return file
-    const bitmap = await createImageBitmap(file).catch(() => null)
+    const bitmap = await createImageBitmap(file).catch((e) => {
+      console.warn('attachments: decode image failed', e)
+      return null
+    })
     if (!bitmap) return file
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
     if (scale === 1 && file.size <= SMALL_ENOUGH) {

@@ -122,7 +122,10 @@ export async function listWakeupInputs(h: Harness, full?: boolean, opLog?: OpLog
 /** The whole history, and (with an op log) the rev it reads up to: taken first, so nothing after it is missed. */
 async function wholeHistory(h: Harness, opLog?: OpLog): Promise<Pick<WakeupListing, 'messages' | 'threads' | 'saveRev'>> {
   const repo = h.repo
-  const commit = opLog && typeof repo.latestCommit === 'function' ? await repo.latestCommit().catch(() => undefined) : undefined
+  const commit = opLog && typeof repo.latestCommit === 'function' ? await repo.latestCommit().catch((e) => {
+    console.warn(`wakeups: latestCommit failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  }) : undefined
   const [messages, threads] = await Promise.all([repo.list<Message>(NSID.message), repo.list<Thread>(NSID.thread)])
   return { messages, threads, ...(commit && opLog ? { saveRev: () => opLog.index.setRev(repo.space, repo.repo, commit.rev) } : {}) }
 }

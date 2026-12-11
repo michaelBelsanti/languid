@@ -75,7 +75,10 @@ export async function authServerMeta(f: McpFetch, issuer: string): Promise<AuthS
     ...(path ? [`${u.origin}/.well-known/openid-configuration${path}`, `${u.origin}${path}/.well-known/openid-configuration`] : [`${u.origin}/.well-known/openid-configuration`]),
   ]
   for (const url of tries) {
-    const r = await fetchJson(f, url).catch(() => undefined)
+    const r = await fetchJson(f, url).catch((e) => {
+      console.warn(`mcp-oauth: protected resource metadata ${url} failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     const m = r?.status === 200 ? r.json : undefined
     if (!m || typeof m !== 'object') continue
     if (typeof m.issuer !== 'string' || m.issuer.replace(/\/$/, '') !== issuer.replace(/\/$/, '')) throw new OAuthError(`the authorization server's metadata names a different issuer (${String(m.issuer).slice(0, 100)})`)
@@ -94,7 +97,10 @@ export async function discover(f: McpFetch, serverUrl: string, wwwAuthenticate?:
   const tries = params.resource_metadata ? [params.resource_metadata] : wellKnown(serverUrl, 'oauth-protected-resource')
   let prm: any
   for (const url of tries) {
-    const r = await fetchJson(f, url).catch(() => undefined)
+    const r = await fetchJson(f, url).catch((e) => {
+      console.warn(`mcp-oauth: authorization server metadata ${url} failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     if (r?.status === 200 && r.json && typeof r.json === 'object') {
       prm = r.json
       break

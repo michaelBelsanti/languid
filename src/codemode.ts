@@ -276,7 +276,7 @@ const abandoned = new WeakSet<AgentStore>()
  */
 export function abandonScripts(store: AgentStore) {
   abandoned.add(store)
-  for (const sandbox of liveScripts.get(store) ?? []) void sandbox.close().catch(() => undefined)
+  for (const sandbox of liveScripts.get(store) ?? []) void sandbox.close().catch((e) => console.warn(`codemode: sandbox close failed: ${e instanceof Error ? e.message : e}`))
 }
 
 /**

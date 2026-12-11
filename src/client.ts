@@ -929,7 +929,7 @@ export class LanguidClient {
           continue
         }
         if (!UNANSWERED.has(res.status) || i === STREAM_RETRY_MS.length) break
-        await res.body?.cancel().catch(() => undefined)
+        await res.body?.cancel().catch((e) => console.warn(`client stream: body cancel failed: ${e instanceof Error ? e.message : e}`))
       }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))

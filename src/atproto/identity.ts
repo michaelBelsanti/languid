@@ -249,7 +249,10 @@ async function resolveHandle(handle: string, localPds: string, trusted: string[]
   } catch {
     // No TXT record: try the well-known file.
   }
-  const res = await guardedGet(`https://${handle}/.well-known/atproto-did`, trusted, signal).catch(() => undefined)
+  const res = await guardedGet(`https://${handle}/.well-known/atproto-did`, trusted, signal).catch((e) => {
+    console.warn(`identity: well-known lookup for ${handle} failed: ${e instanceof Error ? e.message : e}`)
+    return undefined
+  })
   const did = res?.ok ? res.text.trim().slice(0, 2048) : ''
   if (DID.test(did)) return did
   throw new IdentityError(`cannot resolve handle ${handle}`)

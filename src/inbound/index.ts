@@ -177,7 +177,9 @@ export class Inbound<E> {
       if (ctx.silent) return { taken: false, why: `couldn't start: ${why}` }
       // A guest hears only that it failed, not why (the owner's credit, their limits).
       const replyTo = 'replyTo' in prep ? prep.replyTo : ctx.replyTo
-      await sendText(ctx.outlet, place, guest ? '⚠️ That message could not be passed on.' : `⚠️ ${why}`, replyTo ? { replyTo } : {}).catch(() => undefined)
+      await sendText(ctx.outlet, place, guest ? '⚠️ That message could not be passed on.' : `⚠️ ${why}`, replyTo ? { replyTo } : {}).catch((e) => {
+        this.host.log?.(`inbound: failure notice send failed: ${e instanceof Error ? e.message : e}`)
+      })
       return { taken: false, why: `couldn't start: ${why}` }
     }
     if (guest) this.limits.took(sender)

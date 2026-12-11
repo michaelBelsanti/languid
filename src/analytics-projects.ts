@@ -251,7 +251,7 @@ export class Projects {
   known(owner: string): boolean {
     if (!owner) return false
     if (!this.loaded) {
-      this.all().catch(() => undefined)
+      this.all().catch((e) => this.o.log?.(`analytics projects: initial load failed: ${e instanceof Error ? e.message : e}`))
       return false
     }
     for (const p of this.loaded.values()) if (p.owner === owner) return true
@@ -502,7 +502,7 @@ export class Projects {
 
   /** Write every project's waiting events (on shutdown). */
   async flushAll(): Promise<void> {
-    await Promise.all([...this.live.values()].map((l) => l.analytics.flush({ final: true }).catch(() => undefined)))
+    await Promise.all([...this.live.values()].map((l) => l.analytics.flush({ final: true }).catch((e) => this.o.log?.(`analytics projects: flush failed: ${e instanceof Error ? e.message : e}`))))
   }
 }
 

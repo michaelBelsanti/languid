@@ -105,7 +105,7 @@ export async function connectDevice(
     }
     if (c.status !== 'pending') return c
     if (opts.signal?.aborted || Date.now() > until) {
-      await api.removeConnection(id).catch(() => undefined)
+      await api.removeConnection(id).catch((e) => console.warn(`connect: removeConnection(${id}) failed: ${e instanceof Error ? e.message : e}`))
       return { ...c, status: 'disconnected', code: undefined, url: undefined }
     }
     await sleep(opts.pollMs ?? 2000)
