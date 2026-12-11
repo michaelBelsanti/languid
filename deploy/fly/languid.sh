@@ -43,18 +43,33 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 fi
 unset TS_AUTHKEY KEY
 
+# The service runs as the unprivileged `node` user once root's part (Tailscale) is done. Fly mounts its volume owned by
+# root, so LANGUID_HOME is handed to node first, only when something in it isn't node's yet (a boot doesn't chown the
+# whole volume every time). LANGUID_RUN_AS_ROOT=1 (fly secrets set) keeps root, as before, without a rebuild.
+as_service() {
+  if [ "$(id -u)" = 0 ] && [ "${LANGUID_RUN_AS_ROOT:-}" != 1 ] && id node >/dev/null 2>&1 && command -v setpriv >/dev/null 2>&1; then
+    if [ -n "$(find "$LANGUID_HOME" ! -user node -print -quit)" ]; then
+      echo "languid: giving $LANGUID_HOME to the node user" >&2
+      chown -R node:node "$LANGUID_HOME"
+    fi
+    export HOME=/home/node USER=node LOGNAME=node
+    exec setpriv --reuid=node --regid=node --init-groups --inh-caps=-all -- "$@"
+  fi
+  exec "$@"
+}
+
 case "${LANGUID_ROLE:-runner}" in
   host)
     unset LANGUID_JOIN_CODE
     if [ "$use_tailnet" = 1 ]; then
       # A public HTTPS URL means Fly's proxy forwards to us too: listen everywhere, not just the tailnet.
       case "${LANGUID_URL:-}" in
-        https://*) exec node src/cli.ts serve --tailnet --host 0.0.0.0 --port "${PORT:-2590}" ;;
+        https://*) as_service node src/cli.ts serve --tailnet --host 0.0.0.0 --port "${PORT:-2590}" ;;
       esac
-      exec node src/cli.ts serve --tailnet --port "${PORT:-2590}"
+      as_service node src/cli.ts serve --tailnet --port "${PORT:-2590}"
     fi
     # LANGUID_LISTEN_HOST: 127.0.0.1 when the container shares the computer's network (selfhost --host-network).
-    exec node src/cli.ts serve --host "${LANGUID_LISTEN_HOST:-0.0.0.0}" --port "${PORT:-2590}"
+    as_service node src/cli.ts serve --host "${LANGUID_LISTEN_HOST:-0.0.0.0}" --port "${PORT:-2590}"
     ;;
   runner)
     # Joined already. State files from before the rename say "machine" instead of "computer".

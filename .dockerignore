@@ -10,6 +10,7 @@
 !lexicons/**
 !packages/pi-languid/package.json
 !deploy/fly/languid.sh
+!deploy/fly/languid-cli.sh
 !scripts/install.sh
 !scripts/install.ps1
 !docs/site/**
