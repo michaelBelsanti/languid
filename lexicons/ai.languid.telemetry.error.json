@@ -1,0 +1,31 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.error",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One error the agent hit, in the agent's telemetry space (at://<agent DID>/space/ai.languid.space.telemetry/self). The Languid service writes it with the agent's sign-in, after taking out keys, tokens and home folders. The owner can read it; Languid's maintainer can read it only while the owner shares error reports.",
+      "record": {
+        "type": "object",
+        "required": ["source", "name", "message", "createdAt"],
+        "properties": {
+          "source": {
+            "type": "string",
+            "knownValues": ["cli", "service", "run", "model", "wakeup"],
+            "description": "Where the error happened: the languid CLI, the service, a run, a model call, or a wakeup."
+          },
+          "name": { "type": "string", "maxGraphemes": 100, "description": "The error's class, like TypeError." },
+          "message": { "type": "string", "maxGraphemes": 2000 },
+          "stack": { "type": "string", "maxGraphemes": 6000 },
+          "method": { "type": "string", "maxGraphemes": 200, "description": "The method or CLI command it happened in." },
+          "provider": { "type": "string", "maxGraphemes": 100, "description": "The model provider, for model errors." },
+          "model": { "type": "string", "maxGraphemes": 200 },
+          "version": { "type": "string", "description": "The Languid release or commit that was running, when known." },
+          "platform": { "type": "string", "description": "The operating system and processor of the process that hit it, like linux/x64." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

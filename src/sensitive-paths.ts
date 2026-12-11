@@ -54,6 +54,21 @@ const SECRET_DIRS = [
   'AppData/Roaming/Microsoft/Credentials',
 ]
 
+/**
+ * The same credential places as words of a shell command or an edited path, for Auto's hard rules (auto-approve.ts),
+ * which can't resolve paths: each folder as a path segment anywhere (`~/.fly/config.yml`, `.ssh/id_rsa` from home),
+ * `.claude` only under a home folder (projects keep a `.claude` of their own), and browser cookie and password stores.
+ */
+export const SECRET_PATH_WORD = new RegExp(
+  [
+    `(?:^|[\\s'"=<>:/\\\\])(?:${SECRET_DIRS.filter((d) => d !== '.claude').map((d) => d.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\//g, '[\\/\\\\]').replace(/ /g, '\\\\? ')).join('|')})(?=$|[\\/\\\\\\s'";&|)<>])`,
+    `(?:~|\\$\\{?HOME\\}?|/home/[^/\\s]+|/Users/[^/\\s]+|/root)[\\/\\\\]\\.claude(?=$|[\\/\\s'";&|)<>])`,
+    `(?:^|[\\s'"=<>/\\\\])(?:\\.pgpass|\\.my\\.cnf|\\.git-credentials|credentials\\.json|[^\\s/]*\\.(?:kdbx|jks))(?=$|[\\s'";&|)<>])`,
+    `\\b(?:Cookies|Login Data|Login\\\\? Data|logins\\.json|key[34]\\.db|cookies\\.sqlite|Local State)\\b`,
+  ].join('|'),
+  'i',
+)
+
 /** Files anywhere whose names say they hold secrets. */
 const SECRET_FILE = /^(\.env(\..+)?|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|keystore|jks|kdbx))$/i
 

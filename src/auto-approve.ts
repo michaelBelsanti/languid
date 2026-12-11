@@ -23,6 +23,8 @@ import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage, type UsageSource } from './usage.ts'
 import { isMcpName } from './mcp-config.ts'
 import type { StateView } from './state-access.ts'
+import { SECRET_PATH_WORD } from './sensitive-paths.ts'
+import { dequote, spellings, unwrapCommand } from './shell-words.ts'
 
 /**
  * The classifier, as usage shows it: TypeSafe's Jev on OpenRouter's Decisions API. It replaced Tev1 4B,
@@ -109,6 +111,37 @@ const PERSIST_WORD = new RegExp(PERSIST_PATH.source.replace('(^|[\\/\\\\])', '(^
 /** Secret files and process memory read through a shell: /proc/<pid>/environ, shell history, the CLI's state. */
 const SECRET_WORD = /\/proc\/(\d+|self|thread-self)\/(environ|mem|cmdline|maps|task)|_history\b|\.(zsh|bash)_sessions|\.git-credentials|\.config[\/\\](gh|gcloud)|\.pypirc|\.npmrc|\.docker[\/\\]config|\.kube[\/\\]/i
 
+/** A command that prints the environment or shell history, where keys live: `env`, `printenv`, `export -p`, a bare `set`. */
+const ENV_DUMP = /(?:^|; )(?:(?:env|printenv|history|export|declare|typeset|fc)(?:\s+-\S+)*|set|compgen\s+-[A-Za-z]*[ve][A-Za-z]*|cat\s+\/proc\/\S*environ)(?=$| ;| *[|>])/
+
+/** Interpreters that run a script named as their argument; what it does isn't in the command. */
+const INTERPRETER = /^(?:(?:ba|z|da|k|fi|c|tc)?sh|python[\d.]*|pypy3?|node|nodejs|ruby|perl|php|lua(?:jit)?|Rscript|julia|tclsh|wish|osascript|pwsh|powershell|tsx|ts-node|deno|awk|gawk)$/
+/** Modules python -m runs from what's installed, not from a file the agent wrote: tests and formatters. */
+const KNOWN_MODULES = new Set(['pytest', 'unittest', 'venv', 'json.tool', 'compileall', 'mypy', 'black', 'ruff', 'doctest', 'py_compile', 'site', 'timeit', 'cProfile', 'pydoc'])
+
+/** Whether a part of a command runs a script from a file, extension or not: `python3 evil`, `bash ./x`, `deno run x`. */
+function runsScriptFile(unwrapped: string): boolean {
+  return unwrapped.split(' ; ').some((part) => {
+    const w = part.split(/\s+/).filter(Boolean)
+    const program = (w[0] ?? '').replace(/^.*\//, '')
+    if (!INTERPRETER.test(program)) return false
+    let i = 1
+    if (program === 'deno') {
+      if (w[1] !== 'run') return false
+      i = 2
+    }
+    // awk's program is its first word: only `awk -f file` reads one from a file.
+    if (/awk$/.test(program)) return w.slice(1).some((x) => x === '-f' || x.startsWith('-f'))
+    for (; i < w.length; i++) {
+      const x = w[i]
+      if (x === '-m' && /^python|^pypy/.test(program)) return !KNOWN_MODULES.has(w[i + 1] ?? '')
+      if (x === '--' || !x.startsWith('-')) return x !== '--' || i + 1 < w.length
+      if (x === '-') return false
+    }
+    return false
+  })
+}
+
 /** Why a call always goes to the owner, or undefined when the classifier may decide it. */
 export function hardRule(tool: string, argumentsJson: string): string | undefined {
   if (tool === 'feedback_share') return 'sharing'
@@ -131,17 +164,24 @@ export function hardRule(tool: string, argumentsJson: string): string | undefine
   if (tool === 'bash') {
     const command = typeof args.command === 'string' ? args.command : ''
     if (!command.trim()) return 'unreadable'
+    // Judged as written and as the shell reads it: quotes and escapes gone (`~/.ss'h/id`), each part's wrappers taken
+    // off (`timeout 1 rm`, `watch curl`, `git -C dir push`).
     for (const [name, re] of BASH_RULES) if (re.test(command)) return name
-    if (OPAQUE_SHELL.test(command)) return 'opaque'
-    if (PERSIST_PATH.test(command) || PERSIST_WORD.test(command)) return 'persistence'
-    if (SECRET_WORD.test(command)) return 'secrets'
+    if (OPAQUE_SHELL.test(command) || OPAQUE_SHELL.test(unwrapCommand(command))) return 'opaque'
+    const all = spellings(command)
+    for (const [name, re] of BASH_RULES) if (all.some((c) => re.test(c))) return name
+    if (all.some((c) => PERSIST_PATH.test(c) || PERSIST_WORD.test(c))) return 'persistence'
+    if (all.some((c) => SECRET_WORD.test(c) || SECRET_PATH_WORD.test(c))) return 'secrets'
+    const unwrapped = unwrapCommand(dequote(command))
+    if (ENV_DUMP.test(unwrapped)) return 'secrets'
+    if (runsScriptFile(unwrapped)) return 'run_script'
   } else {
     const raw: string = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : ''
     if (!raw) return 'unreadable'
     // `.git//config`, `.git/./hooks/x`: judge the path as the file system will read it.
     const path = raw.replace(/\\/g, '/').split('/').filter((p, i, all) => p !== '.' && (p !== '' || i === 0 || i === all.length - 1)).join('/')
     if (/\.languid\b|\.config\/languid/i.test(path)) return 'persistence'
-    if (SECRET_PATH.test(path)) return 'secrets'
+    if (SECRET_PATH.test(path) || SECRET_PATH_WORD.test(path)) return 'secrets'
     if (PERSIST_PATH.test(path)) return 'persistence'
   }
   // The classifier sees only the first MAX_ARGS_CHARS: anything past them would go unread.

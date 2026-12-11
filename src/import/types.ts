@@ -3,10 +3,10 @@
 // those into threads, messages, tool calls and results, as if the agent had run them under Languid's harness.
 
 /** The tools a transcript can come from. `letta` and `letta-code` read the same formats (src/import/letta.ts). */
-export const TRANSCRIPT_SOURCES = ['chatgpt', 'claude-code', 'codex', 'opencode', 'pi', 'letta', 'letta-code', 'atif'] as const
+export const TRANSCRIPT_SOURCES = ['chatgpt', 'claude-code', 'codex', 'opencode', 'pi', 'letta', 'letta-code', 'atif', 'hermes'] as const
 export type TranscriptSource = (typeof TRANSCRIPT_SOURCES)[number]
 /** Each source as people know it: the tag imported threads carry. */
-export const SOURCE_NAMES: Record<TranscriptSource, string> = { chatgpt: 'ChatGPT', 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'pi', letta: 'Letta', 'letta-code': 'Letta Code', atif: 'ATIF' }
+export const SOURCE_NAMES: Record<TranscriptSource, string> = { chatgpt: 'ChatGPT', 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'pi', letta: 'Letta', 'letta-code': 'Letta Code', atif: 'ATIF', hermes: 'Hermes' }
 export const sourceName = (s: string) => (Object.hasOwn(SOURCE_NAMES, s) ? SOURCE_NAMES[s as TranscriptSource] : s)
 export const isTranscriptSource = (s: unknown): s is TranscriptSource => typeof s === 'string' && (TRANSCRIPT_SOURCES as readonly string[]).includes(s)
 
@@ -71,6 +71,8 @@ export interface ImportedSession {
   system?: string
   /** The working directory or project it ran in. */
   cwd?: string
+  /** Where the session ran, as the source names it (Hermes: cli, telegram, discord…). */
+  platform?: string
   /** A subagent's session: the session that started it and the call that did. */
   parent?: { session: string; callId?: string }
   turns: ImportedTurn[]
@@ -175,9 +177,45 @@ export function mainModel(turns: ImportedTurn[]): string | undefined {
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0]
 }
 
-/** A short title from the first thing the owner said. */
-export function titleFrom(turns: ImportedTurn[]): string | undefined {
-  const first = turns.find((t) => t.role === 'user' && t.text.trim())
-  const line = first?.text.trim().split('\n')[0]?.replace(/\s+/g, ' ')
-  return line ? (line.length > 80 ? `${line.slice(0, 79)}…` : line) : undefined
+/**
+ * What a person said, as a title would show it: harness blocks (system reminders, command output and caveats) go
+ * whole, envelopes (`<wake …>`, `<message …>`, `<command-name>`) keep only the words inside them, and attachment
+ * references (`@"…"`, `@/…`) and local paths go. Empty when nothing a person wrote is left.
+ */
+export function titleText(text: string): string {
+  const t = text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    // Blocks a harness adds, whose contents aren't the person's words.
+    .replace(/<(system-reminder|local-command-stdout|local-command-stderr|local-command-caveat|command-message|command-args|user-prompt-submit-hook|environment_context|user_instructions|context_update|ide_[a-z_]+)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    // Envelopes: the words inside stay.
+    .replace(/<\/?[A-Za-z][\w:-]*(\s[^<>]*)?\/?>/g, ' ')
+    // Attachment references and local paths.
+    .replace(/@"[^"]*"/g, ' ')
+    .replace(/(^|\s)@?(~\/|\/(Users|home|private|tmp|var|root|mnt|Volumes|opt|etc)\/|[A-Za-z]:\\)[^\s"'`)]*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  // Only punctuation or a slash command's name left: nothing to title by.
+  return /[\p{L}\p{N}]/u.test(t) && !/^\/[\w:-]+$/.test(t) ? t : ''
 }
+
+/** A title as imported threads show it: a source's own title cleaned like a person's words; undefined when nothing is left. */
+export function cleanTitle(title: string | undefined): string | undefined {
+  const t = title ? titleText(title) : ''
+  return t ? (t.length > 80 ? `${t.slice(0, 79)}…` : t) : undefined
+}
+
+/** A short title from the first thing the owner said that isn't a harness's envelope, an attachment or a path. */
+export function titleFrom(turns: ImportedTurn[]): string | undefined {
+  for (const t of turns) {
+    if (t.role !== 'user') continue
+    const title = cleanTitle(t.text)
+    if (title) return title
+  }
+  return undefined
+}
+
+/** The session's own title (cleaned) when it has one, else one from what the owner said first. */
+export const sessionTitle = (own: string | undefined, turns: ImportedTurn[]): string | undefined => cleanTitle(own) ?? titleFrom(turns)

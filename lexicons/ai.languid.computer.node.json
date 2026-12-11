@@ -1,0 +1,36 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.computer.node",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One of the owner's computers the agent may run tools on, keyed by the computer's name, in the agent's private space. The Languid service writes it when a computer joins with a join code. A record without the service's proof is ignored.",
+      "record": {
+        "type": "object",
+        "required": ["name", "hostname", "os", "capabilities", "createdAt", "lastSeenAt"],
+        "properties": {
+          "serviceProof": {
+            "type": "string",
+            "description": "The Languid service's proof that it wrote this record. Other apps can leave it out."
+          },
+          "name": { "type": "string", "description": "The computer's name, unique per owner. The same as the record key." },
+          "hostname": { "type": "string", "maxLength": 253, "description": "The host name the computer reported when it joined." },
+          "os": { "type": "string", "maxLength": 200, "description": "The operating system it reported, or unknown." },
+          "capabilities": {
+            "type": "array",
+            "maxLength": 32,
+            "items": { "type": "string", "maxLength": 64 },
+            "description": "What it can run, like posix-shell, desktop or os:linux. Tools need these (ai.languid.tool.definition capabilities)."
+          },
+          "labels": {
+            "type": "unknown",
+            "description": "Labels from the join code it used, as an object of strings (env=prod, role=db), so the agent can pick computers by them."
+          },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "lastSeenAt": { "type": "string", "format": "datetime", "description": "When it last joined." }
+        }
+      }
+    }
+  }
+}

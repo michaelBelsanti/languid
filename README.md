@@ -10,6 +10,8 @@
   <a href="https://languid.ai">languid.ai</a> ·
   <a href="https://languid.ai/docs">Docs</a> ·
   <a href="https://languid.ai/docs/self-host">Self-host</a> ·
+  <a href="https://discord.gg/w9vX8B8Qs9">Discord</a> ·
+  <a href="https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK">Colibri</a> ·
   <a href="LICENSE">MIT</a>
 </p>
 
@@ -20,13 +22,15 @@ curl -fsSL https://languid.ai/install | sh
 languid
 ```
 
+The script puts Languid in `~/.languid/app` and the `languid` command in `~/.local/bin`, and running it again updates both. On Windows, run `irm https://languid.ai/install.ps1 | iex` in PowerShell.
+
 `languid` signs you in with your Bluesky or other atproto account, makes your first agent and opens a chat. It needs [Node 22.18 or newer](https://nodejs.org/en/download). The [browser](https://languid.ai) works too, with nothing to install.
 
 ## What you can do
 
 - **[Keep every conversation](https://languid.ai/docs/trajectories).** Threads, memory and settings live in a private space in your own account. Export any thread as an ATIF trajectory.
 - **[Program your agent's memory](https://languid.ai/docs/agents#memory-blocks).** Memory is text you can read, edit and script.
-- **[Test your agent](https://languid.ai/docs/evals).** Corrections become evals, and instruction or model changes run against them before your agent keeps them.
+- **[Test your agent](https://languid.ai/docs/evals).** Corrections become evals you can run against any instruction or model change.
 - **[Import your history](https://languid.ai/docs/import)** from ChatGPT, Claude Code, Codex, OpenCode and pi.
 - **[Set permissions per app](https://languid.ai/docs/approvals).** Always, Ask or Never for each app and kind of data. Anything set to Ask waits in your Inbox.
 - **[Use any model](https://languid.ai/docs/models).** Start on Inkling 2 Small with credit, or connect your ChatGPT, Grok, Claude or OpenRouter account.

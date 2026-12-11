@@ -1,0 +1,48 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.connection.start",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Start signing in to a ChatGPT or Grok plan. The answer carries the code to enter on the provider's page once the provider sends it; then ask ai.languid.connection.list until the status is connected, expired or error. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "description": "The plan to sign in to.",
+              "knownValues": [
+                "chatgpt",
+                "grok"
+              ]
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "connection": {
+              "type": "ref",
+              "ref": "ai.languid.connection.list#connectionView",
+              "description": "The connection now."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RateLimitExceeded",
+          "description": "429: too many sign-ins and key checks; try again later."
+        }
+      ]
+    }
+  }
+}

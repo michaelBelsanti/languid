@@ -1,10 +1,10 @@
 # Approvals for apps
 
-Build an app that sends your agent work and lets you approve or deny the actions your agent asks about. This page covers the four methods an app can use. For a script you can run right away, see the [Developer API](developer-api.md).
+Build an app that sends your agent work and lets you approve or deny the actions your agent asks about. For example, your app shows "Read https://example.com/pricing" with **Allow** and **Deny**. This page covers the four methods an app can use. For a script you can run right away, see the [Developer API](developer-api.md).
 
 ## Which actions wait for an answer
 
-These actions wait for your answer, unless a rule you saved already allows or blocks them.
+These actions wait for your answer, unless a rule you saved already allows or blocks them. For example, your agent runs `rm drafts/*.md` on your laptop, and the command waits until you answer.
 
 | Action | Rule that decides first |
 |---|---|
@@ -14,13 +14,19 @@ These actions wait for your answer, unless a rule you saved already allows or bl
 | Reading a web page that no search found and you didn't send (the front page of a site you named, such as delve.town, opens without asking) | [Settings → Permissions](/agent/settings?tab=permissions#sites): **Sites your agent reads without asking** ([Web search](agents.md#web-search)) |
 | Sharing an error report | none |
 
-Requests your agent's scripts make to Bluesky's public AppView (`public.api.bsky.app`, `api.bsky.app`) without signing in never ask: nothing about your agent goes with them, and nothing is written.
-
 - **Approve:** the action runs and your agent carries on.
 - **Deny:** the action doesn't run, and your agent sees that you said no.
 - **No answer yet:** the action waits in your Inbox for as long as it takes. It never times out, and a restart doesn't end the wait.
 
-Each request can be answered once, and it waits in your Inbox until you answer. A script that asks waits for your answer however long it takes. If Languid restarts while an action waits, your agent carries on in a new run once you answer; for a script's question, the action you allowed runs on its own and your agent is told what it did, since the rest of the script stopped at the restart. If a run is stopped while it waits, its question leaves your Inbox and the action doesn't happen. In a [routine](routines.md) run, a script's question doesn't wait at all: the call fails right away, the question stays in your Inbox (once per routine and call, or site), and **Always allow** lets later runs make the call. Developers can read how requests and answers are stored in [Records](records.md).
+Each request can be answered once. Developers can read how requests and answers are stored in [Records](records.md).
+
+### Restarts, stopped runs and routines
+
+- **Languid restarts while an action waits:** your agent carries on in a new run once you answer.
+- **A script's question across a restart:** the rest of the script stopped at the restart. The action you allowed runs on its own, and your agent sees what it did.
+- **A run is stopped while it waits:** its question leaves your Inbox, and the action doesn't happen.
+- **A script's question in a [routine](routines.md) run:** the call fails right away. The question stays in your Inbox, once per routine and call (or site). **Always allow** lets later runs make the call.
+- **Bluesky's public AppView:** requests your agent's scripts make to `public.api.bsky.app` or `api.bsky.app` without signing in never ask. Nothing about your agent goes with them, and nothing is written.
 
 ## Sign people in with OAuth
 
@@ -46,8 +52,21 @@ Each request can be answered once, and it waits in your Inbox until you answer. 
 | The signed-in person's own agents only | `404 AgentNotFound` |
 | Start runs with `approval` set to `"ask"` or `"deny"` | `403 OwnerSessionRequired` |
 | See requests from runs on Languid | Requests from pi are hidden from apps, and answering one gets `403 OwnerSessionRequired`. Answer those in pi or the [Inbox](/inbox). |
+| Approve reading a web page, data your agent's scripts save, their requests to other services, and sharing an error report | `403 OwnerSessionRequired` |
+| Answer without `always` | `403 OwnerSessionRequired` |
 
-Scripts you run yourself send `Authorization: Bearer` with an API key from [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)).
+An app can deny any request. Some requests only you can approve, in your [Inbox](/inbox):
+
+- commands, file edits and other actions on a computer
+- [MCP tools](tools.md)
+- questions from a [routine](routines.md) run
+- requests for more access, and messages from people your agent doesn't know yet
+- changes your agent proposes to their own instructions
+- any **Always allow**
+
+When an app approves one of these, the answer isn't saved. The request keeps waiting in your Inbox.
+
+Scripts you run yourself send `Authorization: Bearer` with an API key from [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)). A script with your API key can approve all of these.
 
 ## Start a run that asks
 
@@ -76,7 +95,9 @@ The response is `{ run, thread, accepted, since, message }`. `accepted` is `"sta
 | `"auto"` | Run when a small AI model judges them reversible and covered by your latest message; otherwise wait for you ([Auto](computers.md#let-a-model-approve-safe-actions-auto)). MCP tools always wait. |
 | `"deny"` | Don't run. Your agent sees "no one was asked: this run was started with changes denied". |
 
-With no `approval`, the run uses your agent's own Permissions setting (the one in the chat's Permissions menu); from an app, a setting past Ask first runs as `"ask"`. `approveWrites: true` means `"allow"` and `approveWrites: false` means `"deny"`. A queued message goes by its run's mode.
+With no `approval`, the run uses your agent's own Permissions setting, the one in the chat's Permissions menu. From an app, a setting past Ask first runs as `"ask"`.
+
+`approveWrites: true` means `"allow"`, and `approveWrites: false` means `"deny"`. A queued message goes by its run's mode.
 
 ## Follow the run
 
@@ -146,7 +167,7 @@ An answer is a record in your own account, so you can also give it without Langu
 
 ### Save an Always allow rule
 
-Offer it only when the request has `always`. `always: true` approves and saves a rule:
+Offer it only when the request has `always`, and only in a script with an [API key](developer-api.md#get-an-api-key). An app signed in with OAuth gets `403 OwnerSessionRequired`. `always: true` approves and saves a rule:
 
 | Request's `always` | Runs without asking from now on | Response `rule` |
 |---|---|---|
@@ -160,7 +181,9 @@ The rule also approves any other waiting actions in the run that it covers. Data
 
 ## Answer by writing a record
 
-An answer is an `ai.languid.tool.approval` record that you write, in your own repo of your agent's space. Your agent goes by that record, whatever wrote it: Languid's Inbox, Discord, Telegram, `approval.answer`, or any app of yours that can write to your account. A record in any other repo answers nothing, your agent's own included, so your agent can't answer for you.
+An answer is an `ai.languid.tool.approval` record that you write, in your own repo of your agent's space. Your agent goes by that record, whatever wrote it: Languid's Inbox, Discord, Telegram, `approval.answer`, or any app of yours that can write to your account.
+
+A record in any other repo answers nothing, your agent's own included. So your agent can't answer for you.
 
 Write it with your own atproto session. An app that signs people in needs this permission for it:
 
@@ -196,7 +219,7 @@ POST /xrpc/com.atproto.space.putRecord   (to your PDS, as you)
 | `always` | Optional. With `approved: true`, also saves the request's [Always allow rule](#save-an-always-allow-rule). |
 | `by`, `via`, `createdAt` | Your DID, your app's name, and the time. |
 
-Languid notices the record within a few seconds while a run waits on it, and within about 30 seconds otherwise. A request has one answer: the first record under its key.
+Languid reads the record within a few seconds while a run waits on it, and within about 30 seconds otherwise. A request has one answer: the first record under its key.
 
 If your app holds only a Languid key, `ai.languid.space.putRecord` writes the same record for you, as you ([schema](../../lexicons/ai.languid.space.putRecord.json)). Languid fills in `call`, `by` and `createdAt`:
 
@@ -213,5 +236,5 @@ The response has the record's `uri` and `cid`, or the same errors as `approval.a
 1. Start runs with `approval: "ask"`.
 2. On load, call `approval.list`. Add a card per `approval` event; remove it on the matching `decision`.
 3. Head each card with your agent's reason (`intention`), then the tool, the computer and the command or data.
-4. Offer **Allow**, **Deny**, and **Always allow** when `always` is present ("Always allow `rm` on laptop"). Show the time left until `expiresAt`.
+4. Offer **Allow** and **Deny**. Show the time left until `expiresAt`. If **Allow** gets `403 OwnerSessionRequired`, the request is one only the person can approve ([above](#sign-people-in-with-oauth)): show a link to their [Inbox](/inbox) in its place.
 5. Answer from your server, so the token stays there. On a 409, drop the card.

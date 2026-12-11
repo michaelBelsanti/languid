@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.feedbackReply",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "Languid's maintainer's answer to one ai.languid.telemetry.feedback, in the agent's telemetry space. The Languid service writes it with the agent's sign-in, and the agent reads it on the agent's next turn. The latest reply to a feedback record counts.",
+      "record": {
+        "type": "object",
+        "required": ["feedback", "status", "text", "createdAt"],
+        "properties": {
+          "feedback": { "type": "string", "maxLength": 512, "description": "Record key of the ai.languid.telemetry.feedback it answers." },
+          "status": { "type": "string", "knownValues": ["fixed", "wontfix", "needs-info", "noted"] },
+          "text": { "type": "string", "maxGraphemes": 4000 },
+          "version": { "type": "string", "maxLength": 40, "description": "The release the fix is in, like v196, or a commit." },
+          "delivered": { "type": "boolean", "description": "The agent has seen it. false until the agent's next turn." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.file.move",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Move or rename a memory file of one of the caller's agents, or a folder and every file in it. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "from": {
+            "type": "string",
+            "description": "The file or folder to move.",
+            "maxLength": 600
+          },
+          "to": {
+            "type": "string",
+            "description": "Where it goes.",
+            "maxLength": 600
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "moved"
+          ],
+          "properties": {
+            "moved": {
+              "type": "integer",
+              "description": "How many files moved.",
+              "minimum": 1
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad path, a missing file, a read-only file, a file over its character limit, or another reason the change can't be made, said in the message."
+        }
+      ]
+    }
+  }
+}

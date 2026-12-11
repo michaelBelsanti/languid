@@ -1,8 +1,20 @@
 # Antigravity
 
-Let your agent hand work to Google's Antigravity CLI on one of your computers, on your own Google account.
+Your agent can't use an Antigravity plan as their model. Google lets an Antigravity sign-in work only in Google's own apps.
 
-Google doesn't let other apps use an Antigravity sign-in. To use Gemini from Languid itself, connect a [Gemini API key or Vertex AI key](models.md#connect-a-gemini-or-vertex-ai-key). To put your Antigravity plan to work, your agent runs the Antigravity CLI, `agy`, as a command on a [computer](computers.md) you connected, where you signed in yourself. Your plan's limits apply. Languid never sees your Google sign-in and doesn't bill the usage.
+You can still put the plan to work. Your agent runs Google's Antigravity CLI, `agy`, on a computer you connected, and reports back.
+
+## How your agent uses Antigravity
+
+For example, your agent runs `agy -p "Fix the failing test"` in a project folder on your laptop.
+
+1. You install `agy` on a [computer](computers.md) you connected, and sign in to it yourself.
+2. Your agent runs `agy` there with a task.
+3. Your agent reads the result and reports back to you.
+
+Antigravity does the work, on your plan's limits. Languid never sees your Google sign-in and doesn't bill the usage.
+
+To use Gemini as your agent's own model, connect a [Gemini API key or Vertex AI key](models.md#connect-a-gemini-or-vertex-ai-key).
 
 ## Set up Antigravity on a computer
 
@@ -15,7 +27,7 @@ On each computer your agent should use:
    ```
 
    On Windows, in PowerShell: `irm https://antigravity.google/cli/install.ps1 | iex`.
-2. Run `agy` once, sign in with your Google account, then quit. Sign in as the same user the runner runs as. On a server, that's the user that joined it.
+2. Run `agy` once, sign in with your Google account, then quit. Run it as the same user the runner runs as. On a server, that's the user that joined it.
 3. Check that it runs without asking you anything:
 
    ```sh
@@ -44,7 +56,7 @@ cd ~/code/app && agy -p "Fix the failing test in test/auth.test.ts" --output-for
 
 Two separate sets of rules apply: Antigravity's own, and Languid's.
 
-**Antigravity's rules.** With `-p`, Antigravity can't ask you anything, so a tool that needs your approval doesn't run, and the run still ends normally. Give it what the task needs:
+**Antigravity's rules.** With `-p`, Antigravity can't ask you anything. A tool that needs your approval doesn't run, and the run still ends normally. Allow what the task needs:
 
 - `--mode accept-edits` lets it edit files.
 - Rules under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, such as `"command(npm)"`, apply to every run.

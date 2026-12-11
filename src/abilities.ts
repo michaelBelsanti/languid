@@ -27,7 +27,7 @@ const CHAT = 'did:web:api.bsky.chat'
 const bskyWrite = (collection: string) => [{ method: WRITE_METHOD, collection, repo: 'network' as const }]
 
 export const ABILITIES: readonly Ability[] = [
-  { id: 'bluesky-read', group: 'Bluesky', label: 'Read Bluesky', rules: [{ method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: APPVIEW }], fallback: 'always' },
+  { id: 'bluesky-read', group: 'Bluesky', label: 'Read Bluesky', rules: [{ method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: APPVIEW, write: false }], fallback: 'always' },
   // One row per kind of record (Cameron, 2026-12-08: "They're all collapsed into one"). A post and a reply are the same
   // record (app.bsky.feed.post), so they share a row. Older policies wrote the same four rules, so they read the same.
   { id: 'bluesky-post', group: 'Bluesky', label: 'Post and reply', rules: bskyWrite('app.bsky.feed.post'), fallback: 'ask' },
@@ -38,8 +38,8 @@ export const ABILITIES: readonly Ability[] = [
 ]
 
 const KEYS = ['method', 'collection', 'rkey', 'repo', 'service', 'xrpc', 'public'] as const
-/** Whether a rule is one of a row's, whatever its effect. */
-const sameShape = (r: PolicyRule, t: Omit<PolicyRule, 'effect'>) => KEYS.every((k) => r[k] === t[k])
+/** Whether a rule is one of a row's, whatever its effect. A rule saved before rules had `write` (undefined) still counts. */
+const sameShape = (r: PolicyRule, t: Omit<PolicyRule, 'effect'>) => KEYS.every((k) => r[k] === t[k]) && (r.write === undefined || r.write === t.write)
 /** Whether a rule belongs to the row. */
 export const ruleOf = (a: Ability, r: PolicyRule) => a.rules.some((t) => sameShape(r, t))
 

@@ -1,0 +1,49 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.claim",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "A computer that trains (languid train work) takes the oldest queued run of the owner's and marks it running. Answers an empty object when no run waits. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "worker": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The computer's name, shown on the run (default \"a computer\")."
+            },
+            "history": {
+              "type": "boolean",
+              "description": "The worker can download data built from the agent's history (ai.languid.train.getDataset). Without it, runs that train on history are never handed out."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "The run's key."
+            },
+            "run": {
+              "type": "unknown",
+              "description": "The run: its agent, name, base, method, data, settings (rank, batch, learningRate, epochs), checkEvery, status, step and times. learningRate and cost are numbers that may be fractional."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    }
+  }
+}

@@ -43,7 +43,8 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
     if (!who) return
     const back = (notice: { text: string; error?: boolean; undo?: string }, to?: string | null) => {
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text, ...(notice.undo ? { undo: notice.undo } : {}) })
-      const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n]/.test(to) ? to : '/inbox'
+      // A path on this site only: not `//host` or `/\host`, which browsers read as another host.
+      const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n\\]/.test(to) ? to : '/inbox'
       const targetPath = new URL(path, 'http://x').pathname
       issueNotice(who.did, targetPath, notice.error ? 'error' : 'done', notice.text)
       seeOther(res, `${path}${path.includes('?') ? '&' : '?'}${q}`)

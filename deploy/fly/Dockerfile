@@ -30,7 +30,9 @@ COPY evals/cases ./evals/cases
 COPY evals/examples ./evals/examples
 COPY deploy/fly/languid.sh /languid.sh
 # `fly ssh console -C "languid agent create scout"` on the host
-RUN chmod +x /languid.sh && printf '#!/bin/sh\ncd /app && exec node src/cli.ts "$@"\n' > /usr/local/bin/languid && chmod +x /usr/local/bin/languid
+COPY deploy/fly/languid-cli.sh /usr/local/bin/languid
+# The service drops to the node user once Tailscale is up (languid.sh); its data directory is node's.
+RUN chmod +x /languid.sh /usr/local/bin/languid && mkdir -p /var/lib/languid && chown node:node /var/lib/languid
 
 ENV LANGUID_HOME=/var/lib/languid
 CMD ["/languid.sh"]

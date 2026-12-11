@@ -7,7 +7,7 @@
 // in <session>/subagents/agent-<id>.jsonl (older versions put them in the main file, marked `isSidechain`).
 
 import { TurnBuilder } from './turns.ts'
-import { argsText, bump, isObj, isoTime, jsonLines, mainModel, num, str, textOf, titleFrom, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
+import { argsText, bump, isObj, isoTime, jsonLines, mainModel, num, str, sessionTitle, textOf, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
 
 type Line = Record<string, unknown>
 
@@ -49,12 +49,16 @@ function session(lines: Line[], skipped: Record<string, number>, sub?: { agentId
   let id: string | undefined
   let version: string | undefined
   let cwd: string | undefined
-  let title: string | undefined
+  // The owner's own name for it wins, then the one Claude Code wrote (its latest), then a compaction's summary.
+  let custom: string | undefined
+  let ai: string | undefined
+  let summary: string | undefined
   for (const l of lines) {
-    if (l.type === 'summary' && typeof l.summary === 'string') title ??= l.summary
-    if (l.type === 'custom-title' && typeof l.customTitle === 'string') title = l.customTitle
-    if (l.type === 'ai-title' && typeof l.aiTitle === 'string') title ??= l.aiTitle
+    if (l.type === 'custom-title' && typeof l.customTitle === 'string' && l.customTitle.trim()) custom = l.customTitle
+    if (l.type === 'ai-title' && typeof l.aiTitle === 'string' && l.aiTitle.trim()) ai = l.aiTitle
+    if (l.type === 'summary' && typeof l.summary === 'string' && l.summary.trim()) summary ??= l.summary
   }
+  const title = custom ?? ai ?? summary
   const chain = mainChain(sub ? lines : lines.filter((l) => !l.isSidechain))
   const sidechains = sub ? 0 : lines.filter((l) => l.isSidechain && (l.type === 'user' || l.type === 'assistant')).length
   if (sidechains) bump(skipped, 'sidechain line in the main file', sidechains)
@@ -119,7 +123,7 @@ function session(lines: Line[], skipped: Record<string, number>, sub?: { agentId
   if (!turns.length || !id) return undefined
   const out: ImportedSession = {
     id: sub ? `${id}/${sub.agentId}` : id,
-    title: title ?? titleFrom(turns),
+    title: sessionTitle(title, turns),
     createdAt: turns[0].at,
     updatedAt: turns.at(-1)?.at,
     model: mainModel(turns),

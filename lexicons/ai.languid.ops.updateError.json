@@ -1,0 +1,83 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.ops.updateError",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Mark an error group acknowledged or resolved, with an optional note, or open again. Installation owner or an admin only, signed in on the web or with languid login (not an API key).",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "signature",
+            "status"
+          ],
+          "properties": {
+            "signature": {
+              "type": "string",
+              "description": "The 12 hex characters ai.languid.ops.listErrors gives."
+            },
+            "status": {
+              "type": "string",
+              "description": "open clears an earlier status.",
+              "knownValues": [
+                "open",
+                "acknowledged",
+                "resolved"
+              ]
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "signature",
+            "status"
+          ],
+          "properties": {
+            "signature": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "open",
+                "acknowledged",
+                "resolved"
+              ]
+            },
+            "note": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string",
+              "description": "The service version when the status was set."
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "datetime"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "Forbidden",
+          "description": "403: the caller is not the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key made the call."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.cancelImport",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Stop one of the caller's imports. Its uploads are dropped; the records it wrote stay. Without job, the caller's one import going.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "job": {
+              "type": "string",
+              "description": "The import. Leave it out when only one is going."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "job",
+            "status"
+          ],
+          "properties": {
+            "job": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "uploading",
+                "queued",
+                "running",
+                "done",
+                "failed",
+                "cancelled",
+                "abandoned"
+              ],
+              "description": "The import's status now. An import that had ended keeps its status."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "ImportNotFound",
+          "description": "404: no such import of the caller's, or none going."
+        },
+        {
+          "name": "WhichImport",
+          "description": "409: more than one import is going; name one."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.thread.create",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Start a new, empty thread for one of the caller's agents. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "title": {
+              "type": "string",
+              "description": "The thread's title. Absent: \"thread\" and the time."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "thread"
+          ],
+          "properties": {
+            "thread": {
+              "type": "string",
+              "description": "The new thread's record key."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    }
+  }
+}

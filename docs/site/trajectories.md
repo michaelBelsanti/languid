@@ -1,8 +1,10 @@
 # Export trajectories (ATIF)
 
-For developers who train or study agents: download any of your agent's threads as a trajectory in [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md), the Agent Trajectory Interchange Format that [Harbor](https://harborframework.com) and its tools read. A trajectory is one JSON file that lists each step of a thread in order: what the model was given, what it answered, which tools it used and what came back.
+For developers who train or study agents: download any of your agent's threads as a trajectory in [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md). ATIF is the Agent Trajectory Interchange Format that [Harbor](https://harborframework.com) and its tools read.
 
-Only you, the agent's owner, can export. The file holds everything in the thread, so treat it like the thread itself.
+A trajectory is one JSON file that lists each step of a thread in order. Each step says what the model was given, what it answered, which tools it used and what came back.
+
+Only you, the agent's owner, can export. The file holds everything in the thread. Treat it like the thread itself.
 
 ## Export one thread
 
@@ -46,11 +48,13 @@ Languid adds what ATIF has no field for under `extra`:
 
 ## How summaries show up
 
-When a thread gets long, Languid replaces its older messages with a summary before the next model call. In the trajectory, that summary is a `system` step with `extra.context_management` set to `{"type": "compaction", "boundary": "replace"}`. After it come copies of the messages the summary kept, marked `is_copied_context: true`. So from any summary step on, the steps are exactly what the model was given. Leave the copies out when you train, as ATIF says.
+When a thread gets long, Languid replaces its older messages with a summary before the next model call. In the trajectory, that summary is a `system` step with `extra.context_management` set to `{"type": "compaction", "boundary": "replace"}`.
+
+After it come copies of the messages the summary kept, marked `is_copied_context: true`. From any summary step on, the steps are exactly what the model was given. Leave the copies out when you train, as ATIF says.
 
 ## Older threads
 
-Languid started keeping each call's system prompt, tools and permissions on November 30, 2026. A thread from before then gets today's system prompt as its first step, marked `extra.reconstructed: true`, and no tool list. Its messages, tool calls, results and tokens are all exact.
+Languid started keeping each call's system prompt, tools and permissions on November 30, 2026. A thread from before then gets today's system prompt as its first step, marked `extra.reconstructed: true`. It has no tool list. Its messages, tool calls, results and tokens are all exact.
 
 Replies written by languid chat running a model on your own computer are reported by that computer, and don't include the system prompt or tools.
 

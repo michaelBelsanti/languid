@@ -1,0 +1,22 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.sharing",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "The owner's answer about sharing the agent's error reports with Languid's maintainer, in the agent's telemetry space. Sharing makes the recipient a read-only member of that space; stopping removes them. The Languid service writes it when the owner answers.",
+      "record": {
+        "type": "object",
+        "required": ["share", "recipient", "decidedBy", "decidedAt"],
+        "properties": {
+          "share": { "type": "boolean" },
+          "recipient": { "type": "string", "description": "Who reports are shared with, or would be: a DID. A handle when the service couldn't look up the DID as sharing stopped." },
+          "recipientHandle": { "type": "string", "format": "handle", "description": "The recipient's handle when the owner answered, to show." },
+          "decidedBy": { "type": "string", "format": "did", "description": "Who answered." },
+          "decidedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

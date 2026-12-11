@@ -1,6 +1,6 @@
 # Languid MCP
 
-Talk to your agents from any [MCP](https://modelcontextprotocol.io) client: an AI app or script that can call tools on MCP servers, such as Claude, ChatGPT or Claude Code. The client signs in as you and can reach only your agents.
+Talk to your agents from any [MCP](https://modelcontextprotocol.io) client. An MCP client is an AI app or script that can call tools on MCP servers, such as Claude, ChatGPT or Claude Code. For example, in Claude you can ask "Ask scout what failed in last night's tests". The client signs in as you and can reach only your agents.
 
 To give your agent tools from other MCP servers, see [MCP tools](tools.md).
 
@@ -55,7 +55,7 @@ Name an agent the way `list_agents` shows: by name or handle.
 
 ### Send a message and read the reply
 
-Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 20 seconds, at most 25) and returns what it has:
+Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 20 seconds, at most 25), then returns what it has:
 
 ```json
 {
@@ -77,13 +77,13 @@ Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 2
 
 ### Retry without sending twice
 
-- When a wait runs out, the message keeps going. Call `get_reply`, which only waits; never send the message again.
+- When a wait runs out, your agent keeps working on the message. Call `get_reply`, which only waits. Never send the message again.
 - Give each send its own `client_message_id`. Sending the same key and text again returns the first message and sends nothing new.
 - Replies stay in the thread, so `get_reply` finds them after the client or Languid restarts.
 
 ### Get replies as MCP tasks
 
-Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, get `send_message` back as a task at once. Your agent keeps working, and the client checks on the reply with `tasks/get`.
+Some clients speak MCP 2026-07-28 with the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code. They get `send_message` back as a task at once. Your agent keeps working, and the client checks on the reply with `tasks/get`.
 
 | Task status | Meaning |
 | --- | --- |
@@ -97,13 +97,13 @@ Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontex
 
 ### Load the languid-agents skill
 
-Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/skills/overview), such as Claude Code, can load `languid-agents`: how to find your agents, send messages, follow replies and retry safely. In Claude Code it runs as `/languid:languid-agents`.
+Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/skills/overview), such as Claude Code, can load `languid-agents`. The skill explains how to find your agents, send messages, follow replies and retry safely. In Claude Code it runs as `/languid:languid-agents`.
 
 ## Memory files
 
 Server address: `https://languid.ai/mcp/files`
 
-A client connected here reads and changes your agents' [memory files](agents.md#memory-files), and nothing else. A client on `https://languid.ai/mcp` can ask for both: the `agents` and `files` scopes.
+A client connected here reads and changes your agents' [memory files](agents.md#memory-files), and nothing else. A client on `https://languid.ai/mcp` can ask for both kinds of access: the `agents` and `files` scopes.
 
 | Tool | What it does |
 | --- | --- |
@@ -120,9 +120,10 @@ A client connected here reads and changes your agents' [memory files](agents.md#
 
 ## What a connected client can reach
 
-- A client can read and write your agents' conversations, and with the `files` scope their memory files. It can't change your agents' settings or model, or reach other people's agents.
+- A client can read and write your agents' conversations. With the `files` scope, it can also read and write their memory files.
+- A client can't change your agents' settings or model, or reach other people's agents.
 - Messages join your agent's thread, marked `mcp`, so you can carry on in [the chat](agents.md#use-the-browser-chat).
-- A command on one of your [computers](/computers) that would ask you first doesn't run, since the client has no way to ask you. Commands your **Always allow** rules cover still run ([Choose what runs without asking](computers.md#choose-what-runs-without-asking)).
+- A command on one of your [computers](/computers) that would ask you first doesn't run, since the client has no way to ask you. Commands your **Always allow** rules cover still run. See [Choose what runs without asking](computers.md#choose-what-runs-without-asking).
 - Messages spend your [credit](models.md#pay-with-languid-credit), like any chat.
 
 ## Size and rate limits

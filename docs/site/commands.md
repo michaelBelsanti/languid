@@ -1,6 +1,8 @@
 # Commands
 
-Every `languid` command an owner uses, from a terminal on your own computer. `languid --help` lists them, and `languid help <command>` shows one. Commands for running your own Languid server are on [Server commands](server-commands.md).
+Every `languid` command an owner uses, from a terminal on your own computer. For example, `languid chat scout.languid.ai` opens your agent Scout in the terminal.
+
+`languid --help` lists the commands, and `languid help <command>` shows one. Commands for running your own Languid server are on [Server commands](server-commands.md).
 
 ## Sign in and switch accounts
 
@@ -22,7 +24,7 @@ Every `languid` command an owner uses, from a terminal on your own computer. `la
 | `languid update --check` | Check for a newer stable release, changing nothing |
 | `languid update` | Install the newer stable release and restart this computer's runners |
 
-- Terminal chats show a notice at most once a day; `LANGUID_NO_UPDATE_CHECK=1` turns it off. Reopen chats after updating.
+- Terminal chats show an update notice at most once a day. `LANGUID_NO_UPDATE_CHECK=1` turns it off. Reopen chats after updating.
 - Installed before 1.1.0? Run the [Quickstart](quickstart.md) install command once. Git checkouts are never overwritten.
 - The web app updates when you reload it.
 
@@ -33,7 +35,7 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | command | what it does |
 |---|---|
 | `languid` | Open the agent you used last, or sign in and make your first one |
-| `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Any account signed in here works, and the first word of a handle is enough: `languid chat void` switches to the account Void is under. Without a handle, the agent you used last |
+| `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Any account signed in here works. The first word of a handle is enough: `languid chat void` switches to the account Void is under. Without a handle, the agent you used last |
 | `languid chat <handle> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
 | `languid run <handle> <prompt>` | Send one message without pi and print the reply, in a new thread |
 | `languid acp <handle>` | Your agent in any app that speaks the Agent Client Protocol: editors such as Zed, terminal and phone apps, other agents. The app starts it; see [Agent Client Protocol](acp.md) |
@@ -47,7 +49,9 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 - `--auto` lets [Auto](computers.md#let-a-model-approve-safe-actions-auto) approve safe actions. The rest wait in your [Inbox](/inbox).
 - With no prompt, `languid run` reads it from stdin: `languid run scout.languid.ai -c <<< "and the tests?"`
 
-Anything after the agent's handle in `languid chat` goes to pi: `languid chat scout.languid.ai -c` continues the last pi session in this folder. When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
+Anything after the agent's handle in `languid chat` goes to pi. For example, `languid chat scout.languid.ai -c` continues the last pi session in this folder.
+
+When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi. You can also answer in your [Inbox](/inbox). Closing pi cancels the questions still waiting.
 
 ## Manage agents
 
@@ -70,16 +74,22 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid import status [job]` | [How an import is going](import.md#check-on-an-import), or your latest imports |
 | `languid thread list <handle>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
 | `languid thread export <handle> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
+| `languid import cancel [job]` | Stop an import on Languid. What it already saved stays |
+| `languid agent instructions <handle>` | Show the agent's instructions. `--set "…"` replaces them, `--append "…"` adds lines, and `--undo` puts back the text before the last change |
+| `languid agent grading <handle> on\|off` | Grade each reply against the agent's [evals](evals.md) after each run |
+| `languid groups` | The [groups](groups.md) your agent is in, with its role and what it can read and write. `--agent <handle>` picks the agent |
+| `languid groups join <handle>` | Ask to join a group. An invite from the group is accepted |
+| `languid groups leave <handle>` | Leave a group, or withdraw a request still waiting. The agent's notes for the group are deleted |
 
 ## Schedule prompts and job reviews
 
-These commands make [routines](routines.md) that can't run commands or use tools: your agent reads the prompt and answers. Change or remove them on the agent's [Routines](/agent/routines) page too.
+These commands make [routines](routines.md) that can't run commands or use tools. Your agent reads the prompt and answers. You can also change or remove them on the agent's [Routines](/agent/routines) page.
 
 | command | what it does |
 |---|---|
 | `languid routines add <handle> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
 | `languid routines list <handle>` | The agent's schedules, routines and their runs, as JSON |
-| `languid routines disable <handle> <id>` | Stop a schedule from running. `enable` turns it back on |
+| `languid routines enable\|disable <handle> <id>` | Turn a schedule's future runs on or off |
 | `languid routines delete <handle> <id>` | Delete a schedule |
 | `languid routines jobs <handle> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
 

@@ -337,8 +337,8 @@ const DOCS_CSS = [
   // The bar.
   'body.docs .docs-top{position:sticky;top:0;z-index:5;box-sizing:border-box;display:flex;align-items:center;height:var(--bar);padding:0 1.25rem 0 0;background:var(--bg);border-bottom:1px solid var(--hair)}',
   'body.docs .docs-menu{display:none}',
-  `body.docs .docs-brand{flex:none;box-sizing:border-box;width:var(--side);height:100%;display:flex;align-items:center;gap:10px;padding:0 1.5rem 0 1.75rem;border-right:1px solid var(--hair);color:var(--fg);text-decoration:none;font-family:${DISPLAY};font-size:1rem;line-height:1}`,
-  'body.docs .docs-brand .logo{width:24px;height:17px;top:0;flex:none}body.docs .docs-brand .path{margin-left:6px;color:var(--faint)}',
+  `body.docs .docs-brand{flex:none;box-sizing:border-box;width:var(--side);height:100%;display:flex;flex-wrap:wrap;align-content:center;align-items:baseline;gap:0 .5em;padding:0 1.5rem 0 1.75rem;border-right:1px solid var(--hair);color:var(--fg);text-decoration:none;font-family:${DISPLAY};font-size:18px;line-height:1}`,
+  'body.docs .docs-brand .logo{width:auto;height:.78em;top:0;flex:none}body.docs .docs-brand .sep{color:var(--faint);margin:0 -.12em}body.docs .docs-brand .path{color:var(--faint)}',
   'body.docs .docs-acts{flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}',
   'body.docs .docs-search{display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;width:220px;height:30px;padding:0 10px 0 12px;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:13px;line-height:1;cursor:pointer}',
   'body.docs .docs-search:hover{border-color:var(--fg);background:transparent;color:var(--fg)}body.docs .docs-search svg{flex:none}',
@@ -440,7 +440,7 @@ const DOCS_CSS = [
     'body.docs{--bar:56px}' +
     'body.docs .docs-top{position:static;flex-wrap:wrap;gap:0 2px;height:auto;padding:0}' +
     'body.docs .docs-menu{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;margin:6px 0 6px 8px;border-radius:var(--r-pill);color:var(--fg);cursor:pointer}body.docs .docs-menu:hover{background:var(--tint2)}' +
-    'body.docs .docs-brand{flex:1;min-width:0;width:auto;height:44px;margin:6px 0;gap:8px;padding:0 4px;border:0;font-size:15px}body.docs .docs-brand .logo{width:22px;height:16px}' +
+    'body.docs .docs-brand{flex:1;min-width:0;width:auto;height:44px;margin:6px 0;padding:0 4px;border:0;font-size:17px}' +
     'body.docs .docs-top .docs-acts{margin:6px 6px 6px auto}' +
     'body.docs .docs-top :is(.docs-md,.docs-nav){display:none}' +
     'body.docs .docs-search{width:44px;height:44px;padding:0;border:0;justify-content:center}body.docs .docs-search:hover{background:var(--tint2)}body.docs .docs-search :is(.l,kbd){display:none}body.docs .docs-search svg{width:19px;height:19px}' +
@@ -1356,6 +1356,7 @@ const STYLE = [
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu :is(a,button):hover{background:var(--tint2)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct svg{margin-left:auto}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .name,body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
+  'body:is(.rt,.app) .rail-who .avatar{position:relative;overflow:hidden}body:is(.rt,.app) .rail-who .avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .state{flex:none;font-size:var(--t-xs);color:var(--fg)}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu form{margin:0}',
@@ -1513,7 +1514,7 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   // The chat runs Web Tiles in frames on the tile loader's own host (src/tiles.ts).
   const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'; frame-src https://load.webtil.es" : ''
   // The chat's and Home's composers preview pasted images from blob: URLs before they're sent.
-  // App pages (script true or 'only') show Bluesky avatars in the sidebar.
+  // App pages (script true or 'only') show profile pictures from /avatar/ ('self'); the chat's Bluesky embeds show CDN thumbnails.
   // data: carries the notice check and cross (NOTICE_CHECK, masks count as images): without it every notice lost its glyph.
   const images = script === true ? "'self' data: blob: https://cdn.bsky.app" : script === 'signin' || script === 'only' ? "'self' data: https://cdn.bsky.app" : "'self' data:"
   return {
@@ -2479,7 +2480,7 @@ export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : 
 /** What the rail shows: the signed-in owner, their agents, the page it's on, and what waits for them. */
 export interface RailView {
   handle: string
-  /** The owner's Bluesky avatar (a cdn.bsky.app URL), for the account circle. */
+  /** The owner's profile picture (this service's /avatar/<did> address, src/avatars.ts), for the account circle. */
   avatar?: string
   agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean; avatar?: string }[]
   path: string
@@ -2673,7 +2674,9 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
  */
 function accountMenu(handle: string, others: { did: string; handle: string; avatar?: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The page it's on, for Send feedback. */ path?: string } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}</span>`
-  const pic = (h: string, avatar?: string) => (avatar ? `<img class="avatar" src="${esc(avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(h))
+  // The picture sits over the initial: with none (the route answers a transparent image) or a failed load (alt="" shows
+  // nothing), the initial shows through, never a broken image.
+  const pic = (h: string, avatar?: string) => (avatar ? `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}<img src="${esc(avatar)}" alt="" width="30" height="30" decoding="async"></span>` : initial(h))
   const mine = pic(handle, more.avatar)
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
@@ -2718,7 +2721,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string; /** The page as Markdown: a link agents find in the head (the docs). */ markdown?: string } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
@@ -2763,6 +2766,7 @@ export function page(
       `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title>${shareMeta(opts.share)}` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
+      (opts.markdown ? `<link rel="alternate" type="text/markdown" href="${esc(opts.markdown)}">` : '') +
       `${PRELOAD}${STYLE_LINK}${opts.style ? `<style>${opts.style}</style>` : ''}${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       (opts.header ??
         `<header><a class="mark" href="/">${LOGO}` +
@@ -2846,6 +2850,9 @@ function createAccountForm(): string {
  * The landing page. `signIn` is the service's origin when sign-in is on, or why it is off.
  * `error` and `handle` come back from a failed attempt so the form can be fixed and resent.
  */
+/** Languid's communities, Discord first (Cameron, 2026-12-11): on the official service's front page. */
+export const COMMUNITY_LINKS: [string, string][] = [['Discord', 'https://discord.gg/w9vX8B8Qs9'], ['Colibri', 'https://colibri.social/invite/did:plc:s3lu6wxefwrsqcz275qvrxc5/cgzs6Zz9oK']]
+
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
   attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean; /** A path on this site to go to once signed in (/plans). */ next?: string } = {},
@@ -2911,6 +2918,7 @@ export function landingPage(
         : '') +
       `<footer class="foot">${officialService() ? '' : `<p>A self-hosted install at ${esc(new URL(origin).host)}.</p>`}` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
+      (officialService() ? COMMUNITY_LINKS.map(([name, url]) => `<a href="${url}">${name}</a>`).join('') : '') +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · MIT</span>` : '') +
       `</p></footer></div><script src="${DOCS_JS_HREF}" defer></script>`,
     { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE + LANDING_GARDEN_STYLE, script: 'signin' },
@@ -4122,7 +4130,8 @@ export const DOCS_JS = String.raw`(() => {
     if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) { const k = findButton.querySelector('kbd'); if (k) k.textContent = 'Ctrl K' }
     const q = find.querySelector('input')
     const list = find.querySelector('.list')
-    let index, loading, items = [], active = -1, opener = null
+    let index, loading, items = [], active = -1, opener = null, missTimer
+    const missed = new Set()
     const load = () => loading || (loading = fetch('/docs/search.json', { headers: { accept: 'application/json' } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((j) => { index = j; render() })
@@ -4197,6 +4206,14 @@ export const DOCS_JS = String.raw`(() => {
         }
       }
       if (!items.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Nothing matches “' + q.value.trim() + '”'; list.append(li) }
+      // A search that still finds nothing after a pause goes to the operator once, so missing docs show up (/api/docs-search-miss).
+      clearTimeout(missTimer)
+      const asked = q.value.trim().toLowerCase()
+      if (!items.length && asked.length > 1 && !missed.has(asked)) missTimer = setTimeout(() => {
+        if (q.value.trim().toLowerCase() !== asked || missed.has(asked)) return
+        missed.add(asked)
+        fetch('/api/docs-search-miss', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: asked }), keepalive: true }).catch(() => {})
+      }, 1500)
       mark(items.length ? 0 : -1)
     }
     const open = () => {
@@ -4863,7 +4880,7 @@ export function sentPlace(output: string): string {
 /** Received: an arrow into a tray, over a post that came from a chat app. */
 const ICON_RECEIVED = ICON_NAV('<path d="M12 4.5v9M8 10l4 4 4-4"/><path d="M4.5 13.5v4.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4.5"/>')
 
-const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri' }
+const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', tangled: 'Tangled' }
 
 /** A post's time, in UTC until the page puts it in the viewer's zone. */
 const postTime = (iso: string) => `<time datetime="${esc(iso)}">${esc(iso.slice(0, 16).replace('T', ' '))} UTC</time>`

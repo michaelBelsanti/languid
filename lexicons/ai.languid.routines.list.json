@@ -1,0 +1,121 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.routines.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The agent's routines, each with its settings, when it runs in words, its runs today and its latest run. Owner only. Reading it also moves any old schedule records into routines, once.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "machines"
+          ],
+          "properties": {
+            "machines": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#routineView"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    },
+    "routineView": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid",
+        "collection",
+        "rkey",
+        "value",
+        "runsToday",
+        "when"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string"
+        },
+        "value": {
+          "type": "unknown",
+          "description": "The routine: an ai.languid.machine record."
+        },
+        "runsToday": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Runs started since midnight UTC."
+        },
+        "when": {
+          "type": "string",
+          "description": "When the routine runs, in words, for apps to show as it is."
+        },
+        "lastRun": {
+          "type": "object",
+          "description": "The latest run, when there is one. waiting: waiting on the owner's answer.",
+          "required": [
+            "uri",
+            "thread",
+            "createdAt",
+            "status"
+          ],
+          "properties": {
+            "uri": {
+              "type": "string",
+              "description": "The run's ai.languid.run.wakeup record.",
+              "format": "uri"
+            },
+            "thread": {
+              "type": "string",
+              "description": "The thread the run is in."
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "datetime"
+            },
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "done",
+                "waiting",
+                "pending"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

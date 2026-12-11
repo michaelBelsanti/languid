@@ -23,7 +23,7 @@ interface LettaAgent {
 const BATCH_BYTES = 6 * 1024 * 1024
 
 export interface ImportTarget {
-  importRecords(writes: ImportWrite[], finish?: boolean): Promise<{ written: number }>
+  importRecords(writes: ImportWrite[], finish?: boolean): Promise<{ written: number; unchanged?: number }>
   describe(): Promise<{ did: string }>
 }
 
@@ -33,7 +33,7 @@ async function* lines(path: string): AsyncGenerator<LettaRow> {
   for await (const line of rl) if (line.trim()) yield JSON.parse(line)
 }
 
-const readJson = (path: string, fallback: unknown) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback)
+export const readJson = (path: string, fallback: unknown) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback)
 
 /** Every write for one export, in a fixed order: blocks, then history, then passages. */
 export async function* exportWrites(dir: string, converter: LettaConverter, agent: LettaAgent, seen: { rows: number; passages: number } = { rows: 0, passages: 0 }): AsyncGenerator<ImportWrite> {
@@ -51,15 +51,95 @@ export async function* exportWrites(dir: string, converter: LettaConverter, agen
   }
 }
 
-async function send(target: ImportTarget, writes: ImportWrite[], finish: boolean) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await target.importRecords(writes, finish)
-    } catch (e) {
-      const retry = !(e instanceof XrpcError) || e.status === 429 || e.status >= 500
-      if (!retry || attempt >= 6) throw e
-      await new Promise((r) => setTimeout(r, Math.min(60_000, 1000 * 2 ** attempt)))
+/** A time as HH:MM on this computer's clock. */
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+
+/**
+ * Writes in importRecords batches, in order. The first `done` batches were sent by an earlier run (the conversion is
+ * deterministic, so the same writes come in the same batches) and are skipped. Languid paces imports to a share of
+ * the account's PDS write budget: a 429 is a wait for as long as it asks, never a failure.
+ */
+export class RecordSender {
+  written = 0
+  unchanged = 0
+  batches = 0
+  pausedUntil: number | undefined
+  private batch: ImportWrite[] = []
+  private bytes = 0
+  private readonly target: ImportTarget | undefined
+  private readonly progressPath: string | undefined
+  private readonly done: number
+  private readonly onSent: () => void
+  private readonly sleep: (ms: number) => Promise<void>
+
+  constructor(o: { target?: ImportTarget; progressPath?: string; restart?: boolean; onSent?: () => void; sleep?: (ms: number) => Promise<void> }) {
+    this.target = o.target
+    this.progressPath = o.progressPath
+    this.done = o.restart || !o.progressPath ? 0 : (readJson(o.progressPath, { batches: 0 }) as { batches: number }).batches
+    this.onSent = o.onSent ?? (() => undefined)
+    this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
+  }
+
+  /** Batches an earlier run sent, skipped this time. */
+  get resumedFrom() {
+    return this.done
+  }
+
+  get skipping() {
+    return this.batches < this.done
+  }
+
+  async push(w: ImportWrite) {
+    const size = JSON.stringify(w).length
+    if (this.batch.length && (this.batch.length >= IMPORT_BATCH || this.bytes + size > BATCH_BYTES)) await this.flush(false)
+    this.batch.push(w)
+    this.bytes += size
+  }
+
+  async finish() {
+    await this.flush(true)
+  }
+
+  private async flush(finish: boolean) {
+    this.batches++
+    const fresh = this.batches > this.done
+    if ((fresh || finish) && this.target) {
+      const r = await this.send(fresh ? this.batch : [], finish)
+      this.written += r.written
+      this.unchanged += r.unchanged ?? 0
+      if (this.progressPath) writeFileSync(this.progressPath, JSON.stringify({ batches: this.batches, at: new Date().toISOString() }) + '\n')
     }
+    this.batch = []
+    this.bytes = 0
+    this.onSent()
+  }
+
+  private async send(writes: ImportWrite[], finish: boolean) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await this.target!.importRecords(writes, finish)
+        this.pausedUntil = undefined
+        return r
+      } catch (e) {
+        if (e instanceof XrpcError && e.status === 429) {
+          // Paced: as long as Languid asks, however long that is. Stopping here loses nothing.
+          const ms = e.retryAfterMs ?? 60_000
+          this.pausedUntil = Date.now() + ms
+          this.onSent()
+          await this.sleep(ms)
+          attempt = -1
+          continue
+        }
+        const retry = !(e instanceof XrpcError) || e.status >= 500
+        if (!retry || attempt >= 6) throw e
+        await this.sleep(Math.min(60_000, 1000 * 2 ** attempt))
+      }
+    }
+  }
+
+  /** "paused for the PDS rate limit until 14:05", while it is. */
+  paused(): string {
+    return this.pausedUntil && this.pausedUntil > Date.now() ? `, paused for the PDS rate limit until ${hhmm(this.pausedUntil)}` : ''
   }
 }
 
@@ -70,39 +150,27 @@ export async function importLetta(dir: string, target: ImportTarget, print: ((li
   const agent = readJson(join(dir, 'agent.json'), {}) as LettaAgent
   const did = (await target.describe()).did
   const converter = new LettaConverter({ id: String(agent.id ?? 'unknown'), name: agent.name, model: agent.llm_config?.model ?? agent.model }, { owner: '', agent: did })
-  const progressPath = join(dir, `.languid-import-${opts.agentName}.json`)
-  const done: number = opts.restart ? 0 : (readJson(progressPath, { batches: 0 }) as { batches: number }).batches
-  if (done) p.line(`resuming: the first ${done.toLocaleString('en-US')} batches were sent before`)
   const seen = { rows: 0, passages: 0 }
   const s = converter.stats
   const where = () =>
     seen.passages
       ? `archival memory ${ofTotal(seen.passages, manifest.passages)}`
-      : `messages ${ofTotal(seen.rows, manifest.messages)}: ${s.threads.toLocaleString('en-US')} threads, ${s.messages.toLocaleString('en-US')} messages, ${s.calls.toLocaleString('en-US')} tool calls`
-  let batch: ImportWrite[] = []
-  let bytes = 0
-  let n = 0
-  let written = 0
+      : `messages ${ofTotal(seen.rows, manifest.messages)}: ${plural(s.threads, 'thread')}, ${plural(s.messages, 'message')}, ${plural(s.calls, 'tool call')}`
   const started = Date.now()
-  const flush = async (finish: boolean) => {
-    n++
-    if (n > done || finish) {
-      written += (await send(target, n > done ? batch : [], finish)).written
-      writeFileSync(progressPath, JSON.stringify({ batches: n, at: new Date().toISOString() }) + '\n')
-      p.step(`writing to ${opts.agentName}: ${where()} (${written.toLocaleString('en-US')} saved, ${Math.round((Date.now() - started) / 1000)}s)`)
-    } else p.step(`skipping what was sent before: ${where()}`)
-    batch = []
-    bytes = 0
-  }
+  const sender: RecordSender = new RecordSender({
+    target,
+    progressPath: join(dir, `.languid-import-${opts.agentName}.json`),
+    restart: opts.restart,
+    onSent: () => p.step(sender.skipping ? `skipping what was sent before: ${where()}` : `writing to ${opts.agentName}: ${where()} (${sender.written.toLocaleString('en-US')} saved, ${Math.round((Date.now() - started) / 1000)}s${sender.paused()})`),
+  })
+  if (sender.resumedFrom) p.line(`resuming: the first ${plural(sender.resumedFrom, 'batch', 'batches')} were sent before`)
   p.step(`writing to ${opts.agentName}: memory blocks`)
-  for await (const w of exportWrites(dir, converter, agent, seen)) {
-    const size = JSON.stringify(w).length
-    if (batch.length && (batch.length >= IMPORT_BATCH || bytes + size > BATCH_BYTES)) await flush(false)
-    batch.push(w)
-    bytes += size
-  }
+  for await (const w of exportWrites(dir, converter, agent, seen)) await sender.push(w)
   p.step(`writing to ${opts.agentName}: finishing`)
-  await flush(true)
+  await sender.finish()
   p.done()
-  return { written, stats: converter.stats }
+  return { written: sender.written, unchanged: sender.unchanged, stats: converter.stats }
 }
+
+/** "1 thread", "2 threads". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`

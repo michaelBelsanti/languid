@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.loss",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "A training run's loss curve, from before ai.languid.train.metrics, in the run's own space. Languid no longer writes it, and reads it only for runs that have no loss series in their metrics.",
+      "record": {
+        "type": "object",
+        "required": ["scale", "points"],
+        "properties": {
+          "scale": { "type": "integer", "minimum": 1, "description": "Divide each loss by this for nats (10000)." },
+          "points": {
+            "type": "array",
+            "maxLength": 2000,
+            "description": "[step, loss] pairs, by step. The loss is an integer in units of 1/scale (records hold no floats).",
+            "items": { "type": "array", "minLength": 2, "maxLength": 2, "items": { "type": "integer" } }
+          }
+        }
+      }
+    }
+  }
+}

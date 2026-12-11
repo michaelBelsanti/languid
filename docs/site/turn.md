@@ -13,7 +13,7 @@ Which server does each part of a turn on the hosted service, and what it writes 
 
 ## Step by step
 
-You ask your agent which tests fail; your agent runs one `bash` command on your laptop, then answers. Steps 6 to 12 repeat per tool call, up to 40 model calls a turn.
+You ask your agent "Which tests fail?" Your agent runs one `bash` command on your laptop, then answers. Steps 6 to 12 repeat for each tool call, up to 40 model calls a turn.
 
 <!-- turn-map -->
 
@@ -23,7 +23,7 @@ The chat page posts your text (`POST /agents/<handle>/send`) with the thread, th
 
 ### The service opens the agent
 
-Once per service start, the service finds the agent (account, owner, space) in its `state.json`, logs in to the PDS as the agent, and loads the agent's space into memory. Turns then read that copy, which the service updates as it writes.
+Once per service start, the service finds the agent (account, owner, space) in its `state.json`. It logs in to the PDS as the agent and loads the agent's space into memory. Turns then read that copy, which the service updates as it writes.
 
 ### Checks, before anything is saved
 
@@ -35,19 +35,19 @@ The message fails with an error, and nothing is saved, unless:
 
 ### Your message becomes a record
 
-The service writes an `ai.languid.conversation.message` record before any model sees it. Your message joins the thread's run, or starts one in memory; the browser gets the run ID and the rest happens in the background.
+The service writes an `ai.languid.conversation.message` record before any model sees it. Your message joins the thread's run, or starts one in memory. The browser gets the run ID, and the rest happens in the background.
 
 ### The page starts polling
 
-Twice a second the page fetches new events and the reply so far (`GET runs/<id>?since=n`). Runs live in the service's memory; after a restart the service resumes them.
+Twice a second the page fetches new events and the reply so far (`GET runs/<id>?since=n`). Runs live in the service's memory. After a restart the service resumes them.
 
-The run's line in the chat names the step running now, or the latest one between steps, with how many steps so far. When the run ends it says Done. Anything your agent writes between steps shows in the chat as it is, between the folded steps.
+The run's line in the chat names the step running now, or the latest one between steps. It also counts the steps so far, and says Done when the run ends. Anything your agent writes between steps shows in the chat as written, between the folded steps.
 
 ### Building the prompt
 
 The turn loop rebuilds the conversation from memory: system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages.
 
-The prompt carries only the tools most turns need. Others come in packs that a thread loads when it needs them, so they cost nothing until then:
+The prompt carries only the tools most turns need. Other tools come in packs that a thread loads when it needs them. A pack costs nothing until then:
 
 | Pack | Tools |
 | --- | --- |
@@ -55,9 +55,15 @@ The prompt carries only the tools most turns need. Others come in packs that a t
 | `evals` | `eval_propose` |
 | `messaging` | `message_agent` |
 
-Your agent loads a pack with `load_tools`, or by calling one of its tools by name. The pack stays loaded in that thread from the next step on. Computer, group and Colibri tools still come in on their own: computer tools once a computer is connected, group tools once your agent joins a group, and Colibri tools in a Colibri Space or a thread with an invite link.
+Your agent loads a pack with `load_tools`, or by calling one of its tools by name. The pack stays loaded in that thread from the next step on.
 
-Near the context window, it compacts first: one extra model call, sent with the same context so the provider's prompt cache answers it, writes an `ai.languid.conversation.summary` that stands in for older messages. A quiet [long thread](agents.md#what-happens-when-a-thread-gets-long) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
+Computer, group and Colibri tools still come in on their own:
+
+- computer tools once a computer is connected
+- group tools once your agent joins a group
+- Colibri tools in a Colibri Space or a thread with an invite link
+
+Near the context window, the turn loop compacts first. One extra model call writes an `ai.languid.conversation.summary` that stands in for older messages. That call is sent with the same context, so the provider's prompt cache answers it. A quiet [long thread](agents.md#what-happens-when-a-thread-gets-long) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
 
 ### Calling the model
 
@@ -75,18 +81,18 @@ Before the `bash` call runs, the service writes the model's message and an `ai.l
 
 ### Asking you first
 
-Your [rules for that computer](computers.md#choose-what-runs-without-asking) decide first: an always-allowed action runs, and a never-allowed one doesn't. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**, and the call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
+Your [rules for that computer](computers.md#choose-what-runs-without-asking) decide first. An always-allowed action runs, and a never-allowed one doesn't. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**. The call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
 
 ### Handing the call to your computer
 
-- Your runner holds a request open for up to 25 seconds, then opens another; the service answers it with the call at once.
+- Your runner holds a request open for up to 25 seconds, then opens another. The service answers that request with the call at once.
 - The call fails if the runner has been silent 45 seconds, or no runner picks it up within 30.
 - A sleeping cloud sandbox is started, and the call waits for it.
 - Each call is handed out at most once, since a shell command may already have run.
 
 ### Your computer runs it
 
-The runner runs the command with pi's tool code in the session's working directory and posts the output. A long command can become a [background job](/agent/settings?tab=threads#jobs) that reports back when it ends.
+The runner runs the command with pi's tool code in the session's working directory, and posts the output. A long command can become a [background job](/agent/settings?tab=threads#jobs) that reports back when it ends.
 
 ### Recorded, and round again
 
@@ -94,7 +100,7 @@ The service writes an `ai.languid.tool.result`, rebuilds the prompt, and calls t
 
 ### The answer
 
-The model replies with text only, and the service writes it. A message you sent mid-turn gets its answer from the same run; then the run ends, frees its slot, and the page's next poll settles.
+The model replies with text only, and the service writes it. A message you sent mid-turn gets its answer from the same run. Then the run ends and frees its slot, and the page stops polling.
 
 > Discord messages and scheduled wakeups start an ordinary run, and from the recorded message on, the turn is the same.
 

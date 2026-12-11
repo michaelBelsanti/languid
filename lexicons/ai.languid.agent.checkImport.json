@@ -1,0 +1,101 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.checkImport",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "How much of what a dry run found an agent already has: of the conversations listed, how many are imported, partly imported (fewer messages than listed) or new. Changes nothing. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "source",
+            "sessions"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "source": {
+              "type": "string",
+              "knownValues": [
+                "chatgpt",
+                "claude-code",
+                "codex",
+                "opencode",
+                "pi",
+                "letta",
+                "letta-code",
+                "atif"
+              ]
+            },
+            "sessions": {
+              "type": "array",
+              "maxLength": 5000,
+              "items": {
+                "type": "ref",
+                "ref": "#session"
+              },
+              "description": "The source's conversations, at most 5,000."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "conversations",
+            "imported",
+            "partial",
+            "new"
+          ],
+          "properties": {
+            "conversations": {
+              "type": "integer"
+            },
+            "imported": {
+              "type": "integer"
+            },
+            "partial": {
+              "type": "integer"
+            },
+            "new": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "400: an unknown source, or no list of sessions."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: the caller has no agent of that name."
+        }
+      ]
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The conversation's id in the source."
+        },
+        "messages": {
+          "type": "integer",
+          "description": "Messages it would bring."
+        }
+      }
+    }
+  }
+}

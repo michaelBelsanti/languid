@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.memory.passage",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "Archival memory: one passage of text the agent put away to search later, in the agent's private space. Not loaded with the agent. Today only imports from Letta write them, with a record key made from the passage's own time.",
+      "record": {
+        "type": "object",
+        "required": ["text", "createdAt"],
+        "properties": {
+          "text": { "type": "string" },
+          "tags": { "type": "array", "maxLength": 50, "items": { "type": "string" } },
+          "imported": { "type": "unknown", "description": "Where an imported passage came from: { source, agent, id? }, with the source system and its own ids." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

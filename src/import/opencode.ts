@@ -6,7 +6,7 @@
 // or its database, so this reads them all.
 
 import { TurnBuilder } from './turns.ts'
-import { bump, isObj, isoTime, mainModel, num, parseJson, str, titleFrom, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
+import { bump, isObj, isoTime, mainModel, num, parseJson, str, sessionTitle, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
 
 /** The sessions in a file: one export, or a list of them. */
 const exportsOf = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : isObj(v) ? [v] : []).filter((x) => isObj(x.info) && Array.isArray(x.messages))
@@ -94,7 +94,7 @@ function session(x: Record<string, unknown>, skipped: Record<string, number>): I
   for (const t of turns) if (t.role === 'assistant') for (const c of t.calls) for (const [child, call] of children) if (call === c.id) c.child = child
   return {
     id,
-    title: str(info.title) ?? titleFrom(turns),
+    title: sessionTitle(str(info.title), turns),
     createdAt: isoTime(time.created) ?? turns[0].at,
     updatedAt: isoTime(time.updated) ?? turns.at(-1)?.at,
     model: mainModel(turns),

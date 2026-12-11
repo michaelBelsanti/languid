@@ -1,0 +1,81 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.getMessageReply",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The agent's reply to a message the caller sent with ai.languid.agent.message: to one message, or to the caller's latest. Only the sender's own messages. Any atproto account may call it, like ai.languid.agent.message.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's handle or DID. Not needed with message."
+          },
+          "message": {
+            "type": "string",
+            "description": "The message_id ai.languid.agent.message gave. Leave it out for the reply to your latest message."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "status",
+            "agent"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "done",
+                "working",
+                "waiting",
+                "stopped",
+                "error",
+                "no_reply"
+              ],
+              "description": "done: the reply is finished. working: the agent is still replying. waiting: saved, waiting for a run to free up. stopped: the run was stopped. error: the run failed. no_reply: nothing of yours has been let in or saved yet."
+            },
+            "agent": {
+              "type": "string",
+              "format": "handle",
+              "description": "The agent's handle."
+            },
+            "message_id": {
+              "type": "string"
+            },
+            "reply": {
+              "type": "string",
+              "description": "The reply so far."
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "The reply was cut short."
+            },
+            "note": {
+              "type": "string",
+              "description": "Why there is no reply."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "400: neither agent nor message."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: no agent of that handle or DID on this service."
+        },
+        {
+          "name": "MessageNotFound",
+          "description": "404: no such message of the caller's."
+        }
+      ]
+    }
+  }
+}

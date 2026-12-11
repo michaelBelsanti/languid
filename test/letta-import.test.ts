@@ -154,9 +154,10 @@ test('agent import: written by the service, rerunnable, loaded as history, refus
   const first = await importLetta(dir, client, quiet, { agentName: entry.name })
   // threads 2, messages 5, calls 2, results 2, blocks 2 (persona, letta_system_prompt), passage 1
   assert.equal(first.written, 14)
-  // Again from the start: the same keys, replaced rather than duplicated.
+  // Again from the start: the same keys; history already there is left alone (blocks and the passage are put again).
   const again = await importLetta(dir, client, quiet, { agentName: entry.name, restart: true })
-  assert.equal(again.written, 14)
+  assert.equal(again.unchanged, 11)
+  assert.equal(again.written, 3)
   const threads = await client.listThreads()
   assert.equal(threads.length, 2)
   const trajectory = await client.exportTrajectory(threads.find((x) => x.title === '2025-08-01')!.rkey)
@@ -171,9 +172,34 @@ test('agent import: written by the service, rerunnable, loaded as history, refus
   await assert.rejects(importLetta(dir, other, quiet, { agentName: used.name }), /NotEmpty|of its own/)
 })
 
-test('Letta export: inclusive cursors, and damaged tool returns fetched one by one', async () => {
-  const { exportLetta, LettaError } = await import('../src/letta-export.ts')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-letta-export-'))
+const silent = { step: () => undefined, line: () => undefined, done: () => undefined }
+
+/** An importRecords stand-in that keeps what it was sent by key, as the service does (a record already there is left alone). */
+function memoryTarget() {
+  const keys = new Set<string>()
+  const calls: number[] = []
+  return {
+    keys,
+    calls,
+    async describe() {
+      return { did: 'did:plc:agent' }
+    },
+    async importRecords(writes: ImportWrite[]) {
+      calls.push(writes.length)
+      let written = 0
+      for (const w of writes) {
+        const k = `${w.collection}/${w.rkey}`
+        if (!keys.has(k)) written++
+        keys.add(k)
+      }
+      return { written, unchanged: writes.length - written }
+    },
+  }
+}
+
+test('Letta pull: inclusive cursors, and damaged tool returns fetched one by one', async () => {
+  const { pullLetta, LettaError } = await import('../src/letta-export.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-letta-pull-'))
   t_cleanup.push(dir)
   // The history above, as Letta stores it: tc-2's return is malformed, so any page holding it fails.
   const stored = messages.filter((m) => m.message_type !== 'system_message' && !m.id.startsWith('letta-damaged')).concat([{ id: 'message-r2', message_type: 'tool_return_message', date: `${day1}25.000Z`, tool_call_id: 'tc-2', status: 'success', tool_return: '' }])
@@ -191,19 +217,42 @@ test('Letta export: inclusive cursors, and damaged tool returns fetched one by o
       }
       if (p.includes('/archival-memory')) return (q.after ? [] : [{ id: 'passage-1', text: 'A memory.', created_at: '2025-06-02T00:00:00Z' }]) as T
       if (p.startsWith('/v1/conversations')) return [] as T
+      if (p.endsWith('/context')) throw new LettaError(p, 404, 'gone')
       return { id: AGENT, name: 'void', system: 'prompt', memory: { blocks: [{ id: 'b', label: 'persona', value: 'v' }] }, secrets: { KEY: 'x' } } as T
     },
   }
-  const m = await exportLetta(api, AGENT.replace('0000', '0a0b'), dir, quiet)
-  assert.equal(m.damaged_tool_returns, 1)
-  assert.equal(m.tool_returns_fetched_per_call, 2)
-  const rows = fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const target = memoryTarget()
+  const m = await pullLetta(api, AGENT.replace('0000', '0a0b'), target, silent, { agentName: 'void', dir })
+  assert.equal(m.damaged, 1)
+  const rows = fs.readFileSync(path.join(dir, 'history-default.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   const ret = rows.filter((r) => r.message_type === 'tool_return_message')
-  // tc-unknown's return has no call, so nothing asks for it once the listing has to go call by call.
   assert.deepEqual(ret.map((r) => [r.tool_call_id, !!r.letta_damaged]), [['tc-1', false], ['tc-2', true]])
-  assert.ok(!('secrets' in JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf8'))), 'credentials never written')
-  // A rerun reuses the returns it already has.
+  assert.equal(m.stats.results, 2)
+  assert.ok(!fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f), 'utf8').includes('"KEY"')), 'credentials never written')
+  // A rerun reads what it kept and asks Letta only past its cursors; nothing is sent twice.
   const before = asked.length
-  await exportLetta(api, AGENT.replace('0000', '0a0b'), dir, quiet)
-  assert.ok(asked.length - before < 10)
+  const sent = target.calls.length
+  const again = await pullLetta(api, AGENT.replace('0000', '0a0b'), target, silent, { agentName: 'void', dir })
+  assert.ok(asked.length - before <= 4, `asked again: ${asked.slice(before).join(', ')}`)
+  assert.deepEqual(target.calls.slice(sent), [0], 'only the finishing call')
+  assert.equal(again.stats.messages, m.stats.messages)
+  // A dry run keeps nothing.
+  const dry = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-letta-dry-'))
+  t_cleanup.push(dry)
+  const d = await pullLetta(api, AGENT.replace('0000', '0a0b'), undefined, silent, { agentName: 'void', dir: path.join(dry, 'x') })
+  assert.equal(d.stats.messages, m.stats.messages)
+  assert.ok(!fs.existsSync(path.join(dry, 'x')))
+})
+
+test('Letta pull: 200,000 messages stream through in bounded memory, and a stopped pull resumes without sending twice', async () => {
+  // In a Node of its own whose heap can't hold the 400 MB of history: it finishes only if the pull streams.
+  const { execFileSync } = await import('node:child_process')
+  const out = execFileSync(process.execPath, ['--max-old-space-size=256', path.join(import.meta.dirname, 'fixtures', 'letta-big-pull.ts')], { encoding: 'utf8', maxBuffer: 1 << 20, timeout: 300_000 })
+  const r = JSON.parse(out.trim().split('\n').at(-1)!)
+  assert.equal(r.messages, 100_000) // a user message and one reply per four rows
+  assert.equal(r.calls, 50_000)
+  assert.equal(r.results, 50_000)
+  // Every record went once: the rerun sent only what came after the stop.
+  assert.equal(r.sentAfter, r.newAfter)
+  assert.ok(r.keysAtStop > 0 && r.newAfter > 0)
 })

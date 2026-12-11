@@ -81,3 +81,17 @@ test('the Discord button says exactly what it allows, within 80 characters', () 
   assert.equal(alwaysLabel('edit', 'fly'), 'Always allow edit on fly')
   assert.ok(alwaysLabel('bash', 'x'.repeat(60), 'y'.repeat(60)).length <= 80)
 })
+
+test('deny rules see quote-spliced, wrapped and find-run commands', async () => {
+  const { decideCall, agentShellProblem } = await import('../src/permissions.ts')
+  const r = { allow: ['bash'], deny: [], allowCommands: [], denyCommands: ['rm'] }
+  const b = (command: string) => JSON.stringify({ command })
+  for (const c of ["r'm' -rf x", 'r""m -rf x', '\\rm x', 'timeout 1 rm x', 'watch -n 1 rm x', 'setsid rm x', 'flock /tmp/l rm x', 'find . -delete', 'find . -name x -exec rm -rf {} +', 'find . -execdir /bin/rm {} ;', 'nice -n 5 rm x', 'xargs -I {} rm {}']) {
+    assert.equal(decideCall(r, 'bash', b(c)).effect, 'deny', c)
+  }
+  for (const c of ['ls', 'find . -name x', 'timeout 5 ls']) assert.equal(decideCall(r, 'bash', b(c)).effect, 'allow', c)
+  for (const c of ['languid agent\napp-password create', 'languid agent\tapp-password  create', 'L=languid; $L agent app-password create', 'A=app-password; languid agent $A create', 'C=create; languid agent app-password $C', 'A="agent app-"; B=password; languid $A$B create', 'X=languid; Y=agent; $X $Y app-pass""word create', 'P=pass; $L agent app-$P"word" new']) {
+    assert.ok(agentShellProblem('bash', c), c)
+  }
+  for (const c of ['languid agent app-password list', 'languid status', 'echo $HOME', 'ls $DIR']) assert.equal(agentShellProblem('bash', c), undefined, c)
+})

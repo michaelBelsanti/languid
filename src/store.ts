@@ -79,6 +79,7 @@ import type { JobReport } from './jobs.ts'
 import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import { BSKY_WAKE_REASONS, type BskyReason } from './bsky-listen.ts'
+import { isDid, isTangledWho, type TangledWatch, type TangledWho } from './tangled-listen.ts'
 import { updateState, type AgentEntry, type State } from './state.ts'
 import { isMemorySpace } from './memory-space.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
@@ -249,6 +250,7 @@ import { transcriptKey } from './work.ts'
 import { snapshotBytes, SnapshotCache, toolDeclaration, usdMicros, type CallOutcome, type SnapshotKind, type Snapshot, type StepContext, type StepEnv } from './trace.ts'
 import { languidVersion } from './telemetry.ts'
 import { toAtif, type AtifSource, type AtifTrajectory } from './atif.ts'
+import { cleanTitle } from './import/types.ts'
 export { transcriptKey }
 
 /** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
@@ -1514,7 +1516,7 @@ export class AgentStore {
     if (this.config.messaging !== undefined) this.config = { ...this.config, messaging: undefined }
     // Nor what lets others in (members too) or spends credit on its own (Bluesky wake, Colibri, scheduled evals): a later putConfig
     // would seal them as the owner's.
-    for (const k of ['bskyWake', 'colibri', 'evals', 'members', 'accountGates'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
+    for (const k of ['bskyWake', 'tangled', 'colibri', 'evals', 'members', 'accountGates'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
@@ -1703,6 +1705,11 @@ export class AgentStore {
 
   authenticChatRecord(rec: Rec<{ serviceProof?: string }>): boolean {
     return validChatProof(this.chatProof, rec.collection, rec.rkey, rec.value)
+  }
+
+  /** A record the service wrote itself: it carries the service's proof, or nothing here can prove one (local use, no key). */
+  provenRequest(rec: Rec<{ serviceProof?: string }>): boolean {
+    return !this.chatProof || this.authenticChatRecord(rec)
   }
 
   protected async create<T extends object>(collection: string, value: T, attest = false): Promise<Rec<T>> {
@@ -1934,12 +1941,12 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'accountGates'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'accountGates' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'tangled' in patch || 'accountGates' in patch })
     })
   }
 
@@ -2070,6 +2077,63 @@ export class AgentStore {
       for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete next[k]
       b.routes = next
     }, key)
+  }
+
+  /** Tangled wakes (src/tangled-listen.ts): the sealed config, defaults filled in. */
+  tangledSettings(): { on: boolean; watch: TangledWatch[]; who: TangledWho } {
+    const t = this.configTrusted ? this.config.tangled : undefined
+    return { on: t?.on === true, watch: Array.isArray(t?.watch) ? t.watch.filter((w) => isDid(w?.did) && (w.kind === 'repo' || w.kind === 'owner')) : [], who: isTangledWho(t?.who) ? t.who : 'collaborators' }
+  }
+
+  /** Change the Tangled settings, and mirror them on the state.json entry for the listener. */
+  async setTangled(change: Partial<{ on: boolean; watch: TangledWatch[]; who: TangledWho }>) {
+    const next = { ...this.tangledSettings(), ...change }
+    const keep = next.on || next.watch.length || next.who !== 'collaborators'
+    await this.updateConfig({ tangled: keep ? { ...(next.on ? { on: true } : {}), ...(next.watch.length ? { watch: next.watch } : {}), ...(next.who !== 'collaborators' ? { who: next.who } : {}) } : undefined })
+    this.mirrorTangled()
+  }
+
+  /** Put the sealed Tangled settings on the state.json entry (also after a restart finds them out of step). */
+  mirrorTangled() {
+    const t = this.tangledSettings()
+    const want = t.on ? { listen: true as const, ...(t.watch.length ? { watch: t.watch } : {}), ...(t.who !== 'collaborators' ? { who: t.who } : {}) } : {}
+    const was = this.entry.tangled
+    if (JSON.stringify({ ...want }) === JSON.stringify({ ...(was?.listen ? { listen: true } : {}), ...(was?.watch ? { watch: was.watch } : {}), ...(was?.who ? { who: was.who } : {}) })) return
+    this.setTangledEntry((b) => {
+      delete b.listen
+      delete b.watch
+      delete b.who
+      Object.assign(b, want)
+    })
+  }
+
+  /** The thread an issue's or pull request's wakes go to (src/tangled-listen.ts). */
+  setTangledRoute(ticket: string, thread: string) {
+    if (this.entry.tangled?.routes?.[ticket] === thread) return
+    this.setTangledEntry((b) => {
+      const next = { ...(b.routes ?? {}) }
+      delete next[ticket]
+      next[ticket] = thread
+      const keys = Object.keys(next)
+      for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete next[k]
+      b.routes = next
+    })
+  }
+
+  private setTangledEntry(change: (b: NonNullable<AgentEntry['tangled']>) => void) {
+    const set = (e: AgentEntry | undefined) => {
+      if (!e) return
+      const b = { ...(e.tangled ?? {}), ...(e.tangled?.routes ? { routes: { ...e.tangled.routes } } : {}) }
+      change(b)
+      if (Object.keys(b).length) e.tangled = b
+      else delete e.tangled
+    }
+    set(this.entry)
+    try {
+      this.saveEntry(set)
+    } catch {
+      // A client without the service's state: kept in memory for this process.
+    }
   }
 
   setColibriRoute(place: string, thread: string) {
@@ -2447,11 +2511,13 @@ export class AgentStore {
         const { preview, pasted } = first ? previewOf(first.value, raw(first)) : { preview: '', pasted: false }
         // An auto-title written from a pasted image's path doesn't count as a name.
         const named = t.value.named === true && !(t.value.autoTitled && hasTempPath(t.value.title)) && !t.value.title.includes('<channel_message ')
+        // Threads imported before titles skipped harness envelopes and local paths: shown as an import now names them.
+        const imported = t.value.imported ? (cleanTitle(t.value.title) ?? cleanTitle(first ? raw(first) : undefined) ?? 'Imported conversation') : undefined
         return {
           rkey: t.rkey,
-          title: t.value.title,
+          title: imported ?? t.value.title,
           // A name the owner set wins over the first message; otherwise the preview does.
-          name: named ? t.value.title : preview || (pasted ? PASTED_IMAGE : t.value.title),
+          name: imported ?? (named ? t.value.title : preview || (pasted ? PASTED_IMAGE : t.value.title)),
           named,
           createdAt: t.value.createdAt,
           updatedAt: msgs.at(-1)?.value.createdAt ?? t.value.createdAt,
@@ -2462,6 +2528,8 @@ export class AgentStore {
           ...(t.value.archivedAt ? { archivedAt: t.value.archivedAt } : {}),
           // The agent asked the owner something here and they haven't answered (wait_for_owner).
           ...(t.value.awaiting && awaitingOwner(t, msgs, this.entry.owner) ? { awaiting: true } : {}),
+          // Brought in from another tool (languid import): which one.
+          ...(t.value.imported?.source ? { imported: String(t.value.imported.source) } : {}),
         }
       })
       .filter((t) => o.archived || !t.archived)
@@ -3032,7 +3100,9 @@ export class AgentStore {
       this.mcpApproved.add(toolCallId)
       return undefined
     }
-    if (rec && needsApproval(toolName) && approve) {
+    if (rec && needsApproval(toolName)) {
+      // Fail closed: a call that needs the owner's OK doesn't run where nobody can be asked.
+      if (!approve) return "this needs your owner's OK, and this session can't ask them"
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
     }

@@ -1,6 +1,6 @@
 # Speech to text
 
-Send a recording and get back the words spoken in it.
+Send a recording, such as a voice note, and get back the words spoken in it.
 
 - **Model:** ElevenLabs Scribe v2. If it's unavailable, Whisper large v3 answers instead.
 - **Price:** what the model costs, about $0.0037 a minute of audio (Whisper: $0.0015), plus 5%, from your [credit](models.md#pay-with-languid-credit).

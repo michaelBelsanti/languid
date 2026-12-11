@@ -1,8 +1,8 @@
 # languid roadmap
 
-For the December 1 release gates, use [the release-readiness task board](docs/release-readiness.md). The feature checklist below is older and is not evidence that a release gate has passed.
+For the December 1 release gates, use [the release-readiness task board](release-readiness.md). The feature checklist below is older and is not evidence that a release gate has passed.
 
-What's left to build, measured against the [design](docs/design.md). Last updated 2026-11-14.
+What's left to build, measured against the [design](../design.md). Last updated 2026-11-14.
 
 ## Where things stand
 
@@ -49,10 +49,10 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [ ] Per-owner model keys: model calls use the service's credentials for everyone, within budgets.
   - [ ] Agent and computer names are unique per service, not per owner.
   - [ ] An owner on another Spaces PDS: should work (the space lives on the owner's PDS, the agent's records on the service's), not tried. From Dec 1, Bluesky's own PDSes run Spaces, so most Bluesky users could sign in once the scope and lexicon resolution are checked against the beta.
-- [x] **Hosted service** (Nov 10–13). PDS at `pds.languid.ai` on the real PLC, `name.languid.ai` handles, invite-only with crawlers off; the service public at https://languid.ai. See [docs/hosting.md](docs/hosting.md).
+- [x] **Hosted service** (Nov 10–13). PDS at `pds.languid.ai` on the real PLC, `name.languid.ai` handles, invite-only with crawlers off; the service public at https://languid.ai. See [docs/hosting.md](../hosting.md).
   - [ ] The hosted PDS is the Spaces alpha; volume snapshots are its only backup.
-  - [ ] **Move to the Spaces beta** (from Dec 1). Bluesky says the alpha's migration to beta won't be smooth. Proposed in [decisions](docs/decisions.md) (2026-11-14): ask Bluesky for a supported path first; otherwise a new beta PDS beside the alpha one, agents and the installation owner moved by account migration, spaces made again and their records copied one at a time (generalizing `src/migrate.ts`), and invited owners moved on their next sign-in.
-- [ ] **Easy self-hosting.** Languid doesn't ship a PDS (Cameron, 2026-11-27). `selfhost/install.sh` runs the service in Docker against a Spaces PDS you already run ([docs/self-hosting.md](docs/self-hosting.md)). Still to do:
+  - [ ] **Move to the Spaces beta** (from Dec 1). Bluesky says the alpha's migration to beta won't be smooth. Proposed in [decisions](../decisions.md) (2026-11-14): ask Bluesky for a supported path first; otherwise a new beta PDS beside the alpha one, agents and the installation owner moved by account migration, spaces made again and their records copied one at a time (generalizing `src/migrate.ts`), and invited owners moved on their next sign-in.
+- [ ] **Easy self-hosting.** Languid doesn't ship a PDS (Cameron, 2026-11-27). `selfhost/install.sh` runs the service in Docker against a Spaces PDS you already run ([docs/self-hosting.md](../self-hosting.md)). Still to do:
   - [ ] publish the slim image (`deploy/selfhost/Dockerfile`, `just publish-image`) to `atcr.io/languid.ai/languid` once `ATCR_APP_PASSWORD` exists, and have the installer pull it by default;
   - [x] an existing account as the installation owner (`languid init --existing`, app password), and more admins with `LANGUID_ADMIN_DIDS`.
 - [ ] **Lexicons.** Record shapes exist only as TypeScript (`src/records.ts`). Needed: JSON lexicon schemas for every `ai.languid.*` record and XRPC method, published with DNS TXT records for each NSID group, and validation on write.
@@ -65,7 +65,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [ ] A cheaper summarizer model as a config option.
 - [ ] **Conversation search and archival memory.** A crude form exists (Nov 12): `ai.languid.memory.searchRecords` in scripts matches fields exactly and searches substrings over the agent's own records, in memory. `ai.languid.memory.passage` records exist (Dec 3, written by Letta imports), but nothing searches them yet: they aren't loaded with the agent, so `searchRecords` doesn't see them. Still needed: search tools over messages and passages, and a derived index (full text plus embeddings), rebuildable from records.
 - [ ] **Schedules and background runs.** `ai.languid.run.schedule` records (interval, cron or one-off; prompt; thread; enabled) and a scheduler that starts runs. Once work items exist, a schedule creates a pending model turn instead of starting a run itself. Step-count and compaction triggers drive background runs that tidy and consolidate blocks.
-- [x] **Helpers.** `task` runs the agent on a child thread, as many as it needs, until each finishes, and returns its reply ([docs/agents.md](docs/agents.md)).
+- [x] **Helpers.** `task` runs the agent on a child thread, as many as it needs, until each finishes, and returns its reply ([docs/agents.md](../agents.md)).
 - [ ] **Messaging other agents.** An agent creates a space, shares it with another Languid agent, and writes the message there as a user message. Paying to run someone else's agent logs a payment, with allowlists.
 - [ ] **Shared blocks and multiple agents.** A shared space type (`ai.languid.space.shared`) several agents belong to. Subagents shipped Nov 20 as helper threads of the same agent (`task`, above).
 
@@ -81,7 +81,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 
 ## 4. Robustness
 
-- [ ] **Work items: pending work any worker can claim** (see [design](docs/design.md#work-items), [decisions](docs/decisions.md) and [economics](docs/economics.md)). Pending is derived from which records exist; no status field is ever updated. Today only tool calls can be pending, the job queue and in-flight set are in-memory maps in `src/hub.ts`, and only registered runners can take work. Needed:
+- [ ] **Work items: pending work any worker can claim** (see [design](../design.md#work-items), [decisions](../decisions.md) and [economics](../economics.md)). Pending is derived from which records exist; no status field is ever updated. Today only tool calls can be pending, the job queue and in-flight set are in-memory maps in `src/hub.ts`, and only registered runners can take work. Needed:
   - **pending, derived**: a tool call is pending while no `ai.languid.tool.result` names it; a model turn is pending while its thread ends in a user message or a complete set of tool results. Writing the output is the completion, in one write;
   - a **latency class** on the tool call or message, set when it's created and never changed;
   - `claim` and `complete` XRPC methods that generalize `ai.languid.runner.poll` / `.result`, so a runner, a serverless function or a cron job are the same kind of client. The service stays the only writer, orders work per thread, accepts the first result for an item and refuses later ones;
@@ -95,7 +95,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - [ ] **Runs survive a service restart.** Run status and event logs are in memory; the records survive, the bookkeeping doesn't.
 - [ ] **Crash recovery for tool calls.** A runner that dies mid-call leaves a call with no result. Context compilation marks it "interrupted", but nothing retries it. Tools declared replay-safe could rerun; others return an interrupted error.
 - [ ] **Placement.** `preferred` mode and capability matching aren't enforced. A call pinned to an offline computer fails.
-- [ ] **Custom tools.** Tools are hard-coded in `src/tools.ts`; `ai.languid.tool.definition` records are written but never read. Needed: tools defined by records, and MCP servers configured per runner. Proposed: computers declare their tools when they connect ([connectors](docs/connectors.md#3-computers-bring-their-own-tools)).
+- [ ] **Custom tools.** Tools are hard-coded in `src/tools.ts`; `ai.languid.tool.definition` records are written but never read. Needed: tools defined by records, and MCP servers configured per runner. Proposed: computers declare their tools when they connect ([connectors](../connectors.md#3-computers-bring-their-own-tools)).
 - [ ] **More script methods.** Next: AppView queries (`app.bsky.*`) and backlinks, writes to the agent's public repo behind owner approval, computer tools inside scripts, methods generated from lexicons resolved over the network, a CLI to edit an agent's policy. Pin DNS answers for network reads, so rebinding can't reach a private address.
 - [x] **Images.** Images pasted or dropped into the web chat, or sent on Discord, are blobs in the agent's space (`com.atproto.space.getBlob` reads them) and replay into context.
 - [ ] **Attachments.** Other files still go as links (Discord) or not at all.
@@ -109,7 +109,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 
 ## 6. Connectors
 
-Proposed in [docs/connectors.md](docs/connectors.md): a Discord bot, built on an SDK that the next connector can reuse.
+Proposed in [docs/connectors.md](../connectors.md): a Discord bot, built on an SDK that the next connector can reuse.
 
 - [x] `via` is an open label, so a connector can name itself (Nov 14).
 - [x] One run per thread, threads at the same time, with steering; `AgentBusy` is gone. A client key on each message (`clientMessageId`) so a resend never starts a second turn (Nov 14).

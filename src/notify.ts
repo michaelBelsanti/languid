@@ -126,7 +126,8 @@ export function comailConfig(env: NodeJS.ProcessEnv = process.env): ComailConfig
 /** One email over the operator's SMTP server. */
 async function sendSmtp(cfg: { smtp: string; from: string }, msg: { to: string; subject: string; text: string }): Promise<void> {
   const { createTransport } = await import('nodemailer')
-  const transport = createTransport(cfg.smtp, { connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 20_000 })
+  // The timeouts are transport options (a second argument is only message defaults, where they did nothing).
+  const transport = createTransport({ url: cfg.smtp, connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 20_000 })
   try {
     const info = await transport.sendMail({ from: cfg.from, to: msg.to, subject: msg.subject, text: msg.text })
     if (info.rejected?.length && !info.accepted?.length) throw new SendError('email not sent: the address was rejected')

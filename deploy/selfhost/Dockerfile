@@ -18,7 +18,9 @@ COPY docs/hosting.md ./docs/hosting.md
 COPY docs/self-hosting.md ./docs/self-hosting.md
 COPY docs/evals.md ./docs/evals.md
 COPY deploy/fly/languid.sh /languid.sh
-RUN chmod +x /languid.sh && printf '#!/bin/sh\ncd /app && exec node src/cli.ts "$@"\n' > /usr/local/bin/languid && chmod +x /usr/local/bin/languid
+COPY deploy/fly/languid-cli.sh /usr/local/bin/languid
+# The service drops to the node user once Tailscale is up (languid.sh); its data directory is node's.
+RUN chmod +x /languid.sh /usr/local/bin/languid && mkdir -p /var/lib/languid && chown node:node /var/lib/languid
 ARG LANGUID_COMMIT=""
 LABEL org.opencontainers.image.source="https://tangled.org/cameron.stream/languid" \
       org.opencontainers.image.description="The Languid service, for self-hosting against your own PDS" \

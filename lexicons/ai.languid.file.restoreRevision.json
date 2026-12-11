@@ -1,0 +1,63 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.file.restoreRevision",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Put a memory file of one of the caller's agents back as one revision kept it. The text it replaces becomes a revision too, so the restore can be undone. A deleted file comes back at its old path, if that path is free. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent",
+          "rkey"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "rkey": {
+            "type": "string",
+            "description": "The revision's key, from ai.languid.file.listRevisions."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "path",
+            "uri",
+            "cid"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Where the file is now, as ai.languid.file/<path>."
+            },
+            "uri": {
+              "type": "string",
+              "description": "The ai.languid.file record.",
+              "format": "at-uri"
+            },
+            "cid": {
+              "type": "string",
+              "format": "cid"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad path, a missing file, a read-only file, a file over its character limit, or another reason the change can't be made, said in the message."
+        }
+      ]
+    }
+  }
+}

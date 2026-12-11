@@ -1,0 +1,42 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.computer.permissions",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "What the owner lets the agent do on one computer without asking, keyed by the computer's name (as its ai.languid.computer.node is), in the agent's private space. Only the Languid service writes it, from the owner's Always allow and the agent's settings page. Without the service's proof, its allow rules don't count. Removing the computer deletes it.",
+      "record": {
+        "type": "object",
+        "required": ["alwaysAllow", "updatedAt"],
+        "properties": {
+          "serviceProof": {
+            "type": "string",
+            "description": "The Languid service's proof that it wrote this record. Other apps can leave it out."
+          },
+          "alwaysAllow": {
+            "type": "array",
+            "items": { "type": "string", "knownValues": ["bash", "edit", "write"] },
+            "description": "Computer tools that run here without asking the owner."
+          },
+          "deny": {
+            "type": "array",
+            "items": { "type": "string", "knownValues": ["bash", "edit", "write"] },
+            "description": "Computer tools that never run here."
+          },
+          "allowCommands": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "bash commands that run here without asking, by their leading words."
+          },
+          "denyCommands": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "bash commands that never run here, by their leading words."
+          },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

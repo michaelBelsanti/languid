@@ -1,0 +1,170 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.connection.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The caller's model connections: ChatGPT and Grok plans, and saved Claude, OpenRouter, Gemini and Vertex AI keys, each with its status; and the caller's own model servers. Owner only.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "connections",
+            "servers"
+          ],
+          "properties": {
+            "connections": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#connectionView"
+              }
+            },
+            "servers": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#serverView"
+              }
+            }
+          }
+        }
+      }
+    },
+    "connectionView": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "knownValues": [
+            "chatgpt",
+            "grok",
+            "claude",
+            "openrouter",
+            "gemini",
+            "vertex"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "The provider's name, such as ChatGPT."
+        },
+        "kind": {
+          "type": "string",
+          "description": "device: sign in on the provider's page with a code. key: save an API key.",
+          "knownValues": [
+            "device",
+            "key"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "knownValues": [
+            "disconnected",
+            "pending",
+            "connected",
+            "expired",
+            "error"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "description": "While a device sign-in is pending: the code to enter on the provider's page."
+        },
+        "url": {
+          "type": "string",
+          "description": "While a device sign-in is pending: the page to enter the code on.",
+          "format": "uri"
+        },
+        "hint": {
+          "type": "string",
+          "description": "The last characters of a saved key."
+        }
+      }
+    },
+    "serverView": {
+      "type": "object",
+      "description": "One of the owner's own Anthropic-compatible model servers.",
+      "required": [
+        "id",
+        "name",
+        "baseUrl",
+        "auth",
+        "hint",
+        "models",
+        "contextWindow",
+        "maxTokens",
+        "reasoning",
+        "images"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "auth": {
+          "type": "string",
+          "description": "How Languid sends the key.",
+          "knownValues": [
+            "x-api-key",
+            "bearer"
+          ]
+        },
+        "hint": {
+          "type": "string",
+          "description": "The key's last characters. Languid never sends the key back."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "value"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string",
+                "description": "What a model setting takes for this model: custom-<server id>/<model id>."
+              }
+            }
+          }
+        },
+        "contextWindow": {
+          "type": "integer",
+          "description": "Tokens the model can read at once."
+        },
+        "maxTokens": {
+          "type": "integer",
+          "description": "Most tokens in one reply."
+        },
+        "reasoning": {
+          "type": "boolean"
+        },
+        "images": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

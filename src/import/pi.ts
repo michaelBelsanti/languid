@@ -6,7 +6,7 @@
 // is the path up from the last entry. Letta Code's file is the messages alone, in order.
 
 import { TurnBuilder } from './turns.ts'
-import { argsText, bump, isObj, isoTime, jsonLines, mainModel, num, str, textOf, titleFrom, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
+import { argsText, bump, isObj, isoTime, jsonLines, mainModel, num, str, textOf, sessionTitle, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
 
 type Entry = Record<string, unknown>
 
@@ -105,7 +105,7 @@ export function parsePi(t: Transcript): ParsedTranscript {
     }
     sessions.push({
       id: str(head.id) ?? f.name,
-      title: title ?? titleFrom(turns),
+      title: sessionTitle(title, turns),
       createdAt: isoTime(head.timestamp) ?? turns[0].at,
       updatedAt: turns.at(-1)?.at,
       model: mainModel(turns),

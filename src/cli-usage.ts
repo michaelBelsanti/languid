@@ -55,9 +55,9 @@ export const COMMANDS: Record<string, string[]> = {
     'languid groups leave <handle> [--agent <handle>]  leave a group, or withdraw a request still waiting; deletes the agent\'s notes for it',
   ],
   connect: [
-    'languid connect [chatgpt|grok|claude|openrouter]  connect a model account for your agents (no name: list them)',
-    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
-    'languid disconnect <chatgpt|grok|claude|openrouter>  disconnect it',
+    'languid connect [chatgpt|grok|claude|openrouter|gemini|vertex]  connect a model account for your agents (no name: list them)',
+    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude, OpenRouter, Gemini and Vertex AI: paste an API key (or pipe it in)',
+    'languid disconnect <chatgpt|grok|claude|openrouter|gemini|vertex>  disconnect it',
     'languid connect server <name> --url <address> [--models a,b] [--bearer] [--context N] [--max-tokens N] [--thinking] [--images]',
     '    add your own model server that speaks Anthropic\'s Messages API (paste its key, or pipe it in); Languid sends it a test message first',
     '    with the name of a saved server: change it (--no-thinking, --no-images, --x-api-key turn things back; --new-key asks for a new key)',
@@ -86,15 +86,17 @@ export const COMMANDS: Record<string, string[]> = {
     '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
   ],
   thread: [
-    'languid thread list <handle> [--limit 20] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes',
+    'languid thread list <handle> [--limit 20] [--source tool] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes; imported ones say their tool',
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   import: [
     'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait]',
-    '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, letta, letta-code or atif',
+    '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, hermes, letta, letta-code or atif',
     '    no path: read the tool\'s usual folder; again: adds only what\'s new',
-    'languid import letta <letta agent id | folder> --agent <name> [--restart]  a whole Letta agent, memory and archive too (LETTA_API_KEY)',
+    'languid import letta <agent-…> --agent <name> [--restart] [--dry-run]  the whole Letta agent, pulled from Letta\'s API: every conversation, memory and archive (LETTA_API_KEY)',
+    'languid import letta <messages.jsonl> <handle>  only message files you saved from Letta, as history',
     'languid import status [job]  how an import is going, or your latest imports',
+    'languid import cancel [job]  stop an import on Languid; what it saved stays',
   ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
   routines: [
@@ -225,6 +227,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid admin publish-lexicon  publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
     'languid admin publish-lexicon eval  publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
     'languid admin publish-lexicon train  publish the training lexicons (ai.languid.train.*) from the owner\'s account',
+    'languid admin publish-lexicon <group|all>  publish one group of lexicons (ai.languid.<group>.*), or every one, and list the DNS records they need',
   ],
 }
 

@@ -1,0 +1,94 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.report",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Save an error a client hit, such as a CLI crash, as a report in one of the caller's agents' telemetry space. Languid removes secrets and home folders first. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "error"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "error": {
+              "type": "object",
+              "description": "Longer text is cut short.",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "stack": {
+                  "type": "string",
+                  "maxLength": 6000
+                },
+                "method": {
+                  "type": "string",
+                  "description": "The method or CLI command it happened in.",
+                  "maxLength": 200
+                },
+                "version": {
+                  "type": "string",
+                  "description": "The Languid commit that was running, as hex. Anything else is dropped.",
+                  "maxLength": 40
+                },
+                "platform": {
+                  "type": "string",
+                  "description": "Such as darwin/arm64.",
+                  "maxLength": 40
+                }
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "decided",
+            "shared",
+            "recipient"
+          ],
+          "properties": {
+            "rkey": {
+              "type": "string",
+              "description": "The report. Absent when it couldn't be saved."
+            },
+            "decided": {
+              "type": "boolean",
+              "description": "The owner has answered whether to share reports."
+            },
+            "shared": {
+              "type": "boolean",
+              "description": "The owner shares reports with Languid's maintainer."
+            },
+            "recipient": {
+              "type": "string",
+              "description": "Who reports are shared with, or would be: a handle."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    }
+  }
+}

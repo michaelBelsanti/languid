@@ -1,6 +1,6 @@
 # Models
 
-Choose which AI model your agent runs on, and who pays for it. Each agent runs on one model at a time, and you can switch whenever you like.
+Choose which AI model your agent runs on, and who pays for it. Each agent runs on one model at a time. You can switch whenever you like.
 
 | who pays | price | setup |
 |---|---|---|
@@ -19,7 +19,8 @@ Before your first agent, buy credit or connect a model: your ChatGPT or Grok pla
 | GLM 5.4, `languid/glm-5.4` | $1.47 / $4.62 / $0.273 |
 
 - New agents start on Inkling 2 Small: fast and cheap, good for most chat.
-- GLM 5.4 is the larger model, for harder work: longer tool-using tasks, code and careful reasoning. It costs about five times as much. It always thinks, so its reasoning levels are Low, High and Max, and it reads text only.
+- GLM 5.4 is the larger model, for harder work: longer tool-using tasks, code and careful reasoning. It costs about five times as much.
+- GLM 5.4 always thinks, so its reasoning levels are Low, High and Max. It reads text only.
 - The model pickers list both first, under **Picked by Languid**.
 - Your credit pays for these two only. Every other model runs on an account you connect.
 
@@ -27,18 +28,20 @@ Before your first agent, buy credit or connect a model: your ChatGPT or Grok pla
 
 Your agent's model applies to every chat: the browser, pi, [Discord](discord.md), [Telegram](telegram.md) and `languid run`. Change it in any of these places:
 
-- **Browser chat:** open **Model** under the message box, on Home or in a thread. On Home it sets the model new threads start with; in a thread, that thread's model.
+- **Browser chat:** open **Model** under the message box. On Home it sets the model new threads start with. In a thread, it sets that thread's model.
 - **pi:** type `/model`.
 - **Settings:** [Settings → General → Model](/agent/settings?tab=general#model), which also shows each model's context window.
 - **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#manage-agents).
 
-How hard the model thinks (its reasoning level) is saved with it. In the browser, pick it under **Reasoning** in the Model menu. In pi, the thinking level shows beside the model; changing it there saves it for the browser chat too.
+How hard the model thinks (its reasoning level) is saved with the model. In the browser, pick it under **Reasoning** in the Model menu. In pi, the thinking level shows beside the model. Changing it in pi saves it for the browser chat too.
 
-The pickers group models by who pays, show each price, and list only models you can run. If your agent's model stops being available, for example because you removed its key, your agent moves to Inkling 2 Small.
+The pickers group models by who pays, show each price, and list only models you can run.
+
+If your agent's model stops being available, for example because you removed its key, your agent moves to Inkling 2 Small.
 
 ## Pay with Languid credit
 
-Credit is money you add to your Languid account ahead of time. Using Languid's models costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with no credit; an invite link may come with some.
+Credit is money you add to your Languid account ahead of time. Using Languid's models costs the provider's price plus 5%, in US dollars. That includes the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with no credit. An invite link can come with some.
 
 - **See what's left:** **Credit** in the account menu, at the foot of the rail.
 - **See what spent it:** [Usage](/usage), also linked from Billing.
@@ -56,7 +59,9 @@ When your credit runs out, agents on Languid's models stop answering until you a
 - **What cost most each day:** up to five pieces of work a day, in your time zone, with the agent, what started the work (a chat, a task or a routine), the model, tokens and cost. Each links to its thread and the agent's Activity.
 - **Cloud sandbox:** hours used this month. The sandbox and volume are monthly plans paid by card, and spend no credit.
 
-Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks and routines from your agents' history, and shows the rest as **Before Nov 27 (no reason kept)**. **Other** is for requests Languid couldn't give a reason, and should stay empty.
+#### Older requests and Other
+
+Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks and routines from your agents' history. It shows the rest as **Before Nov 27 (no reason kept)**. **Other** is for requests Languid couldn't give a reason, and should stay empty.
 
 ### Turn off work Languid does for you
 
@@ -68,7 +73,7 @@ In [Settings → Models](/settings/models#background), under **Work Languid does
 
 ## Bring your own account
 
-Connect your own account with a model provider, and the provider bills you directly for what your agent uses. That use spends no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal. You can also connect [your own model server](#connect-your-own-model-server).
+Connect your own account with a model provider, such as your ChatGPT plan or an Anthropic API key. The provider bills you directly for what your agent uses, and that use spends no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal. You can also connect [your own model server](#connect-your-own-model-server).
 
 - Only you can use your connections.
 - Languid stores them encrypted and shows only a key's last four characters.
@@ -76,21 +81,30 @@ Connect your own account with a model provider, and the provider bills you direc
 
 ### Connect an account from a terminal
 
-`languid connect` lists your connections, and `languid connect chatgpt`, `grok`, `claude`, `openrouter`, `gemini` or `vertex` connects one. ChatGPT and Grok show a code to enter on the provider's page; the others ask for an API key, which isn't shown as you paste it. In pi, `/connect` does the same, and so does `/login` in a Languid session.
+For example, `languid connect chatgpt` connects your ChatGPT plan. `languid connect` alone lists your connections.
 
-pi's own sign-in, from `/login` outside a Languid session, stays on your computer and isn't used by your agent. Your agent reaches the model from Languid's servers, so your agent uses the connections you make here.
+- `languid connect chatgpt`, `grok`, `claude`, `openrouter`, `gemini` or `vertex` connects one.
+- ChatGPT and Grok show a code to enter on the provider's page.
+- The others ask for an API key. The key isn't shown as you paste it.
+- In pi, `/connect` does the same, and so does `/login` in a Languid session.
+
+pi's own sign-in, from `/login` outside a Languid session, stays on your computer, and your agent doesn't use it. Your agent reaches the model from Languid's servers, so your agent uses the connections you make here.
 
 ### Connect a ChatGPT plan
 
 1. On [Model connections](/settings/models), choose **Connect** on the **ChatGPT** row.
-2. Choose **Copy code and open OpenAI**, then paste the code on OpenAI's page. Model connections shows the plan as connected once you approve it. If OpenAI shows an error, turn on device code authorization in your ChatGPT security settings.
+2. Choose **Copy code and open OpenAI**, then paste the code on OpenAI's page. Model connections shows the plan as connected once you approve it.
 3. Pick an `openai-codex` model for your agent.
 
 Your plan's usage limits apply.
 
 GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
 
-If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect again** on the **ChatGPT** row, or run `/connect chatgpt` in pi, to sign in again.
+#### If the ChatGPT sign-in fails
+
+- If OpenAI shows an error while you connect, turn on device code authorization in your ChatGPT security settings.
+- OpenAI can stop accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan. Languid then renews the sign-in and tries again.
+- If that fails too, the error says so, and Model connections shows the sign-in as expired. Choose **Connect again** on the **ChatGPT** row, or run `/connect chatgpt` in pi.
 
 ### Connect a Grok plan
 
@@ -104,7 +118,7 @@ Your plan's usage limits apply.
 
 ### Connect an Anthropic API key
 
-Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude plans can't connect here. To put your plan to work, have your agent run [Claude Code](claude-code.md) on your computer.
+An Anthropic API key makes Claude your agent's model, billed by Anthropic at API prices. A Claude plan can't be your agent's model: Anthropic lets a plan work only in Anthropic's own apps. To put your plan to work, your agent runs [Claude Code](claude-code.md) on your computer.
 
 1. Create a key in the [Claude Console](https://console.anthropic.com/settings/keys).
 2. On [Model connections](/settings/models#claude), choose **Connect** on the **Claude** row, paste the key and choose **Connect**. Languid checks the key with Anthropic before saving it.
@@ -112,7 +126,7 @@ Anthropic lets other apps use Claude only with an API key, billed at API prices.
 
 ### Connect a Gemini or Vertex AI key
 
-Google lets other apps use Gemini only with an API key, billed by Google. Antigravity and Gemini CLI sign-ins can't connect here. To put your Antigravity plan to work, have your agent run [Antigravity](antigravity.md) on your computer.
+A Gemini API key or Vertex AI key makes Gemini your agent's model, billed by Google. An Antigravity or Gemini CLI sign-in can't be your agent's model: Google lets those sign-ins work only in Google's own apps. To put your Antigravity plan to work, your agent runs [Antigravity](antigravity.md) on your computer.
 
 **Gemini API key**
 
@@ -139,7 +153,7 @@ One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
 ### Connect your own model server
 
-Use this for a model you host yourself, or a gateway such as LiteLLM, that accepts requests in the format of Anthropic's Messages API (`POST /v1/messages`). Whoever runs the server pays for what your agent uses there, and it spends no Languid credit.
+Use this for a model you host yourself, or a gateway such as LiteLLM. The server must accept requests in the format of Anthropic's Messages API (`POST /v1/messages`). Whoever runs the server pays for what your agent uses there. It spends no Languid credit.
 
 1. On [Model connections](/settings/models#own-server), choose **Add** on the **Your own server** row.
 2. Fill in:
@@ -151,12 +165,22 @@ Use this for a model you host yourself, or a gateway such as LiteLLM, that accep
    - **Context window** and **Longest reply:** in tokens. They start at 128,000 and 8,192. A model your server lists with its own window (`context_length` or `max_model_len` in `GET /v1/models`) uses that, up to this setting.
    - **The models can think before they answer:** turn this on only if the server accepts Anthropic's `thinking` setting.
    - **The models can read images:** turn this on if the models take images.
-3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows the error your server sent.
+3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows your server's error.
 4. Pick one of the server's models in the chat's Model menu, under **Your own servers**.
 
-To change a saved server, choose **Edit** on its row, change what you need and choose **Save changes**. Leave **API key** empty to keep the saved key; if you change the server's address, paste the key again, since Languid only sends a saved key to the address it was saved for. Languid sends the test message again before saving, and the server's models keep their ids, so threads using them carry on.
+To change a saved server, choose **Edit** on its row, change what you need and choose **Save changes**.
 
-From a terminal, `languid connect server "Home GPU" --url https://models.example.com --models my-model` adds a server and asks for its key. Add `--bearer` to send the key as `Authorization: Bearer`, and `--context`, `--max-tokens`, `--thinking` or `--images` as needed. The same command with a saved server's name changes it; add `--new-key` to replace the key. `languid disconnect server "Home GPU"` removes it.
+- Leave **API key** empty to keep the saved key.
+- If you change the server's address, paste the key again. Languid sends a saved key only to the address it was saved for.
+- Languid sends the test message again before saving.
+- The server's models keep their ids, so threads using them carry on.
+
+From a terminal, `languid connect server "Home GPU" --url https://models.example.com --models my-model` adds a server and asks for its key.
+
+- Add `--bearer` to send the key as `Authorization: Bearer`.
+- Add `--context`, `--max-tokens`, `--thinking` or `--images` as needed.
+- The same command with a saved server's name changes it. Add `--new-key` to replace the key.
+- `languid disconnect server "Home GPU"` removes it.
 
 What Languid sends your server:
 
@@ -167,24 +191,33 @@ On languid.ai, the address must start with `https://` and reach a public interne
 
 ### Run a fine-tuned model from Tinker
 
-[Tinker](https://tinker-docs.thinkingmachines.ai/) serves its base models and your fine-tuned checkpoints in the format of Anthropic's Messages API, so a checkpoint works as your own server. Tinker bills you; no Languid credit is spent.
+[Tinker](https://tinker-docs.thinkingmachines.ai/) serves its base models and your fine-tuned checkpoints in the format of Anthropic's Messages API. So a checkpoint works as your own server. Tinker bills you, and no Languid credit is spent.
 
-Inkling 2 Mini is free on Tinker: its id `thinkingmachines/Inkling-2-Mini:peft:65536:free` costs nothing to train or sample, with a 65,536-token context window. Other base models cost money, so check Tinker's prices before you train or sample on one.
+Inkling 2 Mini is free on Tinker. Its id `thinkingmachines/Inkling-2-Mini:peft:65536:free` costs nothing to train or sample, with a 65,536-token context window. Other base models cost money, so check Tinker's prices before you train or sample on one.
 
 - **Server address:** `https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api`
 - **API key:** your Tinker key, sent as `x-api-key`.
 - **Model ids:** each checkpoint's sampler path, such as `tinker://…:train:0/sampler_weights/000080`, or a base model such as `thinkingmachines/Inkling-2-Mini:peft:65536:free`. Leave it empty to add every checkpoint you have.
 - **Context window:** each model's own, read from Tinker: the size its base model names (65,536 for Inkling 2 Mini's free id and its checkpoints; more on paid ones). Checkpoints trained after you add the server get theirs within a day.
 
-The Model menu lists checkpoints under **Tuned models**, by run and step (`void-neutral-v0 · step 150`), and offers each only to the agent it was trained for: the agent its training run names, or the agent whose name starts the checkpoint's name (`void-…` is for void). A checkpoint that names no agent is offered to all of them. Base models show by name, such as Inkling 2 Mini (free).
+The Model menu lists checkpoints under **Tuned models**, by run and step (`void-neutral-v0 · step 150`). Each checkpoint is offered only to the agent it was trained for:
 
-Training runs and their checkpoints show on the Training page with each checkpoint's scores beside your agent's current model; **Use** switches the agent only once the checkpoint does at least as well. [Evals](../evals.md#episodes-and-checkpoints) has the details.
+- the agent its training run names, or
+- the agent whose name starts the checkpoint's name (`void-…` is for void).
 
-`languid connect server Tinker --url https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api --models tinker://…` prints each model as `custom-<id>/tinker://…`. To run an agent's eval cases on a checkpoint without changing the agent, pass that to `languid eval run <handle> --model custom-<id>/tinker://…`; the cases run on the service, which holds the key. A checkpoint's first call can take a minute while Tinker loads it. Tinker says this endpoint is for testing and light use, not production traffic.
+A checkpoint that names no agent is offered to all of them. Base models show by name, such as Inkling 2 Mini (free).
+
+The Training page shows training runs and their checkpoints, with each checkpoint's scores beside your agent's current model. **Use** switches the agent only once the checkpoint does at least as well. [Evals](../evals.md#episodes-and-checkpoints) has the details.
+
+`languid connect server Tinker --url https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api --models tinker://…` prints each model as `custom-<id>/tinker://…`. To run an agent's eval cases on a checkpoint without changing the agent, pass that to `languid eval run <handle> --model custom-<id>/tinker://…`. The cases run on Languid's servers, which hold the key.
+
+A checkpoint's first call can take a minute while Tinker loads it. Tinker says this endpoint is for testing and light use only.
 
 ### Train on your agent's own history
 
-A new run on the Training page trains on **History** unless you pick **File**. Languid turns your agent's own threads into training examples: the system prompt and tools it had, each message, and every tool call with its result, ending at its reply. A computer running `languid train work` downloads them when it picks the run up. **File** trains on a JSONL file on that computer instead.
+A new run on the Training page trains on **History** unless you pick **File**. Languid turns your agent's own threads into training examples. Each example holds the system prompt and tools your agent had, each message, and every tool call with its result, ending at your agent's reply. A computer running `languid train work` downloads the examples when it picks the run up.
+
+**File** trains on a JSONL file on that computer.
 
 Never in the examples:
 

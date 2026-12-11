@@ -191,9 +191,11 @@ test('pages: each check’s agreement on the Training page, a Checks table on th
 
 test('the training lexicons are valid and the records the service writes fit them', () => {
   const root = path.resolve(import.meta.dirname, '..')
-  const files = fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.startsWith('ai.languid.train.'))
-  assert.deepEqual(files.sort(), ['ai.languid.train.checks.json', 'ai.languid.train.correction.json', 'ai.languid.train.episodes.json', 'ai.languid.train.marks.json', 'ai.languid.train.metrics.json'])
-  const lex = new Lexicons(files.map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8'))))
+  // Every lexicon, since the training methods' lexicons refer to others; the records checked below are the ones the service writes.
+  const docs = fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8')))
+  const records = docs.filter((d) => d.id.startsWith('ai.languid.train.') && d.defs.main?.type === 'record').map((d) => d.id).sort()
+  for (const id of ['ai.languid.train.checks', 'ai.languid.train.correction', 'ai.languid.train.episodes', 'ai.languid.train.marks', 'ai.languid.train.metrics']) assert.ok(records.includes(id), id)
+  const lex = new Lexicons(docs)
   lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'reward/stopped', points: [[1, 5000], [2, 7500]] }] })
   lex.assertValidRecord('ai.languid.train.correction', { $type: 'ai.languid.train.correction', source: { thread: 't', message: 'm' }, original: { reply: 'a' }, corrected: { reply: 'b', how: 'rewritten' }, createdAt: at })
   lex.assertValidRecord('ai.languid.train.checks', { $type: 'ai.languid.train.checks', episodes: 'bafy', criteria: [{ name: 'grounded', question: 'q?' }], checks: { grounded: { agreement: 950 } }, at })

@@ -1,0 +1,112 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.file.query",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Files in a folder of one of the caller's agents' memory, with their frontmatter, like the rows of a table. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "path": {
+            "type": "string",
+            "description": "The folder. Absent: every file.",
+            "maxLength": 600
+          },
+          "sort": {
+            "type": "string",
+            "description": "A frontmatter key to sort by, \"-key\" for descending, or \"path\"."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Files per page. Default 50.",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The previous page's cursor."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "files"
+          ],
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#row"
+              }
+            },
+            "cursor": {
+              "type": "string",
+              "description": "Send to get the next page. Absent on the last page."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad path, a missing file, a read-only file, a file over its character limit, or another reason the change can't be made, said in the message."
+        }
+      ]
+    },
+    "row": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "description",
+        "chars",
+        "updatedAt",
+        "props"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file or passage, as ai.languid.file/<path>."
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "file",
+            "passage"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "props": {
+          "type": "unknown",
+          "description": "Frontmatter keys and their values."
+        }
+      }
+    }
+  }
+}

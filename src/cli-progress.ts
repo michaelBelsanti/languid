@@ -41,5 +41,5 @@ export function progress(out: NodeJS.WriteStream = process.stdout, now: () => nu
   }
 }
 
-/** n of total, with the share done when the total is known. */
-export const ofTotal = (n: number, total?: number) => (total ? `${n.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} (${Math.min(100, Math.floor((n / total) * 100))}%)` : n.toLocaleString('en-US'))
+/** n of total, with the share done when the total is known; past the total (it was an estimate) just n, never "16 of 15". */
+export const ofTotal = (n: number, total?: number) => (total && n <= total ? `${n.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} (${Math.floor((n / total) * 100)}%)` : n.toLocaleString('en-US'))

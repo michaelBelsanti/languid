@@ -1,0 +1,198 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.getPermissions",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Every permission the owner set for an agent: the rules on each of its computers, and the rules for which methods its scripts may call. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "computers",
+            "policy",
+            "defaultPolicy"
+          ],
+          "properties": {
+            "computers": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#computerRules"
+              },
+              "description": "Each computer with rules, by name: the agent's computers, and any name the agent no longer has that still has rules."
+            },
+            "policy": {
+              "type": "ref",
+              "ref": "#policy"
+            },
+            "defaultPolicy": {
+              "type": "boolean",
+              "description": "True when the agent uses Languid's default script rules."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: the caller has no agent of that name."
+        }
+      ]
+    },
+    "computerRules": {
+      "type": "object",
+      "required": [
+        "computer",
+        "attached",
+        "rules"
+      ],
+      "properties": {
+        "computer": {
+          "type": "string"
+        },
+        "attached": {
+          "type": "boolean",
+          "description": "False when the agent no longer has a computer of this name."
+        },
+        "rules": {
+          "type": "ref",
+          "ref": "#rules"
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "required": [
+        "allow",
+        "deny",
+        "allowCommands",
+        "denyCommands"
+      ],
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tools that run without asking."
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tools that never run."
+        },
+        "allowCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "bash commands that run without asking, by their first words (such as git status)."
+        },
+        "denyCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "bash commands that never run, by their first words."
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "description": "Which XRPC methods the agent's scripts may call.",
+      "required": [
+        "rules"
+      ],
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#policyRule"
+          },
+          "description": "Checked in order; the first that matches decides. A call no rule matches is refused."
+        },
+        "within": {
+          "type": "unknown",
+          "description": "Another policy these rules only narrow, when there is one."
+        },
+        "visitor": {
+          "type": "boolean"
+        }
+      }
+    },
+    "policyRule": {
+      "type": "object",
+      "required": [
+        "method",
+        "effect"
+      ],
+      "properties": {
+        "method": {
+          "type": "string",
+          "description": "A method NSID. * matches any run of characters (com.atproto.repo.*)."
+        },
+        "collection": {
+          "type": "string",
+          "description": "A collection NSID pattern. A rule with one matches only calls that touch a collection."
+        },
+        "rkey": {
+          "type": "string",
+          "description": "A record key pattern. A rule with one matches only calls that name a record key."
+        },
+        "repo": {
+          "type": "string",
+          "knownValues": [
+            "self",
+            "network"
+          ],
+          "description": "The agent's own space, or any other repo. Leave it out to match both."
+        },
+        "service": {
+          "type": "string",
+          "description": "For ai.languid.xrpc.call: the service DID pattern, or pds."
+        },
+        "xrpc": {
+          "type": "string",
+          "description": "For ai.languid.xrpc.call: the inner method NSID pattern."
+        },
+        "public": {
+          "type": "boolean",
+          "description": "True: matches only reads that send no credentials."
+        },
+        "write": {
+          "type": "boolean",
+          "description": "True: matches only writes; false: only reads. Leave it out to match both."
+        },
+        "effect": {
+          "type": "string",
+          "knownValues": [
+            "allow",
+            "approve",
+            "deny"
+          ],
+          "description": "allow runs the call, approve asks the owner first, deny refuses it."
+        }
+      }
+    }
+  }
+}

@@ -2,13 +2,13 @@
 
 Connect your computers so your agents can read files and run commands on them, and choose which commands run without asking you first.
 
-Each connected computer runs the **runner**, a small program Languid installs. The runner connects out to Languid and picks up your agent's commands, so the computer needs no open port or public address.
+Each connected computer runs the **runner**, a small program Languid installs. The runner connects out to Languid and picks up your agent's commands. The computer needs no open port or public address.
 
 ## Who can read what your agents do on a computer
 
 > Languid keeps a copy of everything your agent reads or runs on a computer. Keep passwords, keys and private files out of your agent's reach.
 
-Each thing your agent does on a computer, such as running a command or editing a file, is an **action**. Languid saves every action in your agent's private space: the storage that also holds your agent's memory and threads. A saved action contains:
+Each thing your agent does on a computer, such as running a command or editing a file, is an **action**. Languid saves every action in your agent's private space. That space also holds your agent's memory and threads. A saved action contains:
 
 - the command and its full output
 - the full contents of each file your agent reads or writes
@@ -25,7 +25,7 @@ These copies stay after the command finishes. Here is who can read them:
 So if your agent reads a file with a password in it, that password is saved in the space and sent to your model provider. To prevent that:
 
 1. Connect only computers whose files you're willing to share with your agents.
-2. Keep secrets in places your agent's file tools skip ([listed below](#choose-what-runs-without-asking)), and don't ask your agent to read them.
+2. Keep secrets in places your agent's file tools skip ([listed below](#files-your-agent-reads-without-asking)), and don't ask your agent to read them.
 3. Choose **Deny** when your agent asks to run a command that would print a secret, such as `cat ~/.ssh/id_ed25519`.
 
 ### What Languid's error reports contain
@@ -34,7 +34,7 @@ When the runner, the snail menu or setup fails, your computer sends Languid the 
 
 ## Connect this computer
 
-If you answered y when the installer asked to connect this computer, it's already connected and you can skip this.
+If you answered y when the installer asked to connect this computer, it's already connected. Skip this section.
 
 1. Run:
 
@@ -42,7 +42,7 @@ If you answered y when the installer asked to connect this computer, it's alread
    languid computer setup
    ```
 
-2. On macOS, Linux and Windows, the runner starts now and again at every login. On other systems, start the runner yourself and keep it running in a terminal:
+2. On macOS, Linux and Windows, the runner starts now and at every login. On other systems, start the runner yourself and keep it running in a terminal:
 
    ```sh
    languid computer run
@@ -80,7 +80,7 @@ The computer uses its hostname as its name. To choose another name, add `--name 
 
 ## Connect many computers with one code
 
-A reusable join code connects as many computers as you allow, such as a fleet of servers, without signing in on each one.
+A reusable join code connects many computers, such as a fleet of servers, without signing in on each one. You choose how many computers can use it.
 
 1. Make a reusable code on [Computers](/computers), or run:
 
@@ -100,7 +100,7 @@ A reusable join code connects as many computers as you allow, such as a fleet of
    curl -fsSL @SERVICE@/install | sh -s -- --join <code>
    ```
 
-   To keep the code out of your shell history, set `LANGUID_JOIN_CODE=<code>` instead of passing `--join`. To name the computer, add `--name web` after the code. If the name is taken, Languid adds a number (`web-2`).
+   To name the computer, add `--name web` after the code. If the name is taken, Languid adds a number (`web-2`). To keep the code out of your shell history, set `LANGUID_JOIN_CODE=<code>` and leave out `--join`.
 
 ### Which user the runner runs as on a Linux server
 
@@ -119,7 +119,7 @@ On [Computers](/computers), choose **Revoke** next to the code, or run `languid 
 
 ## Rent a cloud computer from Languid
 
-Languid can run a Linux computer for your agents, so they have somewhere to work without one of yours. Subscribe on [Billing](/billing):
+Languid can run a Linux computer for your agents to work on, when you don't want to connect one of yours. Subscribe on [Billing](/billing):
 
 | Item | Price | What you get |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Languid can run a Linux computer for your agents, so they have somewhere to work
 - It appears as `languid-cloud` on [Computers](/computers).
 - It starts when your agent sends it a command, and sleeps after 5 minutes with no commands.
 - It has Node, Python, git, ripgrep and common build tools installed.
-- It starts empty each time it wakes, so files are lost when it sleeps. Add a volume to keep them.
+- It starts empty each time it wakes. Files are lost when it sleeps, unless you add a volume.
 
 ### Keep files on a volume
 
@@ -162,7 +162,7 @@ Each command runs on exactly one computer. Your agent can also name a computer f
 
 ### Give an agent access to a computer
 
-Your agent can only use computers you've given them. A new computer goes to all your existing agents. To give a computer to an agent you make later, tick the agent under **Works for** on [Computers](/computers), or run:
+Your agent can only use computers you've given them. A new computer goes to all the agents you already have. To give a computer to an agent you make later, tick the agent under **Works for** on [Computers](/computers), or run:
 
 ```sh
 languid computer attach laptop --agent scout
@@ -194,9 +194,7 @@ Every desktop action asks you first, screenshots included, even under [Auto](#le
 
 ## Choose what runs without asking
 
-Your agent reads files without asking. Your agent's file tools skip files that hold keys and sign-ins (SSH keys, cloud and CLI tokens, browser profiles, `.env` files and Languid's own sign-in), and won't search your whole home folder. To read those, your agent has to run a command with `bash`, which asks you.
-
-Before your agent runs a command (`bash`), edits a file (`edit`) or writes a file (`write`), Languid asks you. The question appears in [pi](terminal.md) (Languid's terminal chat), the browser chat, your [Inbox](/inbox) or [Discord](discord.md). Your answers:
+Say your agent wants to run `npm test`. Before your agent runs a command (`bash`), edits a file (`edit`) or writes a file (`write`), Languid asks you. The question appears in [pi](terminal.md) (Languid's terminal chat), the browser chat, your [Inbox](/inbox) or [Discord](discord.md). Your answers:
 
 | Answer | What happens |
 | --- | --- |
@@ -204,17 +202,19 @@ Before your agent runs a command (`bash`), edits a file (`edit`) or writes a fil
 | **Always allow** | The action runs, and Languid saves a rule so actions like it stop asking. The rule is as narrow as possible: allowing `git status` still leaves `git push` asking. |
 | **Deny** | The action doesn't run. Your agent sees that you said no. |
 
+### Files your agent reads without asking
+
+Your agent reads files without asking. Your agent's file tools skip files that hold keys and sign-ins: SSH keys, cloud and CLI tokens, browser profiles, `.env` files and Languid's own sign-in. The file tools also don't search your whole home folder. To read those files, your agent has to run a command with `bash`, which asks you.
+
 ### Change the rules
 
-Rules apply to one agent on one computer. Change them in [Settings → What runs without asking](/agent/settings#rules); each change saves as you make it:
+Rules apply to one agent on one computer. Change them in [Settings → What runs without asking](/agent/settings#rules). Each change saves as you make it:
 
 - Set `bash`, `edit` and `write` each to **Ask me first**, **Always allow** or **Never allow**.
 - **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask. Allowing a program allows everything it can do.
 - **Commands it may never run**: these never run, and you aren't asked. This holds even under **Allow all**. Each line matches the command as typed: commands inside a script aren't checked.
 
-Reading files never asks.
-
-A never rule beats an always rule, and anything no rule covers asks.
+A never rule beats an always rule. Anything no rule covers asks. Reading files never asks.
 
 > A command rule guards against slips. Allowing a program allows everything that program can do (`find` can delete files). A deny rule matches only the command as typed, so commands inside a script aren't checked.
 
@@ -232,13 +232,13 @@ A never rule beats an always rule, and anything no rule covers asks.
 
 With **Auto**, a small AI model checks each action before it runs. When the action can be undone and matches what you asked for, it runs without asking you. Everything else asks you as usual.
 
-Auto is the default while you have credit, since each check is billed to it. Without credit, your agent asks first until you add some on [Billing](/billing). A mode you choose stays until you change it.
+Auto is the default while you have credit, since each check uses credit. Without credit, your agent asks first until you add some on [Billing](/billing). A mode you choose stays until you change it.
 
 - **Browser chat:** choose **Auto** under **Permissions**.
 - **pi:** type `/auto`. The status line says **auto** while it's on, and `/auto off` goes back to asking first.
 - **One `languid run` command:** add `--auto`. Actions Auto doesn't approve wait in your [Inbox](/inbox).
 
-The setting is saved on your agent, so pi and the browser chat follow the same one. Your rules still come first: an action they allow runs, and an action they block doesn't run.
+Languid saves the setting on your agent, so pi and the browser chat follow the same one. Your rules still come first. An action they allow runs, and an action they block doesn't run.
 
 ### Actions Auto never approves
 
@@ -264,7 +264,7 @@ The checking model is Jev, TypeSafe's decision model, reached through OpenRouter
 
 ### What Auto costs
 
-About 2 cents per 1,000 checks: OpenRouter's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto stops checking and every action asks you.
+About 2 cents per 1,000 checks: OpenRouter's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto stops checking, and every action asks you.
 
 ## Run MCP servers on a computer
 
@@ -272,7 +272,9 @@ A computer can also run MCP servers for your agents, such as a filesystem or loc
 
 ## Commands that run longer than 10 seconds
 
-A command still running after 10 seconds moves to the background. Your agent gets the output so far, carries on, and sees the result on a later turn. Background commands keep running if the runner restarts. To have your agent look over finished background commands on their own, turn that on in [Settings → Background jobs](/agent/settings?tab=threads#jobs).
+A command still running after 10 seconds moves to the background, such as a long `npm run build`. Your agent gets the output so far and carries on. Your agent sees the result on a later turn. Background commands keep running if the runner restarts.
+
+Your agent can also look over finished background commands without a message from you. Turn that on in [Settings → Background jobs](/agent/settings?tab=threads#jobs).
 
 ## List or remove computers
 
@@ -293,4 +295,4 @@ To remove a computer, choose **Remove** on [Computers](/computers), or run:
 languid computer remove laptop
 ```
 
-Removing a computer revokes its runner, which then stops, and deletes its rules.
+Removing a computer revokes its runner, and the runner stops. Languid also deletes the computer's rules.

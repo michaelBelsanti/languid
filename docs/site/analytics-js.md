@@ -1,6 +1,6 @@
 # JavaScript (web)
 
-The browser script sends events from your web pages to a Languid analytics project. Add it with the snippet from your project's page in [Settings → Languid Analytics](/analytics); the [Quick start](analytics-quickstart.md) walks through it.
+The browser script sends events from your web pages to a Languid Analytics project. Add it with the snippet from your project's page in [Settings → Languid Analytics](/analytics). The [Quick start](analytics-quickstart.md) walks through it.
 
 ## Add the script
 
@@ -13,7 +13,7 @@ languid.init('lpk_...', { api_host: '@SERVICE@' })
 </script>
 ```
 
-The snippet loads `@SERVICE@/static/analytics.js` without blocking your page. Calls you make before it loads wait in a list and run once it has. The project key is safe to put in a page: it can only send events to its project.
+The snippet loads `@SERVICE@/static/analytics.js` without blocking your page. Calls you make before it loads wait in a list and run once it has. The project key is safe to put in a page, because it can only send events to its project.
 
 If your site sends a Content Security Policy, allow `@SERVICE@` in `script-src` and `connect-src`.
 
@@ -52,15 +52,15 @@ If your site sends a Content Security Policy, allow `@SERVICE@` in `script-src` 
 | Agreed (`opt_in_capturing`) | Saved | Saved | Their ID and choice |
 | Said no (`opt_out_capturing`) | Not sent | Saved | Their choice only |
 
-Essential events are the ones your app needs to run, and you decide which events are essential when you [define them](analytics-events.md). [Privacy and consent](analytics-privacy.md) explains the rules.
+Essential events are the ones your app needs to run. You decide which events are essential when you [define them](analytics-events.md). [Privacy and consent](analytics-privacy.md) explains the rules.
 
 ## What a page view holds
 
-Each `$pageview` saves the page as a pattern, the kind of device (`desktop`, `mobile` or `tablet`), the browser and the operating system. The pattern keeps short lowercase words from the address and turns everything else into `:id`, so `/u/Robin/settings?tab=2` is saved as `/u/:id/settings`. Query strings, fragments and full addresses aren't saved.
+Each `$pageview` saves the page as a pattern, the kind of device (`desktop`, `mobile` or `tablet`), the browser and the operating system. The pattern keeps short lowercase words from the address and turns everything else into `:id`. So `/u/Robin/settings?tab=2` is saved as `/u/:id/settings`. Query strings, fragments and full addresses aren't saved.
 
 ## How events are sent
 
-The script sends events in batches to `@SERVICE@/batch/`: every 2 seconds, or at once when 20 are waiting. When someone leaves the page or switches tabs, it sends what's waiting with `navigator.sendBeacon`, so the last events arrive.
+The script sends events in batches to `@SERVICE@/batch/`, every 2 seconds or as soon as 20 are waiting. When someone leaves the page or switches tabs, the script sends what's waiting with `navigator.sendBeacon`, so the last events arrive.
 
 ## When an event isn't saved
 

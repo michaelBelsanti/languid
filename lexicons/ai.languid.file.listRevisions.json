@@ -1,0 +1,116 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.file.listRevisions",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "A memory file's earlier versions, newest first, for one of the caller's agents: who changed it, how, and when. A deleted file's revisions are found by its last path. Languid keeps the last 50 per file. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent",
+          "path"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "path": {
+            "type": "string",
+            "description": "A file under ai.languid.file/, such as ai.languid.file/notes.md. The ai.languid.file/ prefix is optional.",
+            "maxLength": 600
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "revisions"
+          ],
+          "properties": {
+            "revisions": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#revision"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad path, a missing file, a read-only file, a file over its character limit, or another reason the change can't be made, said in the message."
+        }
+      ]
+    },
+    "revision": {
+      "type": "object",
+      "required": [
+        "rkey",
+        "file",
+        "path",
+        "chars",
+        "by",
+        "via",
+        "createdAt"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string",
+          "description": "The revision's key, for ai.languid.file.restoreRevision."
+        },
+        "file": {
+          "type": "string",
+          "description": "The ai.languid.file record.",
+          "format": "at-uri"
+        },
+        "path": {
+          "type": "string",
+          "description": "The file's path when it changed, as ai.languid.file/<path>."
+        },
+        "chars": {
+          "type": "integer",
+          "description": "Characters of text in the revision.",
+          "minimum": 0
+        },
+        "by": {
+          "type": "string",
+          "description": "Who made the change.",
+          "format": "did"
+        },
+        "via": {
+          "type": "string",
+          "knownValues": [
+            "agent",
+            "web",
+            "api",
+            "correction",
+            "migration"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "undoneAt": {
+          "type": "string",
+          "description": "When this revision was restored.",
+          "format": "datetime"
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "The change deleted the file."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.getFailures",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "A training run's checkpoint replays that failed an exact check (up to 50 per check), for one step or every checkpoint that has them, optionally for one check. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The run's key."
+          },
+          "step": {
+            "type": "integer",
+            "description": "Only this checkpoint."
+          },
+          "check": {
+            "type": "string",
+            "description": "Only this check."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "run",
+            "checkpoints"
+          ],
+          "properties": {
+            "run": {
+              "type": "string",
+              "description": "The run's name."
+            },
+            "checkpoints": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#checkpoint"
+              }
+            },
+            "notKept": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "Steps scored before failures were kept."
+            },
+            "says": {
+              "type": "string",
+              "description": "What to do about notKept."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RunNotFound",
+          "description": "404: no such training run of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "checkpoint": {
+      "type": "object",
+      "required": [
+        "step",
+        "counts",
+        "failures"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "counts": {
+          "type": "unknown",
+          "description": "Failures by check: { check: count }."
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#failure"
+          }
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": [
+        "check",
+        "episode",
+        "kind",
+        "channel",
+        "message",
+        "calls",
+        "reply"
+      ],
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "episode": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "The episode's kind, such as inbound."
+        },
+        "channel": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "description": "What woke the agent."
+        },
+        "calls": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#call"
+          }
+        },
+        "reply": {
+          "type": "string"
+        },
+        "before": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#call"
+          },
+          "description": "Calls earlier in the same wake, before the replay."
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": [
+        "name",
+        "args",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "args": {
+          "type": "unknown"
+        },
+        "text": {
+          "type": "string",
+          "description": "What the call gave back."
+        },
+        "isError": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

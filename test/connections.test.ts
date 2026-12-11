@@ -66,7 +66,7 @@ test('the Apps page lists Connections to connect, and connected ones in Tools an
     ).body,
   )
   const at = (s: string) => html.indexOf(s)
-  assert.ok(at('>Tools</h2>') < at('>Connect</h2>') && at('>Connect</h2>') < at('>Talk to Void from</h2>'))
+  assert.ok(at('>Talk to Void from</h2>') > 0 && at('>Talk to Void from</h2>') < at('>Tools</h2>') && at('>Tools</h2>') < at('>Connect</h2>'))
   // Linear is connected: in Tools, by name, with its mark.
   assert.match(html, /Linear<\/span><span class="k-sub">Issues and projects · 21 tools · 12 without asking/)
   assert.ok(html.includes(CONNECTION_MARKS.linear))

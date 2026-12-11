@@ -1,8 +1,8 @@
 # Agent Client Protocol
 
-Use your agent from any app that speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). ACP is how apps talk to AI agents that run as a separate program: code editors such as Zed and JetBrains IDEs, terminal apps, phone apps, Slack and Telegram bridges, tools that coordinate several agents, and your own scripts.
+Use your agent from any app that speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). ACP is how an app talks to an AI agent that runs as a separate program. Code editors such as Zed and JetBrains IDEs use it. So do terminal apps, phone apps, Slack and Telegram bridges, tools that coordinate several agents, and your own scripts.
 
-The app starts `languid acp <handle>` and talks to your agent through it. Your agent answers as in the browser: with their own model, memory and [credit](models.md). Each conversation is a [thread](agents.md#threads) you can also open in the browser chat.
+The app starts `languid acp <handle>` and talks to your agent through it. Your agent answers with the same model, memory and [credit](models.md) as in the browser. Each conversation is a [thread](agents.md#threads) you can also open in the browser chat.
 
 You need:
 
@@ -18,7 +18,7 @@ Every ACP app asks for the same two things: a command and its arguments.
 | Command | The full path to `languid`. Run `which languid` to find it, such as `/home/you/.local/bin/languid`. |
 | Arguments | `acp` and your agent's handle: `acp scout.languid.ai` |
 
-Use the full path: apps opened from a dock or menu often can't find `languid` by name. The app starts the command itself, so you don't run it in a terminal. To use a second agent, add another entry with that agent's handle.
+Use the full path. Apps opened from a dock or menu often can't find `languid` by name. The app starts the command itself, so you don't run it in a terminal. To use a second agent, add another entry with that agent's handle.
 
 ACP's [list of clients](https://agentclientprotocol.com/get-started/clients) has hundreds of apps. The sections below set up one of each kind.
 
@@ -108,7 +108,7 @@ Apps that relay ACP agents to Slack, Discord, Telegram or your phone, such as [c
 
 ### Your own program
 
-Start `languid acp <handle>` and exchange JSON-RPC messages with it, one per line: your messages on its standard input, its replies and updates on its standard output. Its log goes to standard error. ACP's [SDKs](https://agentclientprotocol.com/get-started/clients#build-an-integration) do this for you, or send the messages yourself:
+Start `languid acp <handle>` and exchange JSON-RPC messages with it, one per line. Write your messages to its standard input. Read its replies and updates from its standard output. Its log goes to standard error. ACP's [SDKs](https://agentclientprotocol.com/get-started/clients#build-an-integration) do this for you, or you can send the messages yourself:
 
 ```sh
 printf '%s\n' \
@@ -117,7 +117,7 @@ printf '%s\n' \
   | languid acp scout.languid.ai
 ```
 
-Then send `session/prompt` with the `sessionId` it returns. When your input ends, `languid acp` answers every message you sent, a whole reply included, and then exits.
+Then send `session/prompt` with the `sessionId` it returns. When your input ends, `languid acp` answers every message you sent, including your agent's whole reply. Then it exits.
 
 An empty `cwd`, or a folder that isn't on this computer, means the folder `languid acp` started in.
 
@@ -128,7 +128,7 @@ A script, a bridge or another agent often has nobody to answer your agent's ques
 - Nothing runs, and the request waits in your [Inbox](/inbox).
 - Your agent's reply waits too, until you answer there.
 
-To let unattended work go on without you, choose the mode before you start it, in the app's mode menu (`session/set_mode` with `auto` or `allow`) or the **Permissions** menu in the browser chat:
+To let unattended work go on without you, choose the mode before you start it. Use the app's mode menu (`session/set_mode` with `auto` or `allow`) or the **Permissions** menu in the browser chat:
 
 - **Auto** runs the steps you asked for, and still asks before deleting, pushing, sending or spending.
 - **Allow all** runs every command and file change without asking.
@@ -137,7 +137,7 @@ To let unattended work go on without you, choose the mode before you start it, i
 
 Your agent runs commands and changes files on one of your [computers](computers.md):
 
-- If the computer running the app is connected to your agent, they work there, in the folder the app sends (an editor's open project). Connect it with `languid computer setup`, and give your agent access on [Computers](/computers).
+- If the computer running the app is connected to your agent, they work there, in the folder the app sends, such as an editor's open project. Connect it with `languid computer setup`, and give your agent access on [Computers](/computers).
 - Otherwise, they work on [the computer your agent uses by default](computers.md#choose-which-computer-your-agent-works-on), or on none.
 
 Your agent changes files directly on disk. Editors show each change as a diff after it's made.
@@ -150,9 +150,9 @@ When your agent needs your OK, the app asks you with three buttons:
 - **Always allow** also saves a rule, so actions like it run without asking. It appears only for actions a rule can cover.
 - **Deny** stops the action. Your agent sees that you said no.
 
-The same request also waits in your [Inbox](/inbox). Your agent goes by your first answer: if you answer in the Inbox or on Telegram first, the app's question closes.
+The same request also waits in your [Inbox](/inbox). Your agent goes by your first answer. If you answer in the Inbox or on Telegram first, the app's question closes.
 
-The app's mode menu sets what asks first. It's the same setting as the **Permissions** menu in the browser chat, so changing it in one changes it in both:
+The app's mode menu sets what asks first. It's the same setting as the **Permissions** menu in the browser chat. Changing it in one changes it in both:
 
 | Mode | What happens |
 | --- | --- |
@@ -174,9 +174,9 @@ Closing the app doesn't stop your agent. They finish what they were doing, and t
 
 ## What doesn't work yet
 
-- **MCP servers set in the app** aren't passed to your agent. Give your agent tools on [Settings → Tools](/agent/settings?tab=tools#mcp) instead. See [MCP tools](tools.md).
-- **The app's own file and terminal access** isn't used. Your agent works through your computer as described above, so unsaved changes in an editor aren't visible to your agent.
-- **Text arrives in short bursts**, about four times a second, rather than word by word.
+- **MCP servers set in the app** aren't passed to your agent. Give your agent tools on [Settings → Tools](/agent/settings?tab=tools#mcp). See [MCP tools](tools.md).
+- **The app's own file and terminal access** isn't used. Your agent works through your computer as described above. Your agent can't see unsaved changes in an editor.
+- **Text arrives in short bursts**, about four times a second.
 
 ## If it doesn't work
 

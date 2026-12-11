@@ -2,7 +2,7 @@
 
 Set up Languid on a Windows PC: make your account, install the `languid` command and the tray, and connect this computer to your agents.
 
-You only need this page to let your agent work on your PC or to chat from PowerShell. To talk to your agent, sign up and use the browser, with nothing to install: see the [Quick start](quickstart.md).
+You need this page only to let your agent work on your PC, or to chat from PowerShell. To talk to your agent in the browser, with nothing to install, see the [Quick start](quickstart.md).
 
 > Windows support is new and lightly tested. Languid is a preview, so keep anything important or sensitive away from it.
 
@@ -18,7 +18,9 @@ The installer brings Node and Git Bash if your PC lacks them.
 2. Pick a handle and a password, then choose **Create account**.
 3. Sign in with the same password.
 
-Save the password somewhere safe. To reset it by email later, add an email in Notifications. Already have a Bluesky or other atproto account? Sign in with it instead.
+Save the password somewhere safe. To reset it by email later, add an email in Notifications.
+
+Already have a Bluesky or other atproto account? Sign in with that account and skip these steps.
 
 ## 2. Install the CLI
 
@@ -38,7 +40,11 @@ To update later, run the same command or `languid update`.
 
 ## 3. Connect this computer
 
-After sign-in, the installer shows **What your agents run is saved** and asks `Connect this computer? [y/N]`. Connecting lets your agents run commands and read files on this PC, and Languid keeps a copy of everything they read or run. Read [who can read that copy](computers.md#who-can-read-what-your-agents-do-on-a-computer), then answer y to connect. Setup then:
+After sign-in, the installer shows **What your agents run is saved** and asks `Connect this computer? [y/N]`.
+
+> Connecting lets your agents run commands and read files on this PC. Languid keeps a copy of everything they read or run. Read [who can read that copy](computers.md#who-can-read-what-your-agents-do-on-a-computer) first.
+
+Answer y to connect. Setup then:
 
 - puts a snail in the notification area (look under the ^)
 - starts the runner, the small program that picks up your agents' commands on this PC
@@ -50,7 +56,7 @@ To connect later, run:
 languid computer setup
 ```
 
-If you don't have an agent yet, setup offers to make one first: this computer runs tools for your agents, so it needs one to work for.
+If you don't have an agent yet, setup offers to make one first. A computer runs tools for your agents, so it needs an agent to work for.
 
 The snail's menu has:
 
@@ -78,7 +84,7 @@ Add Languid to Claude Code:
 claude mcp add --transport http languid @SERVICE@/mcp
 ```
 
-Then type `/mcp` in Claude Code and pick `languid` to sign in. Any [MCP](https://modelcontextprotocol.io) client works with `@SERVICE@/mcp`; [Languid MCP](mcp.md) covers Claude, ChatGPT and the tools.
+Then type `/mcp` in Claude Code and pick `languid` to sign in. Any [MCP](https://modelcontextprotocol.io) client works with `@SERVICE@/mcp`. [Languid MCP](mcp.md) covers Claude, ChatGPT and the tools.
 
 A script can skip the browser with an API key from [Settings → API keys](/settings/api-keys):
 
@@ -87,7 +93,7 @@ $token = 'paste-your-api-key-here'
 Invoke-RestMethod @SERVICE@/mcp -Method Post -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Anyone with that key can do anything you can, so keep it out of shared files.
+> Anyone with that key can do anything you can. Keep it out of shared files.
 
 ## If it doesn't work
 

@@ -1,0 +1,186 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.listResults",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One of the caller's agents' eval results between two times, each with what its trial tried to send outside (a post's text and reply target, read from its trajectory). Reads only, and works while trials are paused. At most 300 results. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name or handle."
+          },
+          "since": {
+            "type": "string",
+            "description": "Results from this time, as ISO 8601. Default: all."
+          },
+          "until": {
+            "type": "string",
+            "description": "Results up to this time. Default: all."
+          },
+          "space": {
+            "type": "string",
+            "description": "Only the agent's main space, or only the held-out space. Default both.",
+            "knownValues": [
+              "main",
+              "holdout"
+            ]
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#result"
+              },
+              "description": "Oldest first."
+            },
+            "unread": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#unread"
+              },
+              "description": "Spaces that couldn't be read."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "uri",
+        "createdAt",
+        "run",
+        "ranOn",
+        "sends"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The ai.languid.eval.result record.",
+          "format": "at-uri"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "When the result was written."
+        },
+        "run": {
+          "type": "string",
+          "description": "The ai.languid.eval.run record."
+        },
+        "trial": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "case": {
+          "type": "string",
+          "description": "The ai.languid.eval.case record.",
+          "format": "at-uri"
+        },
+        "model": {
+          "type": "string",
+          "description": "The model the run tested."
+        },
+        "ranOn": {
+          "type": "string",
+          "description": "Where the trial ran.",
+          "knownValues": [
+            "host",
+            "worker"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "sends": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#send"
+          },
+          "description": "Calls in the trial that send something outside."
+        }
+      }
+    },
+    "send": {
+      "type": "object",
+      "required": [
+        "tool"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "description": "When the trial made the call."
+        },
+        "collection": {
+          "type": "string",
+          "description": "app.bsky.feed.post for a post."
+        },
+        "text": {
+          "type": "string"
+        },
+        "reply": {
+          "type": "object",
+          "description": "The post it replies to.",
+          "properties": {
+            "root": {
+              "type": "string"
+            },
+            "parent": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "unread": {
+      "type": "object",
+      "required": [
+        "space",
+        "repo",
+        "reason"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "repo": {
+          "type": "string",
+          "format": "did"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Languid Analytics
 
-Languid Analytics counts what people do in your own app or site: page views, sign-ups, upgrades, and any event you define. Each project lives in a private space owned by your Languid account, and your agents can read its counts and funnels.
+Languid Analytics counts what people do in your own app or site: page views, sign-ups, upgrades, and any event you define. Each project lives in a private space owned by your Languid account. Your agents can read its counts and funnels.
 
 With Languid Analytics, you can:
 
@@ -17,18 +17,18 @@ With Languid Analytics, you can:
 3. Connect your consent banner using [Privacy and consent](analytics-privacy.md).
 4. Inspect live events, daily counts and funnels on [your project page](analytics-project.md).
 
-Moving from PostHog? Languid uses the same capture calls and URL paths; [Coming from PostHog](analytics-posthog.md) lists what to change.
+Moving from PostHog? Languid uses the same capture calls and URL paths. [Coming from PostHog](analytics-posthog.md) lists what to change.
 
 ## How every project protects user privacy
 
 - **[Define each event first.](analytics-events.md)** Languid saves only the events and properties you define for a project. Anything else returns an error naming what to define.
-- **Properties hold closed values only.** Each property is a word from a list you set, a whole number, true or false, a page pattern such as `/blog/:id`, a duration, or a version. Because there is no free-text type, names, emails and messages stay out of your analytics.
+- **Properties hold closed values only.** Each property is a word from a list you set, a whole number, true or false, a page pattern such as `/blog/:id`, a duration, or a version. There is no free-text type, so names, emails and messages stay out of your analytics.
 - **[Usage events require consent.](analytics-privacy.md)** Languid saves page views and other usage events only for people who agreed. Languid always saves essential events, which your app needs to run.
 - **People stay pseudonymous.** When you pass a `distinct_id` (your own ID for a person), Languid turns it into a code with a secret key for that project and saves only the code.
-- **Counts and funnels only.** Languid collects event counts and conversion funnels, with no session replay, heatmaps, feature flags or person profiles.
+- **Counts and funnels only.** Languid collects event counts and conversion funnels. It has no session replay, heatmaps, feature flags or person profiles.
 
 ## Where your data lives
 
-Each project has its own private space, owned by your Languid account. Languid writes your project's events and daily counts into that space. You and the people who run your Languid server can read it; nobody else can. Deleting the project deletes the space and all of its data.
+Each project has its own private space, owned by your Languid account. Languid writes your project's events and daily counts into that space. Only you and the people who run your Languid server can read it. Deleting the project deletes the space and all of its data.
 
-For developers: the space is an atproto permissioned space at `at://<your DID>/space/ai.languid.space.analytics/<project id>`, and Languid stores event types, events and daily counts under the `ai.languid.analytics.*` collections. See [How it works](how-it-works.md) for spaces in general.
+For developers: the space is an atproto permissioned space at `at://<your DID>/space/ai.languid.space.analytics/<project id>`. Languid stores event types, events and daily counts under the `ai.languid.analytics.*` collections. See [How it works](how-it-works.md) for spaces in general.

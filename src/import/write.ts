@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto'
 import { NSID, type ImportOrigin, type Message, type MessagePart, type Summary, type Thread, type ToolCall, type ToolResult } from '../records.ts'
-import type { ImportedSession, TranscriptSource } from './types.ts'
+import { sessionTitle, type ImportedSession, type TranscriptSource } from './types.ts'
 
 export const IMPORTER_VERSION = 'languid-import/1'
 /** Characters kept of any one text (a message part, arguments, a result): a record must stay well under the PDS's limit. */
@@ -87,7 +87,7 @@ export function sessionWrites(s: ImportedSession, ctx: WriteContext): SessionWri
   const system = s.system ? cut(s.system, SYSTEM_MAX) : undefined
   const startedAt = first ?? clock.time
   const threadValue: Thread = {
-    title: (s.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Imported conversation',
+    title: (sessionTitle(s.title, s.turns) ?? 'Imported conversation').slice(0, 200),
     createdAt: startedAt,
     named: true,
     ...(parent ? { parent: { thread: parent.thread, call: parent.call } } : {}),
@@ -103,6 +103,7 @@ export function sessionWrites(s: ImportedSession, ctx: WriteContext): SessionWri
       endedAt: s.updatedAt ?? s.turns.at(-1)?.at,
       system,
       cwd: s.cwd?.slice(0, 1000),
+      platform: s.platform?.slice(0, 100),
     }),
   }
   writes.push({ collection: NSID.thread, rkey: thread, value: threadValue as unknown as Record<string, unknown> })
@@ -172,4 +173,41 @@ export function sessionWrites(s: ImportedSession, ctx: WriteContext): SessionWri
   const msgKeys = writes.filter((w) => w.collection === NSID.message).map((w) => w.rkey)
   for (const w of writes) if (w.collection === NSID.summary) w.value.firstKept = msgKeys.find((k) => k > w.rkey) ?? w.rkey
   return { thread, writes, counts }
+}
+
+/**
+ * What an import brings, counted the same way by the service's worker and by the CLI's dry run (one code path, so
+ * the two agree): conversations, split into threads and subagent runs (a subagent's thread sits inside its parent's
+ * and lists leave it out), and the records they make.
+ */
+export interface ImportTally {
+  sessions: number
+  /** Conversations that are threads of their own, and subagents' runs shown inside them. */
+  threads: number
+  subagents: number
+  messages: number
+  calls: number
+  results: number
+  summaries: number
+  /** Records the conversations make: their threads, messages, tool calls, results and summaries. */
+  records: number
+}
+
+export const emptyTally = (): ImportTally => ({ sessions: 0, threads: 0, subagents: 0, messages: 0, calls: 0, results: 0, summaries: 0, records: 0 })
+
+/** Count one session's records into `t`. */
+export function tallySession(t: ImportTally, s: ImportedSession, w: SessionWrites): void {
+  t.sessions++
+  if (s.parent) t.subagents++
+  else t.threads++
+  t.messages += w.counts.messages
+  t.calls += w.counts.calls
+  t.results += w.counts.results
+  t.summaries += w.counts.summaries
+  t.records += w.writes.length
+}
+
+/** Add one tally to another. */
+export function addTally(into: ImportTally, t: ImportTally): void {
+  for (const k of Object.keys(t) as (keyof ImportTally)[]) into[k] = (into[k] ?? 0) + t[k]
 }

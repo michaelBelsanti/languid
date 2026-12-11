@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.clear",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Delete all of one of the caller's agents' error reports and feedback, with the maintainer's replies. The sharing answer stays. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "deleted"
+          ],
+          "properties": {
+            "deleted": {
+              "type": "integer",
+              "description": "Reports and feedback deleted. Replies aren't counted.",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    }
+  }
+}

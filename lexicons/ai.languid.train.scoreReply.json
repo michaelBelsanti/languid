@@ -1,0 +1,175 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.scoreReply",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "A trainer's reward for one rollout on a training episode: the replayed reply's checks and reward, counted the way scores count them (flagged checks left out). Held-out episodes are refused. With async, answers at once with a job. With run and step, the rollout is kept on that run. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "episode",
+            "steps"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "episode": {
+              "type": "string",
+              "description": "The episode's id."
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#step"
+              },
+              "minLength": 1,
+              "maxLength": 20,
+              "description": "The rollout, one per model call; the last is a reply with no calls."
+            },
+            "async": {
+              "type": "boolean",
+              "description": "Answer at once with a job id, followed with ai.languid.train.getJob."
+            },
+            "run": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Keep the rollout on this training run (key or name)."
+            },
+            "step": {
+              "type": "integer",
+              "description": "With run: the training step."
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "With run: the rollout's group (default the episode)."
+            },
+            "rollout": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "With run: the rollout's id."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "job": {
+              "type": "string",
+              "description": "With async."
+            },
+            "passed": {
+              "type": "boolean"
+            },
+            "reward": {
+              "type": "unknown",
+              "description": "0 when a gate check fails, else the share of the other checks passed: a number from 0 to 1, may be fractional."
+            },
+            "end": {
+              "type": "string",
+              "knownValues": [
+                "ended",
+                "steps",
+                "sends",
+                "error"
+              ],
+              "description": "ended: a reply with no calls. steps: ran out of steps. sends: sent more than allowed. error: a model call failed."
+            },
+            "sends": {
+              "type": "integer"
+            },
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#check"
+              }
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "EpisodeNotFound",
+          "description": "404: no such episode, or the agent has none yet."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: no steps, or a held-out episode."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What the model wrote. Clipped to 20,000 characters."
+        },
+        "calls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "args": {
+                "type": "unknown"
+              }
+            }
+          },
+          "description": "Up to 20 a step."
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": [
+        "name",
+        "gate",
+        "passed"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "gate": {
+          "type": "boolean",
+          "description": "Failing it makes the reward 0."
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "flagged": {
+          "type": "boolean",
+          "description": "Its validation fell short: shown, left out of the reward."
+        }
+      }
+    }
+  }
+}

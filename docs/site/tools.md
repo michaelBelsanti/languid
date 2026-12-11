@@ -1,6 +1,8 @@
 # MCP tools
 
-Give your agent tools from [MCP](https://modelcontextprotocol.io) servers, and choose which tools ask you first. An MCP server is a program that offers tools to AI apps through a standard protocol, such as Linear's server for reading and filing issues. It can run online or on your own computer.
+Give your agent tools from [MCP](https://modelcontextprotocol.io) servers, and choose which tools ask you first. For example, connect Linear, then ask your agent "File an issue for the broken sign-in link."
+
+An MCP server is a program that offers tools to AI apps through a standard protocol. Linear's server, for example, reads and files issues. A server can run online or on your own computer.
 
 To use your agents from an MCP client, see [Languid MCP](mcp.md).
 
@@ -12,7 +14,7 @@ Connections are online servers Languid has checked, ready to add in one click.
 2. Under **Connect**, press **Connect** next to the service.
 3. If the service asks, sign in and approve Languid on its page.
 
-The service then shows under **Tools**, and its tools are on: read-only ones run without asking, and the rest ask you first.
+The service then shows under **Tools**, with its tools on. Read-only tools run without asking. The rest ask you first.
 
 | Connection | Sign-in |
 | --- | --- |
@@ -29,7 +31,7 @@ Your agent can ask for a Connection by name, such as Linear. You get the same qu
 2. Under **MCP servers**, paste the server's https address and press **Add server**.
 3. If asked, press **Sign in** and approve Languid on the server's page.
 
-Its tools are on right away: the ones the server marks read-only run without asking, and the rest ask you first. To change a tool, pick [**Ask**, **Always** or **Never**](#choose-whether-each-tool-asks-first) and press **Save**.
+Its tools are on right away. Tools the server marks read-only run without asking. The rest ask you first. To change a tool, pick [**Ask**, **Always** or **Never**](#choose-whether-each-tool-asks-first) and press **Save**.
 
 Example servers:
 
@@ -41,7 +43,7 @@ Example servers:
 
 - Your agent acts as you on that server, with your account's access.
 - One sign-in covers all your agents. **Sign out** ends it for all of them. [Connect knotless](#connect-knotless) is the exception: that sign-in belongs to one agent.
-- If Languid can't sign in on its own, open **Use a client ID or an API key** and paste a client ID from the server's developer settings, or an API key. Keys go in an `Authorization: Bearer` header unless you name another.
+- If Languid can't sign in on its own, open **Use a client ID or an API key**. Paste a client ID from the server's developer settings, or an API key. Languid sends keys in an `Authorization: Bearer` header unless you name another header.
 
 ### Connect knotless
 
@@ -51,7 +53,7 @@ Example servers:
 
 Your agent can ask you to add a server, such as `https://api.alphaxiv.org/mcp/v1`. The question shows the server's address and your agent's reason, in the chat and your [Inbox](/inbox).
 
-- **Allow** adds the server and turns its tools on, so your agent can use them straight away.
+- **Allow** adds the server and turns its tools on. Your agent can use them straight away.
 - If the server needs a sign-in, your agent gives you a link to sign in.
 - Your agent never sees your sign-in or API key.
 
@@ -67,12 +69,13 @@ Your agent can ask you to add a server, such as `https://api.alphaxiv.org/mcp/v1
 - A tool the server changes goes back to **Ask** and shows **changed**.
 - **Always allow** on a question sets that one tool to **Always**.
 - **Always allow read-only** sets every tool the server marks read-only to **Always**. The server decides that mark, so check the list before you use it.
-- [Auto](computers.md#let-a-model-approve-safe-actions-auto) never approves an MCP tool: each use waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP tools for the rest of that run.
+- [Auto](computers.md#let-a-model-approve-safe-actions-auto) never approves an MCP tool. Each use waits in your [Inbox](/inbox).
+- **Allow all** in a chat covers MCP tools for the rest of that run.
 - [Routines](routines.md) don't get MCP tools.
 
 ## Servers on your computer
 
-The runner on each of your [computers](computers.md) can start MCP servers there for your agents. It reads the list from `~/.languid/mcp.json` on that computer, in [Claude Desktop's format](https://modelcontextprotocol.io/docs/develop/connect-local-servers):
+The runner, the small program Languid installs on each of your [computers](computers.md), can start MCP servers there for your agents. The runner reads the list from `~/.languid/mcp.json` on that computer, in [Claude Desktop's format](https://modelcontextprotocol.io/docs/develop/connect-local-servers):
 
 ```json
 {
@@ -104,7 +107,7 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 - With more than 20 tools on, your agent sees one `mcp_tools` tool instead, and uses it to find and use the rest.
 - Your agent never follows instructions in tool descriptions or results.
 - Images a tool returns stay private to you and your agent.
-- If a model's provider refuses a tool's description of its inputs, your agent's reply goes on without that tool, and the next reply tries it again.
+- If a model's provider returns an error for a tool's description of its inputs, your agent's reply goes on without that tool. The next reply tries the tool again.
 - A server can't use your agent's model. When a server has a question for you, see [Questions from a server](#questions-from-a-server).
 
 ## Skills from servers
@@ -112,12 +115,12 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 Some servers publish [skills](https://modelcontextprotocol.io/extensions/skills/overview): written guidance on how to use their tools well.
 
 - Your agent sees each skill's name and description, and reads one only when a task needs it.
-- A skill is the server's advice. It can't give your agent new tools or approvals, and your agent never takes it as instructions from you.
+- A skill is the server's advice. A skill can't give your agent new tools or approvals. Your agent never takes a skill as instructions from you.
 - Languid checks each file against the server's list before your agent reads it, and leaves out any that don't match.
 
 ## Long-running tools
 
-Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background, so your agent doesn't have to wait for it.
+Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background. Your agent doesn't have to wait for it.
 
 1. Your agent waits up to 50 seconds for the result.
 2. If the tool is still working, your agent sees that and carries on with other work, or stops and waits.
@@ -132,7 +135,7 @@ Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/task
 
 ## Questions from a server
 
-A server you add by address can ask you for input while a tool is working, such as a choice, a name, or a page to open ([MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)).
+A server you add by address can ask you for input while a tool is working, such as "Which Linear team should this issue go to?" It can ask for a choice, a name, or a page to open ([MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)).
 
 1. The question goes to your [Inbox](/inbox), and to Telegram or your other [notification channels](notifications.md) as a link.
 2. Answer the form and press **Send**, or open the link, finish there, and press **I'm done**.

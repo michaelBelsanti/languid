@@ -8,6 +8,8 @@
 // redirections never matches, and every part of a chain must) but it is a guard, not a sandbox:
 // a deny rule only catches the command it names, and allowing `find` allows whatever find can do.
 
+import { dequote, unwrapPart } from './shell-words.ts'
+
 export type ToolMode = 'ask' | 'allow' | 'deny'
 
 /** The tools rules apply to: computer tools that change things. Read-only ones never ask. */
@@ -59,18 +61,24 @@ export function commandParts(command: string): string[] | undefined {
 /** Words that run the command after them, which a deny rule looks past (`sudo rm` is still `rm`). */
 const WRAPPERS = new Set(['sudo', 'env', 'nohup', 'time', 'command', 'exec', 'nice', 'xargs', 'builtin', 'doas'])
 
-/** Every command a deny rule should see in `command`, as well as it can tell: each part of each chain, at any depth, without leading assignments and wrappers. */
+/** Every command a deny rule should see in `command`, as well as it can tell: each part of each chain, at any depth, without leading assignments and wrappers, as written and as the shell reads it (`r'm'` is rm, `timeout 1 rm` is rm). find's `-delete` and `-exec rm` count as rm. */
 function denyParts(command: string): string[] {
-  return command
-    .split(/&&|\|\||[;&|\n\r`(){}]|\$\(|<\(|>\(/)
-    .map((part) => {
-      const w = words(part)
+  const out = new Set<string>()
+  for (const spelling of new Set([command, dequote(command)])) {
+    for (const part of spelling.split(/&&|\|\||[;&|\n\r`(){}]|\$\(|<\(|>\(/)) {
+      const w = words(unwrapPart(part))
       while (w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || WRAPPERS.has(w[0]) || /^-/.test(w[0]))) w.shift()
       // A path to a program counts as the program: /bin/rm is rm.
       if (w.length) w[0] = w[0].replace(/^.*\//, '')
-      return w.join(' ')
-    })
-    .filter(Boolean)
+      if (w.length) out.add(w.join(' '))
+      if (w[0] === 'find') {
+        if (w.includes('-delete')) out.add('rm')
+        // `find . -exec rm -rf {} +`, `-execdir`, `-ok`: the command after it.
+        for (let i = 1; i < w.length; i++) if (/^-(exec|execdir|ok|okdir)$/.test(w[i]) && w[i + 1]) out.add(words(unwrapPart(w.slice(i + 1).join(' '))).map((x, j) => (j ? x : x.replace(/^.*\//, ''))).join(' '))
+      }
+    }
+  }
+  return [...out]
 }
 
 /** The command a bash call runs, from its arguments. */
@@ -88,8 +96,17 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
   if (tool !== 'bash' || typeof command !== 'string') return undefined
   // Match the subcommand rather than the executable spelling: the checkout CLI and wrappers
   // accept the same arguments. Normalize literal quote/escape spellings and continuations.
-  const literal = command.replace(/\\\r?\n/g, '').replace(/["'\\]/g, '')
-  if (/(?:^|[\s;|&(`])agent[ \t]+app-password[ \t]+create(?=$|[\s;|&)(`<>])/.test(literal)) {
+  const literal = dequote(command)
+  // Any whitespace between the words (a newline too); and a command that names app passwords while it builds a word
+  // from a variable, a substitution, eval or ANSI-C quoting, which the words alone can't show isn't `create`.
+  const create = /(?:^|[\s;|&(`])agent\s+app-password\s+create(?=$|[\s;|&)(`<>])/.test(literal)
+  const dynamic = /[$`]|\beval\b|\bprintf\b|\bsource\b|(?:^|\s)\.\s/.test(command)
+  const built =
+    (/app-?pass/i.test(literal) && (/\bcreate\b/.test(literal) || dynamic)) ||
+    (/\bagent\b/.test(literal) && /\bcreate\b/.test(literal) && dynamic) ||
+    // A program named by a variable (`$A $B create`) while the command spells out parts of languid or a password.
+    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(command) && /languid|pass|agent/i.test(literal))
+  if (create || built) {
     return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your owner can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
   }
 }

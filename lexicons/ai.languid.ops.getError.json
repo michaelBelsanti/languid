@@ -1,0 +1,120 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.ops.getError",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One error group and its latest occurrences. Installation owner or an admin only, signed in on the web or with languid login (not an API key).",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "signature"
+        ],
+        "properties": {
+          "signature": {
+            "type": "string",
+            "description": "The 12 hex characters ai.languid.ops.listErrors gives."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Most occurrences to return. Default 20."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "group",
+            "occurrences"
+          ],
+          "properties": {
+            "group": {
+              "type": "ref",
+              "ref": "ai.languid.ops.listErrors#errorGroup"
+            },
+            "occurrences": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#occurrence"
+              },
+              "description": "Newest first."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "ErrorNotFound",
+          "description": "404: no error with that signature in the days kept."
+        },
+        {
+          "name": "Forbidden",
+          "description": "403: the caller is not the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key made the call."
+        }
+      ]
+    },
+    "occurrence": {
+      "type": "object",
+      "required": [
+        "at",
+        "count",
+        "level",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "lastAt": {
+          "type": "string",
+          "description": "The last time, when the same event repeated.",
+          "format": "datetime"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "level": {
+          "type": "string",
+          "knownValues": [
+            "error",
+            "warn",
+            "info"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

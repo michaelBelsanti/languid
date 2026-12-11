@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { XrpcError } from '../src/atproto/xrpc.ts'
 import { describeError } from '../src/cli-errors.ts'
-import { addChunk, importLimits, listImportJobs, loadImportJob, newImportJob, saveImportJob, stagedBytes, STALE_UPLOAD_MS, sweepImports } from '../src/import-jobs.ts'
+import { addChunk, importLimits, KEEP_MS, listImportJobs, loadImportJob, newImportJob, saveImportJob, stagedBytes, STALE_UPLOAD_MS, sweepImports } from '../src/import-jobs.ts'
 import { createImportRunner, type ImportStore } from '../src/import-run.ts'
 import { XrpcHttpError } from '../src/xrpc-error.ts'
 
@@ -96,7 +96,7 @@ test('the volume\'s free room: an upload that would leave less than the floor is
   await assert.rejects(r.importTranscripts({ source: 'codex', items: items(1), chunk: 0 }, { did: 'did:plc:a' }), refused('ImportSpaceFull'))
 })
 
-test('sweep: an upload nobody finished goes with its files; uploads going, queued jobs and recent results stay', async () => {
+test('sweep: an upload nobody finished is abandoned and its files go; uploads going, queued jobs and recent results stay', async () => {
   const at = Date.now()
   const old = new Date(at - STALE_UPLOAD_MS - 60_000).toISOString()
   const mk = (id: string, status: 'uploading' | 'queued' | 'done', updatedAt: string) => {
@@ -112,13 +112,32 @@ test('sweep: an upload nobody finished goes with its files; uploads going, queue
   mk('queued', 'queued', old)
   mk('done', 'done', old)
   assert.equal(sweepImports(at), 1)
-  assert.deepEqual(listImportJobs().map((j) => j.id).sort(), ['done', 'going', 'queued'])
-  assert.ok(!fs.existsSync(path.join(process.env.LANGUID_HOME!, 'import-jobs', 'given-up')))
+  // Its record stays, marked, so languid import status says what happened; its uploads are gone.
+  assert.equal(loadImportJob('given-up')?.status, 'abandoned')
+  assert.match(loadImportJob('given-up')?.error ?? '', /no upload for 60 minutes/)
+  assert.ok(!fs.readdirSync(path.join(process.env.LANGUID_HOME!, 'import-jobs', 'given-up')).some((f) => f.startsWith('chunk-')))
   assert.equal(stagedBytes().total, fs.statSync(path.join(process.env.LANGUID_HOME!, 'import-jobs', 'going', 'chunk-000000.json')).size * 3)
   // The runner sweeps before each new import too: a given-up upload doesn't hold an owner's room or count as going.
   mk('given-up-2', 'uploading', old)
   await runner().importTranscripts({ source: 'codex' }, { did: 'did:plc:o2' })
-  assert.equal(loadImportJob('given-up-2'), undefined)
+  assert.equal(loadImportJob('given-up-2')?.status, 'abandoned')
+  // Ended jobs go after KEEP_MS.
+  assert.equal(sweepImports(at + KEEP_MS + 3600_000) >= 2, true)
+  assert.equal(loadImportJob('given-up'), undefined)
+})
+
+test('cancel: the owner stops an import; its uploads go, further parts are refused, other owners can\'t', async () => {
+  const r = runner()
+  const owner = { did: 'did:plc:o3' }
+  const a = await r.importTranscripts({ source: 'codex', stream: true, items: items(2), chunk: 0 }, owner)
+  await assert.rejects(r.cancelImport({ job: a.job }, { did: 'did:plc:someone' }), /no such import/)
+  assert.deepEqual(await r.cancelImport({}, owner), { job: a.job, status: 'cancelled' })
+  assert.equal(loadImportJob(a.job)?.status, 'cancelled')
+  assert.ok(!fs.readdirSync(path.join(process.env.LANGUID_HOME!, 'import-jobs', a.job)).some((f) => f.startsWith('chunk-')))
+  await assert.rejects(r.importTranscripts({ job: a.job, items: items(1), chunk: 1 }, owner), /was cancelled/)
+  // Again: it already ended. And with nothing going, there's nothing to cancel.
+  assert.deepEqual(await r.cancelImport({ job: a.job }, owner), { job: a.job, status: 'cancelled' })
+  await assert.rejects(r.cancelImport({}, owner), /no import is going/)
 })
 
 test('CLI: a refused import shows the service\'s own words', () => {

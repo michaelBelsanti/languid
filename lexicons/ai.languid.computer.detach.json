@@ -1,0 +1,67 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.computer.detach",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Take one of the caller's computers away from some of their agents. The agents' rules for that computer go too. The computer stays connected for the caller's other agents. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "agents"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The computer's name."
+            },
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minLength": 1,
+              "description": "The agent names to take it from."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "agents",
+            "detachedFrom"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "detachedFrom": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many of the agents had the computer."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    }
+  }
+}

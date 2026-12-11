@@ -475,6 +475,11 @@ export interface AgentConfig {
   limitGuests?: boolean
   /** Which Bluesky notifications wake the agent (src/bsky-listen.ts): `true` (older configs) is all three. Off by default. Counted only in a config the service sealed. */
   bskyWake?: boolean | { mention?: boolean; reply?: boolean; quote?: boolean }
+  /**
+   * Tangled wakes (src/tangled-listen.ts): on, the repos (or accounts, every repo of theirs) it watches, and who may wake it by
+   * mentioning it (default collaborators). Off by default. Counted only in a config the service sealed.
+   */
+  tangled?: { on?: boolean; watch?: { did: string; kind: 'repo' | 'owner'; label: string }[]; who?: 'collaborators' | 'anyone' | 'me' }
   /** What the agent may read, write and delete on its account, by NSID (src/account-gates.ts). Counted only in a config the service sealed. */
   accountGates?: AccountGates
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
@@ -532,6 +537,8 @@ export interface ImportOrigin {
   /** The system prompt or instructions the session ran with, when the source kept them (cut short past 100,000 characters). */
   system?: string
   cwd?: string
+  /** Where the session ran, as the source names it (Hermes: cli, telegram, discord…). */
+  platform?: string
   /** On a call: the subagent session it started. On a result: the transcript had none for its call. */
   child?: string
   missing?: boolean

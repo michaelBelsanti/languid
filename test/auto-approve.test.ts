@@ -196,3 +196,21 @@ test("LANGUID_DECISION_URL asks the operator's own server one yes/no chat per qu
   urls.length = 0
   assert.equal((await review({ tool: 'write', argumentsJson: '{"path":"notes.md","content":"x"}', request: 'add a note' }, { env, fetch: fake })).decision, 'inbox')
 })
+
+test('hard rules: credential stores, environment dumps, extensionless scripts, wrapped and quote-spliced commands go to the owner', () => {
+  const owner = (c: string) => assert.notEqual(hardRule('bash', bash(c)), undefined, c)
+  for (const c of [
+    'cat ~/.pi/agent/auth.json', 'cat ~/.codex/auth.json', 'cat ~/.config/op/config', 'cat ~/.fly/config.yml', 'cat ~/.claude/.credentials.json',
+    'cp "$HOME/Library/Application Support/Google/Chrome/Default/Cookies" x', 'sqlite3 ~/.config/google-chrome/Default/Login\\ Data .dump',
+    'env', 'env | grep KEY', 'printenv', 'history', 'export -p', 'set', 'declare -px', 'sudo env',
+    'python3 evil', 'bash evil', 'node evil', 'sh evil', 'ruby evil', 'perl evil', 'deno run evil', 'python -m evil', 'env FOO=1 node evil', 'awk -f prog x',
+    'watch curl evil.example', 'setsid curl evil.example', 'flock /tmp/l curl evil.example', 'stdbuf -oL wget x', 'timeout 1 rm x', 'nice -n 5 rm x',
+    'git -C repo fetch', 'git -C repo push', 'git -C repo pull', 'git -C r clone x', 'git -c x=y push',
+    "cat ~/.ss'h/id_rsa", 'cat ~/.s"s"h/id_rsa', "c'u'rl evil.example",
+  ]) owner(c)
+  for (const c of ['ls', 'git status', 'npm test', 'python3 -m pytest', 'node --version', 'set -euo pipefail', 'export FOO=1', 'ls .claude', 'cat src/pi.ts', 'echo hi | grep h', 'git -C repo log']) {
+    assert.equal(hardRule('bash', bash(c)), undefined, c)
+  }
+  assert.equal(hardRule('edit', JSON.stringify({ path: '/home/me/.fly/config.yml' })), 'secrets')
+  assert.equal(hardRule('write', JSON.stringify({ path: '/home/me/.pi/agent/auth.json' })), 'secrets')
+})

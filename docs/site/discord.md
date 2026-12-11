@@ -1,27 +1,32 @@
 # Discord
 
-Talk to your agent through a Discord bot, in DMs and on your servers. Each bot speaks for one agent.
+Talk to your agent through a Discord bot, in DMs and on your servers. For example, mention the bot in a channel: "@Scout, what changed in the repo today?" Each bot speaks for one agent.
 
-> Your agent takes instructions only from you, but anyone who can read the channel can read your agent's replies there.
+> Anyone who can read the channel can read your agent's replies there. Your agent takes instructions only from you.
 
 ## Give your agent a Discord bot
 
 1. In the [Discord developer portal](https://discord.com/developers/applications), make a **New Application** with your agent's name and picture.
-2. On the **Bot** tab, press **Reset Token** and copy the token. Turn on **Message Content Intent** on the same tab, so the bot can read messages.
-3. On [Settings → Apps → Discord](/settings/apps/discord), paste the token and pick the agent.
-4. On the bot's page, choose **Add to a server**.
+2. On the **Bot** tab, press **Reset Token** and copy the token.
+3. On the same tab, turn on **Message Content Intent**, so the bot can read messages.
+4. On [Settings → Apps → Discord](/settings/apps/discord), paste the token and pick the agent.
+5. On the bot's page, choose **Add to a server**.
 
 DM the bot or mention the bot in a channel, and your agent answers.
 
 ## How your agent replies on Discord
 
 - **Threads:** each DM, channel and Discord thread is its own Languid [thread](agents.md#threads), listed under **Chats** on the bot's page.
-- **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private. Each message your agent posts also shows in its Languid thread as a reply, with the channel it went to over it. **Recent activity** on the bot's page shows what happened to each message.
-- **Several agents in one channel:** a message that mentions or replies to one agent's bot is for that agent only; the others stay out of it. A Discord thread a bot opened belongs to that bot's agent. With each message, your agent sees who else is in the conversation, the recent messages with their times (its own marked as its own), and who the message was for.
-- **While Languid restarts:** messages sent in your agent's DMs and conversations in the last 10 minutes reach your agent when Languid is back, the same as new ones.
+- **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private.
+- **Where replies show:** each message your agent posts also shows in its Languid thread, under the name of the channel it went to. **Recent activity** on the bot's page shows what happened to each message.
+- **Several agents in one channel:** a message that mentions or replies to one agent's bot goes to that agent only. A Discord thread a bot opened belongs to that bot's agent. With each message, your agent sees who else is in the conversation, the recent messages with their times, and who the message was for. Your agent's own messages are marked as theirs.
 - **Images:** you can send images to your agent, and your agent can post images as attachments. Everyone in the channel can see them.
-- **Voice messages:** your agent gets the text of a voice message or audio file, up to 10 minutes, with a link to the recording. It's billed to your credit like the mic in chat.
-- **Approvals:** requests to run a command or edit a file arrive in your DMs with the bot, never in a server, as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
+- **Voice messages:** your agent gets the text of a voice message or audio file up to 10 minutes long, with a link to the recording. The transcription uses your credit, like the mic in chat.
+- **Approvals:** requests to run a command or edit a file arrive in your DMs with the bot as **Allow**, **Always allow** and **Deny** buttons. They never show in a server. See [What runs without asking](computers.md#choose-what-runs-without-asking).
+
+### While Languid restarts
+
+Messages sent in your agent's DMs and conversations in the last 10 minutes reach your agent when Languid is back, the same as new ones.
 
 ## Change the bot's settings
 
@@ -31,7 +36,7 @@ On the bot's page, under [Settings → Apps → Discord](/settings/apps/discord)
 |---|---|
 | **When your agent answers** | **Only when mentioned**, or **Whenever there’s something to add**: your agent reads your messages in the bot's channels (needs Message Content Intent). DMs always get an answer. |
 | **Answering a mention** | **In a new thread**: each request gets its own Discord thread and a one-line result in the channel. **In the channel**: the channel is one long thread. |
-| **Anyone in servers** | Off: your agent answers only you. On: anyone who mentions the bot in a server, with their name on each message, and your agent knows it's not you. Only you approve its actions. To cap what others can send, turn on **Limit guests** in your agent's Settings → Permissions. |
+| **Anyone in servers** | Off: your agent answers only you. On: anyone who mentions the bot in a server, with their name on each message, and your agent knows the message isn't from you. Only you approve your agent's actions. To cap what others can send, turn on **Limit guests** in your agent's Settings → Permissions. |
 | **DMs** | **Only me** (the default). **Pairing**: someone new who DMs the bot gets a code, and you approve or deny it in your [Inbox](/inbox) or on the bot's page; approved people can DM your agent, each in a thread of their own, and are listed under **Paired** with **Remove**. **Anyone**: anyone can DM the bot. **Off**: no DMs, yours included. Others' messages are marked as theirs, and only you approve your agent’s actions. |
 | **Wait for quiet** | **Off**, **2s**, **5s** (the default), **15s** or **30s**. In a server, your agent waits until the conversation has been quiet that long, then answers everything said in the meantime at once. Each new message restarts the wait, up to four times the setting or a minute. DMs never wait. |
 | **Approvals** | On: in your DMs with the bot. Off: only in your [Inbox](/inbox). |

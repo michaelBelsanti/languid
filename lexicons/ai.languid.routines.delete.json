@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.routines.delete",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Delete one of the agent's routines for good. Runs it already made stay. To pause one instead, update it with enabled: false. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "rkey"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "rkey": {
+              "type": "string",
+              "description": "The routine's record key, from ai.languid.routines.list."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MachineNotFound",
+          "description": "404: the agent has no routine with that rkey."
+        }
+      ]
+    }
+  }
+}

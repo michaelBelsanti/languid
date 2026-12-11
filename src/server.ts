@@ -25,7 +25,7 @@ import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domain
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
-const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'group', 'message', 'atproto'])
+const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'tangled', 'group', 'message', 'atproto'])
 import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -42,7 +42,9 @@ import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
-import { createImportRunner } from './import-run.ts'
+import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
+import { STRIP_RULES } from './import/strip.ts'
+import { importBudget } from './import-budget.ts'
 import { sourceName } from './import/types.ts'
 import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
@@ -242,12 +244,16 @@ import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { serveStaticFile } from './routes/static-files.ts'
+import { avatarRoutes } from './routes/avatars.ts'
+import { Avatars } from './avatars.ts'
 import { docsRoutes } from './routes/docs.ts'
 import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
 import { blueskyRoutes } from './routes/bluesky.ts'
+import { tangledRoutes } from './routes/tangled.ts'
+import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -2375,7 +2381,7 @@ export function createService(opts: ServeOptions) {
   async function signInAfter(h: Harness, requestUri: string): Promise<string | undefined> {
     if (!h.entry.self) return undefined
     const asked = h.approvalRequest(requestUri.slice(requestUri.lastIndexOf('/') + 1))
-    if (!asked || asked.uri !== requestUri || (asked.value.tool !== REQUEST_SCOPES && !asked.value.scopeChange)) return undefined
+    if (!asked || asked.uri !== requestUri || (asked.value.tool !== REQUEST_SCOPES && !asked.value.scopeChange) || !serviceRaised(h, asked)) return undefined
     const change =
       asked.value.scopeChange ??
       (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch((e) => {
@@ -2476,7 +2482,7 @@ export function createService(opts: ServeOptions) {
       scopeChange: change,
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
       createdAt: new Date().toISOString(),
-    })
+    }, true)
     log(`${h.entry.name}: asked the owner for ${change.requests.map(requestText).join(' ')} (${request.uri})`)
     return request.uri
   }
@@ -3848,6 +3854,45 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * Whether the service itself raised a request that no run's call stands behind: more access (raiseScopeChange) and a
+   * stranger's message. Both carry the service's proof; one written by anything else with access to the agent's space
+   * is never shown or acted on. Everything else is checked where it's answered (chatRequestFor, adoptParked).
+   */
+  function serviceRaised(h: Harness, r: SpaceRecord<ApprovalRequest>): boolean {
+    if (!r.value.scopeChange && r.value.tool !== MESSAGE_METHOD) return true
+    return h.provenRequest(r)
+  }
+
+  /** A request's arguments as its card shows them: a scope change's own requests and reason, what Allow acts on. */
+  function shownArguments(r: SpaceRecord<ApprovalRequest>): string {
+    const change = r.value.scopeChange
+    if (!change) return r.value.arguments
+    let card: unknown
+    try {
+      card = JSON.parse(r.value.arguments)?.card
+    } catch {
+      // Not JSON: no card.
+    }
+    return JSON.stringify({ ...change, summary: change.requests.map(describeRequest), ...(card ? { card } : {}) })
+  }
+
+  /**
+   * An app holds only a token the owner's PDS signed, which any app password or OAuth app of theirs can get: it may say
+   * no to anything, but yes only to calls that can't reach a computer, change the agent, add access or let someone in,
+   * and never "always". Throws when an app may not give this answer.
+   */
+  function appMayAnswer(h: Harness, caller: { via?: string }, request: unknown, approved: unknown, always: boolean) {
+    if (caller.via !== 'app') return
+    if (typeof request === 'string' && approvalWaiters.stream(request)) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
+    if (always) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can save an "always allow" rule; sign in to the web Inbox')
+    const req = approved === true && typeof request === 'string' ? h.approvalRequest(request.slice(request.lastIndexOf('/') + 1)) : undefined
+    const v = req?.value
+    if (v && (v.computer || v.mcp || v.machine || v.fix || v.scopeChange || v.tool === MESSAGE_METHOD || v.tool === REQUEST_SCOPES)) {
+      throw new XrpcHttpError(403, 'OwnerSessionRequired', 'approve this request in the web Inbox')
+    }
+  }
+
+  /**
    * The owner answers an approval request (the web chat, Discord, ai.languid.approval.answer): write
    * their ai.languid.tool.approval, then wake the run waiting on it. Refused (409 NotWaiting) when the
    * request is unknown, already answered, past its expiry, or nothing waits on it any more. `always`
@@ -3861,6 +3906,7 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (!serviceRaised(h, req)) throw notWaiting(`no approval request ${requestUri}`)
     if (req.value.tool === MESSAGE_METHOD) {
       // Someone the owner's list doesn't let in asked to talk to the agent (src/messaging.ts). Allow lets this message
       // in, Always adds them to the list as well, and Deny is Never: they're turned away from now on.
@@ -4266,7 +4312,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange || r.value.tool === MESSAGE_METHOD))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange || r.value.tool === MESSAGE_METHOD) && serviceRaised(h, r))
       .reverse()
   }
 
@@ -4673,14 +4719,14 @@ export function createService(opts: ServeOptions) {
         .filter((r) => caller.via !== 'app' || !approvalWaiters.stream(r.uri))
         .map((r) => ({
           // The card in words, so apps draw it and decide nothing (src/app-view.ts).
-          ...approvalWords(who, r.value),
+          ...approvalWords(who, { ...r.value, arguments: shownArguments(r) }),
           uri: r.uri,
           cid: r.cid,
           thread: r.value.thread,
           call: r.value.call,
           ...(r.value.n !== undefined ? { n: r.value.n, method: r.value.method } : {}),
           tool: r.value.tool,
-          arguments: r.value.arguments,
+          arguments: shownArguments(r),
           ...(r.value.intention ? { intention: r.value.intention } : {}),
           ...(r.value.computer ? { computer: r.value.computer } : {}),
           ...(r.value.always ? { always: r.value.always } : {}),
@@ -5724,20 +5770,7 @@ export function createService(opts: ServeOptions) {
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
       if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
       if (via !== undefined && (typeof via !== 'string' || !via || via.length > 64)) throw invalid('via must be a string of 1 to 64 characters')
-      if (caller.via === 'app' && typeof request === 'string' && approvalWaiters.stream(request)) {
-        throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
-      }
-      // An app holds only a token the owner's PDS signed, which any app password or OAuth app of theirs can get: it may
-      // say no to anything, but yes only to calls that can't reach a computer, change the agent, add access or let
-      // someone in, and never "always".
-      if (caller.via === 'app') {
-        if (always === true) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can save an "always allow" rule; sign in to the web Inbox')
-        const req = approved && typeof request === 'string' ? h.approvalRequest(request.slice(request.lastIndexOf('/') + 1)) : undefined
-        const v = req?.value
-        if (v && (v.computer || v.mcp || v.machine || v.fix || v.scopeChange || v.tool === MESSAGE_METHOD || v.tool === REQUEST_SCOPES)) {
-          throw new XrpcHttpError(403, 'OwnerSessionRequired', 'approve this request in the web Inbox')
-        }
-      }
+      appMayAnswer(h, caller, request, approved, always === true)
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
       log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)
       return out.rule ? { rule: out.rule } : {}
@@ -5756,9 +5789,16 @@ export function createService(opts: ServeOptions) {
       if (!req || asked?.uri !== req.uri) throw notWaiting(`no approval request ${rkey} in ${h.entry.name}'s space with that request.uri`)
       if (typeof r.approved !== 'boolean') throw invalid('approved must be true or false')
       if (r.always !== undefined && typeof r.always !== 'boolean') throw invalid('always must be true or false')
-      if (h.approvalOf(rkey)) throw notWaiting('it was already answered')
+      if (h.approvalOf(rkey) || answering.has(req.uri)) throw notWaiting('it was already answered')
+      // What approval.answer refuses, this refuses too: an app's yes to what only the owner's session may allow, an
+      // expired request, and one the service didn't raise.
+      appMayAnswer(h, caller, req.uri, r.approved, r.always === true)
+      if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+      if (!serviceRaised(h, req)) throw notWaiting(`no approval request ${rkey} in ${h.entry.name}'s space with that request.uri`)
+      // "Always" only where approval.answer saves a rule: never for more access, a fix or a question.
+      const always = r.always === true && r.approved && !req.value.scopeChange && !req.value.fix && !req.value.elicitation
       const via = typeof r.via === 'string' && r.via && r.via.length <= 64 ? r.via : 'xrpc'
-      const value: ToolApproval = { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: r.approved, ...(r.always === true && r.approved ? { always: true } : {}), by: caller.did, via, createdAt: now() }
+      const value: ToolApproval = { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: r.approved, ...(always ? { always: true } : {}), by: caller.did, via, createdAt: now() }
       const rec = await writeAnswer(h, req, value)
       await deliverRecorded(h, rec)
       log(`${h.entry.name}: ${value.approved ? 'approved' : 'denied'} ${req.uri} by putRecord via ${via}`)
@@ -5771,6 +5811,10 @@ export function createService(opts: ServeOptions) {
     // Transcripts from other tools into an agent's history (src/import-run.ts, `languid import`): chunks of the
     // owner's files, queued as a job when done. Answers at once; ai.languid.agent.getImport says how it goes.
     'ai.languid.agent.importTranscripts': async (input, caller) => imports.importTranscripts(input, caller),
+    // Stop an import (`languid import cancel`): its uploads go, what it wrote stays.
+    'ai.languid.agent.cancelImport': async (input, caller) => imports.cancelImport(input, caller),
+    // How much of a dry run's conversations the agent has already (`languid import --dry-run`): reads only.
+    'ai.languid.agent.checkImport': async (input, caller) => imports.checkImport(input, caller),
     'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
       const h = await store(agent, caller.did)
       const own = h.threads.filter((t) => !t.value.imported)
@@ -5784,17 +5828,9 @@ export function createService(opts: ServeOptions) {
         if (e instanceof ImportInputError) throw invalid(e.message)
         throw e
       }
-      if (clean.length) {
-        await withLock(h.entry.name, async () => {
-          try {
-            await h.repo.applyWrites(clean.map((w) => ({ op: 'create' as const, ...w })))
-          } catch (e) {
-            // A rerun: some records exist already. Write them one by one (putRecord replaces).
-            if (!(e instanceof XrpcError) || e.status >= 500) throw e
-            for (const w of clean) await h.repo.put(w.collection, w.rkey, w.value)
-          }
-        })
-      }
+      // Within the account's import budget (src/import-budget.ts): a self agent writes on the owner's own PDS, paced;
+      // an agent account is on this installation's PDS, which takes the service's bypass key.
+      const out = clean.length ? await writeImportRecords(h, clean, { budget: importBudget(), paced: paced(h), withLock }) : { written: 0, unchanged: 0 }
       if (finish === true) {
         // The import may have added passages: read them again.
         AgentStore.memoryIndex?.resetPassages(h.entry.space)
@@ -5802,7 +5838,7 @@ export function createService(opts: ServeOptions) {
         loadedStores.delete(h.entry.name)
         log(`${h.entry.name}: import finished by ${caller.did}`)
       }
-      return { written: clean.length }
+      return out
     },
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
@@ -7276,6 +7312,8 @@ export function createService(opts: ServeOptions) {
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
   queries['ai.languid.agent.getImport'] = async (input, caller) => imports.getImport(input, caller)
+  // What `languid import` may leave out before it uploads: only what the adapters never read (src/import/strip.ts).
+  queries['ai.languid.agent.importRules'] = async ({ source }) => (typeof source === 'string' && Object.hasOwn(STRIP_RULES, source) ? { rules: STRIP_RULES[source] } : {})
   queries['ai.languid.train.getJob'] = async (input, caller) => {
     const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
     // Examining a case is any owner's; the other jobs are Training's.
@@ -9978,10 +10016,8 @@ export function createService(opts: ServeOptions) {
         const state = reads.view()
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
-        const agents = names.map((name) => {
-          const avatar = avatarOf(state.agents[name].agent.did)
-          return { name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}), ...(avatar ? { avatar } : {}) }
-        })
+        // No pictures for agents: the header's switcher gives each an initial (Cameron, 2026-12-08).
+        const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}) }))
         const avatar = avatarOf(who.did)
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - ownerSpent(state, who.did))
@@ -9995,7 +10031,7 @@ export function createService(opts: ServeOptions) {
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
         // And routine runs parked on a question, which wait in records with no run (one with a live run is counted above),
         // and instruction fixes the service tested, which wait for Approve with no run at all.
-        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || r.value.scopeChange || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r)).length ?? 0
+        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || r.value.scopeChange || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r) && serviceRaised(loadedStores.get(name)!, r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
         const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
         const path = new URL(req.url ?? '/', 'http://x').pathname
@@ -11098,7 +11134,7 @@ export function createService(opts: ServeOptions) {
             threadTitle: h.threadName(r.value.thread),
             ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),
             tool: r.value.method ?? r.value.tool,
-            arguments: r.value.arguments,
+            arguments: shownArguments(r),
             ...(r.value.computer ? { computer: r.value.computer } : {}),
             ...(r.value.always ? { always: r.value.always } : {}),
             ...(r.value.mcp ? { mcp: r.value.mcp } : {}),
@@ -12354,6 +12390,108 @@ export function createService(opts: ServeOptions) {
     log,
   })
 
+  /**
+   * Tangled wakes (src/tangled-listen.ts): one host-wide Jetstream socket for Tangled's issues, pull requests, patch
+   * rounds and comments, open while any agent's owner turned it on (Settings → Apps → Tangled). A mention by someone the
+   * owner lets in, or anything new in a watched repository, is a run in the thread kept for that issue or pull request.
+   * Guest caps follow the agent's Limit guests switch (off by default); nothing is posted here.
+   */
+  const tangledInbound = new Inbound<{ agent: string; owner: string; author: string }>(
+    {
+      send: async (e, input, beforeRun) => {
+        if (e.author === e.owner) {
+          const retry = limit('model', e.owner)
+          if (retry) throw new Error(`rate limited for ${retry}s`)
+        }
+        const h = await store(e.agent, null)
+        let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+        thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
+        beforeRun?.(thread)
+        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'tangled', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'tangled', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
+      },
+      run: chatAppRun,
+      answer: async () => false,
+      limitGuests: chatAppLimited,
+      failed: inboundFailed,
+      log,
+    },
+    { limits: guestLimits },
+  )
+  const tangledApi = async (nsid: string, params: Record<string, string | number>): Promise<unknown> => {
+    const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))
+    const r = await fetch(`${TANGLED_API()}/xrpc/${nsid}?${q}`, { signal: AbortSignal.timeout(15_000), headers: { accept: 'application/json' } })
+    const text = await r.text()
+    if (text.length > 4 * 1024 * 1024) throw new Error(`${nsid}: answer too large`)
+    if (r.status === 404 || (r.status === 400 && /"error":"(RecordNotFound|NotFound)"/.test(text))) return undefined
+    if (!r.ok) throw new Error(`${nsid}: ${r.status} ${text.slice(0, 200)}`)
+    return JSON.parse(text) as unknown
+  }
+  const tangledListener = new TangledListener(
+    {
+      agents: () =>
+        Object.values(reads.view().agents)
+          .filter((a) => a.tangled?.listen)
+          .map((a) => ({
+            name: a.name,
+            did: a.agent.did,
+            ...(a.agent.handle ? { handle: a.agent.handle } : {}),
+            owner: a.owner ?? reads.installOwner() ?? '',
+            members: [] as string[],
+            watch: a.tangled?.watch ?? [],
+            who: a.tangled?.who ?? 'collaborators',
+          }))
+          .filter((a) => a.owner),
+      api: tangledApi,
+      // Members live in the sealed config, read when an event might wake the agent.
+      members: async (a) => (await store(a.name, null)).members(),
+      getRecord: async (repo, collection, rkey) => {
+        const pds = reads.view().pds
+        return callAuthenticatedXrpc({
+          // auth "none": a plain read from the repo's own PDS, sending no identity, so no session is used.
+          session: undefined as never,
+          localPds: pds,
+          nsid: 'com.atproto.repo.getRecord',
+          target: parseServiceTarget(`${repo}#atproto_pds`),
+          method: 'GET',
+          params: { repo, collection, rkey },
+          auth: 'none',
+          selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
+          signal: AbortSignal.timeout(15_000),
+        })
+      },
+      handles: async (dids) => new Map(await Promise.all(dids.map(async (d) => [d, await handleOfDid(d).catch(() => d)] as [string, string]))),
+      wake: async (a, w) => {
+        const h = await store(a.name, null)
+        if (!h.tangledSettings().on) return false
+        const owner = h.entry.owner ?? reads.installOwner()
+        if (!owner) throw new Error('the agent has no owner')
+        const self = h.entry.agent.did
+        const members = h.members()
+        const msg = tangledMessage(w, { agent: a.name, self, owner, members })
+        const repo = w.ticket.repo.slug || w.ticket.repo.did
+        const no = parseAtUri(w.ticket.uri)?.rkey ?? ''
+        const got = await tangledInbound.receive(msg, {
+          entry: { agent: a.name, owner, author: w.actor.did },
+          policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
+          routes: { get: (k) => h.entry.tangled?.routes?.[k], set: (k, thread) => h.setTangledRoute(k, thread) },
+          outlet: { limits: { maxLen: 65536, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined },
+          title: `Tangled: ${repo} #${no} ${w.ticket.title}`.slice(0, 120),
+          placeWords: `Tangled, ${w.ticket.targetBranch ? 'pull request' : 'issue'} ${w.ticket.uri}`,
+          render: () => tangledTurn(w),
+          silent: true,
+          reminder: () => '',
+          errorText: () => '',
+          buttonPrefix: 'g',
+          note: (t) => log(`tangled ${a.name}: ${t}`),
+        })
+        if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
+        return got.taken
+      },
+      log,
+    },
+    { file: path.join(home(), 'tangled-listen.json') },
+  )
+
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
     const state = reads.view()
@@ -12806,7 +12944,7 @@ export function createService(opts: ServeOptions) {
     if (requestUri) {
       const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
       const asked = h.approvalRequest(rkey)
-      if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
+      if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved || !serviceRaised(h, asked)) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
       const change =
         asked.value.scopeChange ??
         (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch((e) => {
@@ -14940,6 +15078,7 @@ export function createService(opts: ServeOptions) {
         handle: h.entry.agent.handle,
         base: agentBase(name),
         bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
+        tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
         ...(colibriEnabled() ? { colibri: { spaces: !!h.entry.colibri } } : {}),
         connect: CONNECT_APPS.map((app) => {
           const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')
@@ -15374,39 +15513,15 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Bluesky avatars for the sidebar (the owner's account row, the account menu's other signed-in accounts), by DID,
-   * from the public AppView's profile. A derived cache: nothing is stored, a restart refetches it. A page uses what's
-   * cached and never waits: a missing or stale entry is fetched in the background for the next page, at most once an
-   * hour per DID (a failure counts, so an unreachable AppView isn't asked on every page). Every page warms the other
-   * accounts too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the
-   * initial (Cameron, 2026-12-08: "they seem to disappear when I switch accounts").
+   * Profile pictures for the sidebar (the owner's account circle, the account menu's signed-in accounts), served from
+   * /avatar/<did> (src/avatars.ts, src/routes/avatars.ts): looked up on each account's PDS and kept on disk, so a deploy
+   * doesn't drop them to initials. A page never waits: it gets an address at once. Every page warms the other accounts
+   * too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the initial
+   * (Cameron, 2026-12-08: "they seem to disappear when I switch accounts").
    */
-  const avatarCache = new Map<string, { at: number; avatar?: string; pending?: Promise<void> }>()
-  function avatarOf(did: string | undefined): string | undefined {
-    // Not under `node --test`: tests don't reach Bluesky.
-    if (!did?.startsWith('did:') || process.env.NODE_TEST_CONTEXT) return undefined
-    const hit = avatarCache.get(did)
-    if (!hit || (!hit.pending && Date.now() - hit.at > 3_600_000)) {
-      if (avatarCache.size > 5000) avatarCache.clear()
-      const pending = fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
-        .then(async (r) => {
-          const avatar = r.ok ? ((await r.json()) as { avatar?: unknown }).avatar : hit?.avatar
-          avatarCache.set(did, { at: Date.now(), ...(typeof avatar === 'string' && avatar.startsWith('https://cdn.bsky.app/') ? { avatar } : {}) })
-        })
-        // Keep the last avatar we had; the hour's wait still applies.
-        .catch(() => {
-          avatarCache.set(did, { at: Date.now(), ...(hit?.avatar ? { avatar: hit.avatar } : {}) })
-        })
-      avatarCache.set(did, { at: Date.now(), ...(hit?.avatar ? { avatar: hit.avatar } : {}), pending })
-    }
-    return hit?.avatar
-  }
-  /** Fetches `did`'s avatar if it isn't cached, waiting at most `ms`: before a redirect to a page that shows it. */
-  async function avatarReady(did: string, ms: number): Promise<void> {
-    avatarOf(did)
-    const pending = avatarCache.get(did)?.pending
-    if (pending) await Promise.race([pending, new Promise((r) => setTimeout(r, ms).unref())])
-  }
+  const avatars = new Avatars({ dir: path.join(home(), 'cache', 'avatars'), localPds: () => reads.view().pds, log, background: !process.env.NODE_TEST_CONTEXT })
+  const avatarOf = (did: string | undefined) => avatars.src(did)
+  const avatarReady = (did: string, ms: number) => avatars.ready(did, ms)
 
   const typeaheadCache = new Map<string, { at: number; actors: TypeaheadActor[] }>()
   /**
@@ -15554,7 +15669,7 @@ export function createService(opts: ServeOptions) {
       }
       // Straight on to signing in at the PDS, rather than a page with one more button to press.
       try {
-        return page(remember(await logins!.startWeb(handle, req.headers.origin)))
+        return page(remember(await logins!.startWeb(handle, req.headers.origin, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ip)))
       } catch (e: any) {
         log(`sign-in after sign-up as ${handle} didn't start: ${e?.message ?? e}`)
         return page(remember(signupDonePage(handle, (signIn as { origin: string }).origin)))
@@ -15716,7 +15831,7 @@ export function createService(opts: ServeOptions) {
       if (said === 'no') throw new XrpcHttpError(403, 'NotAccepting', `${entry.agent.handle} isn't taking messages from you`)
       if (said === 'ask') {
         // One open question per sender: a second message waits behind it, unsaid.
-        const open = h.approvalRequests().find((r) => r.value.tool === MESSAGE_METHOD && h.requestOpen(r) && (() => { try { return JSON.parse(r.value.arguments).from === sender.did } catch { return false } })())
+        const open = h.approvalRequests().find((r) => r.value.tool === MESSAGE_METHOD && h.requestOpen(r) && serviceRaised(h, r) && (() => { try { return JSON.parse(r.value.arguments).from === sender.did } catch { return false } })())
         if (open) return { status: 'waiting' as const, agent: entry.agent.handle, note: `${entry.agent.handle}'s owner hasn't answered your first message yet` }
         const config = h.configRecord()
         if (!config) throw new XrpcHttpError(503, 'NotReady', 'that agent is not ready for messages')
@@ -15728,7 +15843,7 @@ export function createService(opts: ServeOptions) {
           intention: `talk to ${entry.agent.handle}`,
           expiresAt: NEVER_EXPIRES,
           createdAt: now(),
-        })
+        }, true)
         log(`${entry.name}: ${shownSender} asked to message it (${request.uri})`)
         return { status: 'waiting' as const, agent: entry.agent.handle, note: `${entry.agent.handle}'s owner decides whether to let you in; your message waits until then` }
       }
@@ -16324,7 +16439,7 @@ export function createService(opts: ServeOptions) {
     if (!logins) return writePage(req, res, spaceRequestPage({ ...view, status: 503, error: 'Sign-in is off on this service.' }))
     try {
       const handle = await expandHandle(typed)
-      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny', ...(view.host === 'colibri' ? { scope: COLIBRI_MOD_SCOPE } : {}) }))
+      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny', ...(view.host === 'colibri' ? { scope: COLIBRI_MOD_SCOPE } : {}) }, undefined, undefined, ip))
     } catch (e) {
       if (e instanceof LoginError) return writePage(req, res, spaceRequestPage({ ...view, status: e.status, error: e.message, handle: typed }))
       throw e
@@ -16888,9 +17003,9 @@ export function createService(opts: ServeOptions) {
         const typed = form.get('handle') ?? ''
         try {
           // A server's address instead of a handle: the person picks their account at that server.
-          if (/^[a-z]+:\/\//i.test(typed.trim())) return page(await logins.startServer(typed, req.headers.origin, false, form.get('next') ?? undefined))
+          if (/^[a-z]+:\/\//i.test(typed.trim())) return page(await logins.startServer(typed, req.headers.origin, false, form.get('next') ?? undefined, ip))
           const handle = await expandHandle(typed)
-          return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined))
+          return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined, undefined, undefined, undefined, undefined, undefined, undefined, ip))
         } catch (e) {
           // Back to the form, with the reason and what was typed.
           if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle: typed, status: e.status, notInvited: e.code === 'not-invited' }))
@@ -16901,7 +17016,7 @@ export function createService(opts: ServeOptions) {
         // A new atproto account, made at the server the person picks (Bluesky's by default), then straight back here signed in.
         const server = new URLSearchParams(await readText(req, MAX_BODY.register)).get('server') || 'bsky.social'
         try {
-          return page(await logins.startServer(server, req.headers.origin, true))
+          return page(await logins.startServer(server, req.headers.origin, true, undefined, ip))
         } catch (e) {
           if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, status: e.status }))
           throw e
@@ -16973,7 +17088,7 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
       // The public halves of the client's signing keys, which authorization servers check its token requests against.
       if (req.method === 'GET' && url.pathname === '/oauth/jwks.json') return send(200, protocol?.jwks?.() ?? { keys: [] })
-      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle))
+      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle, ip))
       if (req.method === 'POST' && url.pathname === '/oauth/login/poll') {
         const { login, secret } = await readJson(req, MAX_BODY.register)
         return send(200, logins.poll(login, secret))
@@ -17069,11 +17184,26 @@ export function createService(opts: ServeOptions) {
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
-    ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN }),
+    ...avatarRoutes(pageCtx, { avatars }),
+    ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN, searchMiss: (q) => ops.event({ level: 'info', kind: 'docs-search', message: `no results: ${q}` }) }),
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
     ...blueskyRoutes(pageCtx, { store, withLock }),
+    ...tangledRoutes(pageCtx, {
+      store,
+      withLock,
+      api: tangledApi,
+      resolveHandle: (handle) =>
+        resolveRepo(handle, reads.view().pds, AbortSignal.timeout(8000)).then(
+          (r) => r.did,
+          (e: unknown) => {
+            log(`settings: Tangled watch ${scrub(handle, 80)} not found: ${e instanceof Error ? e.message : e}`)
+            return undefined
+          },
+        ),
+      changed: () => tangledListener.ensure(),
+    }),
     ...computersRoutes(pageCtx, {
       hub,
       agentsOf,
@@ -17622,6 +17752,10 @@ export function createService(opts: ServeOptions) {
       const out = await groupNotice(groups, nsid, await readJson(req, 64 * 1024))
       return send(out.status, out.body)
     }
+    // A method this service doesn't have answers 404 before any sign-in check, so a mistyped name doesn't look like a bad key.
+    if (nsid.startsWith('ai.languid.') && !Object.hasOwn(queries, nsid) && !Object.hasOwn(procedures, nsid) && nsid !== 'ai.languid.tool.stream' && nsid !== 'ai.languid.model.stream') {
+      return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid}` })
+    }
     let caller = authenticate(req.headers.authorization, req)
     // An app calling through the owner's PDS: a service token for one method (service-auth.ts).
     const bearer = (req.headers.authorization ?? '').match(/^Bearer (\S+)$/)?.[1]
@@ -17641,7 +17775,7 @@ export function createService(opts: ServeOptions) {
       const message =
         caller === 'token-elsewhere'
           ? "the installation token works only from this service's host or its tailnet; sign in with: languid login"
-          : 'missing, invalid or expired bearer token; sign in with: languid login'
+          : `missing, mistyped, revoked or expired key: send an API key as Authorization: Bearer <key>, or make one at ${serviceOrigin()}/settings/api-keys`
       return send(401, { error: 'AuthRequired', message })
     }
     const retry =
@@ -17735,10 +17869,16 @@ export function createService(opts: ServeOptions) {
       return send(500, { error: 'InternalServerError', message: 'internal server error' })
     }
   })
+  // Explicit limits on receiving a request (not on answering it: streams and SSE run as long as they need): its headers
+  // within 20 s, all of it within 5 minutes (an import part is the biggest). A slow client can't hold a socket open forever.
+  server.headersTimeout = 20_000
+  server.requestTimeout = 300_000
 
   return {
     server,
     tickWakeups,
+    /** Every XRPC method this service answers through its method tables, by kind (the lexicon test and the reference read it). */
+    xrpcMethods: () => ({ queries: Object.keys(queries).sort(), procedures: Object.keys(procedures).sort() }),
     /** A message from someone other than an agent's owner (src/messaging.ts), as ai.languid.agent.message takes it. */
     deliverMessage: (sender: string, input: { agent: string; text: string; clientMessageId?: string }) => deliverMessage({ did: sender, via: 'test' }, input),
     /** The reply to a sender's message, as ai.languid.agent.getMessageReply gives it. */
@@ -17754,6 +17894,13 @@ export function createService(opts: ServeOptions) {
     loadedAgents: () => [...stores.keys()],
     /** Evict least-recently-used idle agent stores past `storeIdleMs` or above `maxLoadedStores` (tests). */
     evictIdleStores,
+    /** Drop an agent's records from memory, so the next request reads them from its space again (tests). */
+    unloadAgent: (agent: string) => {
+      stores.delete(agent)
+      loadedStores.delete(agent)
+      storeSpaces.delete(agent)
+      storeLastUsed.delete(agent)
+    },
     /** An agent's threads kept as stubs now (tests). */
     stubbedThreads: (agent: string) => loadedStores.get(agent)?.stubbedThreads() ?? [],
     /** An agent's threads whose history before their latest summary is stubs (tests). */
@@ -17790,6 +17937,7 @@ export function createService(opts: ServeOptions) {
       if (opts.colibriListen ?? !opts.state) setTimeout(() => colibriListener.start(), opts.colibriListen ? 0 : 45_000).unref()
       if (!opts.state) {
         bskyListener.start()
+        tangledListener.start()
         delveListener.start()
       }
       if (opts.ops) {
@@ -17941,6 +18089,7 @@ export function createService(opts: ServeOptions) {
       discord.stopAll()
       colibriListener.stop()
       bskyListener.stop()
+      tangledListener.stop()
       delveListener.stop()
       await ticking
       await sailReconciling

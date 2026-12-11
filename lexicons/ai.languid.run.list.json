@@ -1,0 +1,127 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.run.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The agent's routines, its schedules in the old schedule form, its wakeups, and which wakeups haven't been answered yet. Owner only. Reading it also moves any old schedule records into routines, once.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "schedules",
+            "machines",
+            "wakeups",
+            "pending",
+            "wakeOnJobEnd"
+          ],
+          "properties": {
+            "schedules": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#recordView"
+              },
+              "description": "Routines that run on a schedule, each value in the old ai.languid.run.schedule form."
+            },
+            "machines": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#recordView"
+              },
+              "description": "Every routine (ai.languid.machine records)."
+            },
+            "wakeups": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#recordView"
+              },
+              "description": "Every ai.languid.run.wakeup record."
+            },
+            "pending": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#strongRef"
+              },
+              "description": "Wakeups the agent hasn't answered yet."
+            },
+            "wakeOnJobEnd": {
+              "type": "boolean",
+              "description": "A routine that runs when a background job finishes is on."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    },
+    "recordView": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid",
+        "collection",
+        "rkey",
+        "value"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string"
+        },
+        "value": {
+          "type": "unknown",
+          "description": "The record."
+        }
+      }
+    },
+    "strongRef": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,8 @@
 # Hand off long jobs from Claude Code
 
-Connect Claude Code to your Languid agent, and Claude Code can send slow work to your agent: an audit across many repos, a research question, a long build. Claude Code goes on with the code in front of you. Your agent works on Languid's servers, so the job keeps going after you close Claude Code, and the thread shows up in your agent's [chat](agents.md#use-the-browser-chat) too.
+Connect Claude Code to your Languid agent, and Claude Code can send slow work to your agent: an audit across many repos, a research question, a long build. Claude Code goes on with the code in front of you.
+
+Your agent works on Languid's servers, so the job keeps going after you close Claude Code. The job's thread also shows in your agent's [chat](agents.md#use-the-browser-chat).
 
 The last section covers the other direction: your agent running Claude Code on one of your computers.
 
@@ -8,7 +10,7 @@ The last section covers the other direction: your agent running Claude Code on o
 
 - A Languid agent. See [Quick start](quickstart.md).
 - [Claude Code](https://code.claude.com/docs) on your computer.
-- For jobs that run commands, such as reading repos: a [computer](computers.md) your agent can use. Pick one that stays on, such as a server, if the job should keep going after your laptop sleeps.
+- For jobs that run commands, such as reading repos: a [computer](computers.md) your agent can use. For jobs that should keep going after your laptop sleeps, pick one that stays on, such as a server.
 
 ## Connect Claude Code to your agent
 
@@ -51,7 +53,7 @@ Ask Claude Code, for example:
 
 > Send my Languid agent this job: check every repo under ~/code on my server for lockfiles more than a year old, and list them by repo. Then carry on with the failing test here.
 
-Claude Code sends the message with `send_message`, and gets back an MCP task at once. Your agent starts on the job. Claude Code checks on the task with `tasks/get`:
+Claude Code sends the message with `send_message` and gets back an MCP task at once. Your agent starts on the job. Claude Code checks on the task with `tasks/get`:
 
 | Task status | Meaning |
 | --- | --- |
@@ -60,8 +62,8 @@ Claude Code sends the message with `send_message`, and gets back an MCP task at 
 | `cancelled` | The job was stopped before it finished. |
 
 - To stop the job, Claude Code calls `tasks/cancel`.
-- If Claude Code restarts, the reply is still in the thread. Claude Code can read it with `get_reply` and the `message_id`, or you can read it in the Languid chat.
-- Sending the same `client_message_id` and text again returns the first message and starts nothing new, so a retry never runs the job twice.
+- If Claude Code restarts, the reply is still in the thread. Claude Code can read it with `get_reply` and the `message_id`. You can read it in the Languid chat.
+- Sending the same `client_message_id` and text again returns the first message and starts nothing new. So a retry never runs the job twice.
 
 [Languid MCP](mcp.md#send-a-message-and-read-the-reply) has every field of the reply, and the limits: 16,000 characters a message, and about 60 messages a minute.
 
@@ -75,7 +77,7 @@ If a job stops on a command anyway, open the thread in the Languid chat and carr
 
 ## Let your agent run Claude Code
 
-The other direction works too: your agent can run Claude Code on a computer you connected, on your own Claude plan. Your plan's usage limits apply, and Languid doesn't bill the usage.
+Your agent can also run Claude Code on a computer you connected, on your own Claude plan. Your plan's usage limits apply. Languid doesn't bill the usage.
 
 Set it up once with [Claude Code](claude-code.md#set-up-claude-code-on-a-computer). Then ask in the chat, or add a line like this to your agent's [instructions](agents.md#write-your-agents-instructions):
 

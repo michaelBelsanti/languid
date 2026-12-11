@@ -8,8 +8,16 @@ import type { PageCtx, Route } from './ctx.ts'
 
 const getOrHead = (req: http.IncomingMessage) => req.method === 'GET' || req.method === 'HEAD'
 
-export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[] {
-  const { opts, signIn, limit, tooMany, writePage, seeOther, webSession } = ctx
+/** A docs search that found nothing, as the operator sees it: lowercased, one line, at most 80 characters. Undefined for what may be personal (an email address, a long number). */
+export function searchMiss(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const q = raw.toLowerCase().replace(/\s+/g, ' ').trim()
+  if (q.length < 2 || q.length > 80 || /@|\d{6,}/.test(q)) return undefined
+  return q
+}
+
+export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean; searchMiss?: (q: string) => void }): Route[] {
+  const { opts, signIn, limit, tooMany, writePage, seeOther, webSession, readJson } = ctx
   const origin = () => ('origin' in signIn ? signIn.origin : (opts.url ?? DEFAULT_SERVICE))
   const write = (req: http.IncomingMessage, res: http.ServerResponse, type: string, cache: string, body: string | Buffer, extra?: Record<string, string | number>) => {
     res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff', ...extra })
@@ -21,7 +29,7 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
     if (retry) return tooMany(res, retry)
     const here = origin()
     // Loaded on the first docs request, so the CLI (which imports server.ts) never loads marked.
-    const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, docsSearchJson, llmsTxt } = await import('../docs.ts')
+    const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, docsSearchJson, llmsFullTxt, llmsTxt, LLMS_LINKS, referenceDocAt } = await import('../docs.ts')
     const moved = docRedirect(url.pathname)
     if (moved) {
       res.writeHead(301, { location: `${moved}${url.search}`, 'cache-control': 'public, max-age=86400' })
@@ -33,10 +41,14 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
       return write(req, res, 'image/png', 'public, max-age=86400', png, { 'content-length': png.length })
     }
     if (url.pathname === '/docs/search.json') return write(req, res, 'application/json; charset=utf-8', 'public, max-age=3600', docsSearchJson(here))
-    const found = docAt(url.pathname)
-    if (url.pathname === '/llms.txt' || found?.markdown) {
-      return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', found ? docMarkdown(found.doc, here) : llmsTxt(here))
+    const llms = url.pathname.replace(/^\/\.well-known\//, '/')
+    if (llms === '/llms.txt' || llms === '/llms-full.txt' || llms === '/llms-docs.txt') {
+      return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', llms === '/llms.txt' ? llmsTxt(here) : llmsFullTxt(here, llms === '/llms-full.txt'), { link: LLMS_LINKS })
     }
+    const method = referenceDocAt(url.pathname)
+    if (method?.as === 'json') return write(req, res, 'application/json; charset=utf-8', 'public, max-age=3600', method.lexicon!, { 'content-disposition': `inline; filename="${method.doc.title}.json"` })
+    const found = method ? { doc: method.doc, markdown: method.as === 'md' } : docAt(url.pathname)
+    if (found?.markdown) return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', docMarkdown(found.doc, here), { link: LLMS_LINKS, 'x-llms-txt': '/llms.txt' })
     if (!found) return writePage(req, res, notFoundPage(url.pathname))
     // Without a session cookie a docs page is the same for everyone: cacheable at the edge, served stale
     // while the service restarts for a deploy. With one it shows "Open app" (and errors.js), so it stays no-store.
@@ -47,6 +59,19 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
   }
 
   return [
+    // The docs search (⌘K) found nothing: the query goes to the ops log (kind docs-search, /admin/logs), with no IP or account.
+    {
+      match: (url, req) => url.pathname === '/api/docs-search-miss' && req.method === 'POST',
+      handle: async (_url, req, res, ip) => {
+        const retry = limit('pages', ip)
+        if (retry) return tooMany(res, retry)
+        const body: Record<string, unknown> = await readJson(req, 1024).catch(() => ({}))
+        const q = searchMiss(body.q)
+        if (q) deps.searchMiss?.(q)
+        res.writeHead(204, { 'cache-control': 'no-store' })
+        res.end()
+      },
+    },
     { match: (url, req) => url.pathname === '/pricing' && getOrHead(req), handle: (_url, _req, res) => seeOther(res, '/docs/models#pay-with-languid-credit') },
     {
       match: (url, req) => (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') && getOrHead(req),
@@ -56,6 +81,6 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
         return write(req, res, robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'public, max-age=3600', robots ? robotsTxt(origin()) : sitemapXml(origin()))
       },
     },
-    { match: (url, req) => (url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && getOrHead(req), handle: docsRequest },
+    { match: (url, req) => (url.pathname === '/docs' || url.pathname === '/docs.md' || url.pathname.startsWith('/docs/') || /^\/(\.well-known\/)?llms(-full|-docs)?\.txt$/.test(url.pathname)) && getOrHead(req), handle: docsRequest },
   ]
 }

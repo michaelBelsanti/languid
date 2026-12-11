@@ -38,3 +38,27 @@ test('a test never writes the real ~/.languid/state.json, even when the shell ex
   delete process.env.LANGUID_HOME
   assert.throws(() => saveState({ pds: 'x', agents: {}, runners: {} } as never), /tests must set LANGUID_HOME/)
 })
+
+test('state.json: the training account password is sealed like every other account, and a plain one seals on the next save', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-seal-'))
+  const was = { home: process.env.LANGUID_HOME, key: process.env.LANGUID_SECRET_KEY }
+  t.after(() => {
+    for (const [k, v] of [['LANGUID_HOME', was.home], ['LANGUID_SECRET_KEY', was.key]] as const) if (v === undefined) delete process.env[k]
+    else process.env[k] = v
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  process.env.LANGUID_HOME = dir
+  process.env.LANGUID_SECRET_KEY = Buffer.alloc(32, 6).toString('base64')
+  const { loadState, saveState, sealStateAsService } = await import('../src/state.ts')
+  const file = path.join(dir, 'state.json')
+  const training = { did: 'did:plc:training', handle: 'training.example', password: 'training-secret-pw' }
+  // A file written before the fix: the training password in plain text.
+  fs.writeFileSync(file, JSON.stringify({ pds: 'https://pds.example', agents: {}, runners: {}, owner: { did: 'did:plc:o', handle: 'o.example', password: 'owner-pw' }, training }))
+  sealStateAsService(true)
+  t.after(() => sealStateAsService(false))
+  saveState(loadState())
+  const disk = fs.readFileSync(file, 'utf8')
+  assert.ok(!disk.includes('training-secret-pw'), 'no plaintext training password on disk')
+  assert.ok(!disk.includes('owner-pw'))
+  assert.equal(loadState().training?.password, 'training-secret-pw')
+})

@@ -1,0 +1,77 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.model.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The models the caller can use for an agent: ones Languid offers, and ones from the caller's own connections. Set one with ai.languid.agent.setModel.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "models"
+          ],
+          "properties": {
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#model"
+              }
+            }
+          }
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": [
+        "provider",
+        "id",
+        "name",
+        "reasoning",
+        "input",
+        "cost",
+        "contextWindow",
+        "maxTokens"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": "boolean",
+          "description": "The model can reason before it answers."
+        },
+        "input": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "knownValues": [
+              "text",
+              "image"
+            ]
+          },
+          "description": "What the model reads."
+        },
+        "cost": {
+          "type": "unknown",
+          "description": "Prices in US dollars per million tokens (numbers): input, output, cacheRead, cacheWrite."
+        },
+        "contextWindow": {
+          "type": "integer"
+        },
+        "maxTokens": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

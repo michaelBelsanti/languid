@@ -8,7 +8,7 @@ To run only the service with Docker against a PDS you already run, see [Self-hos
 | `host.toml` | the languid service: runs agents, owns their records | optional: tailnet only, or public with sign-in |
 | `runner.toml` | a computer that runs tools (pi's `bash`, `read`, `edit`, …) for the service | no: it dials out to the service |
 
-`host.toml` and `runner.toml` share one image (`deploy/fly/Dockerfile`). `deploy/fly/languid.sh` joins the tailnet (`TS_AUTHKEY`), then runs the role set by `LANGUID_ROLE`.
+`host.toml` and `runner.toml` share one image (`deploy/fly/Dockerfile`). `deploy/fly/languid.sh` joins the tailnet (`TS_AUTHKEY`), then runs the role set by `LANGUID_ROLE`. The host role then drops root: the service runs as the image's `node` user, which is given `LANGUID_HOME` on the volume the first time (Fly mounts it owned by root), and `languid` in `fly ssh console` runs as `node` too. `fly secrets set LANGUID_RUN_AS_ROOT=1` goes back to root without a rebuild.
 
 ```
  owners (pi, languid, browser) ──HTTPS or tailnet──▶ service ◀──long poll── runners (Fly, owners' computers)
@@ -18,8 +18,6 @@ To run only the service with Docker against a PDS you already run, see [Self-hos
                                                         │
                                                  model provider
 ```
-
-Making this one image and one command is on the [roadmap](../ROADMAP.md).
 
 ## Secrets
 

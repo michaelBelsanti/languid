@@ -1,0 +1,164 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.admin.listSignups",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Owners who signed up recently, with each sign-up step they reached and the errors and warnings logged about them or their agents; and sign-ups that failed. Counts and times only. Installation owner or an admin only, signed in on the web or with languid login (not an API key).",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2160,
+            "description": "How far back to look. Default 48."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "since",
+            "owners",
+            "failedSignUps"
+          ],
+          "properties": {
+            "since": {
+              "type": "string",
+              "format": "datetime"
+            },
+            "owners": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "did",
+                  "handle",
+                  "createdAt",
+                  "agents",
+                  "steps",
+                  "problems"
+                ],
+                "properties": {
+                  "did": {
+                    "type": "string",
+                    "format": "did"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "format": "datetime"
+                  },
+                  "lastSeenAt": {
+                    "type": "string",
+                    "format": "datetime"
+                  },
+                  "invite": {
+                    "type": "string",
+                    "description": "The invite they signed up with: the start of its hash."
+                  },
+                  "agents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "step",
+                        "at"
+                      ],
+                      "properties": {
+                        "step": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "datetime"
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "problems": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "level",
+                        "at",
+                        "message"
+                      ],
+                      "properties": {
+                        "level": {
+                          "type": "string",
+                          "knownValues": [
+                            "error",
+                            "warn",
+                            "info"
+                          ]
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "datetime"
+                        },
+                        "message": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "count": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "failedSignUps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "at"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "datetime"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "Forbidden",
+          "description": "403: the caller is not the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key made the call."
+        }
+      ]
+    }
+  }
+}

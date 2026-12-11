@@ -40,3 +40,5 @@ curl @SERVICE@/xrpc/ai.languid.session.get -H "Authorization: Bearer $LANGUID_AP
 | `404 CompletionNotFound` | Languid has no request of yours under that `id`, or its answer expired 10 minutes after you first read it. | Send the request again. |
 | `502 InferenceFailed`, `SearchFailed`, `FetchFailed`, `TranscriptionFailed` | The model, search service, page or speech service failed. | Try again. |
 | `503 ProviderBusy` | At `balanced` or `flex`, the model is full. | Try again, or pick a slower speed. |
+
+Every error: [Errors](errors.md).

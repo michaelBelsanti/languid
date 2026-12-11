@@ -14,8 +14,8 @@ import crypto from 'node:crypto'
 import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
-import { safeFetch } from './net-guard.ts'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from './images.ts'
+import { discard, readCapped, safeFetch } from './net-guard.ts'
 import { audioType, MAX_AUDIO_BYTES } from './transcribe.ts'
 import type { HearAudio } from './inbound/heard.ts'
 import type { Addressing } from './inbound/addressing.ts'
@@ -259,11 +259,13 @@ export interface WakeAgent {
 async function fetchFile(url: string, max = MAX_IMAGE_BYTES): Promise<ArrayBuffer | undefined> {
   if (!url.startsWith('https://')) throw new Error('not https')
   const r = await safeFetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) })
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  if (Number(r.headers.get('content-length') ?? 0) > max) throw new Error('too big')
-  const b = await r.arrayBuffer()
-  if (b.byteLength > max) throw new Error('too big')
-  return b
+  if (!r.ok) {
+    await discard(r.body)
+    throw new Error(`HTTP ${r.status}`)
+  }
+  // Read as it streams, stopping at `max`: a body that lies about its length never fills memory.
+  const b = await readCapped(r, max)
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
 }
 
 /**
@@ -312,15 +314,6 @@ export async function hearFiles(files: ColibriFile[], w: Pick<WakeAgent, 'hear' 
     }
     f.heard = bytes ? await w.hear(Buffer.from(bytes), audioType(f.mimeType) ?? f.mimeType) : { error: why }
   }
-}
-
-/** An image's type from its first bytes: png, jpeg, gif or webp. */
-function sniffImage(b: Uint8Array): string | undefined {
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png'
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
-  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif'
-  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp'
-  return undefined
 }
 
 /** What the socket knows that a wake asks about. */

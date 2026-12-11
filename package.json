@@ -36,15 +36,14 @@
     "diff": "^8.0.4",
     "marked": "18.0.11",
     "modal": "0.11.2",
-    "nodemailer": "6.9.16",
+    "nodemailer": "10.6.1",
     "qrcode": "1.5.4",
     "satori": "0.64.3",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/node": "^26.6.6",
-    "@types/nodemailer": "6.4.17",
     "@types/qrcode": "1.5.5",
     "playwright-core": "1.49.1",
     "typescript": "^7.0.2"
