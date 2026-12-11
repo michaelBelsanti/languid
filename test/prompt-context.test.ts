@@ -50,7 +50,7 @@ test('a thread keeps its first system prompt; what changes is told once, after t
   assert.equal(third.system, first.system)
   assert.equal(third.pending, undefined)
   assert.deepEqual([...third.after.keys()], ['m2'])
-  assert.equal(third.after.get('m2')![0], second.pending)
+  assert.equal(third.after.get('m2')![0].text, second.pending)
 
   // The task ends: its section is named as removed.
   p.commit('t', 'm3')
@@ -58,21 +58,31 @@ test('a thread keeps its first system prompt; what changes is told once, after t
   assert.match(fourth.pending!, /Removed: <running>\./)
 })
 
-test('append-only tools: new ones at the end, one that goes away stays declared and is named unavailable', () => {
+test('append-only tools: baseTools stay frozen, new tools emit mid-transcript toolsAdded, unavailable stay declared', () => {
   const p = new PromptContexts()
-  p.compile('t', base(), [tool('a'), tool('b')], { live: [] })
+  const first = p.compile('t', base(), [tool('a'), tool('b')], { live: [] })
+  assert.deepEqual(first.baseTools.map((t) => t.name), ['a', 'b'])
+  assert.equal(first.pendingToolsAdded, undefined)
   p.commit('t', undefined)
   const more = p.compile('t', base(), [tool('c'), tool('b'), tool('a')], { live: ['m1'] })
+  assert.deepEqual(more.baseTools.map((t) => t.name), ['a', 'b'], 'baseTools stay frozen so leading prefix holds')
+  assert.deepEqual(more.pendingToolsAdded?.map((t) => t.name), ['c'])
   assert.deepEqual(more.tools.map((t) => t.name), ['a', 'b', 'c'])
+  assert.deepEqual(more.request.toolsAdded, ['c'])
   assert.match(more.pending!, /New tools you can call now: c\./)
   p.commit('t', 'm1')
   const fewer = p.compile('t', base(), [tool('c'), tool('a')], { live: ['m1', 'm2'] })
+  assert.deepEqual(fewer.baseTools.map((t) => t.name), ['a', 'b'])
   assert.deepEqual(fewer.tools.map((t) => t.name), ['a', 'b', 'c'])
+  assert.equal(fewer.pendingToolsAdded, undefined)
+  assert.equal(fewer.after.get('m1')?.[0]?.toolsAdded?.map((t) => t.name).join(','), 'c')
   assert.equal(fewer.after.size, 1, 'the earlier update holds: no new base')
   assert.match(fewer.pending!, /<unavailable_tools>\nNot available now, so calling them fails: b\./)
   p.commit('t', 'm2')
   const back = p.compile('t', base(), [tool('a'), tool('b'), tool('c')], { live: ['m1', 'm2', 'm3'] })
+  assert.deepEqual(back.baseTools.map((t) => t.name), ['a', 'b'])
   assert.deepEqual(back.tools.map((t) => t.name), ['a', 'b', 'c'])
+  assert.equal(back.pendingToolsAdded, undefined)
   assert.match(back.pending!, /Removed: <unavailable_tools>\./)
 })
 
@@ -130,14 +140,22 @@ test('a request kept for later restores as it was: same prompt, same updates in 
   p.commit('t', 'm2')
   const before = p.compile('t', base('Edited.'), [tool('a'), tool('b')], { live: ['m1', 'm2', 'm3'] })
 
-  // What the reply records kept: the base, the update before the reply that told it, the latest tools and hashes.
+  // What the reply records kept: the base, the update before the reply that told it, baseTools + mid-transcript toolsAdded and hashes.
   const q = new PromptContexts()
-  q.restore('t', { base: first.system, tools: [tool('a'), tool('b')], updates: [{ after: 'm2', text: second.pending! }], sections: second.request.sections })
+  q.restore('t', { base: first.system, baseTools: [tool('a')], tools: [tool('a'), tool('b')], updates: [{ after: 'm2', text: second.pending!, toolsAdded: [tool('b')] }], sections: second.request.sections })
   const after = q.compile('t', base('Edited.'), [tool('a'), tool('b')], { live: ['m1', 'm2', 'm3'] })
   assert.equal(after.system, before.system)
+  assert.deepEqual(after.baseTools.map((t) => t.name), ['a'])
   assert.deepEqual([...after.after], [...before.after])
   assert.deepEqual(after.tools.map((t) => t.name), before.tools.map((t) => t.name))
   assert.equal(after.pending, undefined)
+
+  // Legacy records without baseTools/toolsAdded restore cleanly into baseTools.
+  const legacy = new PromptContexts()
+  legacy.restore('t', { base: first.system, tools: [tool('a'), tool('b')], updates: [{ after: 'm2', text: second.pending! }], sections: second.request.sections })
+  const afterLegacy = legacy.compile('t', base('Edited.'), [tool('a'), tool('b')], { live: ['m1', 'm2', 'm3'] })
+  assert.deepEqual(afterLegacy.baseTools.map((t) => t.name), ['a', 'b'])
+  assert.equal(afterLegacy.pending, undefined)
 })
 
 test('a compile whose thread moved on meanwhile keeps nothing when committed', () => {
@@ -151,5 +169,5 @@ test('a compile whose thread moved on meanwhile keeps nothing when committed', (
   const now = p.compile('t', base('Two.'), [], { live: ['m1', 'm2'] })
   assert.equal(now.pending, undefined)
   assert.equal(now.after.get('m1')!.length, 1)
-  assert.match(now.after.get('m1')![0], /Two\./)
+  assert.match(now.after.get('m1')![0].text!, /Two\./)
 })

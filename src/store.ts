@@ -71,7 +71,7 @@ import {
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
-import { CONTEXT_UPDATE_NOTE, PromptContexts, renderSections, type PromptRequest, type PromptSection } from './prompt-context.ts'
+import { CONTEXT_UPDATE_NOTE, PromptContexts, renderSections, type PromptRequest, type PromptSection, type PromptUpdate, type ToolDef } from './prompt-context.ts'
 import { labelText } from './enroll.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -3981,7 +3981,7 @@ export class AgentStore {
    * (src/prompt-context.ts). Near the compaction threshold, the agent is warned to save to its blocks.
    * Once the request is answered, prompt.commit keeps its update where it was told.
    */
-  compileRequest(thread: string, tools = piTools(), session: SessionOptions = {}): { messages: (SystemMessage | PiMessage)[]; prompt: PromptRequest } {
+  compileRequest(thread: string, tools = piTools(), session: SessionOptions = {}): { messages: (SystemMessage | PiMessage)[]; tools: ToolDef[]; prompt: PromptRequest } {
     // Without its Colibri tools, the agent still knows how it gets them (src/colibri.ts).
     const sections = this.systemSections(session, thread)
     if (colibriEnabled() && !tools.some((tool) => tool.name === 'colibri')) sections.push({ key: 'colibri_hint', text: COLIBRI_HINT })
@@ -3993,9 +3993,10 @@ export class AgentStore {
     }
     const live = this.liveMessages(thread).map((m) => m.rkey)
     const held = this.promptContexts.compile(thread, sections, tools, { live, summary: this.latestSummary(thread)?.rkey, notices: session.notices, renderNotices })
-    const messages: (SystemMessage | PiMessage)[] = [createInitialSystemMessage(held.system, held.tools)!, ...this.compileMessages(thread, attachmentRefs, held.after)]
+    const messages: (SystemMessage | PiMessage)[] = [createInitialSystemMessage(held.system, held.baseTools)!, ...this.compileMessages(thread, attachmentRefs, held.after)]
+    if (held.pendingToolsAdded?.length) messages.push({ role: 'system', content: '', toolsAdded: held.pendingToolsAdded as SystemMessage['toolsAdded'], timestamp: Date.now() })
     if (held.pending) messages.push({ role: 'user', content: held.pending, timestamp: Date.now() })
-    return { messages, prompt: held.request }
+    return { messages, tools: held.tools, prompt: held.request }
   }
 
   /**
@@ -4013,11 +4014,33 @@ export class AgentStore {
     const baseAt = replies.findLastIndex(({ m }) => m.value.context!.prompt!.base)
     if (baseAt < 0) return
     const base = replies[baseAt].m.value.context
-    const [system, tools] = await Promise.all([base?.system ? this.readSnapshot(base.system.blob.ref.$link) : undefined, last.m.value.context?.tools ? this.readSnapshot(last.m.value.context.tools.blob.ref.$link) : undefined])
+    const hasMidTools = replies.slice(baseAt).some(({ m }) => (m.value.context?.prompt?.toolsAdded?.length ?? 0) > 0)
+    const baseToolsLink = base?.tools?.blob.ref.$link
+    const lastToolsLink = last.m.value.context?.tools?.blob.ref.$link
+    const [system, tools, baseToolsSnap] = await Promise.all([
+      base?.system ? this.readSnapshot(base.system.blob.ref.$link) : undefined,
+      lastToolsLink ? this.readSnapshot(lastToolsLink) : undefined,
+      hasMidTools && baseToolsLink && baseToolsLink !== lastToolsLink ? this.readSnapshot(baseToolsLink) : undefined,
+    ])
     if (typeof system?.value !== 'string' || !Array.isArray(tools?.value)) return
     if (this.promptContexts.has(thread)) return
-    const updates = replies.slice(baseAt).flatMap(({ m, i }) => (m.value.context?.update ? [{ after: i > 0 ? live[i - 1].rkey : '', text: m.value.context.update }] : []))
-    this.promptContexts.restore(thread, { base: system.value, tools: tools.value as { name: string; description: string; parameters: unknown }[], updates, sections: last.m.value.context!.prompt!.sections, summary: this.latestSummary(thread)?.rkey })
+    const allTools = tools.value as ToolDef[]
+    const byName = new Map(allTools.map((t) => [t.name, t]))
+    const canSplitTools = hasMidTools && Array.isArray(baseToolsSnap?.value)
+    const updates = replies.slice(baseAt).flatMap(({ m, i }) => {
+      const text = m.value.context?.update
+      const added = canSplitTools ? m.value.context?.prompt?.toolsAdded?.map((n) => byName.get(n)).filter((t): t is ToolDef => !!t) : undefined
+      if (!text && !added?.length) return []
+      return [{ after: i > 0 ? live[i - 1].rkey : '', ...(text ? { text } : {}), ...(added?.length ? { toolsAdded: added } : {}) }]
+    })
+    this.promptContexts.restore(thread, {
+      base: system.value,
+      ...(canSplitTools ? { baseTools: baseToolsSnap.value as ToolDef[] } : {}),
+      tools: allTools,
+      updates,
+      sections: last.m.value.context!.prompt!.sections,
+      summary: this.latestSummary(thread)?.rkey,
+    })
   }
 
   latestSummary(thread: string): Rec<Summary> | undefined {
@@ -4091,7 +4114,9 @@ export class AgentStore {
   }
 
   /** The thread as model messages: its latest summary (if any), then the messages after it. */
-  compileMessages(thread: string, attachmentRefs = false, updates?: Map<string, string[]>): PiMessage[] {
+  compileMessages(thread: string, attachmentRefs?: boolean): PiMessage[]
+  compileMessages(thread: string, attachmentRefs: boolean, updates: Map<string, PromptUpdate[]> | undefined): (SystemMessage | PiMessage)[]
+  compileMessages(thread: string, attachmentRefs = false, updates?: Map<string, PromptUpdate[]>): (SystemMessage | PiMessage)[] {
     // A model call must never see a thread whose bodies are stubs: it would read as empty turns.
     for (const t of [thread, ...(this.stubbed.size || this.cutAt.size ? this.reviewedThreads(thread) : [])]) {
       // A reviewed conversation is read whole; the thread itself from its latest summary on.
@@ -4100,7 +4125,7 @@ export class AgentStore {
     const cut = this.cutAt.get(thread)
     if (cut !== undefined && !((this.latestSummary(thread)?.value.firstKept ?? '') >= cut)) throw new Error(`thread ${thread}'s history isn't loaded: hydrate() first`)
     const summary = this.latestSummary(thread)
-    const out: PiMessage[] = summary ? [summaryMessage(summary.value.summary, summary.value.messageCount, summary.value.createdAt)] : []
+    const out: (SystemMessage | PiMessage)[] = summary ? [summaryMessage(summary.value.summary, summary.value.messageCount, summary.value.createdAt)] : []
     if (!summary) {
       for (const r of this.otherRecords.get(NSID.wakeup) ?? []) {
         const w = r.value as Wakeup
@@ -4119,7 +4144,10 @@ export class AgentStore {
     }
     // Context updates (src/prompt-context.ts) go after the record they followed when they were told.
     const told = (after: string) => {
-      for (const text of updates?.get(after) ?? []) out.push({ role: 'user', content: text, timestamp: 0 })
+      for (const u of updates?.get(after) ?? []) {
+        if (u.toolsAdded?.length) out.push({ role: 'system', content: '', toolsAdded: u.toolsAdded as SystemMessage['toolsAdded'], timestamp: 0 })
+        if (u.text) out.push({ role: 'user', content: u.text, timestamp: 0 })
+      }
     }
     told('')
     for (const m of this.liveMessages(thread)) {

@@ -226,6 +226,15 @@
                 "maxLength": 600
               },
               "description": "Each prompt section's key and a hash of its text, as key=hash."
+            },
+            "toolsAdded": {
+              "type": "array",
+              "maxLength": 200,
+              "items": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "description": "Tool names added mid-transcript on this step."
             }
           }
         }

@@ -28,16 +28,17 @@ export interface PromptSection {
   group?: 'pinned_blocks' | 'unpinned_blocks' | 'pinned_files' | 'files'
 }
 
-interface ToolDef {
+export interface ToolDef {
   name: string
   description: string
   parameters: unknown
 }
 
-interface Update {
+export interface PromptUpdate {
   /** The record key the update follows ('' for before the first record). */
   after: string
-  text: string
+  text?: string
+  toolsAdded?: ToolDef[]
 }
 
 /** A thread's base prompt and the updates committed after it. */
@@ -45,8 +46,8 @@ interface ThreadPrompt {
   base: string
   /** A hash of each section's text as the model last saw it (base plus updates). */
   seen: Map<string, string>
-  tools: ToolDef[]
-  updates: Update[]
+  baseTools: ToolDef[]
+  updates: PromptUpdate[]
   /** The summary the base was rendered after, if any. */
   summary?: string
   /** The notices the latest update delivered: a run's notices are told once. */
@@ -61,6 +62,8 @@ export interface PromptRequest {
   base: boolean
   /** The context update it sent last, if any. */
   update?: string
+  /** Tool names added mid-transcript on this step, so a restart restores them in place. */
+  toolsAdded?: string[]
   /** Each section's key and hash after it, as `key=hash`, so a restart can carry on (restore). */
   sections: string[]
   /** Keep what the request told: its update follows record `after` (its last) from now on. */
@@ -70,8 +73,9 @@ export interface PromptRequest {
 /** What a reply's records keep of its request, for restore. */
 export interface StoredPrompt {
   base: string
+  baseTools?: ToolDef[]
   tools: ToolDef[]
-  updates: Update[]
+  updates: PromptUpdate[]
   sections: string[]
   summary?: string
 }
@@ -131,7 +135,7 @@ export class PromptContexts {
   /** Take up a thread's prompt as its records kept it (after a restart). */
   restore(thread: string, p: StoredPrompt) {
     const seen = new Map(p.sections.map((x) => [x.slice(0, x.lastIndexOf('=')), x.slice(x.lastIndexOf('=') + 1)]))
-    this.threads.set(thread, { base: p.base, seen, tools: p.tools, updates: p.updates, summary: p.summary, rev: 0 })
+    this.threads.set(thread, { base: p.base, seen, baseTools: p.baseTools ?? p.tools, updates: p.updates, summary: p.summary, rev: 0 })
   }
 
   /**
@@ -145,31 +149,41 @@ export class PromptContexts {
     sections: PromptSection[],
     tools: T[],
     opts: { live: string[]; summary?: string; notices?: readonly string[]; renderNotices?: (n: readonly string[]) => string },
-  ): { system: string; tools: T[]; after: Map<string, string[]>; pending?: string; request: PromptRequest } {
+  ): { system: string; baseTools: T[]; tools: T[]; after: Map<string, PromptUpdate[]>; pending?: string; pendingToolsAdded?: T[]; request: PromptRequest } {
     const current = this.threads.get(thread)
     const live = new Set(opts.live)
     const have = new Set(tools.map((x) => x.name))
     // A new base only where the history itself was replaced: a compaction, or an update's record gone.
     const stale = !current || current.summary !== opts.summary || current.updates.some((u) => u.after !== '' && !live.has(u.after))
     const held: ThreadPrompt = stale
-      ? { base: renderSections(sections), seen: new Map(sections.map((s) => [s.key, hash(s.text)])), tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })), updates: [], summary: opts.summary, rev: current?.rev ?? 0 }
+      ? { base: renderSections(sections), seen: new Map(sections.map((s) => [s.key, hash(s.text)])), baseTools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })), updates: [], summary: opts.summary, rev: current?.rev ?? 0 }
       : current!
     const rev = current?.rev
-    // Tools: the declared list only grows, new ones at the end. A changed definition is replaced in place (a miss, rarely).
-    const declared = [...held.tools]
+    // Tools: keep baseTools frozen across turns; new tools land in mid-transcript toolsAdded updates so
+    // the leading prefix holds. A changed definition is replaced where it was declared.
+    const nextBaseTools = held.baseTools.map((d) => ({ ...d }))
+    const nextUpdates = held.updates.map((u) => ({ ...u, ...(u.toolsAdded ? { toolsAdded: u.toolsAdded.map((d) => ({ ...d })) } : {}) }))
+    const loc = new Map<string, { kind: 'base'; i: number } | { kind: 'update'; u: number; i: number }>()
+    for (let i = 0; i < nextBaseTools.length; i++) loc.set(nextBaseTools[i].name, { kind: 'base', i })
+    for (let u = 0; u < nextUpdates.length; u++) {
+      const added = nextUpdates[u].toolsAdded ?? []
+      for (let i = 0; i < added.length; i++) loc.set(added[i].name, { kind: 'update', u, i })
+    }
+    const addedTools: ToolDef[] = []
     for (const tool of tools) {
       const def = { name: tool.name, description: tool.description, parameters: tool.parameters }
-      const at = declared.findIndex((d) => d.name === tool.name)
-      if (at < 0) declared.push(def)
-      else if (!sameTool(declared[at], def)) declared[at] = def
+      const at = loc.get(tool.name)
+      if (!at) addedTools.push(def)
+      else if (at.kind === 'base' && !sameTool(nextBaseTools[at.i], def)) nextBaseTools[at.i] = def
+      else if (at.kind === 'update' && !sameTool(nextUpdates[at.u].toolsAdded![at.i], def)) nextUpdates[at.u].toolsAdded![at.i] = def
     }
+    const declared = [...nextBaseTools, ...nextUpdates.flatMap((u) => u.toolsAdded ?? []), ...addedTools]
     const unavailable = unavailableSection(declared, have)
     const now = unavailable ? [...sections, unavailable] : sections
     const changed = now.filter((s) => held.seen.get(s.key) !== hash(s.text))
     const keys = new Set(now.map((s) => s.key))
     const removed = [...held.seen.keys()].filter((k) => !keys.has(k))
     const named = removed.filter((k) => !k.endsWith(':none'))
-    const newTools = declared.filter((d) => !held.tools.some((h) => h.name === d.name))
     const notices = opts.notices?.length && opts.notices !== held.notices ? opts.notices : undefined
     const parts: string[] = []
     if (changed.some((s) => s.text)) parts.push(renderSections(changed.filter((s) => s.text)))
@@ -178,33 +192,52 @@ export class PromptContexts {
     const otherKeys = named.filter((k) => !blockKeys.includes(k))
     const gone = [...otherKeys.map(labelOf), ...(blockKeys.length > 3 ? [`your ${blockKeys.length} memory blocks (they are files now)`] : blockKeys.map(labelOf))]
     if (gone.length) parts.push(`Removed: ${gone.join(', ')}.`)
-    if (newTools.length) parts.push(`New tools you can call now: ${newTools.map((d) => d.name).join(', ')}.`)
+    if (addedTools.length) parts.push(`New tools you can call now: ${addedTools.map((d) => d.name).join(', ')}.`)
     if (notices) parts.push(opts.renderNotices ? opts.renderNotices(notices) : notices.map((n) => `- ${n}`).join('\n'))
-    const after = new Map<string, string[]>()
-    for (const u of held.updates) after.set(u.after, [...(after.get(u.after) ?? []), u.text])
     const byName = new Map(tools.map((x) => [x.name, x]))
+    const resolve = (d: ToolDef) => byName.get(d.name) ?? (d as T)
+    const after = new Map<string, PromptUpdate[]>()
+    for (const u of nextUpdates) {
+      const resolved: PromptUpdate = { ...u, ...(u.toolsAdded ? { toolsAdded: u.toolsAdded.map(resolve) } : {}) }
+      after.set(u.after, [...(after.get(u.after) ?? []), resolved])
+    }
     // A tool that went away is sent as last declared.
-    const sentTools = declared.map((d) => byName.get(d.name) ?? (d as T))
+    const sentBaseTools = nextBaseTools.map(resolve)
+    const sentTools = declared.map(resolve)
+    const sentAdded = addedTools.map(resolve)
     const seen = new Map(held.seen)
     for (const s of changed) seen.set(s.key, hash(s.text))
     for (const k of removed) seen.delete(k)
     const text = parts.length ? `<context_update>\n${CONTEXT_UPDATE_INTRO}\n${parts.join('\n')}\n</context_update>` : undefined
+    const addedNames = addedTools.map((d) => d.name)
     const request: PromptRequest = {
       base: stale,
       ...(text ? { update: text } : {}),
+      ...(addedNames.length ? { toolsAdded: addedNames } : {}),
       sections: [...seen].map(([k, h]) => `${k}=${h}`),
       commit: (at) => {
         // A thread whose prompt moved on meanwhile (another request, a reset) keeps that one.
         if (this.threads.get(thread)?.rev !== rev) return
         held.rev = (rev ?? 0) + 1
         this.threads.set(thread, held)
-        if (text) held.updates.push({ after: at ?? '', text })
+        if (text || addedTools.length) {
+          nextUpdates.push({ after: at ?? '', ...(text ? { text } : {}), ...(addedTools.length ? { toolsAdded: addedTools } : {}) })
+        }
+        held.updates = nextUpdates
         held.seen = seen
-        held.tools = declared
+        held.baseTools = nextBaseTools
         if (notices) held.notices = notices
       },
     }
-    return { system: held.base, tools: sentTools, after, ...(text ? { pending: text } : {}), request }
+    return {
+      system: held.base,
+      baseTools: sentBaseTools,
+      tools: sentTools,
+      after,
+      ...(text ? { pending: text } : {}),
+      ...(sentAdded.length ? { pendingToolsAdded: sentAdded } : {}),
+      request,
+    }
   }
 }
 

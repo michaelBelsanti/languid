@@ -209,7 +209,7 @@ fi
 if [ -n "$JOIN_CODE" ]; then
   # Join instead of signing in. --yes: this one-liner is the owner's go-ahead. The code goes in the
   # environment, never on a command line. stdin is the rest of this script when piped, so not theirs.
-  say "" "joining this computer to $SERVICE…"
+  say "" "joining this computer to ${SERVICE}…"
   # Without a systemd service the runner stays in the foreground; another install mustn't wait on it.
   rmdir "$LOCK" 2>/dev/null || true
   # A self-hosted service on a plain http:// network address (LANGUID_COMPUTERS_URL) is the operator's choice.

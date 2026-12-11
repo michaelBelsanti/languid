@@ -77,4 +77,34 @@ test('after a restart, a thread sends the same prompt and updates it sent before
   assert.equal(atif.steps[at].message, sent.at(-1)!.content)
   assert.equal(atif.steps[at + 1].source, 'agent')
   assert.equal(atif.steps[at + 1].message, 'Noted.')
+
+  // Loading a tool pack mid-thread keeps messages[0] frozen and restores mid-transcript toolsAdded after restart.
+  const packThread = (await h.newThread('pack-test')).rkey
+  const packSeen: { messages: { role: string; content?: unknown; toolsAdded?: { name: string }[] }[] }[] = []
+  faux.setResponses([
+    (ctx: { messages: { role: string; content?: unknown; toolsAdded?: { name: string }[] }[] }) => {
+      packSeen.push(structuredClone(ctx))
+      return fauxAssistantMessage([fauxToolCall('load_tools', { call_intention: 'Load feedback', pack: 'feedback' })], { stopReason: 'toolUse' })
+    },
+    (ctx: { messages: { role: string; content?: unknown; toolsAdded?: { name: string }[] }[] }) => {
+      packSeen.push(structuredClone(ctx))
+      return fauxAssistantMessage([fauxText('Pack loaded.')])
+    },
+  ])
+  await h.prompt(packThread, 'load feedback pack')
+  assert.equal(packSeen.length, 2)
+  assert.equal(JSON.stringify(packSeen[0].messages[0]), JSON.stringify(packSeen[1].messages[0]), 'leading system prompt and base tools stay frozen when pack loads')
+  const midAdded = packSeen[1].messages.filter((m, idx) => idx > 0 && m.role === 'system' && (m.toolsAdded?.length ?? 0) > 0)
+  assert.equal(midAdded.length, 1)
+  assert.ok(midAdded[0].toolsAdded!.some((t) => t.name === 'feedback'))
+
+  const fresh2 = new Harness(state, entry, session, models)
+  await fresh2.load()
+  await fresh2.prepareThread(packThread)
+  await fresh2.restorePrompt(packThread)
+  const restored = fresh2.compileTranscript(packThread, fresh2.agentTools(packThread)) as { role: string; content?: unknown; toolsAdded?: { name: string }[] }[]
+  assert.deepEqual(sys(restored[0]), sys(packSeen[0].messages[0]), 'restored leading system prompt matches baseTools')
+  const restoredMid = restored.filter((m, idx) => idx > 0 && m.role === 'system' && (m.toolsAdded?.length ?? 0) > 0)
+  assert.equal(restoredMid.length, 1)
+  assert.deepEqual(restoredMid[0].toolsAdded!.map((t) => t.name), midAdded[0].toolsAdded!.map((t) => t.name))
 })

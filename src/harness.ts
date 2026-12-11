@@ -907,13 +907,16 @@ export class ThreadTurn {
         Object.assign(message, { thinkingLevel: level })
         // What this call saw, for trajectory exports (src/trace.ts): stored once per distinct prompt.
         const requested = `${model.provider}/${model.id}`
-        const context = await h.stepContext(messages[0]?.role === 'system' ? messages[0] : undefined, this.options, {
+        const first = messages[0]?.role === 'system' ? { content: messages[0].content, toolsAdded: compiled.tools ?? messages[0].toolsAdded } : undefined
+        const context = await h.stepContext(first, this.options, {
           ...(lane ? { lane } : {}),
           ...(message.provider && message.model && `${message.provider}/${message.model}` !== requested ? { requested } : {}),
         })
         // The update this request told, and the held prompt after it: a restart carries on from them, and exports show them.
         if (prompt.update) context.update = prompt.update
-        if (prompt.update || prompt.base) context.prompt = { base: prompt.base, sections: prompt.sections }
+        if (prompt.update || prompt.base || prompt.toolsAdded?.length) {
+          context.prompt = { base: prompt.base, sections: prompt.sections, ...(prompt.toolsAdded?.length ? { toolsAdded: prompt.toolsAdded } : {}) }
+        }
         this.lastAssistant = message
         const calls = message.content.filter((c): c is ToolCall => c.type === 'toolCall')
         const failed = message.stopReason === 'error' || message.stopReason === 'aborted'

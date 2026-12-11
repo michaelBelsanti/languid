@@ -9095,12 +9095,12 @@ export function createService(opts: ServeOptions) {
       compiled.prompt.commit(s.liveMessages(thread).at(-1)?.rkey)
       // What this call is sent (the prompt and the exact tools), stored while it streams and kept for the
       // reply the client records (ai.languid.message.record), as a service-run reply's is (src/harness.ts).
-      const first = messages[0]?.role === 'system' ? messages[0] : undefined
-      const { update, base, sections } = compiled.prompt
+      const first = messages[0]?.role === 'system' ? { content: messages[0].content, toolsAdded: compiled.tools ?? messages[0].toolsAdded } : undefined
+      const { update, base, sections, toolsAdded } = compiled.prompt
       const h = s
       contextOf = h.stepContext(first, session).then((c) => {
         if (update) c.update = update
-        if (update || base) c.prompt = { base, sections }
+        if (update || base || toolsAdded?.length) c.prompt = { base, sections, ...(toolsAdded?.length ? { toolsAdded } : {}) }
         return c
       }, (e: unknown) => {
         log(`ai.languid.model.stream ${h.entry.name}: the step's context wasn't stored: ${e instanceof Error ? e.message : String(e)}`)

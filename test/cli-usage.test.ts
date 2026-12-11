@@ -59,6 +59,15 @@ test('every command in the usage is one the CLI runs', () => {
   assert.equal(helpTopic('examiner'), 'eval')
   assert.ok(main.includes("rawCommand0 === 'examiner' ? 'eval'"), 'examiner runs as eval sleep')
   assert.equal(helpTopic('nope'), undefined)
+
+  // Reverse parity: every top-level command dispatched in src/main.ts must be accepted by src/cli.ts (COMMAND_NAMES).
+  const switchBody = main.slice(main.indexOf('switch (cmd) {'), main.indexOf('throw new UnknownCommand(cmd)'))
+  const dispatched = [...switchBody.matchAll(/^\s{4}case '([^']+)':/gm)].map((m) => m[1])
+  for (const pre of ['examiner', 'machine', 'wakeups', 'training', 'chat']) dispatched.push(pre)
+  assert.ok(dispatched.length > 25, 'expected main() switch cases to be parsed')
+  for (const name of dispatched) {
+    assert.ok(COMMAND_NAMES.has(name), `src/main.ts dispatches "${name}", which is missing from COMMAND_NAMES in src/cli-usage.ts`)
+  }
 })
 
 test('a mistyped command or option names the one meant', () => {

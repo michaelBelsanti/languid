@@ -128,15 +128,24 @@ test('people other than the owner message an agent through the owner’s list', 
     }
     assert.equal(st.status, 'done', st.error ?? '')
   }
-  const toolNames = (ctx: Json) => (ctx.messages[0].toolsAdded ?? []).map((x: Json) => x.name)
+  const toolNames = (ctx: Json) => {
+    const out: string[] = []
+    for (const m of ctx.messages as Json[]) {
+      if (m.role === 'system') for (const t of m.toolsAdded ?? []) out.push(t.name)
+    }
+    return out
+  }
   const steps: string[][] = []
+  const leading: Json[] = []
   faux.setResponses([
     (ctx: Json) => {
       steps.push(toolNames(ctx))
+      leading.push(structuredClone(ctx.messages[0]))
       return fauxAssistantMessage([fauxToolCall('load_tools', { call_intention: 'Load messaging', pack: 'messaging' })], { stopReason: 'toolUse' })
     },
     (ctx: Json) => {
       steps.push(toolNames(ctx))
+      leading.push(structuredClone(ctx.messages[0]))
       return fauxAssistantMessage([fauxText('Loaded.')])
     },
   ])
@@ -144,6 +153,7 @@ test('people other than the owner message an agent through the owner’s list', 
   await finish(loaded.run)
   assert.ok(steps[0].includes('load_tools') && !steps[0].includes('message_agent') && !steps[0].includes('feedback'), steps[0].join(','))
   assert.ok(steps[1].includes('message_agent'), steps[1].join(','))
+  assert.equal(JSON.stringify(leading[0]), JSON.stringify(leading[1]), 'leading system message and base tools stay frozen when a pack loads')
   // A pack's tool called by name in a thread that never loaded it: its pack loads and the call runs.
   let result = ''
   faux.setResponses([

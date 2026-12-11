@@ -4,7 +4,7 @@ To run only the service with Docker against a PDS you already run, see [Self-hos
 
 | config | role | public? |
 |---|---|---|
-| `pds.toml` + `pds.Dockerfile` | the Spaces-alpha PDS: owner and agent accounts and their spaces | yes, HTTPS |
+| `pds.toml` + `pds-beta.Dockerfile` | the Spaces beta PDS: owner and agent accounts and their spaces | yes, HTTPS |
 | `host.toml` | the languid service: runs agents, owns their records | optional: tailnet only, or public with sign-in |
 | `runner.toml` | a computer that runs tools (pi's `bash`, `read`, `edit`, …) for the service | no: it dials out to the service |
 
@@ -93,7 +93,7 @@ Without `TS_AUTHKEY`, the service listens on all interfaces at `LANGUID_URL`, fo
 
 ### 2. PDS
 
-The PDS uses the real PLC directory (`plc.directory`), so DIDs are public and permanent. Handles are `<name>.<your domain>`. It's invite-only with crawlers off, so nothing is announced to relays. Fly takes daily volume snapshots and keeps five. `pds.Dockerfile` hands the volume to the `node` user and drops root before starting the PDS.
+The PDS uses the real PLC directory (`plc.directory`), so DIDs are public and permanent. Handles are `<name>.<your domain>`. It's invite-only with crawlers off, so nothing is announced to relays. Fly takes daily volume snapshots and keeps five. `pds-beta.Dockerfile` runs the pinned Spaces beta PDS image.
 
 ```sh
 fly apps create <pds-app>
@@ -235,7 +235,7 @@ Explicit records win over the `*` wildcard, so every other name under the domain
 
 **Not from the Spaces alpha to the beta.** The beta can't run on alpha data: it starts, but never creates its own spaces tables, and space data has to be exported and re-imported ([context/spaces-compat.md](context/spaces-compat.md#alpha-to-beta-verified-2026-12-01-from-source-alpha-b27a037c-against-beta-fd0f815a)). The steps below are for upgrades within the beta.
 
-Dev (`dev/compose.yaml`) and hosted (`deploy/fly/pds.Dockerfile`) pin the same image digest. A new Spaces alpha release usually needs code changes too, so the image and the code move in one commit, and a hosted service gets both close together. The PDS's database migrations are one-way: there's no going back to the old image on migrated data, only to a snapshot.
+Dev (`dev/compose.yaml`) and hosted (`deploy/fly/pds-beta.Dockerfile`) pin the same image digest. A new Spaces release usually needs code changes too, so the image and the code move in one commit, and a hosted service gets both close together. The PDS's database migrations are one-way: there's no going back to the old image on migrated data, only to a snapshot.
 
 1. Snapshot the PDS volume: `fly volumes snapshots create <volume-id>`, and note its id.
 2. Deploy the PDS. The account database migrates at start; each account's store migrates when it's first opened. Check that `https://pds.<domain>/xrpc/_health` reports the new version.

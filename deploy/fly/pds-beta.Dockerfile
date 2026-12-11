@@ -1,6 +1,5 @@
 # The Spaces beta PDS (stock image 0.4.600, the digest dev/compose.yaml pins), with its data on a Fly volume.
-# NOT deployed yet: pds.languid.ai still runs pds.Dockerfile (the alpha). The move is planned in
-# docs/context/spaces-compat.md; pds.toml switches to this file in that window.
+# Deployed for pds.languid.ai via deploy/fly/pds.toml.
 FROM ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
 # PDSls compatibility: listSpaces rows name their space `space`; PDSls still reads `uri`, so send both.
 # Fails the build if the target moved. Remove once PDSls reads `space`.
