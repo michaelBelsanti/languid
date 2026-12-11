@@ -16,7 +16,14 @@ For Claude Code, Codex, OpenCode, pi and `letta-code`, the command reads the too
 languid import chatgpt ~/Downloads/chatgpt-export.zip --agent <handle>
 ```
 
-The command uploads the files, then follows the import and prints what came over. A large history takes a while. Languid's servers keep importing if you close the terminal or Languid restarts. `--no-wait` returns at once.
+The command uploads the files, then follows the import and prints what came over. A large history takes a while. Languid's servers keep importing if you close the terminal or Languid restarts. `--no-wait` returns at once. If the tool has no conversations on this computer, the command says so and stops.
+
+To see what an import would bring before sending anything, add `--dry-run`. It reads the files on this computer the same way Languid does. Then it asks Languid which of those conversations your agent already has:
+
+```
+my-agent.example would get 379 conversations (120 threads, 259 subagent runs inside them): 30,512 messages, 28,604 tool calls (338 MB to send of 1,009 MB on disk)
+379 conversations: 21 already imported, 2 partly imported (a run completes them), 356 new
+```
 
 | Source | What to give it | Without a path |
 | --- | --- | --- |
@@ -89,14 +96,16 @@ That is often more than half of the folder.
 
 ## Run an import again
 
-Running the same import again updates the conversations it brought in before, and adds new ones. A conversation that grew since then gets its new messages. Nothing is saved twice.
+Running the same import again updates the conversations it brought in before, and adds new ones. A conversation that grew since then gets its new messages. A conversation an earlier import stopped partway through gets the rest. Nothing is saved twice.
+
+Each conversation's thread is saved before its messages, so a conversation an import stopped in is already in your agent's history. The thread takes the tool's own title when it has one (Claude Code, ChatGPT and OpenCode keep one). Otherwise it takes the first thing you wrote, without the text the tool wrapped around it, attachments, or file paths on your computer.
 
 ## What comes over
 
 - **Messages:** what you wrote, and each of the model's replies, with the model's name, token counts and reasoning when the tool saved them.
 - **Tool calls and results:** each call with its arguments, and what it returned. A call the tool saved no result for says so.
 - **Instructions:** the system prompt or instructions the conversation ran with, when the tool saved them.
-- **Subagents:** work a tool handed to a subagent, inside the conversation that started it.
+- **Subagents:** work a tool handed to a subagent, as a thread inside the conversation that started it. Thread lists leave these out. An import's counts say how many conversations are threads of their own, and how many are subagent runs.
 - **Summaries:** where the tool summarized a long conversation, the summary.
 - **Where it came from:** the tool, its version, the conversation's own ID and times, and when you imported it.
 
@@ -117,7 +126,7 @@ languid import status
 languid import status <job>
 ```
 
-The first lists your latest imports. The second shows one import and when it last moved. While it waits for your account's write allowance, it also shows until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
+The first lists your latest imports. The second shows one import: its conversations (threads and subagent runs), messages and tool calls, and how many records it saved of all it makes. It also shows when it last wrote one. While it waits for your account's write allowance, it shows until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
 
 To stop an import, run `languid import cancel <job>`, or `languid import cancel` when only one is going. What it saved stays.
 

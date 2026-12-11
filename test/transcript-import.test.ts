@@ -561,6 +561,7 @@ test('a dry run reads on this computer with the service\'s adapters and uploads 
     const json = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     if (url.pathname === '/xrpc/_health') return json({ version: 'test' })
     if (url.pathname === '/xrpc/ai.languid.session.get') return json({ agents: ['scout'], agentHandles: { scout: 'scout.test' } })
+    if (url.pathname === '/xrpc/ai.languid.agent.checkImport') return json({ conversations: 1, imported: 0, partial: 0, new: 1 })
     res.writeHead(404).end()
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
@@ -584,7 +585,8 @@ test('a dry run reads on this computer with the service\'s adapters and uploads 
     child.on('close', (status) => resolve({ status, stdout, stderr }))
   })
   assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stdout, /scout\.test would get 1 conversation from 1 file: 4 messages, 2 tool calls/)
+  assert.match(r.stdout, /scout\.test would get 1 conversation: 4 messages, 2 tool calls \(1 file, \d+ KB to send of \d+ KB on disk\)/)
+  assert.match(r.stdout, /1 conversation: 1 new/)
   assert.ok(!seen.some((p) => p.includes('importTranscripts') || p.includes('getImport')), seen.join(' '))
 })
 

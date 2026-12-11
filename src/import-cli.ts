@@ -11,6 +11,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { TRANSCRIPT_SOURCES, type TranscriptSource } from './import/types.ts'
 import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
 import { checkRules, stripText, type StripRules } from './import/strip.ts'
+import type { ImportTally } from './import/write.ts'
 
 export interface ImportClient {
   importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number; stream?: boolean }>
@@ -45,8 +46,11 @@ export interface ImportStatus {
   error?: string
   /** Waiting for the account's PDS write budget until then. */
   pausedUntil?: string
+  /** The last record it wrote (a pause doesn't move it); older services have only updatedAt. */
+  movedAt?: string
   createdAt?: string
   updatedAt?: string
+  endedAt?: string
 }
 
 /** One transcript to upload: its name, and its files (read when it's uploaded). */
@@ -263,6 +267,16 @@ const parse = (s: unknown): Row => {
   }
 }
 
+/** OpenCode's databases at a path: the file itself, or the ones in its data folder (none when it keeps a storage folder). */
+export function opencodeDbs(root: string): string[] {
+  if (!isDir(root)) return root.endsWith('.json') ? [] : [root]
+  if (isDir(path.join(root, 'storage')) || isDir(path.join(root, 'session'))) return []
+  return ['opencode.db', 'opencode-local.db'].map((n) => path.join(root, n)).filter(exists)
+}
+
+/** The source keeps nothing at the place looked: not an error when it was the tool's usual place. */
+export class NothingHere extends Error {}
+
 async function* opencode(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
   const one = (info: Row, messages: { info: Row; parts: Row[] }[]): LocalTranscript => {
     const text = JSON.stringify({ info, messages })
@@ -285,8 +299,8 @@ async function* opencode(root: string, f: Filters): AsyncGenerator<LocalTranscri
     }
     return
   }
-  const dbs = isDir(root) ? ['opencode.db', 'opencode-local.db'].map((n) => path.join(root, n)).filter(exists) : [root]
-  if (!dbs.length) throw new Error(`no OpenCode sessions in ${root} (give an export file from opencode export <session>, the storage folder or the database)`)
+  const dbs = opencodeDbs(root)
+  if (!dbs.length) throw new NothingHere(`no OpenCode sessions in ${root} (give an export file from opencode export <session>, the storage folder or the database)`)
   const { DatabaseSync } = await import('node:sqlite')
   for (const file of dbs) {
     const db = new DatabaseSync(file, { readOnly: true })
@@ -362,10 +376,18 @@ function* opencodeV2(db: import('node:sqlite').DatabaseSync, tables: Set<string>
   }
 }
 
+/** Where a source's transcripts are read from, as the CLI says it: OpenCode's database files by name, else nothing. */
+export function readFrom(source: TranscriptSource, given: string | undefined): { db: boolean; where: string } {
+  if (source !== 'opencode') return { db: false, where: '' }
+  const roots = given ? [path.resolve(given)] : (DEFAULT_PATHS.opencode ?? []).filter(exists)
+  const dbs = roots.flatMap((r) => (exists(r) ? opencodeDbs(r) : []))
+  return dbs.length ? { db: true, where: dbs.map((d) => path.basename(d)).join(' and ') } : { db: false, where: '' }
+}
+
 /** The transcripts for a source at a path, or at the tool's usual place. */
 export async function* localTranscripts(source: TranscriptSource, given: string | undefined, f: Filters): AsyncGenerator<LocalTranscript> {
   const roots = given ? [path.resolve(given)] : (DEFAULT_PATHS[source] ?? []).filter(exists)
-  if (!roots.length) throw new Error(given ? `${given} doesn't exist` : DEFAULT_PATHS[source] ? `no ${source} sessions found at ${DEFAULT_PATHS[source]!.join(' or ')}; give a path` : `give the path to the ${source} export`)
+  if (!roots.length) throw new (given ? Error : NothingHere)(given ? `${given} doesn't exist` : DEFAULT_PATHS[source] ? `no ${source} sessions found at ${DEFAULT_PATHS[source]!.join(' or ')}; give a path` : `give the path to the ${source} export`)
   for (const root of roots) if (!exists(root)) throw new Error(`${root} doesn't exist`)
   const root = roots[0]
   if (source === 'claude-code') yield* claudeCode(root, f)
@@ -553,16 +575,45 @@ export async function importInJobs(
 /** A size in KB or MB. */
 export const sizeText = (chars: number) => (chars < 1024 * 1024 ? `${Math.max(1, Math.round(chars / 1024))} KB` : `${(chars / 1024 / 1024).toFixed(chars < 10 * 1024 * 1024 ? 1 : 0)} MB`)
 
+/** "1 file", "2 OpenCode sessions": what one of a source's transcripts is, as the CLI found it. */
+export function unitOf(source: string, opts: { db?: boolean } = {}): { one: string; many: string } {
+  if (source === 'opencode' && opts.db) return { one: 'OpenCode session', many: 'OpenCode sessions' }
+  if (source === 'chatgpt') return { one: 'conversation', many: 'conversations' }
+  return { one: 'file', many: 'files' }
+}
+
+const count = (v: number, one: string, many = `${one}s`) => `${v.toLocaleString('en-US')} ${v === 1 ? one : many}`
+
+/**
+ * What an import brought or would bring: conversations as threads and subagent runs (a subagent's thread sits inside
+ * the one that started it, and thread lists leave it out), messages and tool calls. An older service's job has no
+ * subagents count: its conversations are shown as they were.
+ */
+export function bringsText(c: Partial<Record<string, number>> | ImportTally): string {
+  const k = (key: string) => (c as Partial<Record<string, number>>)[key]
+  const subagents = k('subagents') ?? 0
+  const split = subagents > 0 ? ` (${count(k('threads') ?? 0, 'thread')}, ${count(subagents, 'subagent run')} inside them)` : ''
+  return `${count(k('sessions') ?? 0, 'conversation')}${split}: ${count(k('messages') ?? 0, 'message')}, ${count(k('calls') ?? 0, 'tool call')}`
+}
+
 /** One line of a job's progress. */
 export function statusLine(j: ImportStatus): string {
   const c = j.counts
-  const p = (k: string, one: string, many = `${one}s`) => {
-    const v = c[k] ?? 0
-    return `${v.toLocaleString('en-US')} ${v === 1 ? one : many}`
+  const going = j.status === 'running' || j.status === 'uploading' || j.status === 'queued'
+  const paused = going && j.pausedUntil && Date.parse(j.pausedUntil) > Date.now() ? `paused for the PDS rate limit until ${hhmm(j.pausedUntil)}` : ''
+  let when = ''
+  if (!going) {
+    const end = j.endedAt ?? j.updatedAt
+    if (end) when = ` (${hhmm(end)})`
+  } else {
+    // The last write, not the last save: a pause saves the job without anything moving. An older service has only
+    // the last save, shown as such and never while paused.
+    const bits = [paused, j.movedAt ? `last wrote ${hhmm(j.movedAt)}` : !paused && j.updatedAt ? `updated ${hhmm(j.updatedAt)}` : ''].filter(Boolean)
+    if (bits.length) when = ` (${bits.join('; ')})`
   }
-  const paused = j.pausedUntil && Date.parse(j.pausedUntil) > Date.now() && (j.status === 'running' || j.status === 'uploading') ? `, paused for the PDS rate limit until ${hhmm(j.pausedUntil)}` : ''
-  const when = j.updatedAt ? ` (${j.status === 'done' || j.status === 'failed' ? '' : 'last moved '}${hhmm(j.updatedAt)})` : ''
-  return `${j.status}${paused}${when}: ${p('transcripts', 'file')}, ${p('sessions', 'conversation')}, ${p('messages', 'message')}, ${p('calls', 'tool call')}${j.dryRun ? '' : `; ${(c.written ?? 0).toLocaleString('en-US')} saved, ${(c.unchanged ?? 0).toLocaleString('en-US')} already there`}${j.errors.length ? `; ${j.errors.length.toLocaleString('en-US')} couldn't be read` : ''}${j.status === 'failed' && j.error ? `; ${j.error}` : ''}`
+  const unit = unitOf(j.source, { db: j.source === 'opencode' })
+  const saved = j.dryRun ? '' : `; ${count(c.written ?? 0, 'record')} saved${c.records ? ` of ${(c.records ?? 0).toLocaleString('en-US')}` : ''}, ${(c.unchanged ?? 0).toLocaleString('en-US')} already there`
+  return `${j.status}${when}: ${count(c.transcripts ?? 0, unit.one, unit.many)}, ${bringsText(c)}${saved}${j.errors.length ? `; ${j.errors.length.toLocaleString('en-US')} couldn't be read` : ''}${j.status === 'failed' && j.error ? `; ${j.error}` : ''}`
 }
 
 /**
@@ -586,25 +637,23 @@ export function hhmm(iso: string): string {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-CA')} ${time}`
 }
 
-/** What an import would bring, read on this computer with the same adapters the service uses: nothing is uploaded. */
-export interface DryRun {
+/** What an import would bring, read on this computer with the same adapters and counts the service uses: nothing is uploaded. */
+export interface DryRun extends ImportTally {
   transcripts: number
   /** Characters to send, and on disk before what the service never reads was left out. */
   bytes: number
   raw: number
-  sessions: number
-  messages: number
-  calls: number
   skipped: Record<string, number>
   errors: { transcript: string; error: string }[]
+  /** Each conversation's id and the messages it brings: what checkImport compares with the agent. */
+  conversations: { id: string; messages: number }[]
 }
 
 export async function dryRunTranscripts(source: TranscriptSource, list: AsyncIterable<LocalTranscript>, progress?: (r: DryRun) => void, rules?: StripRules): Promise<DryRun> {
   const { parseTranscript } = await import('./import/index.ts')
-  const { sessionWrites } = await import('./import/write.ts')
-  const r: DryRun = { transcripts: 0, bytes: 0, raw: 0, sessions: 0, messages: 0, calls: 0, skipped: {}, errors: [] }
+  const { emptyTally, sessionWrites, tallySession } = await import('./import/write.ts')
+  const r: DryRun = { transcripts: 0, bytes: 0, raw: 0, ...emptyTally(), skipped: {}, errors: [], conversations: [] }
   for await (const t of list) {
-    r.transcripts++
     const files = []
     for (const f of t.files) {
       // Read as it would be sent: what the service's rules leave out is left out here too.
@@ -615,14 +664,15 @@ export async function dryRunTranscripts(source: TranscriptSource, list: AsyncIte
       files.push({ name: f.name, text })
     }
     try {
+      // As the service's worker reads it (src/import-run.ts): the same adapter, the same records, the same tally.
       const parsed = parseTranscript(source, { name: t.name, files })
       for (const [k, n] of Object.entries(parsed.skipped)) r.skipped[k] = (r.skipped[k] ?? 0) + n
       for (const s of parsed.sessions) {
         const w = sessionWrites(s, { source, owner: '', agent: '', job: 'dry-run', importedAt: '' })
-        r.sessions++
-        r.messages += w.counts.messages
-        r.calls += w.counts.calls
+        tallySession(r, s, w)
+        r.conversations.push({ id: s.id, messages: w.counts.messages })
       }
+      r.transcripts++
     } catch (e) {
       r.errors.push({ transcript: t.name, error: e instanceof Error ? e.message : String(e) })
     }

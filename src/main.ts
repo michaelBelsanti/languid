@@ -2962,7 +2962,7 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { countTranscripts, dryRunTranscripts, hhmm, importInJobs, isSource, JOB_BYTES, leftOut, localTranscripts, sizeText, statusLine, stripRulesFor, uploadTranscripts } = await import('./import-cli.ts')
+      const { bringsText, countTranscripts, dryRunTranscripts, hhmm, importInJobs, isSource, JOB_BYTES, leftOut, localTranscripts, NothingHere, readFrom, sizeText, statusLine, stripRulesFor, unitOf, uploadTranscripts } = await import('./import-cli.ts')
       const [source] = rest
       // languid import <source> [path] [handle], or --agent <handle>: a positional that is one of your agents (and no
       // file or folder) is the agent.
@@ -3005,42 +3005,70 @@ async function main() {
       const tool = sourceName(source)
       const handle = (await fetchOwnerAgentHandles(state)).find((a) => a.name === agent)?.handle ?? agent
       p.step(`finding ${tool} conversations`)
-      const total = await countTranscripts(localTranscripts(source, where, filters))
-      if (!total) throw new Error(`no ${tool} conversations there${filters.since !== undefined || filters.project ? ' that match' : ''}`)
+      let total: number
+      try {
+        total = await countTranscripts(localTranscripts(source, where, filters))
+      } catch (e) {
+        // The tool's usual place has nothing: a fact, not a failure.
+        if (!(e instanceof NothingHere)) throw e
+        total = 0
+      }
+      const filtered = filters.since !== undefined || !!filters.project
+      if (!total) {
+        p.done()
+        if (!where && !filtered) return console.log(`No ${tool} conversations on this computer`)
+        throw new Error(`no ${tool} conversations ${where ? 'there' : 'on this computer'}${filtered ? ' that match' : ''}`)
+      }
       const n = (x: number) => x.toLocaleString('en-US')
       const many = (x: number, one: string, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`
       const upTo = (k: number) => (k <= total ? `${n(k)} of ${n(total)}` : n(k))
+      // What one of them is (OpenCode reads one database: sessions in it), and where they are.
+      const from = readFrom(source, where)
+      const unit = unitOf(source, { db: from.db })
+      const units = (k: number) => (k === 1 ? unit.one : unit.many)
+      const found = `${many(total, unit.one.startsWith(tool) ? unit.one : `${tool} ${unit.one}`, unit.many.startsWith(tool) ? unit.many : `${tool} ${unit.many}`)}${from.where ? ` in ${from.where}` : ''}`
       // What the service never reads is left out before upload (src/import/strip.ts); its rules, its say.
       const rules = await stripRulesFor(client, source)
-      const sizes = (sent: number, raw: number) => (raw > sent * 1.05 ? `${sizeText(sent)} to send of ${sizeText(raw)} on disk` : sizeText(sent))
+      const sizes = (sent: number, raw: number) => `${sizeText(sent)} to send of ${sizeText(raw)} on disk`
       if (values['dry-run']) {
-        // Read here with the service's own adapters: a dry run uploads nothing.
-        p.line(`Checking ${many(total, `${tool} file`)} on this computer (dry run: nothing is uploaded)`)
-        const d = await dryRunTranscripts(source, localTranscripts(source, where, filters), (r) => p.step(`reading: ${upTo(r.transcripts)} files (${sizes(r.bytes, r.raw)})`), rules)
+        // Read here with the service's own adapters and counts: a dry run uploads nothing.
+        p.line(`Checking ${found} on this computer (dry run: nothing is uploaded)`)
+        const d = await dryRunTranscripts(source, localTranscripts(source, where, filters), (r) => p.step(`reading: ${upTo(r.transcripts + r.errors.length)} ${units(total)} (${sizes(r.bytes, r.raw)})`), rules)
         p.done()
-        console.log(`${handle} would get ${many(d.sessions, 'conversation')} from ${many(d.transcripts, 'file')}: ${many(d.messages, 'message')}, ${many(d.calls, 'tool call')} (${sizes(d.bytes, d.raw)})`)
+        console.log(`${handle} would get ${bringsText(d)} (${many(d.transcripts, unit.one, unit.many)}, ${sizes(d.bytes, d.raw)})`)
+        // What the agent has already, asked by conversation id (an older service doesn't say).
+        if (d.conversations.length) {
+          const have = await client.checkImport({ source, sessions: d.conversations }).catch((e: unknown) => {
+            if (e instanceof XrpcError && (e.status === 404 || e.status === 400 || e.status === 501)) return undefined
+            throw e
+          })
+          if (have) {
+            const parts = [have.imported ? `${n(have.imported)} already imported` : '', have.partial ? `${n(have.partial)} partly imported (a run completes them)` : '', `${n(have.new)} new`].filter(Boolean)
+            console.log(`${many(have.conversations, 'conversation')}: ${parts.join(', ')}`)
+          }
+        }
         if (d.errors.length) console.log(`${many(d.errors.length, 'file')} couldn't be read:`)
         for (const e of d.errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
         const left = Object.entries(d.skipped)
         if (left.length) console.log(c.dim(`left out: ${left.map(([key, v]) => leftOut(v, key)).join(', ')}`))
         return
       }
-      p.line(`Importing ${many(total, `${tool} file`)} into ${handle}'s private history`)
+      p.line(`Importing ${found} into ${handle}'s private history`)
       if (values['no-wait']) {
         // One job, left to run: only when it fits in one.
-        const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { maxBytes: JOB_BYTES, ...(rules ? { rules } : {}), progress: (k, bytes, raw) => p.step(`uploading: ${upTo(k)} files (${sizes(bytes, raw)})`) })
-        p.line(`uploaded ${many(up.transcripts, 'file')} (${sizes(up.bytes, up.raw)}); job ${c.cyan(up.job)}`)
+        const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { maxBytes: JOB_BYTES, ...(rules ? { rules } : {}), progress: (k, bytes, raw) => p.step(`uploading: ${upTo(k)} ${units(total)} (${sizes(bytes, raw)})`) })
+        p.line(`uploaded ${many(up.transcripts, unit.one, unit.many)} (${sizes(up.bytes, up.raw)}); job ${c.cyan(up.job)}`)
         if (!up.done) console.log(c.dim(`that's as much as one import holds at a time; run it again without --no-wait for the rest`))
         return console.log(c.dim(`follow it with: languid import status ${up.job}`))
       }
       // In jobs the service has room for, each written before the next is sent.
       const r = await importInJobs(client, source, localTranscripts(source, where, filters), {
         ...(rules ? { rules } : {}),
-        progress: (k, bytes, raw) => p.step(`uploading: ${upTo(k)} files (${sizes(bytes, raw)})`),
+        progress: (k, bytes, raw) => p.step(`uploading: ${upTo(k)} ${units(total)} (${sizes(bytes, raw)})`),
         busy: (text) => p.step(`uploading: ${text}`),
         each: (st, before) => {
           const paused = st.pausedUntil && Date.parse(st.pausedUntil) > Date.now() ? `, paused for the PDS rate limit until ${hhmm(st.pausedUntil)}` : ''
-          p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}${paused}: ${upTo(before.transcripts + (st.counts.transcripts ?? 0))} files, ${many(st.counts.sessions ?? 0, 'conversation')}, ${many(st.counts.messages ?? 0, 'message')} so far`)
+          p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}${paused}: ${upTo(before.transcripts + (st.counts.transcripts ?? 0))} ${units(total)}, ${many(st.counts.sessions ?? 0, 'conversation')}, ${many(st.counts.written ?? 0, 'record')} saved so far`)
         },
       })
       p.done()
@@ -3049,7 +3077,11 @@ async function main() {
       const skipped: Record<string, number> = {}
       for (const x of r.jobs) for (const [key, v] of Object.entries(x.skipped)) skipped[key] = (skipped[key] ?? 0) + v
       const stopped = r.jobs.find((x) => x.status !== 'done')
-      const got = `${many(sum('sessions'), 'conversation')} from ${many(sum('transcripts'), 'file')}: ${many(sum('messages'), 'message')}, ${many(sum('calls'), 'tool call')}; ${n(sum('written'))} records saved, ${n(sum('unchanged'))} already there`
+      const keys = ['sessions', 'threads', 'messages', 'calls', 'written', 'unchanged', 'transcripts'] as const
+      const totals: Record<string, number> = Object.fromEntries(keys.map((k) => [k, sum(k)]))
+      // An older service's job has no subagents count; left out, its conversations show as they were.
+      if (r.jobs.every((x) => x.counts.subagents !== undefined)) totals.subagents = sum('subagents')
+      const got = `${bringsText(totals)}, from ${many(totals.transcripts, unit.one, unit.many)}; ${many(totals.written, 'record')} saved, ${n(totals.unchanged)} already there`
       if (stopped) console.log(`${handle}: the import ${stopped.status === 'failed' ? 'failed' : `was ${stopped.status}`} part way. So far: ${got}`)
       else console.log(`${handle} has ${got} (${sizes(r.bytes, r.raw)})${r.jobs.length > 1 ? `, in ${r.jobs.length} parts` : ''}`)
       if (errors.length) console.log(`${many(errors.length, 'file')} couldn't be read:`)

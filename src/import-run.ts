@@ -10,7 +10,7 @@ import { APPLY_WRITES_CHUNK } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { parseTranscript } from './import/index.ts'
 import { isTranscriptSource, TranscriptError, type ImportedSession } from './import/types.ts'
-import { sessionWrites, type Write } from './import/write.ts'
+import { addTally, emptyTally, sessionWrites, tallySession, type Write } from './import/write.ts'
 import { ended, volumeBytes, addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
 import { canonical } from './trace.ts'
 import { importBudget, pointsOf, type ImportBudget } from './import-budget.ts'
@@ -24,6 +24,8 @@ export interface ImportStore {
   repo: { applyWrites(writes: SpaceWrite[], o?: { patienceMs?: number }): Promise<{ uri: string; cid?: string }[]>; put(collection: string, rkey: string, record: Record<string, unknown>): Promise<{ uri: string; cid: string }> }
   threads: Rec<Thread>[]
   calls: Rec<ToolCall>[]
+  /** Only for checkImport: how many messages each imported thread has. */
+  messages?: Rec<{ thread: string }>[]
   historyRecord(collection: string, rkey: string): Rec<unknown> | undefined
   isStubRecord(collection: string, rec: Rec<unknown>): boolean
   absorbImported(recs: Rec<unknown>[]): void
@@ -44,6 +46,8 @@ export interface ImportHost {
   failed?(agent: string, what: string, error: unknown): void
 }
 
+/** Conversations one checkImport call takes. */
+export const CHECK_MAX = 5000
 /** Jobs an owner may have going (uploading, queued or running) at once. */
 export const ACTIVE_PER_OWNER = 2
 /** A job that met a write error waits this long before going on. */
@@ -68,7 +72,9 @@ const stripType = (v: unknown) => {
 
 /** The job as getImport shows it: no owner, and the cursor as progress. */
 export function shownJob(j: ImportJob) {
-  const { owner: _o, cursor: _c, tail: _t, ...rest } = j
+  const { owner: _o, cursor: _c, tail: _t, pending: _p, calledAt: _a, ...rest } = j
+  // A pause that has passed isn't one.
+  if (rest.pausedUntil && Date.parse(rest.pausedUntil) <= Date.now()) delete rest.pausedUntil
   return rest
 }
 
@@ -103,10 +109,9 @@ export function createImportRunner(host: ImportHost) {
     const todo: SpaceWrite[] = []
     for (const w of writes) {
       const have = h.historyRecord(w.collection, w.rkey)
-      if (have && !h.isStubRecord(w.collection, have) && canonical(stripType(have.value)) === canonical(w.value)) {
-        job.counts.unchanged++
-        continue
-      }
+      // Already there as it is. A stub (a body only on the PDS) is the record a rerun makes too, since the keys
+      // and records are made the same way each time: left alone rather than written again.
+      if (have && (h.isStubRecord(w.collection, have) || canonical(stripType(have.value)) === canonical(w.value))) continue
       todo.push({ op: have ? 'update' : 'create', collection: w.collection, rkey: w.rkey, value: { $type: w.collection, ...w.value } } as SpaceWrite)
     }
     let limited = 0
@@ -155,6 +160,9 @@ export function createImportRunner(host: ImportHost) {
       budget.spend(did, points)
       h.absorbImported(recs)
       job.counts.written += batch.length
+      // What this transcript wrote so far (kept with the job, so a restart mid-transcript still counts it once).
+      job.pending = { written: (job.pending?.written ?? 0) + batch.length }
+      job.movedAt = new Date().toISOString()
     }
   }
 
@@ -199,13 +207,18 @@ export function createImportRunner(host: ImportHost) {
     for (const t of transcriptsFrom(job)) {
       if (stopped(job)) return
       let sessions: ImportedSession[] = []
+      // What this transcript adds to the job's counts goes in only with the cursor past it: a transcript read again
+      // after a restart or a pause is counted once (the CLI's dry run counts with the same tallySession).
+      const tally = emptyTally()
+      let skipped: Record<string, number> = {}
+      let read = false
       try {
         if (t.tooBig) throw new TranscriptError(`over ${TRANSCRIPT_MAX_BYTES / 1024 / 1024} MB`)
         const parsed = parseTranscript(job.source, { name: t.name, files: t.files })
-        for (const [k, n] of Object.entries(parsed.skipped)) job.skipped[k] = (job.skipped[k] ?? 0) + n
+        skipped = parsed.skipped
         // Parents before their subagents, so a subagent's thread can name the call that started it.
         sessions = [...parsed.sessions].sort((a, b) => Number(!!a.parent) - Number(!!b.parent))
-        job.counts.transcripts++
+        read = true
       } catch (e) {
         // What the adapter couldn't read is the transcript's own problem: noted, and the job goes on.
         if (job.errors.length < ERRORS_MAX) job.errors.push({ transcript: t.name.slice(0, 300), error: (e instanceof Error ? e.message : String(e)).slice(0, 500) })
@@ -213,16 +226,17 @@ export function createImportRunner(host: ImportHost) {
       }
       for (const s of sessions) {
         const sw = sessionWrites(s, { source: job.source, owner: job.owner, agent: did, job: job.id, importedAt: job.startedAt, ...(h ? { parentOf: parentOf(h, job.source) } : {}) })
-        job.counts.sessions++
-        job.counts.threads++
-        job.counts.messages += sw.counts.messages
-        job.counts.calls += sw.counts.calls
-        job.counts.results += sw.counts.results
-        job.counts.summaries += sw.counts.summaries
+        tallySession(tally, s, sw)
         if (h) await writeSession(h, sw.writes, job)
         if (stopped(job)) return
       }
+      if (read) job.counts.transcripts++
+      for (const [k, n] of Object.entries(skipped)) job.skipped[k] = (job.skipped[k] ?? 0) + n
+      addTally(job.counts, tally)
+      if (!job.dryRun) job.counts.unchanged += Math.max(0, tally.records - (job.pending?.written ?? 0))
+      delete job.pending
       job.cursor = t.next
+      if (h) job.movedAt = new Date().toISOString()
       // Going on: earlier errors were passing ones, so they don't add up toward failing the job.
       if (job.restarts) job.restarts = 0
       if (job.stream && job.cursor.chunk > 0) {
@@ -349,6 +363,7 @@ export function createImportRunner(host: ImportHost) {
       job = typeof input.job === 'string' ? jobOf(input.job) : undefined
       if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'ImportNotFound', 'no such import')
     }
+    job.calledAt = new Date().toISOString()
     if (stopped(job)) throw new XrpcHttpError(409, 'ImportStopped', job.status === 'cancelled' ? 'this import was cancelled' : `this import was given up: ${job.error ?? 'its upload stopped'}; run it again to go on (what's saved stays)`)
     if (input?.items !== undefined) {
       if (job.status !== 'uploading') throw new XrpcHttpError(409, 'ImportStarted', 'this import has started: begin a new one to add more')
@@ -425,6 +440,37 @@ export function createImportRunner(host: ImportHost) {
     return { job: job.id, status: job.status }
   }
 
+  /**
+   * ai.languid.agent.checkImport: how much of what a dry run found is already in the agent (`languid import --dry-run`).
+   * `sessions` are the source's conversation ids with the messages each would bring; an imported thread with fewer
+   * is partly imported (a rerun completes it). Reads only.
+   */
+  async function checkImport(input: Record<string, unknown> | undefined, caller: { did: string }) {
+    if (!isTranscriptSource(input?.source)) throw invalid('source must be one of: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif')
+    const list = input?.sessions
+    if (!Array.isArray(list) || list.length > CHECK_MAX) throw invalid(`sessions must be a list of at most ${CHECK_MAX}`)
+    const h = await host.store(input?.agent, caller.did)
+    const source = input.source
+    const threadOf = new Map<string, string>()
+    for (const t of h.threads) {
+      const o = t.value.imported as ImportOrigin | undefined
+      if (o?.source === source && o.session) threadOf.set(o.session, t.rkey)
+    }
+    const counts = new Map<string, number>()
+    for (const m of h.messages ?? []) counts.set(m.value.thread, (counts.get(m.value.thread) ?? 0) + 1)
+    const out = { conversations: 0, imported: 0, partial: 0, new: 0 }
+    for (const x of list) {
+      const id = typeof x?.id === 'string' ? x.id : undefined
+      if (!id) continue
+      out.conversations++
+      const th = threadOf.get(id)
+      if (!th) out.new++
+      else if ((counts.get(th) ?? 0) < (typeof x.messages === 'number' ? x.messages : 0)) out.partial++
+      else out.imported++
+    }
+    return out
+  }
+
   /** ai.languid.agent.getImport: one of the caller's imports, or (no `job`) their latest ones. */
   async function getImport(input: Record<string, unknown> | undefined, caller: { did: string }) {
     if (typeof input?.job === 'string') {
@@ -435,7 +481,7 @@ export function createImportRunner(host: ImportHost) {
     return { imports: jobs().filter((j) => j.owner === caller.did).slice(-20).reverse().map(shownJob) }
   }
 
-  return { kick, resume, stop, sweep, importTranscripts, getImport, cancelImport }
+  return { kick, resume, stop, sweep, importTranscripts, getImport, cancelImport, checkImport }
 }
 
 /**

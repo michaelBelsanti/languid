@@ -866,6 +866,11 @@ export class LanguidClient {
     return this.get<{ rules?: unknown }>('ai.languid.agent.importRules', { source })
   }
 
+  /** How many of these conversations the agent already has, whole or in part (src/import-run.ts checkImport). */
+  checkImport(body: { source: string; sessions: { id: string; messages: number }[] }) {
+    return this.post<{ conversations: number; imported: number; partial: number; new: number }>('ai.languid.agent.checkImport', body)
+  }
+
   cancelImport(job?: string) {
     return this.post<{ job: string; status: string }>('ai.languid.agent.cancelImport', job ? { job } : {})
   }

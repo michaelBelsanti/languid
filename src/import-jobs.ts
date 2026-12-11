@@ -44,8 +44,12 @@ export interface UploadItem {
 
 export interface ImportCounts {
   transcripts: number
+  /** Conversations: threads of their own, and subagents' runs (threads inside their parent's, which lists leave out). Jobs before 2026-12-11 counted every conversation as a thread and had no subagents or records. */
   sessions: number
   threads: number
+  subagents: number
+  /** Records the conversations make (threads, messages, tool calls, results, summaries). */
+  records: number
   messages: number
   calls: number
   results: number
@@ -77,6 +81,12 @@ export interface ImportJob {
   skipped: Record<string, number>
   errors: { transcript: string; error: string }[]
   restarts?: number
+  /** Records the transcript at the cursor has written so far: counted once however often it is read. */
+  pending?: { written: number }
+  /** The last time it wrote a record, or moved past a transcript: a pause or a save doesn't move it. */
+  movedAt?: string
+  /** The last upload call: an upload with none for STALE_UPLOAD_MS was given up. */
+  calledAt?: string
   /** Waiting for the account's PDS write budget (src/import-budget.ts) until then. */
   pausedUntil?: string
   error?: string
@@ -92,7 +102,7 @@ const dirOf = (id: string) => path.join(root(), safe(id))
 const jobFile = (id: string) => path.join(dirOf(id), 'job.json')
 const chunkFile = (id: string, n: number) => path.join(dirOf(id), `chunk-${String(n).padStart(6, '0')}.json`)
 
-export const emptyCounts = (): ImportCounts => ({ transcripts: 0, sessions: 0, threads: 0, messages: 0, calls: 0, results: 0, summaries: 0, written: 0, unchanged: 0 })
+export const emptyCounts = (): ImportCounts => ({ transcripts: 0, sessions: 0, threads: 0, subagents: 0, records: 0, messages: 0, calls: 0, results: 0, summaries: 0, written: 0, unchanged: 0 })
 
 export function newImportJob(o: { id: string; owner: string; agent: string; source: TranscriptSource; dryRun?: boolean }): ImportJob {
   const at = new Date().toISOString()
@@ -306,10 +316,14 @@ export function sweepImports(now = Date.now(), live: (id: string) => ImportJob |
   for (const d of listImportJobs()) {
     const j = live(d.id) ?? d
     const age = now - Date.parse(j.updatedAt)
+    // Quiet: no upload call and no record written since then, and no rate-limit pause still to run (a job from
+    // before calledAt counts from its last save, as it did).
+    const last = Math.max(...[j.calledAt ?? j.updatedAt, j.movedAt, j.pausedUntil].map((x) => (x ? Date.parse(x) : 0)).filter(Number.isFinite))
+    const quiet = now - last
     if (ended(j) && age > KEEP_MS) {
       removeImportJob(j.id)
       n++
-    } else if (j.status === 'uploading' && age > STALE_UPLOAD_MS) {
+    } else if (j.status === 'uploading' && quiet > STALE_UPLOAD_MS) {
       Object.assign(j, { status: 'abandoned', error: `no upload for ${Math.round(STALE_UPLOAD_MS / 60_000)} minutes: the import stopped on the computer sending it`, endedAt: new Date(now).toISOString() })
       saveImportJob(j)
       dropChunks(j.id)

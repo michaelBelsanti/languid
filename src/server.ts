@@ -5524,6 +5524,8 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.importTranscripts': async (input, caller) => imports.importTranscripts(input, caller),
     // Stop an import (`languid import cancel`): its uploads go, what it wrote stays.
     'ai.languid.agent.cancelImport': async (input, caller) => imports.cancelImport(input, caller),
+    // How much of a dry run's conversations the agent has already (`languid import --dry-run`): reads only.
+    'ai.languid.agent.checkImport': async (input, caller) => imports.checkImport(input, caller),
     'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
       const h = await store(agent, caller.did)
       const own = h.threads.filter((t) => !t.value.imported)

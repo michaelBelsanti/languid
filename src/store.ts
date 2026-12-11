@@ -250,6 +250,7 @@ import { transcriptKey } from './work.ts'
 import { snapshotBytes, SnapshotCache, toolDeclaration, usdMicros, type CallOutcome, type SnapshotKind, type Snapshot, type StepContext, type StepEnv } from './trace.ts'
 import { languidVersion } from './telemetry.ts'
 import { toAtif, type AtifSource, type AtifTrajectory } from './atif.ts'
+import { cleanTitle } from './import/types.ts'
 export { transcriptKey }
 
 /** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
@@ -2502,11 +2503,13 @@ export class AgentStore {
         const { preview, pasted } = first ? previewOf(first.value, raw(first)) : { preview: '', pasted: false }
         // An auto-title written from a pasted image's path doesn't count as a name.
         const named = t.value.named === true && !(t.value.autoTitled && hasTempPath(t.value.title)) && !t.value.title.includes('<channel_message ')
+        // Threads imported before titles skipped harness envelopes and local paths: shown as an import now names them.
+        const imported = t.value.imported ? (cleanTitle(t.value.title) ?? cleanTitle(first ? raw(first) : undefined) ?? 'Imported conversation') : undefined
         return {
           rkey: t.rkey,
-          title: t.value.title,
+          title: imported ?? t.value.title,
           // A name the owner set wins over the first message; otherwise the preview does.
-          name: named ? t.value.title : preview || (pasted ? PASTED_IMAGE : t.value.title),
+          name: imported ?? (named ? t.value.title : preview || (pasted ? PASTED_IMAGE : t.value.title)),
           named,
           createdAt: t.value.createdAt,
           updatedAt: msgs.at(-1)?.value.createdAt ?? t.value.createdAt,

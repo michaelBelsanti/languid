@@ -6,7 +6,7 @@
 // user_editable_context (the owner's custom instructions: the system prompt).
 
 import { TurnBuilder } from './turns.ts'
-import { bump, isObj, isoTime, parseJson, str, titleFrom, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
+import { bump, isObj, isoTime, parseJson, str, sessionTitle, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
 
 type Node = { id?: string; message?: Record<string, unknown> | null; parent?: string | null; children?: string[] }
 
@@ -168,7 +168,7 @@ function conversation(conv: Record<string, unknown>, skipped: Record<string, num
   if (!turns.length) return undefined
   return {
     id,
-    title: str(conv.title) ?? titleFrom(turns),
+    title: sessionTitle(str(conv.title), turns),
     ...(isoTime(conv.create_time) ? { createdAt: isoTime(conv.create_time) } : {}),
     ...(isoTime(conv.update_time) ? { updatedAt: isoTime(conv.update_time) } : {}),
     ...(str(conv.default_model_slug) ? { model: str(conv.default_model_slug) } : {}),
