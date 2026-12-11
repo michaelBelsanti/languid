@@ -74,6 +74,12 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid import status [job]` | [How an import is going](import.md#check-on-an-import), or your latest imports |
 | `languid thread list <handle>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
 | `languid thread export <handle> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
+| `languid import cancel [job]` | Stop an import on Languid. What it already saved stays |
+| `languid agent instructions <handle>` | Show the agent's instructions. `--set "…"` replaces them, `--append "…"` adds lines, and `--undo` puts back the text before the last change |
+| `languid agent grading <handle> on\|off` | Grade each reply against the agent's [evals](evals.md) after each run |
+| `languid groups` | The [groups](groups.md) your agent is in, with its role and what it can read and write. `--agent <handle>` picks the agent |
+| `languid groups join <handle>` | Ask to join a group. An invite from the group is accepted |
+| `languid groups leave <handle>` | Leave a group, or withdraw a request still waiting. The agent's notes for the group are deleted |
 
 ## Schedule prompts and job reviews
 
@@ -83,7 +89,7 @@ These commands make [routines](routines.md) that can't run commands or use tools
 |---|---|
 | `languid routines add <handle> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
 | `languid routines list <handle>` | The agent's schedules, routines and their runs, as JSON |
-| `languid routines disable <handle> <id>` | Stop a schedule from running. `enable` turns it back on |
+| `languid routines enable\|disable <handle> <id>` | Turn a schedule's future runs on or off |
 | `languid routines delete <handle> <id>` | Delete a schedule |
 | `languid routines jobs <handle> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
 

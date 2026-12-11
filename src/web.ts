@@ -2718,7 +2718,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string; /** The page as Markdown: a link agents find in the head (the docs). */ markdown?: string } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
@@ -2763,6 +2763,7 @@ export function page(
       `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title>${shareMeta(opts.share)}` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
+      (opts.markdown ? `<link rel="alternate" type="text/markdown" href="${esc(opts.markdown)}">` : '') +
       `${PRELOAD}${STYLE_LINK}${opts.style ? `<style>${opts.style}</style>` : ''}${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       (opts.header ??
         `<header><a class="mark" href="/">${LOGO}` +

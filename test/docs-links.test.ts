@@ -5,14 +5,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { DOC_PAGES, docAt, docMarkdown, docRedirect, renderDoc } from '../src/docs.ts'
+import { DOC_PAGES, docAt, docMarkdown, docRedirect, referenceDocAt, referenceDocs, renderDoc, type DocPage } from '../src/docs.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const ORIGIN = 'https://languid.test'
 
 /** Pages in the app the docs may link to. /agent/<page> goes to the agent you last opened. */
 const APP_PAGES = new Set([
-  '/', '/home', '/profile', '/about', '/settings', '/settings/apps', '/settings/apps/bluesky', '/settings/apps/tangled', '/settings/api-keys', '/feedback', '/inbox', '/computers', '/billing', '/usage', '/settings/apps/discord', '/settings/apps/telegram', '/notifications', '/whats-new', '/signup', '/install', '/android/languid.apk', '/llms.txt', '/mcp', '/what-we-collect', '/analytics',
+  '/', '/home', '/profile', '/about', '/settings', '/settings/apps', '/settings/apps/bluesky', '/settings/apps/tangled', '/settings/api-keys', '/feedback', '/inbox', '/computers', '/billing', '/usage', '/settings/apps/discord', '/settings/apps/telegram', '/notifications', '/whats-new', '/signup', '/install', '/android/languid.apk', '/llms.txt', '/llms-full.txt', '/mcp', '/what-we-collect', '/analytics',
   '/settings/models', '/settings/credits', '/settings/notifications', '/settings/groups', '/settings/chatgpt', '/settings/tools',
   '/agent', '/agent/settings', '/agent/memory', '/agent/apps', '/agent/routines', '/agent/wakeups', '/agent/machines', '/agent/activity', '/agent/records', '/agent/evals', '/agent/standards',
 ])
@@ -21,7 +21,7 @@ const ids = new Map<string, Set<string>>()
 const idsOf = (slug: string) => {
   let s = ids.get(slug)
   if (!s) {
-    const doc = DOC_PAGES.find((p) => p.slug === slug)!
+    const doc = DOC_PAGES.find((p) => p.slug === slug) ?? referenceDocs().find((p) => p.slug === slug)!
     const { html } = renderDoc(docMarkdown(doc, ORIGIN))
     ids.set(slug, (s = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))))
   }
@@ -37,7 +37,8 @@ function broken(href: string, from: string): string | undefined {
     // A page that moved (old What's new entries link /docs/machines): the redirect lands on its new page; old headings are gone.
     const moved = docRedirect(url.pathname)
     if (moved) return docAt(moved) ? undefined : `${url.pathname} redirects to ${moved}, which isn't a page`
-    const at = docAt(url.pathname)
+    const method = referenceDocAt(url.pathname)
+    const at = method ? { doc: method.doc, markdown: method.as !== 'page' } : docAt(url.pathname)
     if (!at) return `no docs page at ${url.pathname}`
     const id = url.hash.slice(1)
     if (id && !at.markdown && !idsOf(at.doc.slug).has(id)) return `no #${id} on ${url.pathname}`
@@ -49,7 +50,7 @@ function broken(href: string, from: string): string | undefined {
 
 test('every link in the docs lands on a page and heading that exist', () => {
   const problems: string[] = []
-  for (const doc of DOC_PAGES) {
+  for (const doc of [...DOC_PAGES, ...referenceDocs()] as DocPage[]) {
     const from = doc.slug ? `/docs/${doc.slug}` : '/docs'
     const { html } = renderDoc(docMarkdown(doc, ORIGIN))
     for (const [, href] of html.matchAll(/<a href="([^"]+)"/g)) {

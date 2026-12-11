@@ -21,7 +21,7 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
     if (retry) return tooMany(res, retry)
     const here = origin()
     // Loaded on the first docs request, so the CLI (which imports server.ts) never loads marked.
-    const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, docsSearchJson, llmsTxt } = await import('../docs.ts')
+    const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, docsSearchJson, llmsFullTxt, llmsTxt, LLMS_LINKS, referenceDocAt } = await import('../docs.ts')
     const moved = docRedirect(url.pathname)
     if (moved) {
       res.writeHead(301, { location: `${moved}${url.search}`, 'cache-control': 'public, max-age=86400' })
@@ -33,10 +33,14 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
       return write(req, res, 'image/png', 'public, max-age=86400', png, { 'content-length': png.length })
     }
     if (url.pathname === '/docs/search.json') return write(req, res, 'application/json; charset=utf-8', 'public, max-age=3600', docsSearchJson(here))
-    const found = docAt(url.pathname)
-    if (url.pathname === '/llms.txt' || found?.markdown) {
-      return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', found ? docMarkdown(found.doc, here) : llmsTxt(here))
+    const llms = url.pathname.replace(/^\/\.well-known\//, '/')
+    if (llms === '/llms.txt' || llms === '/llms-full.txt') {
+      return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', llms === '/llms.txt' ? llmsTxt(here) : llmsFullTxt(here), { link: LLMS_LINKS })
     }
+    const method = referenceDocAt(url.pathname)
+    if (method?.as === 'json') return write(req, res, 'application/json; charset=utf-8', 'public, max-age=3600', method.lexicon!, { 'content-disposition': `inline; filename="${method.doc.title}.json"` })
+    const found = method ? { doc: method.doc, markdown: method.as === 'md' } : docAt(url.pathname)
+    if (found?.markdown) return write(req, res, 'text/markdown; charset=utf-8', 'no-cache', docMarkdown(found.doc, here), { link: LLMS_LINKS, 'x-llms-txt': '/llms.txt' })
     if (!found) return writePage(req, res, notFoundPage(url.pathname))
     // Without a session cookie a docs page is the same for everyone: cacheable at the edge, served stale
     // while the service restarts for a deploy. With one it shows "Open app" (and errors.js), so it stays no-store.
@@ -56,6 +60,6 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
         return write(req, res, robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'public, max-age=3600', robots ? robotsTxt(origin()) : sitemapXml(origin()))
       },
     },
-    { match: (url, req) => (url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && getOrHead(req), handle: docsRequest },
+    { match: (url, req) => (url.pathname === '/docs' || url.pathname.startsWith('/docs/') || /^\/(\.well-known\/)?llms(-full)?\.txt$/.test(url.pathname)) && getOrHead(req), handle: docsRequest },
   ]
 }

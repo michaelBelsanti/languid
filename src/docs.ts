@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
 import { TURN_MAP_HTML } from './docs-turn.ts'
 import { MEMORY_MAP_HTML } from './docs-memory.ts'
+import { referenceAt, referenceIndexMarkdown, referenceLexicon, referenceMethodMarkdown, referenceMethods, referenceSummary } from './docs-reference.ts'
 import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, installCommandWindows, LOGO, loginCommand, page, type Page } from './web.ts'
 
 const SOURCE = 'https://tangled.org/cameron.stream/languid'
@@ -22,6 +23,10 @@ export interface DocPage {
   file: string
   /** The docs tab it's under: Languid (absent), or Analytics. */
   tab?: 'analytics'
+  /** Made from the code when asked for, in place of `file` (the method reference). */
+  generate?: () => string
+  /** A page outside the sidebar (one method's reference): the sidebar page it belongs under. */
+  parent?: string
 }
 
 /** The docs products, at the top of the sidebar: each lists only its own pages under it. */
@@ -67,6 +72,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'claude-code-handoff', title: 'Hand off long jobs from Claude Code', section: 'Guides', file: 'docs/site/claude-code-handoff.md', description: 'Connect Claude Code to your agent so slow work goes to your agent while Claude Code keeps working, and let your agent run Claude Code.' },
   { slug: 'developer-api', title: 'Developer API', section: 'Developers', file: 'docs/site/developer-api.md', description: 'Send messages to an agent, follow runs, and answer approvals from your own code.' },
   { slug: 'errors', title: 'Errors', section: 'Developers', file: 'docs/site/errors.md', description: 'Every error the Developer API and Services answer with, what it means and what to do.' },
+  { slug: 'reference', title: 'Method reference', section: 'Developers', file: 'lexicons', generate: referenceIndexMarkdown, description: "Every API method with a published schema: parameters, answer, errors and a curl example, made from Languid's lexicons." },
   { slug: 'approvals', title: 'Approvals for apps', section: 'Developers', file: 'docs/site/approvals.md', description: "Run your agents from your own app, and answer the calls they ask you about." },
   { slug: 'how-it-works', title: 'How it works', section: 'Developers', file: 'docs/site/how-it-works.md', description: 'How Languid keeps agents on atproto: accounts, Spaces, records and the service.' },
   { slug: 'compare', title: 'How Languid compares', section: 'Developers', file: 'docs/site/compare.md', description: 'What atproto gives Languid agents (their own account, apps they use as themselves, data in a published format), and Languid next to Grok Bot, Letta, OpenClaw and Hermes Agent.' },
@@ -91,6 +97,25 @@ export const DOC_PAGES: DocPage[] = [
 
 const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
 const mdHref = (p: DocPage) => `/docs/${p.slug || 'index'}.md`
+
+const methodDocs = new Map<string, DocPage>()
+/** One method's reference page, under Method reference in the sidebar. */
+export function referenceDoc(nsid: string): DocPage {
+  let d = methodDocs.get(nsid)
+  if (!d) {
+    methodDocs.set(nsid, (d = { slug: `reference/${nsid}`, title: nsid, section: 'Method reference', file: `lexicons/${nsid}.json`, parent: 'reference', generate: () => referenceMethodMarkdown(nsid), description: `The ${nsid} method: parameters, answer, errors and a curl example, from its lexicon.` }))
+  }
+  return d
+}
+
+/** Every method's reference page, in NSID order. */
+export const referenceDocs = (): DocPage[] => referenceMethods().map(referenceDoc)
+
+/** A method reference address: its page, its Markdown, or its raw lexicon (`json`). */
+export function referenceDocAt(pathname: string): { doc: DocPage; as: 'page' | 'md' | 'json'; lexicon?: string } | undefined {
+  const r = referenceAt(pathname)
+  return r && { doc: referenceDoc(r.nsid), as: r.as, ...(r.as === 'json' ? { lexicon: referenceLexicon(r.nsid) } : {}) }
+}
 
 /** The page at a path under /docs (`/docs`, `/docs/computers`), and whether it asks for the Markdown. */
 /** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04; analytics-examples became analytics/examples on 2026-12-09; Standards became Evals on 2026-12-10; import-letta joined import on 2026-12-11). /docs/<old> redirects, its .md and card too. */
@@ -121,7 +146,8 @@ export function docCardAt(pathname: string): DocPage | undefined {
 }
 
 // `?v=` changes when the card's look does, so Bluesky and others fetch it again instead of reusing a cached one.
-const cardHref = (p: DocPage) => `/docs/${p.slug || 'index'}.png?v=dark`
+const parentOf = (p: DocPage) => (p.parent !== undefined ? DOC_PAGES.find((d) => d.slug === p.parent) : undefined)
+const cardHref = (p: DocPage): string => (parentOf(p) ? cardHref(parentOf(p)!) : `/docs/${p.slug || 'index'}.png?v=dark`)
 const cardTitle = (p: DocPage) => (p.slug ? p.title : 'Languid docs')
 const cardSection = (p: DocPage) => (p.slug ? p.section : 'Docs')
 
@@ -146,8 +172,8 @@ const read = (file: string) => {
  * into links that work wherever it's read: other docs pages by their path, repo files on Tangled.
  */
 export function docMarkdown(doc: DocPage, origin: string): string {
-  const fileDir = doc.file.slice(0, doc.file.lastIndexOf('/') + 1)
-  return read(doc.file)
+  const fileDir = doc.generate ? 'docs/site/' : doc.file.slice(0, doc.file.lastIndexOf('/') + 1)
+  return (doc.generate ? doc.generate() : read(doc.file))
     .replaceAll('@INSTALL_WINDOWS@', installCommandWindows(origin) ?? `irm ${origin}/install.ps1 | iex`)
     .replaceAll('@INSTALL@', installCommand(origin) ?? `curl -fsSL ${origin}/install | sh`)
     .replaceAll('@LOGIN@', loginCommand(origin))
@@ -268,6 +294,11 @@ const ICON_CHEVRON = icon('<path d="M7 10l5 5 5-5"/>', 14)
 
 /** The pages next to a page, in its tab's sidebar order: the foot's Previous and Next. */
 export function docNeighbours(doc: DocPage): { prev?: DocPage; next?: DocPage } {
+  // A method's page goes back to the reference, and on to the next method.
+  if (doc.parent !== undefined) {
+    const methods = referenceDocs()
+    return { prev: parentOf(doc), next: methods[methods.indexOf(doc) + 1] }
+  }
   const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
   const i = pages.indexOf(doc)
   return { prev: pages[i - 1], next: pages[i + 1] }
@@ -292,7 +323,7 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
           `<p class="docs-label">${esc(s)}</p>` +
           pages
             .filter((p) => p.section === s)
-            .map((p) => `<a href="${href(p)}" title="${esc(p.description)}"${p === doc ? ' aria-current="page"' : ''}>${esc(p.title)}</a>`)
+            .map((p) => `<a href="${href(p)}" title="${esc(p.description)}"${p === doc || p.slug === doc.parent ? ' aria-current="page"' : ''}>${esc(p.title)}</a>`)
             .join(''),
       )
       .join('') +
@@ -338,7 +369,8 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
       script: true,
       bodyClass: 'docs',
       share: { title: doc.slug ? `${doc.title} · Languid docs` : 'Languid docs', description: doc.description, url: `${origin}${path}`, image: `${origin}${cardHref(doc)}`, imageAlt: `${cardTitle(doc)}: ${doc.description}` },
-      headers: { link: `<${mdHref(doc)}>; rel="alternate"; type="text/markdown"` },
+      markdown: mdHref(doc),
+      headers: { link: [`<${mdHref(doc)}>; rel="alternate"; type="text/markdown"`, LLMS_LINKS].join(', '), 'x-llms-txt': '/llms.txt' },
     },
   )
 }
@@ -369,13 +401,14 @@ export function docsSearchJson(origin: string): string {
       index.commands.push({ command: c, page: p.title, href: href(p) })
     }
   }
+  for (const d of referenceDocs()) index.sections.push({ title: d.title, page: 'Method reference', href: href(d) })
   searchIndexes.set(origin, (json = JSON.stringify(index)))
   return json
 }
 
 /** /sitemap.xml: the front page and every docs page. */
 export function sitemapXml(origin: string): string {
-  const urls = ['/', ...DOC_PAGES.map(href)]
+  const urls = ['/', ...DOC_PAGES.map(href), ...referenceDocs().map(href)]
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
     urls.map((u) => `  <url><loc>${esc(origin + u)}</loc></url>\n`).join('') + '</urlset>\n'
 }
@@ -391,10 +424,20 @@ export function llmsTxt(origin: string): string {
   return (
     `# Languid\n\n` +
     `> Languid runs AI agents that work for you in the background. Each agent has a name, a memory and a model you choose. Languid stores their threads and memory in your own account. Agents keep working on Languid's servers after you close the browser.\n\n` +
-    `Every docs page is Markdown at the address below. Source: ${SOURCE}\n\n` +
+    `Every docs page is Markdown at the address below. ${origin}/llms-full.txt is every page in one file. Source: ${SOURCE}\n\n` +
     sections
       .map((s) => `## ${s}\n\n${DOC_PAGES.filter((p) => p.section === s).map((p) => `- [${p.title}](${origin}${mdHref(p)}): ${p.description}`).join('\n')}\n`)
-      .join('\n')
+      .join('\n') +
+    `\n## Method reference\n\n${referenceDocs().map((p) => `- [${p.title}](${origin}${mdHref(p)}): ${referenceSummary(p.title)}`).join('\n')}\n`
   )
 }
+
+/** /llms-full.txt: every docs page's Markdown in sidebar order, then every method's reference, in one file. */
+export function llmsFullTxt(origin: string): string {
+  const one = (p: DocPage) => `<page title="${p.title}" url="${origin}${href(p)}">\n${p.description}\n\n${docMarkdown(p, origin).trim()}\n</page>\n`
+  return `# Languid docs, in full\n\nEvery page of ${origin}/docs, then the method reference. The list of pages is ${origin}/llms.txt.\n\n` + [...DOC_PAGES, ...referenceDocs()].map(one).join('\n')
+}
+
+/** The HTTP Link header's pointers to the docs for agents, on every docs page. */
+export const LLMS_LINKS = '</llms.txt>; rel="llms-txt", </llms-full.txt>; rel="llms-full-txt"'
 

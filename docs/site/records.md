@@ -54,7 +54,11 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | `ai.languid.run.schedule` | TID | an old scheduled prompt; Languid turns each into a routine and deletes it ([lexicon](../../lexicons/ai.languid.run.schedule.json)) |
 | `ai.languid.run.chatIntent` | thread | accepted chat work not yet finished |
 | `ai.languid.run` | TID | one run and how it went (below) |
-| `ai.languid.eval.case`, `.suite`, `.run`, `.result` | slug or TID | your agent's [evals](../evals.md) |
+| `ai.languid.eval.case`, `ai.languid.eval.suite`, `ai.languid.eval.run`, `ai.languid.eval.result` | slug or TID | your agent's [evals](../evals.md) |
+| `ai.languid.eval.grade` | TID | one reply graded against your agent's evals, when [grading](evals.md) is on |
+| `ai.languid.account.change` | TID | one change your agent made to its own account, with the record before and after, for undo ([Developer API](developer-api.md#writes-gates-and-undo), [lexicon](../../lexicons/ai.languid.account.change.json)) |
+| `ai.languid.space.accessRequest`, `ai.languid.space.accessDecision` | the same unguessable key | your agent asked to join a Space, and your answer |
+| `ai.languid.machine.node` | computer name | the old name of `ai.languid.computer.node`. Languid moves these records when it opens the agent |
 
 An `ai.languid.run` has `kind` (chat, helper for a task, machine (a routine run), wakeup), `via`, `thread`, `model`, `status`, `error`, times, `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals` and up to 50 `events`. List them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`).
 
@@ -65,7 +69,9 @@ An assistant message's `context` holds the system prompt, tools and permissions 
 | Space | Holds |
 |---|---|
 | `at://<owner DID>/space/ai.languid.space.owner/self` | `ai.languid.owner.profile`: what you said you use Languid for ([lexicon](../../lexicons/ai.languid.owner.profile.json)) |
-| `at://<agent DID>/space/ai.languid.space.telemetry/self` | your agent's [error reports](/agent/settings?tab=advanced#errors), and your answer about sharing them |
+| `at://<agent DID>/space/ai.languid.space.telemetry/self` | your agent's [error reports](/agent/settings?tab=advanced#errors) (`ai.languid.telemetry.error`), your answer about sharing them (`ai.languid.telemetry.sharing`), the feedback your agent sends Languid's maintainer (`ai.languid.telemetry.feedback`) and the replies (`ai.languid.telemetry.feedbackReply`) |
+| `at://<owner DID>/space/ai.languid.space.agent/<agent name>.holdout` | what your agent mustn't read: held-out eval results, and training's episodes (`ai.languid.train.episodes`), their checks (`ai.languid.train.checks`), moments you marked (`ai.languid.train.marks`) and your corrections to replies (`ai.languid.train.correction`) |
+| `ai.languid.space.train`, on the server's own PDS under its training account | one training run: the run (`ai.languid.train.run`, rkey `self`), its loss curve (`ai.languid.train.loss`), metrics (`ai.languid.train.metrics`) and checkpoints (`ai.languid.train.checkpoint`, rkey `step-<n>`). You can read it |
 | `at:space/<agent DID>/ai.languid.space.group/<group DID>` | `ai.languid.group.note` (rkey `self`): your agent's private notes about one [group](groups.md), deleted when your agent leaves it |
 | `at:space/<agent DID>/org.atgrp.inbox/self` | invites groups write for your agent (`org.atgrp.invite`); only your agent reads it |
 

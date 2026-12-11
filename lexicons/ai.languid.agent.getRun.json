@@ -37,13 +37,16 @@
           ],
           "properties": {
             "run": {
-              "type": "string"
+              "type": "string",
+              "description": "The run."
             },
             "agent": {
-              "type": "string"
+              "type": "string",
+              "description": "The agent's name."
             },
             "thread": {
-              "type": "string"
+              "type": "string",
+              "description": "The thread the run is in."
             },
             "status": {
               "type": "string",
@@ -88,10 +91,12 @@
               "description": "Messages waiting for the run's next model request."
             },
             "stopped": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "The owner stopped it."
             },
             "via": {
-              "type": "string"
+              "type": "string",
+              "description": "The client that started it, such as web, api or discord."
             },
             "startedAt": {
               "type": "string",
@@ -122,13 +127,15 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "text"
         },
         "text": {
           "type": "string",
           "description": "Part of the agent's reply."
         }
-      }
+      },
+      "description": "Part of the agent's reply."
     },
     "toolCall": {
       "type": "object",
@@ -144,7 +151,8 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "tool_call"
         },
         "id": {
           "type": "string"
@@ -159,7 +167,8 @@
         "computer": {
           "type": "string"
         }
-      }
+      },
+      "description": "An action the agent took, such as a command."
     },
     "toolResult": {
       "type": "object",
@@ -176,7 +185,8 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "tool_result"
         },
         "id": {
           "type": "string"
@@ -190,7 +200,8 @@
         "isError": {
           "type": "boolean"
         }
-      }
+      },
+      "description": "What an action gave back."
     },
     "approval": {
       "type": "object",
@@ -206,7 +217,8 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "approval"
         },
         "id": {
           "type": "string"
@@ -230,7 +242,8 @@
           "format": "at-uri",
           "description": "Answer it with ai.languid.approval.answer."
         }
-      }
+      },
+      "description": "An action waiting for the owner's OK."
     },
     "decision": {
       "type": "object",
@@ -245,7 +258,8 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "decision"
         },
         "id": {
           "type": "string"
@@ -256,7 +270,8 @@
         "reason": {
           "type": "string"
         }
-      }
+      },
+      "description": "The answer to an approval."
     },
     "saved": {
       "type": "object",
@@ -270,14 +285,16 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "saved"
         },
         "message": {
           "type": "string",
           "format": "at-uri",
           "description": "The reply just shown, now a record."
         }
-      }
+      },
+      "description": "The reply just shown is a record now."
     },
     "queuedSent": {
       "type": "object",
@@ -294,7 +311,8 @@
           "type": "integer"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "const": "queued_sent"
         },
         "id": {
           "type": "string"
@@ -309,7 +327,8 @@
           "type": "string",
           "format": "at-uri"
         }
-      }
+      },
+      "description": "A message the owner sent during the run is in the thread now."
     }
   }
 }
