@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { checkMcpUrl, guardedMcpFetch } from '../src/mcp-net.ts'
 import { authServerMeta, clientFor, issProblem, parseWwwAuthenticate, pkce } from '../src/mcp-oauth.ts'
+import { McpError } from '../src/mcp-client.ts'
 import { McpCredentials, McpHost } from '../src/mcp-host.ts'
 
 process.env.LANGUID_SECRET_KEY ??= crypto.randomBytes(32).toString('base64')
@@ -195,7 +196,7 @@ test('a sign-in the server stops taking: the refresh failure is logged, turns st
   // Revoked at the server: the token and the refresh token both stop working.
   fake.valid.clear()
   fake.revoked = true
-  await assert.rejects(h.tools(owner, fake.url, { fresh: true }), (e: any) => e.kind === 'auth')
+  await assert.rejects(h.tools(owner, fake.url, { fresh: true }), (e: unknown) => e instanceof McpError && e.kind === 'auth')
   assert.ok(events.some((m) => /mcp refresh host=\S+ error=invalid_grant/.test(m)), 'the failed refresh is in the ops log')
   assert.ok(events.every((m) => !/tok\d|r1/.test(m)))
   // A sign-in is stored, but the server refuses it: the owner is asked to sign in again.
@@ -206,7 +207,7 @@ test('a sign-in the server stops taking: the refresh failure is logged, turns st
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const calls = fake.calls
   t.mock.timers.tick(15 * 60_000)
-  await assert.rejects(h.tools(owner, fake.url), (e: any) => e.kind === 'auth')
+  await assert.rejects(h.tools(owner, fake.url), (e: unknown) => e instanceof McpError && e.kind === 'auth')
   assert.equal(fake.calls, calls, 'no request with the refused credential')
   t.mock.timers.reset()
 

@@ -25,7 +25,7 @@ test('a 402 that says how much is affordable is read; anything else is not', () 
 const model = { provider: 'openrouter', id: '~z-ai/glm-latest', contextWindow: 1_048_576, maxTokens: 943_718, cost: { input: 0.07, output: 1.4 } }
 const reply = (extra: Record<string, unknown>) => ({ role: 'assistant', content: [{ type: 'text', text: 'hi' }], stopReason: 'stop', ...extra })
 
-function lane(answers: ((maxTokens: number) => any)[]): Lane & { asked: number[] } {
+function lane(answers: ((maxTokens: number) => unknown)[]): Lane & { asked: number[] } {
   const asked: number[] = []
   return {
     id: 'direct',
