@@ -209,12 +209,13 @@ export function removeImportJob(id: string): void {
 }
 
 /**
- * What imports may keep on the service's volume, in bytes as written to disk (the host's volume is 1 GB on
- * languid.ai, shared with everything else the service keeps). Each is set in MB by its env var:
+ * What imports may keep on the service's volume, in bytes as written to disk (the host's volume is 5 GB on
+ * languid.ai since 2026-12-11, was 1 GB; shared with everything else the service keeps). A streamed import (CLI
+ * 1.20+) holds only its window of this. Each is set in MB by its env var:
  * - request: one upload call's body, counted while it streams in (LANGUID_IMPORT_REQUEST_MB, 16; the CLI sends 10).
- * - owner: an account's uploaded files waiting to be read, all its imports together (LANGUID_IMPORT_OWNER_MB, 128).
- * - total: every account's together (LANGUID_IMPORT_TOTAL_MB, 256).
- * - minFree: room an upload must leave free on the volume (LANGUID_IMPORT_MIN_FREE_MB, 128; 0 turns it off).
+ * - owner: an account's uploaded files waiting to be read, all its imports together (LANGUID_IMPORT_OWNER_MB, 1024).
+ * - total: every account's together (LANGUID_IMPORT_TOTAL_MB, 2048).
+ * - minFree: room an upload must leave free on the volume (LANGUID_IMPORT_MIN_FREE_MB, 512; 0 turns it off).
  */
 export function importLimits() {
   const mb = (name: string, fallback: number, zero = false) => {
@@ -222,7 +223,7 @@ export function importLimits() {
     const v = raw === undefined || raw === '' ? Number.NaN : Number(raw)
     return Math.floor((Number.isFinite(v) && (v > 0 || (zero && v === 0)) ? v : fallback) * 1024 * 1024)
   }
-  return { request: mb('LANGUID_IMPORT_REQUEST_MB', 16), owner: mb('LANGUID_IMPORT_OWNER_MB', 128), total: mb('LANGUID_IMPORT_TOTAL_MB', 256), minFree: mb('LANGUID_IMPORT_MIN_FREE_MB', 128, true) }
+  return { request: mb('LANGUID_IMPORT_REQUEST_MB', 16), owner: mb('LANGUID_IMPORT_OWNER_MB', 1024), total: mb('LANGUID_IMPORT_TOTAL_MB', 2048), minFree: mb('LANGUID_IMPORT_MIN_FREE_MB', 512, true) }
 }
 
 /** A size in MB for a message, without a trailing .0. */
@@ -263,6 +264,16 @@ export function stagedBytes(): { total: number; byOwner: Map<string, number> } {
     byOwner.set(owner, (byOwner.get(owner) ?? 0) + bytes)
   }
   return { total, byOwner }
+}
+
+/** The size of the volume that holds the jobs and its free bytes, for the boot log; undefined when it can't be told. */
+export function volumeBytes(): { size: number; free: number } | undefined {
+  try {
+    const s = fs.statfsSync(home())
+    return { size: s.blocks * s.bsize, free: s.bavail * s.bsize }
+  } catch {
+    return undefined
+  }
 }
 
 /** Free bytes on the volume that holds the jobs (Infinity when it can't be told). */

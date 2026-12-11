@@ -43,13 +43,13 @@ const refused = (code: string) => (e: unknown) => e instanceof XrpcHttpError && 
 test('limits: defaults well under the 1 GB volume, each set in MB by env', () => {
   delete process.env.LANGUID_IMPORT_MIN_FREE_MB
   const MB = 1024 * 1024
-  assert.deepEqual(importLimits(), { request: 16 * MB, owner: 128 * MB, total: 256 * MB, minFree: 128 * MB })
+  assert.deepEqual(importLimits(), { request: 16 * MB, owner: 1024 * MB, total: 2048 * MB, minFree: 512 * MB })
   process.env.LANGUID_IMPORT_OWNER_MB = '0.5'
   process.env.LANGUID_IMPORT_TOTAL_MB = 'lots'
   process.env.LANGUID_IMPORT_MIN_FREE_MB = '0'
   const l = importLimits()
   assert.equal(l.owner, MB / 2)
-  assert.equal(l.total, 256 * MB, 'a value that is not a number keeps the default')
+  assert.equal(l.total, 2048 * MB, 'a value that is not a number keeps the default')
   assert.equal(l.minFree, 0)
 })
 

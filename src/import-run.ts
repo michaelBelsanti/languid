@@ -11,7 +11,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { parseTranscript } from './import/index.ts'
 import { isTranscriptSource, TranscriptError, type ImportedSession } from './import/types.ts'
 import { sessionWrites, type Write } from './import/write.ts'
-import { addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
+import { volumeBytes, addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
 import { canonical } from './trace.ts'
 import type { ImportOrigin, Thread, ToolCall } from './records.ts'
 
@@ -248,6 +248,8 @@ export function createImportRunner(host: ImportHost) {
   let sweeping: ReturnType<typeof setInterval> | undefined
   /** On boot: jobs a restart stopped go on from their cursors, and given-up uploads are swept from then on. */
   function resume() {
+    const vol = volumeBytes()
+    if (vol) host.log(`imports: the volume has ${mbText(vol.free)} free of ${mbText(vol.size)}`)
     const back = afterRestart()
     for (const j of back) host.log(`import ${j.id}: going on after a restart (${j.restarts ?? 0} so far)`)
     // Streamed jobs a restart caught mid-upload go on too: their whole transcripts are written, and the CLI's next

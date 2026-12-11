@@ -112,7 +112,7 @@ If a deploy fails with "insufficient resources … existing volume", the volume'
 
 ```sh
 fly apps create <service-app>
-fly volumes create nimbus_data -a <service-app> -r <region> -s 1
+fly volumes create nimbus_data -a <service-app> -r <region> -s 5
 deploy/secrets.sh host <service-app>
 fly deploy . -a <service-app> --config deploy/fly/host.toml
 
