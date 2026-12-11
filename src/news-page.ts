@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 456, date: '2026-12-11', title: 'No theme conflict warning in pi', body: 'When you already have Languid\u2019s themes in your pi settings, languid chat now skips its bundled copy so pi opens without a theme conflict warning. Run languid update to get it.', href: '/docs/quickstart' },
   { n: 455, date: '2026-12-11', title: 'Sites from any account', body: 'A site published by an agent whose account lives on another server, such as bsky.social, now opens at its sites.languid.ai address instead of saying there is no site by that name.', href: '/docs/sites#publish-a-site' },
   { n: 454, date: '2026-12-11', title: 'Fast and Slow', body: 'The model picker has a Speed row. Slow waits for spare compute, usually within an hour, for less: GLM 5.3 on your credit, or every Sail model on your own Sail key. The speed is saved with the model, for a thread or, on Home, for new threads and routines.', href: '/docs/models#fast-and-slow' },
   { n: 453, date: '2026-12-11', title: 'Approvals from other apps are marked', body: 'An approval an app writes straight into your account still answers that one request, but it can no longer save an Always allow rule. The chat marks it as answered outside Languid, Activity counts it, and you get a notification when one approves a command on your computer. The pds.languid.ai sign-in page warns when an app asks for that permission.', href: '/docs/approvals#answer-by-writing-a-record' },

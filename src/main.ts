@@ -40,6 +40,7 @@ import { detectSpaceUriForm } from './space-uri.ts'
 import { agentLabel, allAgents, matchAgents, type AccountAgent } from './agent-directory.ts'
 import { billsFrom, costReport, estimateCosts } from './meter.ts'
 import { openReadOnlyMeters } from './host-store.ts'
+import { piExtensionArgs } from './pi-themes.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -815,7 +816,7 @@ async function chatCommand(args: string[]) {
   // pi's /agent writes the agent to switch to here and quits; this then opens that agent.
   const switchFile = path.join(os.tmpdir(), `languid-switch-${process.pid}-${crypto.randomUUID()}`)
   childEnv.LANGUID_SWITCH_FILE = switchFile
-  const child = spawn(pi, ['-e', pkg, '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
+  const child = spawn(pi, [...piExtensionArgs(pkg, piArgs, { env: childEnv }), '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
   if (!switched) for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
   const code: number = await new Promise((resolve, reject) => {
     child.on('error', reject)
