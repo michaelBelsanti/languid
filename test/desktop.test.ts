@@ -113,6 +113,12 @@ test('password stores, settings, Languid and terminals are off limits; an allowl
   for (const name of ['Terminal', 'iTerm2', 'Ghostty', 'Warp', 'Script Editor']) assert.match(appProblem({ name }, { typing: true }) ?? '', /bash/, name)
   assert.match(appProblem({ name: 'Google Chrome' }, { windowTitle: 'Inbox - Languid' }) ?? '', /Languid/)
   assert.equal(appProblem({ name: 'Google Chrome' }, { windowTitle: 'Docs' }), undefined)
+  assert.match(appProblem({ name: 'Google Chrome' }, { windowTitle: 'Approvals · Languid - Google Chrome - Work' }) ?? '', /Languid/)
+  assert.match(appProblem({ name: 'Safari' }, { windowTitle: 'Languid' }) ?? '', /Languid/)
+  assert.match(appProblem({ name: 'Firefox' }, { windowTitle: 'Correct a reply · void · Languid — Mozilla Firefox' }) ?? '', /Languid/)
+  // Another site whose page mentions Languid is not Languid (2026-12-11: a Leaflet post titled with it was refused).
+  assert.equal(appProblem({ name: 'Google Chrome' }, { windowTitle: 'Launching Languid today - Leaflet - Google Chrome' }), undefined)
+  assert.equal(appProblem({ name: 'Arc' }, { windowTitle: 'Languid: notes on the launch' }), undefined)
   assert.equal(appProblem({ name: 'TextEdit', bundle_id: 'com.apple.TextEdit' }, { allow: new Set(['com.apple.textedit']) }), undefined)
   assert.match(appProblem({ name: 'Notes' }, { allow: new Set(['textedit']) }) ?? '', /allowlist/)
 })

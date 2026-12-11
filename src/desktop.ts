@@ -85,12 +85,26 @@ export function allowedApps(home = process.env.LANGUID_HOME ?? path.join(os.home
 
 const isTerminal = (app: { name: string; bundle_id?: string }) => TERMINAL_BUNDLES.has((app.bundle_id ?? '').toLowerCase()) || TERMINAL_NAMES.test(app.name)
 
+const BROWSER_SUFFIX = /^(.*?)\s[-–—|]\s(?:google chrome|chromium|mozilla firefox|firefox|brave|microsoft edge|edge|opera|vivaldi|arc|orion|zen|dia|safari)\b.*$/i
+
+/**
+ * Whether a browser window's title is one of Languid's own pages: Languid titles its pages "<page> · Languid" (or
+ * just "Languid"), and browsers add their name after it ("Inbox · Languid - Google Chrome"). Only the title's
+ * end counts: a page on another site that mentions Languid (a Leaflet post titled "Languid …", 2026-12-11
+ * feedback) is not Languid.
+ */
+export function showsLanguid(windowTitle: string): boolean {
+  const t = windowTitle.trim()
+  const page = (BROWSER_SUFFIX.exec(t)?.[1] ?? t).trim()
+  return /(?:^|[·|–—-]\s*)languid$/i.test(page)
+}
+
 /** Why an agent may not act on this app, if it may not. `typing` for text and keys, which a terminal would run. */
 export function appProblem(app: { name: string; bundle_id?: string }, opts: { typing?: boolean; allow?: Set<string>; windowTitle?: string } = {}): string | undefined {
   const bundle = (app.bundle_id ?? '').toLowerCase()
   if (BLOCKED_BUNDLES.has(bundle) || BLOCKED_NAMES.test(app.name)) return `${app.name} is off limits for desktop control (password stores, system settings and Languid itself are never driven by agents).`
   if (opts.typing && isTerminal(app)) return `typing and key presses in ${app.name} are refused: in a terminal they would run commands outside your bash rules. Use the bash tool.`
-  if (BROWSER_NAMES.test(app.name) && /languid/i.test(opts.windowTitle ?? '')) return 'this browser window shows Languid, which agents may not drive (it would let an agent answer its own approvals).'
+  if (BROWSER_NAMES.test(app.name) && showsLanguid(opts.windowTitle ?? '')) return 'this browser window shows Languid, which agents may not drive (it would let an agent answer its own approvals).'
   if (opts.allow && !opts.allow.has(app.name.toLowerCase()) && !opts.allow.has(bundle)) return `${app.name} is not in this computer's desktop allowlist (${path.join('~', '.languid', 'desktop-apps')}).`
   return undefined
 }
