@@ -4669,7 +4669,10 @@ export function createService(opts: ServeOptions) {
       if (typeof thread !== 'string' || !h.threads.some((t) => t.rkey === thread)) throw new XrpcHttpError(404, 'ThreadNotFound', 'no such thread')
       const pending = allTasks().filter((t) => t.agent === agent && t.parent === thread).length
       const last = runs.list().findLast((r) => r.agent === agent && r.thread === thread)?.id ?? ''
-      return { pending, run: runs.activeFor(String(agent ?? ''), typeof thread === 'string' ? thread : '')?.id ?? '', last }
+      const run = runs.activeFor(String(agent ?? ''), typeof thread === 'string' ? thread : '')?.id ?? ''
+      // A Slow turn waiting at Sail (src/speed.ts): the words pi shows while it waits, with no timer.
+      const slow = !run && flexWaiting(reads.view(), h.entry.name, thread).length > 0
+      return { pending, run, last, ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // Models this service can call (it has credentials for their provider). Clients offer these
     // for an agent's model; calls themselves go through ai.languid.model.stream.

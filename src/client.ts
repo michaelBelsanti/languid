@@ -888,7 +888,7 @@ export class LanguidClient {
 
   /** Tasks out from a thread, and the service-side run answering in it now ('' for none). */
   async threadActivity(thread: string) {
-    return this.get<{ pending: number; run: string; last?: string }>('ai.languid.thread.activity', { thread })
+    return this.get<{ pending: number; run: string; last?: string; waiting?: { label: string; tag: string; speed: 'slow' } }>('ai.languid.thread.activity', { thread })
   }
 
   /** Upload transcripts from another tool into this agent (src/import-run.ts): the first call makes the job, `done` queues it. */

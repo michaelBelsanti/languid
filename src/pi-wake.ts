@@ -12,6 +12,8 @@ export interface ThreadActivity {
   run: string
   /** The thread's latest run the service still keeps, running or ended, or '' (services before 2026-11-30 omit it). */
   last?: string
+  /** A Slow turn waiting for spare compute at Sail (src/speed.ts): the service's words, with no timer. */
+  waiting?: { label: string; tag: string }
 }
 
 export interface WakeWatcherDeps {
@@ -28,6 +30,8 @@ export interface WakeWatcherDeps {
   idle: () => boolean
   /** Show what the run answered. Called once per run, with the run's last text ('' for none). */
   show: (text: string, status: RunStatus) => void
+  /** A Slow turn started or stopped waiting at Sail: show its words (one line, no timer), or clear them (undefined). */
+  waiting?: (w: { label: string; tag: string } | undefined) => void
   /** How long to wait between checks while tasks are out (default 3 s). */
   fastMs?: number
   /** Between checks otherwise (default 30 s). */
@@ -52,6 +56,8 @@ export class WakeWatcher {
   private failures = 0
   private pending = 0
   private baselined = false
+  /** The waiting line is up. */
+  private waitingShown = false
   /** Runs already shown, or being followed (here or by a send waiting on a busy thread). */
   private readonly claimed = new Set<string>()
 
@@ -97,7 +103,8 @@ export class WakeWatcher {
   }
 
   private nextDelay() {
-    const base = this.pending > 0 ? (this.d.fastMs ?? 3000) : (this.d.slowMs ?? 30_000)
+    // A Slow turn waiting: looked at often, so its reply follows soon after Sail's answer.
+    const base = this.pending > 0 || this.waitingShown ? (this.d.fastMs ?? 3000) : (this.d.slowMs ?? 30_000)
     if (!this.failures) return base
     return Math.min(this.d.maxBackoffMs ?? 60_000, base * 2 ** Math.min(this.failures, 6))
   }
@@ -112,6 +119,10 @@ export class WakeWatcher {
       const act = await this.d.activity(thread)
       this.pending = act.pending
       this.failures = 0
+      if (!!act.waiting !== this.waitingShown) {
+        this.waitingShown = !!act.waiting
+        this.d.waiting?.(act.waiting)
+      }
       if (!this.baselined) {
         this.baselined = true
         if (thread === this.d.resumed && act.last && act.last !== act.run) this.claim(act.last)

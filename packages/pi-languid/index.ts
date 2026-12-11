@@ -632,6 +632,10 @@ export default function languid(pi: ExtensionAPI) {
       show: (text) => {
         if (client === c) showReply(text)
       },
+      // A Slow turn waiting at Sail: one line under the editor while it waits, gone when the reply comes.
+      waiting: (w) => {
+        if (client === c && ctx.hasUI) ctx.ui.setStatus('languid-slow', w ? ctx.ui.theme.fg('muted', `${w.label} · ${w.tag}`) : undefined)
+      },
     })
     watcher.start()
   }

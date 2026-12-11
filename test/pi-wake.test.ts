@@ -122,3 +122,29 @@ test('failures back off and a stopped watcher asks no more', async () => {
   await pause(60)
   assert.equal(asks, seen)
 })
+
+test('a Slow turn waiting at Sail: pi shows the service’s one line while it waits, clears it, and shows the reply', async () => {
+  let act: ThreadActivity = { pending: 0, run: '', last: '', waiting: { label: 'Waiting for compute', tag: 'Slow' } }
+  const lines: (string | undefined)[] = []
+  const shown: string[] = []
+  const w = new WakeWatcher({
+    thread: () => 't1',
+    activity: async () => act,
+    getRun: async (run) => status({ run, events: [{ seq: 0, type: 'text', text: 'A quiet week.' }] as RunStatus['events'], next: 1 }),
+    idle: () => true,
+    show: (text) => shown.push(text),
+    waiting: (x) => lines.push(x ? `${x.label} · ${x.tag}` : undefined),
+    fastMs: 5,
+    slowMs: 5,
+    runPollMs: 1,
+  })
+  w.start()
+  await until('the waiting line', () => lines.length === 1)
+  await pause(40)
+  assert.deepEqual(lines, ['Waiting for compute · Slow'], 'said once, not on every look')
+  act = { pending: 0, run: 'r2', last: 'r2' }
+  await until('the reply', () => shown.length === 1)
+  assert.deepEqual(lines, ['Waiting for compute · Slow', undefined], 'cleared when the answer’s run starts')
+  assert.deepEqual(shown, ['A quiet week.'])
+  w.stop()
+})

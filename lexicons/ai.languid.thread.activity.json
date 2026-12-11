@@ -44,6 +44,29 @@
             "last": {
               "type": "string",
               "description": "The thread's latest run, finished or not, or empty."
+            },
+            "waiting": {
+              "type": "object",
+              "description": "A Slow turn waiting for spare compute at Sail: show the label and tag as they are, with no timer, until a run takes the answer (run).",
+              "required": [
+                "label",
+                "tag",
+                "speed"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": "string"
+                },
+                "speed": {
+                  "type": "string",
+                  "knownValues": [
+                    "slow"
+                  ]
+                }
+              }
             }
           }
         }
