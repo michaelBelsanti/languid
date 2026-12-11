@@ -11,6 +11,7 @@ import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import zlib from 'node:zlib'
+import { decodeBody } from './decode-body.ts'
 import { isPrivateAddress } from './atproto/identity.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
@@ -482,27 +483,8 @@ export interface FetchedPage {
 export async function webFetch(url: string, maxChars = FETCH_MAX_CHARS, signal?: AbortSignal, get = guardedWebGet): Promise<FetchedPage> {
   const got = await get(url, signal)
   const type = got.contentType.split(';')[0].trim().toLowerCase()
-  // The header's charset, else (HTML only) a <meta charset> or http-equiv in the first 2 KB: older
-  // pages, such as Shift_JIS ones, often name their encoding only there.
-  const charset = (
-    /charset=["']?([\w-]+)/i.exec(got.contentType)?.[1] ??
-    (type === 'text/html' || type === 'application/xhtml+xml' || !type ? /<meta[^>]+charset=["']?([\w-]+)/i.exec(got.body.subarray(0, 2048).toString('latin1'))?.[1] : undefined)
-  )?.toLowerCase()
-  let raw: string
-  try {
-    raw = new TextDecoder(charset && charset !== 'utf8' ? charset : 'utf-8').decode(got.body)
-  } catch {
-    raw = got.body.toString('utf8')
-  }
-  // Nothing names an encoding and the bytes aren't UTF-8 (a Latin-1 plain-text file such as Project
-  // Gutenberg's "-8.txt" editions): read them as windows-1252, as browsers do, not as U+FFFD.
-  if (!charset && raw.includes('�')) {
-    try {
-      new TextDecoder('utf-8', { fatal: true }).decode(got.body)
-    } catch {
-      raw = new TextDecoder('windows-1252').decode(got.body)
-    }
-  }
+  // In the encoding the page names (BOM, header, <meta>, XML declaration), else UTF-8 or windows-1252 by its bytes.
+  const raw = decodeBody(got.body, got.contentType).text
   let title = ''
   let text: string
   if (type === 'text/html' || type === 'application/xhtml+xml' || (!type && /<html[\s>]/i.test(raw.slice(0, 2000)))) {
