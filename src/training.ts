@@ -12,7 +12,12 @@
 //
 // Only LANGUID_TRAINING_HANDLES see any of it for now (Cameron, 2026-12-09).
 
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
 import { SpaceRepo, type Actor } from './atproto/space.ts'
+import { writeFileAtomic } from './durable.ts'
+import { home } from './state.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { NSID, now } from './records.ts'
@@ -110,8 +115,16 @@ export interface TrainRun {
 }
 
 /** A run's history dataset: its examples in blobs (each under a blob's size), and its counts (src/train-dataset.ts DatasetStats). */
+/**
+ * A history run's training data, on the run record: a manifest, never the data (Cameron, 2026-12-11: "why is it being
+ * uploaded to the PDS? There's a better way to do that"). The examples are derived from the agent's own records, so
+ * the service builds them from the PDS and keeps them only in a cache of its own (Training.dataDir), built again from
+ * the records when it's missing. `blobs`: runs from before, whose data parts were blobs in the run's space.
+ */
 export interface DatasetRef {
-  blobs: unknown[]
+  blobs?: unknown[]
+  /** The builder's version (DATASET_BUILDER): a cache from another builds again. */
+  builder?: number
   threads: number
   examples: number
   turns: number
@@ -120,6 +133,12 @@ export interface DatasetRef {
   excluded: Record<string, number>
   builtAt: string
 }
+
+/** The dataset builder's version (src/train-dataset.ts): a cached dataset from another version is built again. */
+export const DATASET_BUILDER = 1
+
+/** The run's data isn't in the service's cache (a new machine, a cleared disk): it's built again from the records. */
+export class DatasetMissing extends Error {}
 
 /** A run that trains on history waits for its examples before a computer may claim it. */
 export const claimable = (run: TrainRun) => run.data.source !== 'history' || !!run.data.dataset
@@ -403,6 +422,9 @@ export class Training {
     return { key: next.key, run }
   }
 
+  /** Where the service caches history runs' built examples (gzipped JSONL per run): derived data, never the PDS. */
+  dataDir: () => string = () => path.join(home(), 'train-data')
+
   /** One write at a time to a run's record (a report and its rollouts arrive together). */
   private writes = new Map<string, Promise<unknown>>()
   private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -586,36 +608,42 @@ export class Training {
   private async setDatasetNow(owner: string, key: string, examples: unknown[], counts: Omit<DatasetRef, 'blobs' | 'builtAt'>, partChars: number) {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
-    const a = await this.authority()
-    const blobs: unknown[] = []
-    let part: unknown[] = []
-    let size = 0
-    const upload = async () => {
-      if (!part.length) return
-      blobs.push((await a.call<{ blob: unknown }>('com.atproto.repo.uploadBlob', { body: { examples: part } })).blob)
-      part = []
-      size = 0
-    }
-    for (const e of examples) {
-      // Bytes, not characters: text outside ASCII takes more than one byte each.
-      const n = Buffer.byteLength(JSON.stringify(e)) + 1
-      if (size + n > partChars) await upload()
-      part.push(e)
-      size += n
-    }
-    await upload()
-    const run: TrainRun = { ...view.run, data: { ...view.run.data, dataset: { ...counts, blobs, builtAt: now() } }, updatedAt: now() }
+    void partChars
+    // The examples go to the service's own cache, gzipped JSONL; the run record keeps only the manifest.
+    fs.mkdirSync(this.dataDir(), { recursive: true, mode: 0o700 })
+    writeFileAtomic(this.dataFile(key), zlib.gzipSync(examples.map((e) => JSON.stringify(e)).join('\n')))
+    const run: TrainRun = { ...view.run, data: { ...view.run.data, dataset: { ...counts, builder: DATASET_BUILDER, builtAt: now() } }, updatedAt: now() }
     await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun(run))
     return run
   }
 
   /** A history run's examples, read back from its blobs. Only on a run of this owner's. */
+  private dataFile(key: string) {
+    return path.join(this.dataDir(), `${key}.jsonl.gz`)
+  }
+
+  /**
+   * A history run's examples: from the service's cache (DatasetMissing when it isn't there: build it again from the
+   * records), or, for runs from before, read back from their blobs. Only on a run of this owner's.
+   */
   async dataset(owner: string, key: string): Promise<unknown[]> {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
+    const ref = view.run.data.dataset
+    if (ref && !ref.blobs?.length) {
+      let raw: Buffer
+      try {
+        raw = fs.readFileSync(this.dataFile(key))
+      } catch (e) {
+        if ((e as { code?: string }).code === 'ENOENT') throw new DatasetMissing('the training data is being built again from the agent\'s records')
+        throw e
+      }
+      if (ref.builder !== DATASET_BUILDER) throw new DatasetMissing('the training data is being built again with the current builder')
+      return zlib.gunzipSync(raw).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as unknown)
+    }
     const a = await this.authority()
     const out: unknown[] = []
-    for (const b of view.run.data.dataset?.blobs ?? []) {
+    for (const b of ref?.blobs ?? []) {
       const ref = (b as { ref?: { $link?: string } | string } | undefined)?.ref
       const cid = typeof ref === 'string' ? ref : ref?.$link
       if (!cid) continue

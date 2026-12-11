@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { parseReport, runFromForm, thin, Training, trainingAllowed, type TrainRun } from '../src/training.ts'
 import { lossChart, newRunPage, runPage, trainingPage } from '../src/training-page.ts'
 import { parseTrainerLine, trainOne } from '../src/train-worker.ts'
@@ -158,6 +161,8 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
     add: (o, key) => index.set(o, [...(index.get(o) ?? []), key]),
     remove: () => undefined,
   })
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-train-data-'))
+  t.dataDir = () => dataDir
   const { status: _s, createdAt: _c, updatedAt: _u, evals: _e, basePass: _b, step: _st, steps: _sts, ...input } = run
   const key = await t.create(input)
   assert.deepEqual(members, [{ did: 'did:plc:owner', read: true, write: false }])
@@ -182,14 +187,19 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   assert.equal(await t.claim('did:plc:owner', 'mac', true), undefined, 'not built yet')
   const examples = Array.from({ length: 5 }, (_, i) => ({ messages: [{ role: 'user', content: `q${i} ${'x'.repeat(40)}` }], tools: [] }))
   await t.setDataset('did:plc:owner', hk, examples, { threads: 2, examples: 5, turns: 5, heldOut: 3, tokens: 100, excluded: { 'held-out': 3 } }, 200)
-  assert.equal((await t.get('did:plc:owner', hk))?.run.data.dataset?.blobs.length, 3, 'in parts under the size')
+  // Derived data never goes to the PDS (Cameron, 2026-12-11): the record holds the manifest, the service's cache the examples.
+  assert.equal((await t.get('did:plc:owner', hk))?.run.data.dataset?.blobs, undefined)
+  assert.equal(blobs.size, 0, 'no blob uploaded')
   assert.deepEqual(await t.dataset('did:plc:owner', hk), examples)
-  // Over the PDS's blob limit, in text that takes more than a byte a character: parts under it, read back whole.
+  // Big, in text that takes more than a byte a character (it once failed the PDS's 5 MB limit): read back whole.
   const big = Array.from({ length: 400 }, (_, i) => ({ messages: [{ role: 'user', content: `q${i} ${'é漢'.repeat(8_000)}` }], tools: [] }))
   const bk = await t.create({ ...input, name: 'big', data: { source: 'history' } })
   await t.setDataset('did:plc:owner', bk, big, { threads: 1, examples: 400, turns: 400, heldOut: 0, tokens: 1, excluded: {} })
-  assert.ok(((await t.get('did:plc:owner', bk))?.run.data.dataset?.blobs.length ?? 0) >= 4, 'in parts')
   assert.deepEqual(await t.dataset('did:plc:owner', bk), big)
+  // The cache gone (a new machine): DatasetMissing, so the service builds it again from the records.
+  fs.rmSync(path.join(t.dataDir(), `${bk}.jsonl.gz`))
+  const { DatasetMissing } = await import('../src/training.ts')
+  await assert.rejects(t.dataset('did:plc:owner', bk), (e: unknown) => e instanceof DatasetMissing)
   // A failed run tried again: queued, error and data cleared, settings kept.
   await t.fail('did:plc:owner', bk, 'Training data: 413')
   const again = await t.retry('did:plc:owner', bk)
@@ -222,4 +232,22 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   assert.equal(ck?.scores?.status, 'done')
   assert.deepEqual((await t.failures('did:plc:owner', rk, 5))?.map((x) => x.episode), ['e1', 'e2'])
   assert.equal(await t.failures('did:plc:someone-else', rk, 5), undefined)
+})
+
+test('a trainer waits while the service builds a run’s data again, then trains on it', async () => {
+  const { datasetFile, setDatasetWait } = await import('../src/train-worker.ts')
+  setDatasetWait(1)
+  let asks = 0
+  const client = {
+    trainClaim: async () => ({}),
+    trainReport: async () => ({ status: 'running' }),
+    trainGetDataset: async () => {
+      if (++asks < 3) throw new Error('ai.languid.train.getDataset: 503 DatasetBuilding: the training data is being built again')
+      return { examples: [{ messages: [{ role: 'user', content: 'hi' }], tools: [] }] }
+    },
+  }
+  const file = await datasetFile(client, 'k', { data: { source: 'history' } } as never)
+  assert.equal(asks, 3)
+  assert.match(fs.readFileSync(file!, 'utf8'), /"hi"/)
+  fs.rmSync(path.dirname(file!), { recursive: true, force: true })
 })

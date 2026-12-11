@@ -19,11 +19,25 @@ export interface WorkerClient {
   trainGetDataset?: (key: string) => Promise<{ examples: { messages: unknown[]; tools: unknown[] }[] }>
 }
 
+/** Between asks while the service builds a run's data again (40 asks: about 20 minutes). */
+export let DATASET_WAIT_MS = 30_000
+export const setDatasetWait = (ms: number) => void (DATASET_WAIT_MS = ms)
+
 /** A history run's examples as the trainer's JSONL file, in a temporary folder; undefined for a run that names its file. */
 export async function datasetFile(client: WorkerClient, key: string, run: TrainRun): Promise<string | undefined> {
   if (run.data.source !== 'history') return undefined
   if (!client.trainGetDataset) throw new Error('this languid is too old to train on history: update it')
-  const { examples } = await client.trainGetDataset(key)
+  // The service builds the data again from the agent's records when its cache doesn't have it: wait for that.
+  let got: { examples: { messages: unknown[]; tools: unknown[] }[] } | undefined
+  for (let i = 0; !got; i++) {
+    try {
+      got = await client.trainGetDataset(key)
+    } catch (e) {
+      if (i >= 40 || !/DatasetBuilding|being built again/.test(e instanceof Error ? e.message : String(e))) throw e
+      await new Promise((ok) => setTimeout(ok, DATASET_WAIT_MS))
+    }
+  }
+  const { examples } = got
   if (!examples.length) throw new Error('the run has no training examples')
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'languid-train-'))
   const file = path.join(dir, `${key}.jsonl`)

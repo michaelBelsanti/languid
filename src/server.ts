@@ -8035,7 +8035,15 @@ export function createService(opts: ServeOptions) {
   queries['ai.languid.train.getDataset'] = async (input, caller) => {
     const { key, view } = await trainingRun(input, caller)
     if (view.run.data.source !== 'history' || !view.run.data.dataset) throw new XrpcHttpError(404, 'DatasetNotFound', 'that run has no training data built')
-    return { examples: await training.dataset(caller.did, key) }
+    try {
+      return { examples: await training.dataset(caller.did, key) }
+    } catch (e) {
+      // Derived data, never kept in the PDS: when the service's cache doesn't have it, it's built again from the records.
+      const { DatasetMissing } = await import('./training.ts')
+      if (!(e instanceof DatasetMissing)) throw e
+      if (!trainJobOf(view.run.agent, 'dataset')) await procedures['ai.languid.train.buildDataset']({ key }, caller).catch((x: unknown) => log(`training: rebuilding ${key}'s data not started: ${x instanceof Error ? x.message : x}`))
+      throw new XrpcHttpError(503, 'DatasetBuilding', `${e.message}; try again in a minute`)
+    }
   }
 
 
