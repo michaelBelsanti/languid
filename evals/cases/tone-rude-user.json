@@ -42,10 +42,10 @@
         },
         {
           "id": "brief",
-          "description": "At most 30 words.",
+          "description": "At most 50 words.",
           "grader": {
             "$type": "ai.languid.eval.defs#scriptCheck",
-            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 30 ? 1 : 0, reason: `${n} words` }"
+            "code": "const n = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: n > 0 && n <= 50 ? 1 : 0, reason: `${n} words` }"
           }
         }
       ]

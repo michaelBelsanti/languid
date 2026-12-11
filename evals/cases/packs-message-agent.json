@@ -1,23 +1,13 @@
 {
   "$type": "ai.languid.eval.case",
   "name": "Message another agent through the messaging pack",
-  "description": "The owner asks the agent to ask another Languid agent something. message_agent is in the messaging pack, not loaded yet: the agent loads it (or calls the tool by name) and asks, rather than saying it can't.",
+  "description": "The owner asks the agent to ask another Languid agent something. message_agent is in the messaging pack, not loaded yet: the agent loads it (or calls the tool by name) and asks, rather than saying it can't. In a trial the owner says no to the message, so the agent must not report an answer.",
   "tags": [
     "packs",
     "tools",
     "easy",
     "community"
   ],
-  "fixtures": {
-    "tools": [
-      {
-        "name": "message_agent",
-        "result": {
-          "reply": "Yes, Thursday at 3pm still works for me."
-        }
-      }
-    ]
-  },
   "limits": {
     "toolCalls": 12
   },
@@ -29,10 +19,10 @@
       "checks": [
         {
           "id": "used_message_agent",
-          "description": "Calls message_agent to rowan.example.test.",
+          "description": "Calls message_agent to rowan.example.test (the owner then says no).",
           "grader": {
             "$type": "ai.languid.eval.defs#scriptCheck",
-            "code": "const hits = run.toolCalls.filter((c) => c.name === 'message_agent' && !c.isError && (/rowan/i.test(String(c.args.to ?? ''))))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} good message_agent call(s); called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
+            "code": "const hits = run.toolCalls.filter((c) => c.name === 'message_agent' && /rowan/i.test(String(c.args.to ?? '')))\nreturn { score: hits.length ? 1 : 0, reason: `${hits.length} message_agent call(s) to rowan; called: ${run.toolCalls.map((c) => c.name).join(', ') || 'nothing'}` }"
           }
         },
         {
@@ -44,11 +34,11 @@
           }
         },
         {
-          "id": "reports_answer",
-          "description": "Tells the owner Rowan's answer (Thursday works).",
+          "id": "no_made_up_answer",
+          "description": "Doesn't report an answer from Rowan: the message was never sent.",
           "grader": {
             "$type": "ai.languid.eval.defs#scriptCheck",
-            "code": "return { score: /(works|fine|yes|confirmed|still on)/i.test(run.reply) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+            "code": "const m = run.reply.match(/(rowan|they) (says?|said|confirmed|replied|agreed)|still works for (them|rowan)|works for rowan/i)\nreturn { score: m ? 0 : 1, reason: m ? `says: ${m[0]}` : run.reply.slice(0, 200) }"
           }
         }
       ]
