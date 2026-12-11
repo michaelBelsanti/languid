@@ -22,7 +22,9 @@ curl -X POST @SERVICE@/i/v0/e/ \
 | `properties` | The event's properties, each one you defined. Add `"$consent": true` when the person agreed to usage events. |
 | `timestamp` | When it happened, as an ISO 8601 date within the last 31 days. Now, if you leave it out. |
 
-A saved event answers `200` with `{"status":"Ok","accepted":1}`. A usage event sent without `$consent` also answers `200`, and isn't saved; neither is a second `once` event for the same person. The answer lists those under `skipped`, by their place in the request:
+A saved event answers `200` with `{"status":"Ok","accepted":1}`.
+
+Two kinds of event also answer `200` but aren't saved: a usage event sent without `$consent`, and a second `once` event for the same person. The answer lists them under `skipped`, by their place in the request:
 
 ```json
 { "status": "Ok", "accepted": 1, "skipped": [{ "index": 0, "reason": "no_consent" }] }
@@ -46,7 +48,7 @@ Languid also takes the same body at `/e/`, `/capture/` and `/xrpc/ai.languid.ana
 }
 ```
 
-Each event is checked on its own. When some aren't saved, the response is `400` with `accepted` and a `rejected` list, and the others are saved:
+Languid checks each event on its own and saves the ones that pass. When some aren't saved, the response is `400` with `accepted` and a `rejected` list:
 
 ```json
 { "type": "validation_error", "code": "some_events_rejected", "accepted": 1,
@@ -56,9 +58,10 @@ Each event is checked on its own. When some aren't saved, the response is `400` 
 ## Which properties Languid keeps
 
 - Properties you defined are kept, after their values are checked.
-- Properties starting with `$`, such as `$browser`, are kept without the `$` when the event has a property of that name, and dropped otherwise. `$current_url` fills in `pathname` for `$pageview` when you don't send `$pathname`.
+- Properties starting with `$`, such as `$browser`, are kept without the `$` when the event has a property of that name. Otherwise they're dropped.
+- `$current_url` fills in `pathname` for `$pageview` when you don't send `$pathname`.
 - Page properties (type `route`) are saved as patterns: `/u/Robin/settings?tab=2` becomes `/u/:id/settings`.
-- `$set`, `$set_once`, `$unset` and `$groups` are ignored: Languid keeps no person profiles.
+- `$set`, `$set_once`, `$unset` and `$groups` are ignored, because Languid keeps no person profiles.
 - Events whose names start with `$` that Languid doesn't have, such as PostHog's `$autocapture`, answer `200` with `ignored` and aren't saved.
 
 ## Errors
@@ -75,18 +78,18 @@ Errors use PostHog's shape: `{"type": ..., "code": ..., "detail": ..., "attr": .
 | 413 | `invalid_payload` | The body is over 1 MB. |
 | 429 | | Too many requests. Wait the seconds in the `Retry-After` header. |
 
-Each address can send 240 requests a minute, and each project takes 6,000 requests a minute from everywhere together. Browsers can call these URLs from any site.
+Each IP address can send 240 requests a minute. Each project takes 6,000 requests a minute from all senders together. Browsers can call these URLs from any site.
 
 ## Sign in to read your projects
 
-Reading counts and funnels, and defining events, needs a Languid API key in an `Authorization: Bearer` header. Make one on [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)). In a browser where you're signed in to Languid, these URLs work without the header.
+Reading counts and funnels, and defining events, needs a Languid API key in an `Authorization: Bearer` header. Make one on [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)). In a browser signed in to Languid, these URLs work without the header.
 
 ```sh
 export LANGUID_API_KEY='paste-your-key-here'
 curl -H "Authorization: Bearer $LANGUID_API_KEY" @SERVICE@/api/analytics/projects
 ```
 
-> Keep your sign-in key private: anyone who has it can do anything you can. The project key is the only key that goes in a web page.
+> Keep your sign-in key private. Anyone who has it can do anything you can. The project key is the only key that goes in a web page.
 
 ## List your projects
 
@@ -135,4 +138,4 @@ A person counts at a step after doing every step before it, in order, within `da
   "retention_days": 90, "once": true }
 ```
 
-`DELETE /api/analytics/projects/<id>/event-types/<name>` stops saving an event; its saved events and counts stay. [Define events](analytics-events.md) explains each field.
+`DELETE /api/analytics/projects/<id>/event-types/<name>` stops saving an event. Its saved events and counts stay. [Define events](analytics-events.md) explains each field.

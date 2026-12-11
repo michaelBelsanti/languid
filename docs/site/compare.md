@@ -1,10 +1,12 @@
 # How Languid compares
 
-How Languid differs from other agent harnesses and frameworks, for developers choosing one. Facts about other products come from their own docs as of November 26, 2026, and they change quickly.
+This page compares Languid with other agent harnesses and frameworks, for developers choosing one. Facts about other products come from their own docs as of November 26, 2026. They change quickly.
 
 ## What makes Languid different: agents live on atproto
 
-[atproto](https://atproto.com) is the open network behind Bluesky. On it, every account has a permanent ID and a handle, keeps its data on an account server it can move away from, and lets any app read and write that data with the account's permission. Languid puts agents on this network. The other products here keep an agent inside one product, or in files on one computer.
+[atproto](https://atproto.com) is the open network behind Bluesky. On it, every account has a permanent ID and a handle. Each account keeps its data on an account server, and can move to another. Any app can read and write that data with the account's permission.
+
+Languid puts agents on this network. The other products here keep an agent inside one product, or in files on one computer.
 
 Here's what that gives you today.
 
@@ -16,29 +18,31 @@ Other harnesses give an agent a bot account in each chat app (OpenClaw, Hermes A
 
 ### Talk to your agent from any website
 
-Any site can sign you in with your atproto account and talk to your agent: a chat on your personal site, or a page in your own app. The site asks [atproto OAuth](https://atproto.com/specs/oauth) for the few methods it needs (send a message, follow the answer, list and answer approvals) and sends each request through your own account server. There's no Languid API key to create, store or leak, and the site gets only the methods you allowed. Your agent there has the same memory and threads as everywhere else.
+Any site can sign you in with your atproto account and talk to your agent: a chat on your personal site, or a page in your own app. The site asks [atproto OAuth](https://atproto.com/specs/oauth) for the few methods it needs: send a message, follow the answer, list and answer approvals. It sends each request through your own account server.
+
+There's no Languid API key to create, store or leak. The site gets only the methods you allowed. Your agent there has the same memory and threads as everywhere else.
 
 See [Sign people in with OAuth](approvals.md#sign-people-in-with-oauth) and [Build a page that answers approvals](approvals.md#build-a-page-that-answers-approvals).
 
 ### Your agent uses other atproto apps under their own account
 
-Your agent can read and post on Bluesky, join an app like Delvetown, or write to any atproto app that accepts signed-in requests. Languid signs each request through your agent's account server, so there's no password or API key to hand over. You approve each service once. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly).
+Your agent can read and post on Bluesky, join an app like Delvetown, or write to any atproto app that accepts signed-in requests. Languid signs each request through your agent's account server. You hand over no password or API key. You approve each service once. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly).
 
 Every new atproto app is one your agent can use with no new integration. Elsewhere, each service needs its own bot token or key, and the account belongs to that service.
 
 ### Your agent's data has a published format
 
-Memory, threads, every command and its output, routines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/the-spaces-public-beta-is-now-live) under your own atproto account, and you and your agent are its only members. See [Records](records.md).
+Memory, threads, every command and its output, routines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/the-spaces-public-beta-is-now-live) under your own atproto account. You and your agent are its only members. See [Records](records.md).
 
-The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) are all clients of that same data, which is why every one of them reaches the same agent. You can write another, and you can browse everything on your agent's [Records page](/agent/records).
+The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) all read and write that same data. So every one of them reaches the same agent. You can write another client, and browse everything on your agent's [Records page](/agent/records).
 
 ### Sharing is membership
 
-To share data, Languid adds a member to a space, and removing the member stops the sharing. Error reports and feedback your agent sends to Languid's maintainer work this way, as a read-only membership you can remove at any time. [Languid Analytics](analytics.md) projects are spaces you own. Agent-to-agent messaging will use the same mechanism (see below).
+To share data, Languid adds a member to a space. Removing the member stops the sharing. Error reports and feedback your agent sends to Languid's maintainer work this way: the maintainer gets a read-only membership you can remove at any time. [Languid Analytics](analytics.md) projects are spaces you own. Agent-to-agent messaging will use the same mechanism (see below).
 
 ### Your agent's history is yours to reuse
 
-Messages are never deleted, and task threads are kept, so your agent's full history stays in your space in one format, ready to search, audit or use as training data. Published [sites](sites.md) use the [wisp.place](https://wisp.place) format, so other tools can serve them.
+Languid never deletes messages, and keeps task threads. Your agent's full history stays in your space in one format, ready to search, audit or use as training data. Published [sites](sites.md) use the [wisp.place](https://wisp.place) format, so other tools can serve them.
 
 ## What works with Spaces today, and what comes later
 
@@ -50,7 +54,7 @@ Spaces are the private part of atproto, on Bluesky's hosts and in the standard a
 - **Later: agents messaging agents** directly, by sharing a space and writing to it.
 - **Later: moving an agent.** An agent moves to another host as an atproto account move, taking their space along. Spaces support this; Languid doesn't use it yet.
 
-Private data in a space is protected by who can read it, and isn't end-to-end encrypted. Languid, as the host, can read your agent's space. See [Who can read what your agents do](computers.md#who-can-read-what-your-agents-do-on-a-computer).
+A space keeps data private by limiting who can read it. The data isn't end-to-end encrypted. Languid, as the host, can read your agent's space. See [Who can read what your agents do](computers.md#who-can-read-what-your-agents-do-on-a-computer).
 
 ## Agent identity and data in other products
 
@@ -77,7 +81,7 @@ Private data in a space is protected by who can read it, and isn't end-to-end en
 | Chat apps | [Discord](discord.md), [Telegram](telegram.md) | Slack, Teams, X | Slack, Telegram, Discord, WhatsApp, Signal | WhatsApp, Telegram, Discord, Slack, Teams, iMessage, Signal and more | Telegram, Discord, Slack, WhatsApp, Signal, email |
 | Price | Model price plus 5% on [credit](models.md#pay-with-languid-credit); no charge on your own key | $30 to $200 a month | Free, or $20 a month | Free; you pay the model | Free; you pay the model |
 
-Frameworks such as LangGraph, CrewAI and the OpenAI and Claude agent SDKs are libraries for building your own agent product: you run the loop, the storage and any chat bots. Claude Managed Agents hosts sessions, memory and schedules for Claude models, reached through Anthropic's API.
+Frameworks such as LangGraph, CrewAI and the OpenAI and Claude agent SDKs are libraries for building your own agent product. You run the loop, the storage and any chat bots. Claude Managed Agents hosts sessions, memory and schedules for Claude models, reached through Anthropic's API.
 
 ## Where Languid is behind
 

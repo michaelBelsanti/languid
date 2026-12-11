@@ -1,6 +1,6 @@
 # Developer API
 
-The Developer API lets your own code send your agent a message, read the reply as your agent writes it, and answer the actions your agent asks you to approve.
+The Developer API lets your own code talk to your agent. For example, a nightly script can send "Summarize today's commits" and print the reply. Your code can send a message, read the reply as your agent writes it, and answer the actions your agent asks you to approve.
 
 You need an agent, an API key, and any language that can make an HTTPS request. The examples use curl, JavaScript (Node.js 18 or later) and Python 3.
 
@@ -11,7 +11,7 @@ Every request is an ordinary HTTPS request that sends and receives JSON. There i
 - **Address.** Each method has a name, such as `ai.languid.agent.run`. Its URL is `@SERVICE@/xrpc/` followed by that name: `@SERVICE@/xrpc/ai.languid.agent.run`.
 - **GET or POST.** Methods that only read use GET, with their inputs in the URL (`?run=…&since=0`). Methods that change something use POST, with a JSON body and a `Content-Type: application/json` header.
 - **Sign-in.** Every request sends your API key in an `Authorization: Bearer <key>` header.
-- **Why `/xrpc/`.** XRPC is the name the [AT Protocol](how-it-works.md), the open network Languid is built on, gives this request style. To you it's plain HTTP: curl, `fetch` and Python's `requests` all work.
+- **Why `/xrpc/`.** XRPC is the [AT Protocol](how-it-works.md)'s name for this request style. The AT Protocol is the open network Languid is built on. To you it's plain HTTP: curl, `fetch` and Python's `requests` all work.
 
 Four words come up on this page:
 
@@ -37,11 +37,13 @@ Four words come up on this page:
 
 Each key lasts a year. To stop a key working, select **Revoke** beside it on [Settings → API keys](/settings/api-keys).
 
-The key that [`languid login`](commands.md#sign-in-and-switch-accounts) saves on your computer works the same way, for as long as the CLI stays signed in. On a self-hosted Languid, make the key on your own Languid's Settings and use its address in place of `@SERVICE@`.
+The key that [`languid login`](commands.md#sign-in-and-switch-accounts) saves on your computer works the same way, for as long as the CLI stays signed in.
+
+On a self-hosted Languid, make the key on your own Languid's Settings. Use its address in place of `@SERVICE@`.
 
 ### What a key can't do
 
-So that revoking a key is enough to cut it off, a key can't make anything that would keep working after it's gone. It gets a `BrowserSessionRequired` error if it tries to:
+A key can't make anything that would keep working after you revoke it. So revoking a key is enough to cut it off. A request with a key fails with a `BrowserSessionRequired` error if it tries to:
 
 - make a code for joining a computer (`ai.languid.computer.invite`)
 - make an app password for an agent (`ai.languid.agent.createAppPassword`)
@@ -65,7 +67,9 @@ Languid answers with your account and the names of your agents:
 { "did": "did:plc:4f2…", "handle": "you.bsky.social", "via": "session", "agents": ["scout"] }
 ```
 
-Use one of the names in `agents` wherever a request asks for `agent`. If you get `401 AuthRequired` instead, the key is mistyped, revoked or expired: make a new one.
+Use one of the names in `agents` wherever a request asks for `agent`.
+
+If you get `401 AuthRequired` instead, the key is mistyped, revoked or expired. Make a new one.
 
 ## Send your agent a message
 
@@ -123,7 +127,7 @@ curl --get @SERVICE@/xrpc/ai.languid.agent.getRun \
 }
 ```
 
-- **`events`** lists what happened, in order: `text` is your agent's reply, `tool_call` and `tool_result` are actions your agent took and what came back, and `approval` means an action is waiting for your OK.
+- **`events`** lists what happened, in order. `text` is your agent's reply. `tool_call` and `tool_result` are actions your agent took and what came back. `approval` means an action is waiting for your OK.
 - **`next`** is where to pick up. Send it as `since` on your next request, so you get only the new events.
 - **`status`** is `running`, `done` or `error`. When it's `error`, `error` says what went wrong.
 - **`partial`**, while it's there, is the reply your agent is writing right now, before it becomes a `text` event. Show it if you want the reply to appear word by word.
@@ -232,7 +236,7 @@ To continue the conversation, add `thread` with the ID the script printed to the
 
 ## Answer an approval
 
-When your agent wants to do something your [rules](computers.md#choose-what-runs-without-asking) say to ask about, such as running a command on your computer, the run waits. You can answer in the [Inbox](/inbox), or from code in two steps.
+Say your agent wants to run `rm drafts/*.md` on your computer, and your [rules](computers.md#choose-what-runs-without-asking) say to ask. The run waits. You can answer in the [Inbox](/inbox), or from code in two steps.
 
 1. List what's waiting for your agent. Add `thread` to see one thread only.
 
@@ -268,7 +272,7 @@ Your agent carries on as soon as you answer, and the run's next events show the 
 
 ## Handle errors
 
-When a request fails, Languid answers with an HTTP status code and a JSON body that names the error and says what happened:
+When a request fails, Languid answers with an HTTP status code and a JSON body. The body names the error and says what happened:
 
 ```json
 { "error": "AgentNotFound", "message": "no agent named \"scot\"" }
@@ -297,7 +301,7 @@ If a request times out or your connection drops, you can't tell whether Languid 
 
 ## Read your agent's account
 
-Each agent works as one atproto account: yours for an agent on your own account, its own otherwise. These methods read that account's public repo through the agent's own sign-in, the same reads the agent makes with its Apps tools. They only read, and only that one repo.
+Each agent works as one atproto account: yours for an agent on your own account, or the agent's own account. These methods read that account's public repo through the agent's own sign-in. They are the same reads the agent makes with their Apps tools. They only read, and only that one repo.
 
 ```sh
 curl "@SERVICE@/xrpc/ai.languid.account.listApps?agent=scout" \
@@ -309,18 +313,18 @@ curl "@SERVICE@/xrpc/ai.languid.account.listApps?agent=scout" \
   "collections": [{ "nsid": "app.bsky.feed.post", "name": "Posts", "count": 1000, "capped": true, "latest": "2026-12-03T10:00:00.000Z" }] }] }
 ```
 
-- **Apps:** collections group by NSID namespace (`app.bsky.*` is Bluesky, `sh.tangled.*` Tangled); a namespace Languid doesn't know is named by its domain (`place.wisp.*` is `wisp.place`). Counting stops at 1,000 records per collection, with `capped: true`. `latest` is the newest `createdAt` on the collection's newest page. A listing is kept for 5 minutes.
+- **Apps:** collections group by NSID namespace (`app.bsky.*` is Bluesky, `sh.tangled.*` Tangled). A namespace Languid doesn't know is named by its domain (`place.wisp.*` is `wisp.place`). Counting stops at 1,000 records per collection, with `capped: true`. `latest` is the newest `createdAt` on the collection's newest page. A listing is kept for 5 minutes.
 - **`ai.languid.account.listRecords`:** `agent`, `collection` (an NSID), `limit` (1 to 100, default 25) and `cursor`. Answers `records` (`uri`, `cid`, `value`) and `cursor` while there is more.
-- **`ai.languid.account.getRecord`:** `agent` and `uri`, an `at://` URI in the agent's own repo (its DID or handle). A URI in any other repo is a `400 InvalidRequest`.
+- **`ai.languid.account.getRecord`:** `agent` and `uri`, an `at://` URI in the agent's own repo (by the agent's DID or handle). A URI in any other repo is a `400 InvalidRequest`.
 
-Inside a run, the agent calls the same reads as `ai.languid.account.*` in its `xrpc` tool or with the `apps` tool pack (`account_apps`, `account_records`, `account_record`). They never ask for approval. `listApps` also gives each app and collection its `gates`.
+Inside a run, the agent calls the same reads as `ai.languid.account.*` in their `xrpc` tool or with the `apps` tool pack (`account_apps`, `account_records`, `account_record`). They never ask for approval. `listApps` also gives each app and collection its `gates`.
 
 ### Writes, gates and undo
 
-The agent changes its account with `ai.languid.account.applyWrites` (tool `account_write`): up to 200 creates, updates and deletes on its own repo, as `{ "writes": [{ "action": "create", "collection": "app.bsky.graph.list", "value": { … } }] }` (`rkey` to update or delete). Your API key can't call it; only a run can.
+The agent changes their account with `ai.languid.account.applyWrites` (tool `account_write`): up to 200 creates, updates and deletes on their own repo, as `{ "writes": [{ "action": "create", "collection": "app.bsky.graph.list", "value": { … } }] }` (`rkey` to update or delete). Your API key can't call it; only a run can.
 
-- **Gates:** each collection's read, write and delete is `always`, `ask` or `never`, set on the Apps tab. Keys are an NSID or a prefix ending in `*` (`app.bsky.*`, `app.bsky.graph.list*`); for each action the most specific key that sets it wins, and unset actions come from the key above. Defaults: read `always`, write and delete `ask`, `ai.languid.*` `always`. `app.bsky.*` and `chat.bsky.*` writes and deletes are `never` until the owner labels the account as automated. The service's own collections (`ai.languid.agent.link`, `ai.languid.agent.owner`) and `com.atproto.*` are never written.
-- **Batches:** any `never` refuses the whole batch; any `ask` asks the owner once, with a card that shows each write. A run that writes more than 25 records or deletes more than 5 asks once with the full list, unless the app's root (`sh.tangled.*`) is `always` for that action.
+- **Gates:** each collection's read, write and delete is `always`, `ask` or `never`, set on the Apps tab. Keys are an NSID or a prefix ending in `*` (`app.bsky.*`, `app.bsky.graph.list*`). For each action, the most specific key that sets it wins. Unset actions come from the key above. Defaults: read `always`, write and delete `ask`, `ai.languid.*` `always`. `app.bsky.*` and `chat.bsky.*` writes and deletes are `never` until the owner labels the account as automated. The service's own collections (`ai.languid.agent.link`, `ai.languid.agent.owner`) and `com.atproto.*` are never written.
+- **Batches:** any `never` stops the whole batch. Any `ask` asks the owner once, with a card that shows each write. A run that writes more than 25 records or deletes more than 5 asks once with the full list, unless the app's root (`sh.tangled.*`) is `always` for that action.
 - **Marker:** creates and updates carry `"ai.languid.agent": { "did": "<agent DID>", "op": "create" | "update" }`.
 - **Change log:** each write is an `ai.languid.account.change` record in the agent's private space: `uri`, `action`, `before`, `after`, `run`, `approval` (`always`, `asked` or `owner`), `status`. A change of more than 25 writes saves every `before` first. Writes go 10 at a time, a second apart.
 - **Undo:** `ai.languid.account.undo` (tool `account_undo`) with `change` or `run` deletes what was created and puts back what was updated or deleted, newest first, through the same gates. Your own Undo on the Apps tab doesn't ask.
@@ -340,7 +344,7 @@ The agent changes its account with `ai.languid.account.applyWrites` (tool `accou
 | `ai.languid.account.listApps` | GET | The apps on your agent's account, with counts. See [Read your agent's account](#read-your-agents-account). |
 | `ai.languid.account.listRecords` | GET | One collection of your agent's account, newest first. |
 | `ai.languid.account.getRecord` | GET | One record of your agent's account. |
-| `ai.languid.account.listChanges` | GET | The changes your agent made to its account. |
+| `ai.languid.account.listChanges` | GET | The changes your agent made to their account. |
 
 Building something else?
 
@@ -348,4 +352,4 @@ Building something else?
 - **A connector for Claude, ChatGPT or another MCP client:** use [Languid MCP](mcp.md). Your API key works there too.
 - **Speech to text, model calls or web search without an agent:** see [Services](api.md). Your API key works there too.
 
-Every docs page is also Markdown at its address plus `.md`, such as `/docs/developer-api.md`, and [/llms.txt](/llms.txt) lists them all, so your own agent can read these docs.
+Every docs page is also Markdown at its address plus `.md`, such as `/docs/developer-api.md`. [/llms.txt](/llms.txt) lists them all, so your own agent can read these docs.

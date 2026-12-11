@@ -1,17 +1,19 @@
 # Claude Code
 
-Let your agent hand work to Claude Code on one of your computers, on your own Claude plan.
+Let your agent hand work to Claude Code on one of your computers, on your own Claude plan. For example, your agent runs `claude -p "Fix the failing test"` in a project folder on your laptop.
+
+Your agent runs Claude Code as a command on a [computer](computers.md) you connected. You sign in to Claude Code yourself on that computer. Your plan's usage limits apply. Languid never sees your Claude sign-in and doesn't bill the usage.
+
+Anthropic lets other apps use Claude only with an [API key](models.md#connect-an-anthropic-api-key), billed for each use. Claude Code, Anthropic's coding tool, is the way to use your Claude plan.
 
 For the other direction, Claude Code sending slow work to your agent, see [Hand off long jobs from Claude Code](claude-code-handoff.md).
-
-Anthropic lets other apps use Claude only with an [API key](models.md#connect-an-anthropic-api-key), billed for each use. Claude Code, Anthropic's coding tool, can use your Claude plan. So your agent runs Claude Code as a command on a [computer](computers.md) you connected, where you signed in to Claude Code yourself. Your plan's usage limits apply. Languid never sees your Claude sign-in and doesn't bill the usage.
 
 ## Set up Claude Code on a computer
 
 On each computer your agent should use:
 
 1. Install Claude Code with [Anthropic's installer](https://code.claude.com/docs).
-2. Run `claude` once, sign in with your Claude account, then quit. Sign in as the same user the runner runs as. On a server, that's the user that joined it.
+2. Run `claude` once, sign in with your Claude account, then quit. Run it as the same user the runner runs as. On a server, that's the user that joined it.
 3. Check that it runs without asking you anything:
 
    ```sh
@@ -41,7 +43,7 @@ cd ~/code/app && claude -p "Fix the failing test in test/auth.test.ts" --output-
 
 Two separate sets of rules apply: Claude Code's own, and Languid's.
 
-**Claude Code's rules.** With `-p`, Claude Code can't ask you anything, so any tool its settings don't allow just doesn't run. Give it what the task needs:
+**Claude Code's rules.** With `-p`, Claude Code can't ask you anything. Any tool its settings don't allow doesn't run. Allow what the task needs:
 
 - `--allowedTools "Read,Edit,Bash(npm test)"` allows those tools for one run.
 - `--permission-mode acceptEdits` lets it edit files.

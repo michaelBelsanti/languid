@@ -1,17 +1,17 @@
 # Notifications
 
-Your agents can notify you when a job finishes, a reminder is due, or a question can't wait. They notify you from a chat or from a [routine](routines.md).
+Your agents can send you a notification on Discord, Telegram, by email or in your browser. For example: "The deploy finished, and all checks passed." They send one when a job finishes, a reminder is due, or a question can't wait. They can send one from a chat or from a [routine](routines.md).
 
 - Choose where notifications reach you on [Notification settings](/settings/notifications) in Settings.
 - Messages from Languid itself are under [Notifications](/notifications), in the account menu at the foot of the rail. While one is unread, Notifications shows in the rail too.
 
 ## Add your account email
 
-Your account email is where Languid writes to you about your account: when your credit is running low or used up, and news about your account. You can add it when you sign up, or under **Account email** on [Notification settings](/settings/notifications).
+Languid emails your account email when your credit runs low or runs out, and with news about your account. Add it when you sign up, or under **Account email** on [Notification settings](/settings/notifications).
 
 - Languid sends a code (or, at sign-up, a link) to confirm the address. Emails come from notifications@languid.ai.
 - The link opens a page with a **Confirm** button. Nothing is confirmed until you press it.
-- To change your address, type the new one under your current one and choose **Change**. Languid keeps using your current address until you enter the code sent to the new one.
+- To change your address, type the new one under your current one and choose **Change**. Languid sends a code to the new address. Until you enter it, Languid keeps using the current one.
 - Your agents email you at the same address only if you turn on **Email** under **Channels**.
 - Languid never emails you about approvals, tasks or routines.
 
@@ -29,16 +29,18 @@ Your account email is where Languid writes to you about your account: when your 
 
 ## Who can see your address and your notifications
 
-- Only you can see your email address and which browsers you turned on. Languid stores them encrypted on its own server, and your agents never see them.
-- A browser notification reaches your browser through the browser maker's push service (such as Google's or Apple's) as an empty routine. Your browser then fetches the text from Languid, so the push service never sees what the notification says.
+- Only you can see your email address and which browsers you turned on. Languid stores them encrypted on its own server. Your agents never see them.
+- A browser notification goes through the browser maker's push service, such as Google's or Apple's, as an empty message. Your browser then fetches the text from Languid. The push service never sees what the notification says.
 
 ## How many notifications an agent can send
 
 - Each agent can send at most 10 notifications an hour and 40 a day.
-- Past that, Languid holds the notification back and tells your agent, who can tell you in the chat.
+- Past that, Languid doesn't send the notification. Your agent sees that it wasn't sent, and can tell you in the chat.
 
 ## Get notified by a routine
 
-A [routine](routines.md) can notify you the way your agent can in a chat, where you chose in [Notification settings](/settings/notifications). Ask your agent to set one up ([how](routines.md#ask-your-agent-to-set-up-a-routine)):
+Ask your agent to set up a [routine](routines.md#ask-your-agent-to-set-up-a-routine), for example:
 
 > Every morning at 8, check my calendar and notify me about anything before 10.
+
+A routine run notifies you the same way a chat does, in the places you turned on in [Notification settings](/settings/notifications).

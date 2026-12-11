@@ -1,8 +1,8 @@
 # Node.js
 
-Send events to Languid Analytics from your server with a one-file client for Node.js 18 or later. It batches events and sends them to your project's `/batch/` address.
+Send events to Languid Analytics from your server with a one-file client for Node.js 18 or later. The client batches events and sends them to your project's `/batch/` address.
 
-The client isn't on npm yet: download the file and keep it with your code.
+The client isn't on npm yet. Download the file and keep it with your code.
 
 ## Send your first event from a server
 
@@ -44,7 +44,7 @@ The event shows under **Latest events** on your project's page.
 
 | Method | What it does |
 |---|---|
-| `capture({ distinctId, event, properties, timestamp, consent })` | Queue an event. `timestamp` is a `Date` or an ISO string within the last 31 days. Set `consent: true` when the person agreed to usage events; without it, usage events aren't saved. |
+| `capture({ distinctId, event, properties, timestamp, consent })` | Queue an event. `timestamp` is a `Date` or an ISO string within the last 31 days. Set `consent: true` when the person agreed to usage events. Without it, Languid doesn't save usage events. |
 | `flush()` | Send everything waiting. Returns a promise that never rejects. |
 | `shutdown()` | Send everything waiting. Call it before your process exits, or the last events are lost. |
 

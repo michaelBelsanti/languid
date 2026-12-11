@@ -1,6 +1,6 @@
 # Example apps
 
-Three small apps show Languid Analytics end to end: a web page that asks for consent, a Bluesky feed generator that sends events from a server, and a dashboard that reads counts and a funnel back. Each is a few files of plain JavaScript with no dependencies, for Node.js 18 or later.
+Three small apps show Languid Analytics end to end. A web page asks for consent, a Bluesky feed generator sends events from a server, and a dashboard reads counts and a funnel back. Each is a few files of plain JavaScript with no dependencies, for Node.js 18 or later.
 
 The code is in the Languid repository, in [examples/analytics](https://tangled.org/cameron.stream/languid/tree/main/examples/analytics).
 
@@ -16,7 +16,7 @@ The apps share one project, for Pebble, a made-up calm Bluesky app.
 
 The setup script makes a project called Pebble demo and defines the events the three apps send.
 
-1. Make a sign-in key on [Settings → API keys](/settings/api-keys). Anyone who has it can act as you, so keep it in your terminal and never put it in a page.
+1. Make a sign-in key on [Settings → API keys](/settings/api-keys). Anyone who has it can act as you. Keep it in your terminal and never put it in a page.
 2. Get the code and run the script:
 
    ```sh
@@ -33,7 +33,7 @@ The setup script makes a project called Pebble demo and defines the events the t
    export LANGUID_PROJECT_KEY=lpk_...
    ```
 
-Running the script again finds the same project and defines the events again. It defines these, besides `$pageview`, which every project has:
+Running the script again finds the same project and defines the events again. Besides `$pageview`, which every project has, it defines these:
 
 | Event | When to save it | Who it's about | Properties |
 |---|---|---|---|
@@ -43,7 +43,7 @@ Running the script again finds the same project and defines the events again. It
 
 ## Measure a web page with consent
 
-`web/index.html` is Pebble's landing page with the Languid snippet, a consent banner, sign-up buttons and a sign-up form. A panel beside the page lists each event the browser script sent and what Languid answered: **Saved**, or why it wasn't.
+`web/index.html` is Pebble's landing page with the Languid snippet, a consent banner, sign-up buttons and a sign-up form. A panel beside the page lists each event the browser script sent. For each one it shows **Saved**, or why Languid didn't save it.
 
 1. Serve the folder, and open the page with your project key:
 
@@ -53,17 +53,17 @@ Running the script again finds the same project and defines the events again. It
 
    Then open `http://localhost:8088/?key=lpk_...` in a browser.
 
-2. Choose **Go Pro** before you answer the banner. `cta_clicked` is a usage event, so the panel shows it wasn't saved: there's no consent yet.
+2. Choose **Go Pro** before you answer the banner. `cta_clicked` is a usage event and there's no consent yet, so the panel shows it wasn't saved.
 3. Choose **Accept** on the banner. The script sends `$pageview` with `$consent: true`, and the panel shows **Saved**.
-4. Choose **Get Pebble**, enter any handle and choose **Make account**. The page sends `signed_up`, then calls `languid.identify(handle)`, so later events use the handle as the ID. Languid saves a code made from it, never the handle itself.
+4. Choose **Get Pebble**, enter any handle and choose **Make account**. The page sends `signed_up`, then calls `languid.identify(handle)`. Later events use the handle as the ID. Languid saves a code made from it, never the handle itself.
 
-`signed_up` goes out before `identify` on purpose. Languid doesn't link a person's anonymous ID to the ID you give `identify`, so sending it first keeps the page view, the click and the sign-up under one ID, and the [funnel](#read-counts-and-a-funnel-back) can follow them.
+`signed_up` goes out before `identify` on purpose. Languid doesn't link a person's anonymous ID to the ID you give `identify`. Sending it first keeps the page view, the click and the sign-up under one ID, so the [funnel](#read-counts-and-a-funnel-back) can follow them.
 
 The code to copy into your own site is in the functions `startLanguid` and `wirePage`. [JavaScript (web)](analytics-js.md) lists every option and method.
 
 ## Count a Bluesky feed from your server
 
-`feed/server.mjs` is a Bluesky feed generator with two feeds, `picks` and `quiet`, built from recent posts of a few accounts. Each time a Bluesky app asks for a page of a feed, the server sends `feed_served` with the feed's name, whether it was a later page, how many posts it returned and how long it took.
+`feed/server.mjs` is a Bluesky feed generator with two feeds, `picks` and `quiet`, built from recent posts of a few accounts. Each time a Bluesky app asks for a page of a feed, the server sends `feed_served`. The event holds the feed's name, whether it was a later page, how many posts it returned and how long it took.
 
 `feed_served` is about nobody: the server sends no ID for the person reading the feed. Counting a service needs no consent, and Languid keeps nothing about the reader.
 
@@ -81,11 +81,19 @@ The code to copy into your own site is in the functions `startLanguid` and `wire
 
 3. Within 5 seconds the events show under **Latest events** on your project's page.
 
-To serve the feeds to Bluesky for real, run the server on a public HTTPS address, set `FEED_HOSTNAME` to that host name and `FEED_PUBLISHER_DID` to your account's DID, and publish an `app.bsky.feed.generator` record for each feed. Bluesky's [custom feeds guide](https://docs.bsky.app/docs/starter-templates/custom-feeds) covers publishing.
+### Serve the feeds to Bluesky
+
+1. Run the server on a public HTTPS address.
+2. Set `FEED_HOSTNAME` to that host name and `FEED_PUBLISHER_DID` to your account's DID.
+3. Publish an `app.bsky.feed.generator` record for each feed. Bluesky's [custom feeds guide](https://docs.bsky.app/docs/starter-templates/custom-feeds) covers publishing.
 
 ## Read counts and a funnel back
 
-`dashboard/server.mjs` reads the project with your sign-in key and shows a page of totals, daily counts for each event, `feed_served` split by feed, and the funnel `$pageview` → `cta_clicked` → `signed_up`.
+`dashboard/server.mjs` reads the project with your sign-in key and shows a page with:
+
+- totals and daily counts for each event
+- `feed_served` split by feed
+- the funnel `$pageview` → `cta_clicked` → `signed_up`
 
 ```sh
 node dashboard/server.mjs
@@ -93,7 +101,7 @@ node dashboard/server.mjs
 
 Open `http://localhost:3001`. The page refreshes every 30 seconds.
 
-The dashboard runs on your computer because the read API needs your sign-in key, and a key in a web page would let anyone act as you. The server calls the API and gives the page only the numbers. [HTTP API](analytics-api.md#read-counts-per-day) describes each call it makes.
+The dashboard runs on your computer because the read API needs your sign-in key. A key in a web page would let anyone act as you. The server calls the API and gives the page only the numbers. [HTTP API](analytics-api.md#read-counts-per-day) describes each call it makes.
 
 ## Settings the apps read
 

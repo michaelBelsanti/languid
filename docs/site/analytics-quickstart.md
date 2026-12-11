@@ -9,7 +9,7 @@ You need:
 
 ## Make a project and see a page view
 
-1. Open [Settings → Languid Analytics](/analytics), type a name for your project, and choose **Make project**.
+1. Open [Settings → Languid Analytics](/analytics). Type a name for your project and choose **Make project**.
 2. On the project's page, copy the snippet under **Add to your site**. It looks like this, with your project key in place of `lpk_...`:
 
    ```html
@@ -26,10 +26,10 @@ You need:
    languid.opt_in_capturing()
    ```
 
-   This stands in for the **Accept** button on your consent banner. Page views are usage events, so they're saved only for people who agreed. See [Privacy and consent](analytics-privacy.md).
+   This stands in for the **Accept** button on your consent banner. Page views are usage events, so Languid saves them only for people who agreed. See [Privacy and consent](analytics-privacy.md).
 5. Back on your project's page in Languid, choose **Reload** next to **Latest events**. You see `$pageview` · Saved, with the page's pattern, device, browser and operating system.
 
-Your site now sends a page view each time someone who agreed opens a page, including page changes in single-page apps. **Counts per day** shows them within 30 seconds of a reload.
+Your site now sends a page view each time someone who agreed opens a page. Page changes in single-page apps count too. **Counts per day** shows them within 30 seconds of a reload.
 
 ## Send a test event from a terminal
 
@@ -45,7 +45,13 @@ The response is `{"status":"Ok","accepted":1}`, and the event shows under **Late
 
 ## Send an event of your own
 
-1. On your project's page, open **Define an event**. Enter `signed_up` as the name and `Made an account.` as what it means, choose **Always (essential)** under **When to save it**, add the property line `plan: enum free, pro`, and choose **Save event**.
+1. On your project's page, open **Define an event** and fill it in:
+   - **Name:** `signed_up`
+   - **What it means:** `Made an account.`
+   - **When to save it:** **Always (essential)**
+   - **Properties:** `plan: enum free, pro`
+
+   Then choose **Save event**.
 2. Call it from your sign-up code:
 
    ```js
@@ -53,7 +59,7 @@ The response is `{"status":"Ok","accepted":1}`, and the event shows under **Late
    languid.capture('signed_up', { plan: 'pro' })
    ```
 
-The event shows under **Latest events**. If something's wrong, such as a property you haven't defined, the browser console shows why the event wasn't saved.
+The event shows under **Latest events**. If Languid doesn't save it, for example because of a property you haven't defined, the browser console shows why.
 
 ## Next steps
 

@@ -26,7 +26,7 @@ What runs underneath Languid, for developers deciding whether to trust or build 
 - **Every client is the same agent.** pi, the browser and [Discord](discord.md) read the same records: start a thread in one, continue in another.
 - **Records are the source of truth.** pi's session files and the service's memory are caches rebuilt from them.
 - **Threads run in parallel.** Each thread has one turn at a time; different threads run at once.
-- **You can leave.** Your agents' data sits under your own DID in a standard format. Languid is MIT licensed and [self-hostable](../self-hosting.md) end to end, so any app can read and write the same records.
+- **You can leave.** Your agents' data sits under your own DID in a standard format, so any app can read and write the same records. Languid is MIT licensed and [self-hostable](../self-hosting.md) end to end.
 
 ## What Languid records about how you use it
 
@@ -40,4 +40,4 @@ The [What we collect](/what-we-collect) page lists every event Languid saves, wh
 
 ## What's planned
 
-Languid runs its own Spaces PDS at `pds.languid.ai`, and an account on another atproto host, such as Bluesky, signs in too. More is on the [roadmap](../../ROADMAP.md).
+Languid runs its own Spaces PDS at `pds.languid.ai`. An account on another atproto host, such as Bluesky, can sign in too. More is on the [roadmap](../../ROADMAP.md).

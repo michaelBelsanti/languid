@@ -4,12 +4,12 @@ The `languid` commands for whoever runs a Languid server: setting it up, invitin
 
 ## Set up and start the server
 
-Run these on the computer that runs the service. The [Docker install](../self-hosting.md#install) runs both for you; to run another command in its container, put `docker exec -it languid` in front.
+Run these on the computer that runs the service. The [Docker install](../self-hosting.md#install) runs both for you. To run another command in its container, put `docker exec -it languid` in front.
 
 | command | what it does |
 |---|---|
 | `languid init [handle]` | Make a new account on your PDS the owner of this Languid, and print its password once. The handle defaults to your user name on the PDS's handle domain |
-| `languid init --existing <handle>` | Make an account you already have on the PDS the owner, with its password: typed, piped in, or from `LANGUID_OWNER_PASSWORD`. A PDS on the Spaces beta refuses app passwords for spaces, so it has to be the account's own password |
+| `languid init --existing <handle>` | Make an account you already have on the PDS the owner, with its password: typed, piped in, or from `LANGUID_OWNER_PASSWORD`. A PDS on the Spaces beta doesn't accept app passwords for spaces, so use the account's own password |
 | `languid serve` | Start the service on `127.0.0.1:2590` |
 
 `languid serve` flags:
@@ -48,7 +48,7 @@ Agents send feedback, and owners share error reports, with the server's owner. R
 
 ## Look inside an agent's data
 
-These read the agent's data straight from the PDS, so they run only on the computer with the service's own state.
+These read the agent's data straight from the PDS. They run only on the computer with the service's own state.
 
 | command | what it does |
 |---|---|
@@ -76,7 +76,7 @@ These read the agent's data straight from the PDS, so they run only on the compu
 
 ## Repair accounts and agents
 
-These change accounts on the PDS, and run only on the computer with the service's state. `rehandle` and `prune` list what they would change and ask first, unless you add `--yes`.
+These change accounts on the PDS. They run only on the computer with the service's state. `rehandle` and `prune` list what they would change and ask first, unless you add `--yes`.
 
 | command | what it does |
 |---|---|

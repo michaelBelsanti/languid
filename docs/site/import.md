@@ -1,6 +1,6 @@
 # Import conversations from other tools
 
-Bring your conversations from ChatGPT, Claude Code, Codex, OpenCode, pi and other agent tools into a Languid agent with one command. Each conversation becomes a thread in your agent's history, with its tool calls, their results and the model's reasoning, as if your agent had run it. Only you and your agent can read them.
+Bring your conversations from ChatGPT, Claude Code, Codex, OpenCode, pi and other agent tools into a Languid agent with one command. Each conversation becomes a thread in your agent's history. The thread keeps the tool calls, their results and the model's reasoning, as if your agent had run it. Only you and your agent can read imported threads.
 
 ## Import a tool's conversations
 
@@ -10,13 +10,13 @@ On a computer signed in to Languid, run `languid import` with the tool's name an
 languid import claude-code --agent <handle>
 ```
 
-For Claude Code, Codex, OpenCode, pi and `letta-code`, Languid reads the tool's usual folder on this computer. For any source, give a file or folder after the name to read that instead:
+For Claude Code, Codex, OpenCode, pi and `letta-code`, the command reads the tool's usual folder on this computer. For any source, you can give a file or folder after the name:
 
 ```sh
 languid import chatgpt ~/Downloads/chatgpt-export.zip --agent <handle>
 ```
 
-The command uploads the files, then follows the import and prints what came over. A large history takes a while; the import goes on even if you close the terminal or Languid restarts, and `--no-wait` returns at once.
+The command uploads the files, then follows the import and prints what came over. A large history takes a while. Languid's servers keep importing if you close the terminal or Languid restarts. `--no-wait` returns at once.
 
 | Source | What to give it | Without a path |
 | --- | --- | --- |
@@ -38,11 +38,21 @@ export LETTA_API_KEY=…
 languid import letta <letta agent id> --agent <name>
 ```
 
-If you don't have an agent called `<name>`, Languid makes one; an agent that already has threads of its own can't take this import. The command reads the Letta agent a page at a time and sends each page as it goes, so an agent of any size fits. If it stops, run it again: it picks up where it stopped, and nothing is sent twice. What it has read is kept in `~/.languid/letta/<letta agent id>` until then; `--restart` reads the agent again from the start. `--dry-run` reads and counts everything and sends nothing. For a Letta server you run yourself, set `LETTA_BASE_URL` too. An export folder made by an older Languid can be given instead of the ID.
+If you don't have an agent called `<name>`, Languid makes one. An agent that already has threads of its own can't take this import.
+
+The command reads the Letta agent a page at a time and sends each page as it goes, so an agent of any size fits.
+
+- **If it stops:** run it again. It picks up where it stopped, and sends nothing twice. Until then, what it has read is kept in `~/.languid/letta/<letta agent id>`.
+- `--restart` reads the agent again from the start.
+- `--dry-run` reads and counts everything and sends nothing.
+- For a Letta server you run yourself, set `LETTA_BASE_URL` too.
+- You can also give an export folder made by an older Languid in place of the ID.
 
 ### Import speed
 
-An import is background work. When your agent writes as your own account, Languid uses at most about a third of that account's write allowance on its server (by default, a server allows about 1,600 new records an hour and 11,600 a day), so your agent's own replies and memory always have room. A long history can take days on such an account; the command says when it's waiting, and you can stop it and run it again later. An agent account Languid made isn't limited this way.
+An import is background work. When your agent writes as your own account, an import uses at most about a third of that account's write allowance on its server. That leaves room for your agent's own replies and memory. By default, a server allows about 1,600 new records an hour and 11,600 a day.
+
+A long history can take days on such an account. The command says when it's waiting. You can stop it and run it again later. An agent account Languid made has no such limit.
 
 | From Letta | In Languid |
 |---|---|
@@ -52,7 +62,7 @@ An import is background work. When your agent writes as your own account, Langui
 | Archival memory | Archival passages, under `archive/` in your agent's memory |
 | The system prompt | A read-only block, `letta_system_prompt` |
 
-Tools, uploaded files and folders don't come over. Tool results Letta stored without their output keep what Letta still has, usually their status.
+Tools, uploaded files and folders don't come over. A tool result Letta stored without its output keeps what Letta still has, usually its status.
 
 ## Choose what to import
 
@@ -62,13 +72,24 @@ Tools, uploaded files and folders don't come over. Tool results Letta stored wit
 
 ## How much at once
 
-Languid writes your conversations while they upload and removes each uploaded part once it's written, so a history of any size goes as one import. When the upload gets ahead of the writing, the command waits for it and goes on by itself, however long that takes (see [Import speed](#import-speed)). If the service has no room for more right now, the command says so and nothing from that import is kept. An upload that stops for an hour is marked abandoned and its uploaded parts are removed; what it saved stays, and running it again goes on from there.
+A history of any size goes as one import. Languid writes your conversations while they upload, and removes each uploaded part once it's written. When the upload gets ahead of the writing, the command waits and goes on by itself (see [Import speed](#import-speed)).
 
-Only what Languid reads is uploaded. For Claude Code, that leaves out pasted images (the message still says how many there were), the tool's own copies of results already in the conversation, and log lines such as API requests and attachments, often more than half of the folder. The command shows how much it sends of what's on disk.
+The command uploads only what Languid reads, and shows how much it sends of what's on disk. For Claude Code, it leaves out:
+
+- pasted images (the message still says how many there were)
+- the tool's own copies of results already in the conversation
+- log lines, such as API requests and attachments
+
+That is often more than half of the folder.
+
+### When an upload stops
+
+- If the service has no room for more right now, the command says so. Languid keeps nothing from that import.
+- An upload that stops for an hour is marked abandoned, and Languid removes its uploaded parts. What it saved stays, and running it again goes on from there.
 
 ## Run an import again
 
-Running the same import again updates the conversations it brought in before and adds the new ones. A conversation that grew since then gets its new messages; nothing is saved twice.
+Running the same import again updates the conversations it brought in before, and adds new ones. A conversation that grew since then gets its new messages. Nothing is saved twice.
 
 ## What comes over
 
@@ -79,11 +100,15 @@ Running the same import again updates the conversations it brought in before and
 - **Summaries:** where the tool summarized a long conversation, the summary.
 - **Where it came from:** the tool, its version, the conversation's own ID and times, and when you imported it.
 
-Images and attached files don't come over: the message says how many there were. A ChatGPT conversation comes over as you last saw it, without the replies you regenerated or the messages you edited away.
+Images and attached files don't come over. The message says how many there were.
+
+A ChatGPT conversation comes over as you last saw it. Replies you regenerated and messages you edited away are left out.
 
 ## What your agent does with imported conversations
 
-Imported conversations sit in your agent's history like any other thread: you can read them, [export them](trajectories.md), and use them on the Training page. Nothing runs when they arrive: your agent doesn't reply to them, call tools or send anything. Training data and evals can tell imported conversations from the ones your agent had in Languid, and keep or leave them out.
+Imported conversations sit in your agent's history like any other thread. You can read them, [export them](trajectories.md), and use them on the Training page.
+
+Nothing runs when they arrive. Your agent doesn't reply to them, call tools or send anything. Training data and evals mark imported conversations, so you can keep them or leave them out.
 
 ## Check on an import
 
@@ -92,8 +117,8 @@ languid import status
 languid import status <job>
 ```
 
-The first lists your latest imports; the second shows one, with when it last moved and, while it waits for your account's write allowance, until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
+The first lists your latest imports. The second shows one import and when it last moved. While it waits for your account's write allowance, it also shows until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
 
-To stop an import, `languid import cancel <job>` (or just `languid import cancel` when one is going). What it saved stays.
+To stop an import, run `languid import cancel <job>`, or `languid import cancel` when only one is going. What it saved stays.
 
-Imported conversations show their tool in `languid thread list <handle>`; `--source claude-code` lists only those.
+`languid thread list <handle>` shows each imported conversation's tool. `--source claude-code` lists only those.

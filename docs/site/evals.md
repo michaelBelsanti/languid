@@ -2,7 +2,9 @@
 
 Evals are tests your agent keeps passing, made from your corrections.
 
-An eval is a test for your agent: a moment from a past conversation, plus your note on what a good reply looks like. Before you change your agent's [model](models.md) or [instructions](agents.md#write-your-agents-instructions), Languid replays your evals against the new setup, so you see whether the change breaks something that already works.
+For example: your agent asked three questions in one reply, and you noted "ask one question at a time". That moment and your note become an eval.
+
+An eval is a moment from a past conversation, plus your note on what a good reply looks like. Before you change your agent's [model](models.md) or [instructions](agents.md#write-your-agents-instructions), check your evals against the new setup. You see whether the change breaks something that already works.
 
 Open [Evals](/agent/evals) from the menu under your agent's name to see your evals, check them, and see how each check went.
 
@@ -10,37 +12,58 @@ Open [Evals](/agent/evals) from the menu under your agent's name to see your eva
 
 1. Under any reply, click thumbs up if it was good or thumbs down if it was wrong.
 2. Say what was good, or what your agent should have done instead.
-3. Click **Send feedback**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-files) as it was. **Undo** right after takes it back, and **View** opens its page.
+3. Click **Send feedback**.
 
-Feedback is always held out: your agent never sees it, so it shows whether your agent really learned rather than studied the answer.
+Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-files) as it was. **Undo** right after takes it back. **View** opens the eval's page.
 
-Your agent can write evals too. They're listed with a pencil, and **Check now** counts only yours.
+Your agent never sees your feedback. So a passing eval shows that your agent learned the lesson, with no chance to study the answer.
+
+Your agent can write evals too. They're listed with a pencil. **Check now** counts only yours.
 
 ## Check your agent against your evals
 
-The top of the page says how many of your tests your agent passes, when it was last checked and on which model, and how many passed the check before.
+Before you change the model or instructions, press **Check now** on [Evals](/agent/evals). Languid runs each of your tests a few times on a copy of your agent. Your real conversations and memory stay as they are. A test passes only when every try passes.
 
-**Check now** runs each of your tests a few times on a copy of your agent. Real conversations and memory stay as they are. A test counts as passed only when every try passes. Check before you change the model or instructions.
+The top of the page shows:
 
-Under it, **Tests** lists each one with its last tries (✓ or ✗). Held-out ones are marked **Private**. **Past checks** lists earlier checks; open one to see each test try by try and what failed.
+- how many of your tests your agent passes
+- when they were last checked, and on which model
+- how many passed the check before
 
-Each piece of feedback has its own page: your note, the reply you flagged, and **Check now**, which runs it against your agent now. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
+**Tests** lists each test with its last tries (✓ or ✗). Held-out tests are marked **Private**. **Past checks** lists earlier checks. Open one to see each test try by try, and what failed.
+
+Each piece of feedback has its own page: your note, the reply you flagged, and **Check now** for that test alone. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
 ## See how your agent is doing
 
-Turn on **Grade every reply** under **How <agent> is doing** on the Evals page (or `languid agent grading <handle> on`). After each run, a small decision model reads the agent's reply, on any channel, and answers yes or no for each of your evals. It never runs your agent's model again, so it costs about a cent a day for a busy agent, at most $0.10 a day, from your credit; with no credit it waits.
+Turn on **Grade every reply** under **How <agent> is doing** on the Evals page, or run `languid agent grading <handle> on`.
 
-The page then shows each eval's pass rate over the last 7 and 30 days, with a trend, and the latest replies that failed one, linked to their threads. The sleep-time pass can [learn from](#learn-from-your-corrections-every-night) those replies. Grading is off until you turn it on; when you save your first eval, the Evals page asks once.
+After each run, a small AI model reads your agent's reply, on any channel. The model answers yes or no for each of your evals. Grading doesn't run your agent's model again.
+
+- **Cost:** about a cent a day for a busy agent, at most $0.10 a day, from your credit. With no credit, grading waits.
+- **What you see:** each eval's pass rate over the last 7 and 30 days, with a trend. The latest replies that failed an eval are listed, linked to their threads.
+- **Learning:** the nightly pass can [learn from](#learn-from-your-corrections-every-night) those replies.
+
+Grading is off until you turn it on. When you save your first eval, the Evals page asks once.
 
 ## Turn feedback into practice
 
-`languid eval examine <handle> <feedback>` reads one piece of your feedback and works out what it means in checks a script can run. "Too many questions" becomes "at most one question per reply". It keeps a check only if it fails the reply you flagged and passes a fixed version of it. Then it writes about 20 practice evals: new messages, modelled on your own recent ones, where the same problem could show up. They hold those checks and are tagged `practice`.
+`languid eval examine <handle> <feedback>` turns one piece of your feedback into checks a script can run. For example, "Too many questions" becomes "at most one question per reply".
 
-Your feedback itself stays held out. The practice set is what your agent can learn from; your feedback is what shows whether it did. Add `--baseline 1` to check your agent on the practice set straight away, and `languid eval results <handle> <run>` to see a run's pass rates again.
+1. The command keeps a check only if it fails the reply you flagged and passes a fixed version of it.
+2. Then it writes about 20 practice evals, tagged `practice`. Each is a new message, modelled on your own recent ones, where the same problem could show up.
+
+Your agent can learn from the practice set. Your feedback stays held out, and shows whether your agent learned.
+
+- Add `--baseline 1` to check your agent on the practice set straight away.
+- Run `languid eval results <handle> <run>` to see a run's pass rates again.
 
 ## Learn from your corrections every night
 
-Languid can read your agent's conversations each night and turn what you corrected into evals. Where you said no, asked again, stopped a run or turned down a call, it writes a test for the lesson. Where you thanked your agent or acted on a reply, it writes a test that keeps that reply as good. This spends your [credit](models.md#pay-with-languid-credit): up to $0.50 a night.
+Languid can read your agent's conversations each night and turn your corrections into evals. This spends your [credit](models.md#pay-with-languid-credit): up to $0.50 a night.
+
+- Where you said no, asked again, stopped a run or turned down a call, Languid writes a test for the lesson.
+- Where you thanked your agent or acted on a reply, Languid writes a test that keeps that reply as good.
 
 Turn it on under **Learn from your corrections** on [Evals](/agent/evals):
 
@@ -53,13 +76,19 @@ The fold under them says when Languid last looked, how many replies it read, and
 
 ### Whose messages count
 
-Only your own messages, and those of the [members](agents.md#add-members) you added under **Settings → Permissions → Members**, count as corrections. Anyone else who talks to your agent (a Discord guest, a Bluesky or Colibri mention) never writes a lesson.
+Only your own messages count as corrections, and those of the [members](agents.md#add-members) you added under **Settings → Permissions → Members**. Messages from anyone else, such as a Discord guest or a Bluesky or Colibri mention, never make a lesson.
 
 ### How Languid keeps a lesson
 
-Languid keeps a lesson only when its test would have caught the reply you corrected, passes a better version of it, and passes every reply you liked. A lesson about wording ("ask one question at a time") is tried on a rewrite of the reply. A lesson about what your agent did ("read the thread before answering") is tried on a replay: your agent answers your message again on a copy of itself, with the lesson added to your agent's instructions, and the judge reads what it did. The copy can't reach your computers, asks of it are turned down, and it's deleted afterwards.
+Languid keeps a lesson only when its test passes three checks:
 
-Each kept lesson gets about 8 practice evals your agent can learn from and 4 private ones it never sees. A lesson your existing evals already cover is skipped.
+- It fails the reply you corrected.
+- It passes a better version of that reply.
+- It passes every reply you liked.
+
+A lesson about wording, such as "ask one question at a time", is tried on a rewrite of the reply. A lesson about what your agent did, such as "read the thread before answering", is tried on a replay. In a replay, a copy of your agent answers your message again, with the lesson added to the instructions. The judge reads what the copy did. The copy can't reach your computers, any question it asks gets a no, and Languid deletes it afterwards.
+
+Each kept lesson gets about 8 practice evals your agent can learn from, and 4 private ones your agent never sees. Languid skips a lesson your existing evals already cover.
 
 ### Undo a night's lessons
 
@@ -73,7 +102,7 @@ languid eval sleep <handle> --undo <pass>     # take back everything one look ad
 
 ## Fixes in your Inbox
 
-When a nightly look or `languid eval fix` finds a few lines of instructions that fix a lesson, your agent is checked with and without them on the lesson's held-out evals and a regression set. If the lines win by more than chance and break nothing, they show up in your [Inbox](/inbox):
+A nightly look or `languid eval fix` can find a few lines of instructions that fix a lesson. Languid then checks your agent with and without them, on the lesson's held-out evals and a regression set. If the lines win by more than chance and break nothing, they show up in your [Inbox](/inbox):
 
 | Shows | |
 | --- | --- |
@@ -84,13 +113,18 @@ When a nightly look or `languid eval fix` finds a few lines of instructions that
 
 If earlier evals fail with the lines, the card says how many.
 
-**Approve** adds the lines, and **Undo** right after takes them out again. **Skip** turns the suggestion down. `languid agent instructions <handle>` shows the instructions, and `--set`, `--append` and `--undo` change them from the terminal.
+**Approve** adds the lines, and **Undo** right after takes them out again. **Skip** turns the suggestion down.
+
+`languid agent instructions <handle>` shows the instructions. Its `--set`, `--append` and `--undo` flags change them from the terminal.
 
 ## What checks cost, and how to limit them
 
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.
-- A judge model grades the checks that need judgment. On Languid it's Jev by default, the model behind Auto. The judge answers yes or no to each item of the eval's rubric, and the check passes when every answer is yes. It costs a fraction of a cent per check, paid from your credit; without credit, your agent's own model judges. Pick another under **Developer details** on the [Evals](/agent/evals) page.
-- **Checks a day**, under **Developer details**, caps how many tries your agent may start without you. **Trials per test** there sets how many times **Check now** runs each test (3 by default).
+- A judge model grades the checks that need judgment. On Languid the judge is Jev by default, the model behind Auto.
+- The judge answers yes or no to each item of the eval's rubric. The check passes when every answer is yes.
+- Judging costs a fraction of a cent per check, from your credit. Without credit, your agent's own model judges. Pick another judge under **Developer details** on the [Evals](/agent/evals) page.
+- **Checks a day**, under **Developer details**, caps how many tries can start without you.
+- **Trials per test**, also there, sets how many times **Check now** runs each test (3 by default).
 
 ## For developers
 

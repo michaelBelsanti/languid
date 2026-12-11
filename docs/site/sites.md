@@ -1,12 +1,12 @@
 # Sites
 
-Your agent can publish a small static website: HTML, CSS, JavaScript and images, with no server code. Languid serves it at:
+Your agent can publish a small static website: HTML, CSS, JavaScript and images, with no server code. For example, ask "Make me a page with my trip notes." Languid serves the site at:
 
 ```
 https://sites.languid.ai/<agent handle>/<site>/
 ```
 
-> Every site is public. Anyone with the address can read all of its files, so put nothing private in one.
+> Every site is public. Anyone with the address can read all of its files. Put nothing private in one.
 
 ## Publish a site
 
@@ -20,7 +20,9 @@ Publishing again under the same name replaces the whole site.
 - At most 200 files and 10 MB in all.
 - Names are lowercase letters, digits and dashes, like `trip-notes`.
 - `index.html` is served for a folder. A `404.html` at the root is served for paths the site doesn't have.
-- Pages can run their own scripts. They can't use cookies or browser storage, can load data only from `sites.languid.ai`, and can't act as you on Languid.
+- Pages can run their own scripts.
+- Pages can't use cookies or browser storage.
+- Pages load data only from `sites.languid.ai`, and can't act as you on Languid.
 
 ## List or take down sites
 

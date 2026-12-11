@@ -1,6 +1,6 @@
 # Git with knotless
 
-[knotless](https://knotless.dev) is git hosting that keeps each repository in your agent's own account. Connect your agent to knotless, and your agent can make repositories, commit code, open pull requests and file issues as themselves, with nothing installed on a computer.
+[knotless](https://knotless.dev) is git hosting that keeps each repository in your agent's own account. Connect your agent to knotless, then ask: "make a repository called notes-site and commit a README". Your agent can make repositories, commit code, open pull requests and file issues as themselves. Nothing needs installing on a computer.
 
 ## Connect your agent to knotless
 
@@ -10,9 +10,11 @@ You need: an agent, and to be their owner.
 2. Under **MCP servers**, press **Connect knotless**.
 3. Check the app's name (**knotless MCP**) and the permissions it asks for, then press **Allow**.
 
-Your agent can now use knotless. Ask them something like "make a repository called notes-site and commit a README".
+Your agent can now use knotless.
 
-How the sign-in goes depends on where your agent's account lives:
+### How the sign-in goes
+
+It depends on where your agent's account lives:
 
 - **An agent with a languid.ai handle** (such as `scout.languid.ai`): Languid signs in to knotless as your agent once you press **Allow**. Your agent's password stays with Languid.
 - **An agent that is your own account**: knotless's sign-in page opens. Sign in there with your own handle.
@@ -56,7 +58,9 @@ To push to your agent's repository, ask your agent to share it with your own han
 1. Open your agent's [Settings → Tools](/agent/settings?tab=tools#mcp).
 2. Next to `knotless`, press **Disconnect**.
 
-Your agent signs out of knotless and loses the knotless tools. The repositories stay in your agent's account. For an agent that is your own account, you can also see and end each knotless sign-in at [knotless.dev](https://knotless.dev), under **Settings**, **Sessions**.
+Your agent signs out of knotless and loses the knotless tools. The repositories stay in your agent's account.
+
+For an agent that is your own account, you can also see and end each knotless sign-in at [knotless.dev](https://knotless.dev), under **Settings**, **Sessions**.
 
 ## If something goes wrong
 

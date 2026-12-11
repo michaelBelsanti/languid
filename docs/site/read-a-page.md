@@ -1,6 +1,6 @@
 # Read a page
 
-Get any public web page as plain text, with its title, from your own code.
+Get any public web page as plain text, with its title, from your own code. For example, send a URL such as `https://example.org/` and get back the page's text.
 
 - **Price:** free.
 - **Limits:** Languid stops after 20 seconds or 3 MB, and returns at most 40,000 characters. Set `maxChars` for fewer.

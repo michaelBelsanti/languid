@@ -1,6 +1,6 @@
 # Define events
 
-A project saves only the events you define, and only the properties you list for each. Define them on your project's page in [Settings → Languid Analytics](/analytics), under **Define an event**, or with the [HTTP API](analytics-api.md#define-events-over-http).
+A project saves only the events you define, with only the properties you list for each. For example, `signed_up` with the property `plan: enum free, pro`. Define events on your project's page in [Settings → Languid Analytics](/analytics), under **Define an event**, or with the [HTTP API](analytics-api.md#define-events-over-http).
 
 ## Define an event
 
@@ -19,7 +19,7 @@ A project saves only the events you define, and only the properties you list for
 
 3. Choose **Save event**.
 
-The project saves the event from then on. Events sent before you defined it aren't kept.
+The project saves the event from then on. Languid doesn't keep events sent before you defined it.
 
 ## Property types
 
@@ -36,17 +36,17 @@ There's no free-text type, so nothing a person types can be saved.
 
 Property names are short lowercase words, with `_` or capitals between words: `plan`, `signup_method`, `appVersion`.
 
-For `route` properties, Languid keeps short lowercase words from the path and turns everything else into `:id`, so names and IDs in addresses aren't saved.
+For `route` properties, Languid keeps short lowercase words from the path and turns everything else into `:id`. Names and IDs in addresses aren't saved.
 
 ## Built-in events
 
-Every project has `$pageview`, which the [browser script](analytics-js.md) sends. It's a usage event about a person, with the properties `pathname` (route), `device_type`, `browser` and `os` (enums), kept 90 days. You can't change or remove it.
+Every project has `$pageview`, which the [browser script](analytics-js.md) sends. It's a usage event about a person, kept 90 days. Its properties are `pathname` (a route) and the enums `device_type`, `browser` and `os`. You can't change or remove it.
 
 ## Find events your site sends that you haven't defined
 
-When your site sends an event the project doesn't have, the event isn't saved and the response says so. Your project's page lists these under **Sent but not defined**, with how many were sent and the property names they had. Choose one to open **Define an event** with its name and properties filled in.
+When your site sends an event the project doesn't have, Languid doesn't save it, and the response says so. Your project's page lists these under **Sent but not defined**, with how many were sent and the property names they had. Choose one to open **Define an event** with its name and properties filled in.
 
 ## Change or stop an event
 
-- To change an event, define it again with the same name. New events are checked against the new definition.
+- To change an event, define it again with the same name. Languid checks new events against the new definition.
 - To stop saving an event, choose **Stop saving** next to it under **Events this project saves**. Its saved events and daily counts stay until they're past their days to keep.

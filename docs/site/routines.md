@@ -2,7 +2,7 @@
 
 A routine sends your agent a message on a schedule, when something changes, or when another service sends a request to its link. For example: every day at 8:00, "Summarize what changed in my notes since yesterday." Your agent answers in a new thread. Each run costs the same as a chat of that length.
 
-[Routines](/agent/routines) lists your agent's routines. Open one to see its settings, **Delete**, and its recent runs, each linked to its thread.
+[Routines](/agent/routines) lists your agent's routines. Open a routine to see the routine's settings, **Delete**, and recent runs, each linked to a thread.
 
 ## Add a routine
 
@@ -47,7 +47,7 @@ curl -X POST https://languid.ai/hooks/your-link \
   -d '{"note": "The deploy finished"}'
 ```
 
-The link answers `202` once the run is queued. It answers `404` when the routine is off, deleted or has a new link. It answers `429` when the routine has used its daily limit.
+The link answers `202` once the run is queued. The link answers `404` when the routine is off, deleted or has a new link. The link answers `429` when the routine has used its daily limit.
 
 **From GitHub:**
 
@@ -106,7 +106,7 @@ After a failure, your agent's routines wait 1 minute before trying again. Each f
 
 ## When a model connection stops working
 
-A routine can lose its model sign-in, for example when you disconnect a ChatGPT plan or revoke a key. After 3 failures in a row for that reason, Languid turns the routine off. Your [Inbox](/inbox) shows one card for each agent and connection, with a button to reconnect on [Model connections](/settings/models).
+A routine can lose the sign-in for the model it uses, for example when you disconnect a ChatGPT plan or revoke a key. After 3 failures in a row for that reason, Languid turns the routine off. Your [Inbox](/inbox) shows one card for each agent and connection, with a button to reconnect on [Model connections](/settings/models).
 
 Languid turns those routines back on once you reconnect, or once any run on that model works again. You can also turn one back on yourself. A routine you turned off yourself stays off.
 
