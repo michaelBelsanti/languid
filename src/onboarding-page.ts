@@ -117,8 +117,8 @@ export function flowPage(o: { title: string; steps: string[]; current: number; b
 /** The handle field inside a stepped card: a label, an @, and the suggestions as you type. */
 function flowHandleField(handle: string): string {
   return (
-    `<label class="field" for="handle">Handle<span class="affix handle-box"><span aria-hidden="true">@</span>` +
-    `<input name="handle" id="handle" placeholder="you.example.com" value="${esc(handle)}" ` +
+    `<label class="field" for="handle">Bluesky or Atmosphere handle<span class="affix handle-box"><span aria-hidden="true">@</span>` +
+    `<input name="handle" id="handle" placeholder="you.bsky.social" value="${esc(handle)}" ` +
     `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
     `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
     `<ul class="suggest" id="handle-list" role="listbox" aria-label="Accounts" hidden></ul></span></label>`
@@ -134,8 +134,10 @@ function signInForm(handle: string, next?: string): string {
   return (
     `<form class="signin" method="post" action="/oauth/web/start">` +
     (next ? `<input type="hidden" name="next" value="${esc(next)}">` : '') +
+    // Names the account people already have (Cameron, 2026-12-11): any Bluesky handle signs in, nothing new to make.
+    `<label class="account" for="handle">Sign in with your Bluesky or Atmosphere account</label>` +
     `<div class="handle-box"><span class="at" aria-hidden="true">@</span>` +
-    `<input name="handle" id="handle" aria-label="Your handle" placeholder="you.example.com" value="${esc(handle)}" ` +
+    `<input name="handle" id="handle" placeholder="you.bsky.social" value="${esc(handle)}" ` +
     `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
     `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
     `<ul class="suggest" id="handle-list" role="listbox" aria-label="Accounts" hidden></ul></div>` +
@@ -302,6 +304,7 @@ const LANDING_STYLE = [
   '.hero .auth{display:grid;gap:var(--s-2);width:100%;max-width:22rem;margin-top:var(--s-4);text-align:left}',
   '.hero .auth form{margin:0}.hero .auth form.signin{display:grid;gap:var(--s-2)}',
   '.hero .auth form.signin input{height:var(--control);font-size:var(--t-sm)}',
+  '.hero .auth label.account{justify-self:center;margin:0 0 var(--s-1);padding:0 var(--s-2);background:var(--bg);text-align:center;font-size:var(--t-sm);font-weight:var(--w-medium);color:var(--fg)}',
   '.hero .auth button{width:100%;justify-content:center}',
   // The controls stand on the garden: solid page colour behind each, so no line shows through.
   '.hero .auth form.signin input{background:var(--bg)}',
@@ -887,7 +890,7 @@ function terminalPage(status: number, card: string, opts: { headers?: Record<str
 function terminalHandleForm(flow: string, handle = '', label = 'Continue', main = true) {
   return (
     `<form class="tl-form" method="post" action="/oauth/login/handle"><input type="hidden" name="flow" value="${esc(flow)}">` +
-    `<input name="handle" aria-label="Your atproto handle" placeholder="you${esc(handleExample)}" value="${esc(handle)}" ` +
+    `<input name="handle" aria-label="Your Bluesky or Atmosphere handle" placeholder="you${esc(handleExample)}" value="${esc(handle)}" ` +
     `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
     `<button${main ? ' class="go"' : ''}>${esc(label)}</button></form>`
   )
@@ -902,7 +905,7 @@ export function terminalHandlePage(
     v.status ?? 200,
     `<h1>Sign in your terminal</h1>` +
       (v.error ? `<p class="tl-err" role="alert">${esc(sentence(v.error))}</p>` : '') +
-      `<div><span class="tl-label">Your handle</span>${terminalHandleForm(v.flow, v.handle)}</div>`,
+      `<div><span class="tl-label">Your Bluesky or Atmosphere handle</span>${terminalHandleForm(v.flow, v.handle)}</div>`,
     { headers, formAction: toPds(v.origin) },
   )
 }
@@ -1060,7 +1063,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<p>Your account is <b>${esc(handle)}</b>. Sign in with your new password.</p>` +
       `<section class="box"><div class="box-title">Sign in</div>` +
       `<form class="signin" method="post" action="/oauth/web/start">` +
-      `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
+      `<input name="handle" aria-label="Your Bluesky or Atmosphere handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
       `<p>Then make your first agent and talk with them here in your browser. There's nothing to install.</p>`,
     { formAction: toPds(origin), path: '/signup' },

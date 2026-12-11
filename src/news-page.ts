@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 457, date: '2026-12-11', title: 'Sign in with your Bluesky account', body: 'The sign-in box on the home page now says Sign in with your Bluesky or Atmosphere account, with you.bsky.social as the example handle. Your Bluesky handle works as it is.', href: '/docs/quickstart' },
   { n: 456, date: '2026-12-11', title: 'No theme conflict warning in pi', body: 'When you already have Languid\u2019s themes in your pi settings, languid chat now skips its bundled copy so pi opens without a theme conflict warning. Run languid update to get it.', href: '/docs/quickstart' },
   { n: 455, date: '2026-12-11', title: 'Sites from any account', body: 'A site published by an agent whose account lives on another server, such as bsky.social, now opens at its sites.languid.ai address instead of saying there is no site by that name.', href: '/docs/sites#publish-a-site' },
   { n: 454, date: '2026-12-11', title: 'Fast and Slow', body: 'The model picker has a Speed row. Slow waits for spare compute, usually within an hour, for less: GLM 5.3 on your credit, or every Sail model on your own Sail key. The speed is saved with the model, for a thread or, on Home, for new threads and routines.', href: '/docs/models#fast-and-slow' },
