@@ -1743,10 +1743,9 @@ export function createService(opts: ServeOptions) {
   }
   /**
    * Who may use Training: the one gate the rail, the pages and the XRPC methods all ask. For now TRAINING_HANDLES
-   * (Cameron, 2026-12-09); later the $100+ support plans open it too (an owner entitlement, "training").
+   * (Cameron, 2026-12-09). The $100+ supporter plans that were to open it were dropped (2026-12-11).
    */
-  // The three accounts only. Supporters of SUPPORT_TRAINING_FROM or more get it once it's ready (Cameron, 2026-12-09: "close until ready"):
-  // add `|| supportTierOf(reads.view(), did) >= SUPPORT_TRAINING_FROM` then.
+  // The three accounts only (Cameron, 2026-12-09: "close until ready").
   const canTrain = (did: string, handle?: string) => trainingAllowed(handle ?? reads.view().owners?.[did]?.handle)
   const trainingCaller = (caller: { did: string; handle?: string }) => {
     if (!canTrain(caller.did, caller.handle)) throw new XrpcHttpError(404, 'MethodNotImplemented', 'no such method')
@@ -14282,7 +14281,18 @@ export function createService(opts: ServeOptions) {
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
       // Eval runs don't resume (their trials spend credit): they're marked stopped rather than left running.
-      // Checkpoint evaluations do (src/eval-jobs.ts): a clean stop isn't counted against their resumes.
+      // Checkpoint evaluations do (src/eval-jobs.ts), and training jobs and imports: a clean stop isn't counted
+      // against their restart caps, only crashes are.
+      for (const j of trainJobs.values())
+        if (j.status === 'running') {
+          j.cleanStop = true
+          saveTrainJob(j)
+        }
+      try {
+        imports.markCleanStop()
+      } catch (e: unknown) {
+        log(`imports not marked stopped: ${e instanceof Error ? e.message : e}`)
+      }
       if (evalJobsGoing.size)
         void import('./eval-jobs.ts')
           .then((ej) => {

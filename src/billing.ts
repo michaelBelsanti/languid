@@ -41,19 +41,18 @@ export const FAMILIAR_CREDIT_USD = 4
 
 /**
  * Supporter plans on /plans (Cameron, 2026-12-09: "a way to support me … $5, $10, $20, $100, and $200 plans"): monthly, one
- * per owner, and SUPPORT_CREDIT_SHARE of the price comes back as model credit each paid month.
+ * per owner, and SUPPORT_CREDIT_SHARE of the price comes back as model credit each paid month. $100 and $200 dropped before
+ * anyone subscribed (Cameron, 2026-12-11: "I'm not sure I want that level of commitment").
  */
-export const SUPPORT_TIERS = [5, 10, 20, 100, 200] as const
+export const SUPPORT_TIERS = [5, 10, 20] as const
 export const SUPPORT_CREDIT_SHARE = 0.5
 /** Agent accounts each tier includes (Cameron, 2026-12-09: "make that available at $10"). */
-export const SUPPORT_AGENT_ACCOUNTS: Record<number, number> = { 5: 0, 10: 1, 20: 2, 100: 5, 200: 10 }
+export const SUPPORT_AGENT_ACCOUNTS: Record<number, number> = { 5: 0, 10: 1, 20: 2 }
 /** From this tier up: no markup on credit, and early access (Cameron, 2026-12-09). */
 export const SUPPORT_NO_MARKUP_FROM = 10
 export const SUPPORT_EARLY_FROM = 10
 /** From this tier up: a cloud sandbox with a volume, sold together (Cameron, 2026-12-09: "just easier to explain"). */
 export const SUPPORT_SANDBOX_FROM = 20
-/** From this tier up: Training, to fine-tune agents (Cameron, 2026-12-09: $100+ plans are the target for fine-tuned agents). */
-export const SUPPORT_TRAINING_FROM = 100
 /** The subscription id of a sandbox or volume a supporter plan includes: like a comp, nothing to cancel in Stripe. */
 export const INCLUDED = 'support'
 export const isSupportTier = (v: unknown): v is number => typeof v === 'number' && (SUPPORT_TIERS as readonly number[]).includes(v)

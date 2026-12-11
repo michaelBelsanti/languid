@@ -13,8 +13,8 @@ const sub = (usd: number, end: string, status = 'active') => ({
 })
 
 test('the tiers, and half of each back as credit', () => {
-  assert.deepEqual([...SUPPORT_TIERS], [5, 10, 20, 100, 200])
-  assert.deepEqual(SUPPORT_TIERS.map(supportCredit), [2.5, 5, 10, 50, 100])
+  assert.deepEqual([...SUPPORT_TIERS], [5, 10, 20])
+  assert.deepEqual(SUPPORT_TIERS.map(supportCredit), [2.5, 5, 10])
   assert.ok(isPlan('support'))
 })
 
@@ -35,6 +35,7 @@ test('a supporter checkout is one monthly price at the tier picked, and refuses 
   assert.equal(form.get('metadata[usd]'), '20')
   assert.equal(form.get('success_url'), 'https://l/plans?subscribed=20')
   await assert.rejects(createSubscriptionCheckout(cfg, { did: 'did:x', handle: 'x', plan: 'support', usd: 7, origin: 'https://l' }, fake))
+  await assert.rejects(createSubscriptionCheckout(cfg, { did: 'did:x', handle: 'x', plan: 'support', usd: 100, origin: 'https://l' }, fake))
   await assert.rejects(createSubscriptionCheckout(cfg, { did: 'did:x', handle: 'x', plan: 'support', origin: 'https://l' }, fake))
 })
 
@@ -63,14 +64,14 @@ test('moving up mid-month grants the difference for the part of the month left; 
   const state = { owners: { 'did:x': { budgetUsd: 0 } } } as unknown as S
   const end = '2026-12-31T00:00:00.000Z'
   assert.equal(grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 5 }, '2026-12-01T00:00:00.000Z'), 2.5)
-  // Halfway through: $100 tier is $50, less the $2.50 already, for about half a month.
-  const half = grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 100 }, '2026-12-16T00:00:00.000Z')
-  assert.ok(half > 22 && half < 25, String(half))
-  // Last day, up to $200: only a sliver.
-  const late = grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 200 }, '2026-12-30T12:00:00.000Z')
+  // Halfway through: $10 tier is $5, less the $2.50 already, for about half a month.
+  const half = grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 10 }, '2026-12-16T00:00:00.000Z')
+  assert.ok(half > 1.1 && half < 1.3, String(half))
+  // Last day, up to $20: only a sliver.
+  const late = grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 20 }, '2026-12-30T12:00:00.000Z')
   assert.ok(late > 0 && late < 1, String(late))
   assert.equal(grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 5 }, '2026-12-30T13:00:00.000Z'), 0)
-  assert.equal(grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 100 }, '2026-12-30T13:00:00.000Z'), 0)
+  assert.equal(grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: end, usd: 10 }, '2026-12-30T13:00:00.000Z'), 0)
   // The next month at the tier in force: all of it.
   assert.equal(grantSupportCredit(state, 'did:x', { id: 's', status: 'active', periodEnd: '2027-01-31T00:00:00.000Z', usd: 5 }, '2026-12-31T00:01:00.000Z'), 2.5)
 })
@@ -83,11 +84,11 @@ test('a tier change keeps the product, prorates and charges now only when moving
     return new Response(JSON.stringify({ id: 'sub_s' }))
   }) as typeof fetch
   const cfg = { secretKey: 'sk', webhookSecret: 'wh' }
-  await setSupportTier(cfg, 'sub_s', 100, fake)
+  await setSupportTier(cfg, 'sub_s', 20, fake)
   let form = new URLSearchParams(calls[0].body)
   assert.equal(form.get('items[0][id]'), 'si_1')
   assert.equal(form.get('items[0][price_data][product]'), 'prod_1')
-  assert.equal(form.get('items[0][price_data][unit_amount]'), '10000')
+  assert.equal(form.get('items[0][price_data][unit_amount]'), '2000')
   assert.equal(form.get('proration_behavior'), 'always_invoice')
   assert.equal(form.get('payment_behavior'), 'error_if_incomplete')
   await setSupportTier(cfg, 'sub_s', 5, fake)
@@ -95,16 +96,19 @@ test('a tier change keeps the product, prorates and charges now only when moving
   assert.equal(form.get('proration_behavior'), 'none')
   assert.equal(form.get('payment_behavior'), null)
   await assert.rejects(setSupportTier(cfg, 'sub_s', 15, fake))
+  await assert.rejects(setSupportTier(cfg, 'sub_s', 100, fake))
+  await assert.rejects(setSupportTier(cfg, 'sub_s', 200, fake))
 })
 
 test('/plans shows every tier with its credit, marks the owner\'s own, and offers checkout for a tier picked before sign-in', () => {
   const out = plansPage({ stripe: true, signedIn: false, markupPct: 5 }).body
   for (const usd of SUPPORT_TIERS) assert.match(out, new RegExp(`Choose \\$${usd}<`))
   assert.match(out, /\$2\.50 of model credit each month/)
-  assert.match(out, /\$100 of model credit each month/)
+  assert.match(out, /\$10 of model credit each month/)
+  assert.doesNotMatch(out, /\$100|\$200|Training/)
   const mine = plansPage({ stripe: true, signedIn: true, markupPct: 5, plan: { id: 's', status: 'active', usd: 20 } }).body
   assert.match(mine, /Your plan/)
-  assert.match(mine, /value="200"><button class="small">Switch</)
+  assert.match(mine, /value="10"><button class="small">Switch</)
   assert.doesNotMatch(mine, /Choose \$20</)
   const picked = plansPage({ stripe: true, signedIn: true, markupPct: 5, pick: 10 }).body
   assert.match(picked, /Continue to checkout/)
@@ -153,8 +157,6 @@ test('/plans says what each tier adds and lists supporters who chose to be liste
   assert.doesNotMatch(block(10), /Cloud sandbox|Training/)
   assert.match(block(20), /2 agent accounts<.*Cloud sandbox</)
   assert.doesNotMatch(block(20), /Training/)
-  assert.match(block(100), /5 agent accounts<.*Cloud sandbox<.*Training <span class="pl-soon">Coming soon</)
-  assert.match(out, /<th scope="row"><b>Training <span class="pl-soon">Coming soon<\/span><\/b>/)
   assert.match(out, /a\.example\.com<\/a>/)
   assert.match(out, /and 2 more/)
   assert.doesNotMatch(out, /Show me under Supporters/)

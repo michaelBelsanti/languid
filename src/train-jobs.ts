@@ -19,15 +19,20 @@ export interface TrainJobState {
   progress?: string
   result?: unknown
   error?: string
-  /** How many times a restart started it again. */
+  /** How many times it was started again after an unclean stop (a crash): what MAX_RESTARTS caps. */
   restarts?: number
+  /** It was going when the service stopped cleanly (a deploy): its next start isn't counted against MAX_RESTARTS. */
+  cleanStop?: boolean
   startedAt: string
   endedAt?: string
   /** In memory only: when its progress was last saved. */
   savedAt?: number
 }
 
-/** A job a restart started this many times is failed instead (something in it keeps taking the service down). */
+/**
+ * A job started again this many times after unclean stops is failed instead (something in it keeps taking the
+ * service down). Deploys, which stop the service cleanly many times an hour, aren't counted.
+ */
 export const MAX_RESTARTS = 10
 /** Finished jobs are kept this long, for getJob. */
 export const KEEP_MS = 86_400_000
@@ -44,12 +49,13 @@ export function afterRestart(jobs: Record<string, TrainJobState>, now = Date.now
       if (now - Date.parse(j.endedAt ?? j.startedAt) < KEEP_MS) keep[id] = j
       continue
     }
-    if ((j.restarts ?? 0) < MAX_RESTARTS) {
-      const again = { ...j, restarts: (j.restarts ?? 0) + 1, progress: 'resuming after a restart' }
+    const { cleanStop, ...rest } = j
+    if (cleanStop || (j.restarts ?? 0) < MAX_RESTARTS) {
+      const again = { ...rest, restarts: (j.restarts ?? 0) + (cleanStop ? 0 : 1), progress: 'resuming after a restart' }
       keep[id] = again
       resume.push(again)
     } else {
-      keep[id] = { ...j, status: 'failed', error: `stopped by ${MAX_RESTARTS} restarts in a row: run it again`, endedAt: new Date(now).toISOString() }
+      keep[id] = { ...rest, status: 'failed', error: `it kept stopping the service (${MAX_RESTARTS} tries): run it again`, endedAt: new Date(now).toISOString() }
     }
   }
   return { keep, resume }

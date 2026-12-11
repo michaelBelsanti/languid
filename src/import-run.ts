@@ -434,6 +434,16 @@ export function createImportRunner(host: ImportHost) {
     sweeping.unref()
   }
 
+  /** The service is stopping cleanly (a deploy): jobs running now aren't counted against MAX_RESTARTS when they go on. */
+  function markCleanStop() {
+    for (const d of listImportJobs()) {
+      const j = live.get(d.id) ?? d
+      if (j.status !== 'running') continue
+      j.cleanStop = true
+      saveImportJob(j)
+    }
+  }
+
   /** Stop the periodic sweep (a service closing). */
   function stop() {
     if (sweeping) clearInterval(sweeping)
@@ -596,7 +606,7 @@ export function createImportRunner(host: ImportHost) {
     return { imports: jobs().filter((j) => j.owner === caller.did).slice(-20).reverse().map((j) => shownJob(j, waitingText(j))) }
   }
 
-  return { kick, resume, stop, sweep, importTranscripts, getImport, cancelImport, checkImport }
+  return { kick, resume, stop, markCleanStop, sweep, importTranscripts, getImport, cancelImport, checkImport }
 }
 
 /**
