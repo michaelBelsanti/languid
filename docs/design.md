@@ -55,7 +55,7 @@ Each agent also has a small space for its error reports, of type `ai.languid.spa
 
 Reports come from failed runs, model provider errors, failed wakeups, service errors in a call about the agent, and CLI crashes that look like bugs (the CLI sends them to the service, which checks every field). Before a report is written, anything that looks like a key, token, password or credentialed URL is replaced, home directories are shortened and every field is capped. Prompts, tool arguments and message text are never passed in. At most 60 reports an hour are kept per agent, and an identical one within a minute is dropped.
 
-A run still going when the service stops (a deploy, a restart) is cut off, since runs live in memory; on SIGTERM or SIGINT the service writes a `RunLost` report for each one before exiting.
+A run still going when the service stops (a deploy, a restart) is cut off, since runs live in memory, and the next process resumes it from its records. That is an interruption, not a failure: no error report is written for it (until 2026-12-11 each wrote a `RunLost` report). The ops log notes how many were going at the stop, then `resumed a run a restart cut off` per thread, or, once, a warning saying why one hasn't resumed yet.
 
 The service keeps its own log in an ops space, `at:space/<ops DID>/ai.languid.space.ops/self` (`src/ops.ts`). Its authority is a dedicated account, `ops.<handle domain>`, which the service makes on first use; the installation owner is a read-only member. It holds the sign-up funnel and ops events (boots, crashes, Languid's own bugs, purges), never agents' content, and `/admin/logs` shows them.
 

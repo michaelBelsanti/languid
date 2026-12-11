@@ -3558,6 +3558,8 @@ export function createService(opts: ServeOptions) {
 
   const recoveringThread = (thread: string) => new XrpcHttpError(409, 'ThreadBusy', `a previous run is waiting to resume on thread ${thread}`)
 
+  /** Threads whose failed pick-up is already in the ops log, this process. */
+  const recoveryReported = new Set<string>()
   /** Startup discovery reads only the private intent collection; only affected agents load history. */
   async function discoverChats() {
     const state = reads.view()
@@ -3605,6 +3607,11 @@ export function createService(opts: ServeOptions) {
         // Do not wait on one owner's stream limit before trying another thread/owner.
         for (const intent of intents) void recoverChat(h, intent).catch((e: unknown) => {
           log(`${name}/${intent.rkey}: chat recovery deferred: ${errMsg(e)}`)
+          // Once per thread per process: the sweep tries again every 30s.
+          const key = runKey(name, intent.rkey)
+          if (recoveryReported.has(key)) return
+          recoveryReported.add(key)
+          ops.event({ level: 'warn', kind: 'run', subject: name, message: `a run a restart cut off hasn't resumed yet (thread ${intent.rkey}): ${errMsg(e)}` })
         })
       }
       if (!threadState.stopping && (undiscovered.size || affected.size)) chatRecoveryTimer = setTimeout(() => void sweep(), 30_000).unref()
@@ -3694,6 +3701,7 @@ export function createService(opts: ServeOptions) {
         const run = launchRun(h, caller, th, { model, auth, approval: h.recoveredChatApproval(th) ?? 'deny', via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true })
         release = undefined
         log(`picked up ${name}/${th} after the restart (run ${run.id})`)
+        ops.event({ level: 'info', kind: 'run', subject: name, message: `resumed a run a restart cut off (thread ${th})` })
         return run
       })
     } finally {
@@ -14433,7 +14441,8 @@ export function createService(opts: ServeOptions) {
             .catch((e: unknown) => log(`a message queued on ${r.agent}/${r.thread} was lost in the restart: ${errMsg(e)}`))
         }
       })
-      ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
+      // Not failures: each resumes after the restart, and the next process logs "resumed" (or why it couldn't) per thread.
+      ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) going, to resume after the restart)` : ''}` })
       // Eval runs don't resume (their trials spend credit): they're marked stopped rather than left running.
       // Checkpoint evaluations do (src/eval-jobs.ts), and training jobs and imports: a clean stop isn't counted
       // against their restart caps, only crashes are.
@@ -14458,12 +14467,10 @@ export function createService(opts: ServeOptions) {
           .catch((e) => log(`evaluation jobs not marked stopped: ${errMsg(e)}`))
       const evalWrites = import('./evals.ts').then((evals) => evals.interruptEvalRuns(reason)).catch((e) => log(`eval runs not marked stopped: ${errMsg(e)}`))
       const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), projects.flushAll()]) : Promise.resolve()
-      const writes = going.map((r) => {
-        log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
-        const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
-        return opts.telemetry === false || !reads.agent(r.agent) ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
-      })
-      await Promise.race([Promise.all([...writes, ...queuedWrites, flushed, evalWrites]), new Promise((r) => setTimeout(r, ms))])
+      // No error report per run (it was RunLost, 84 of them by 2026-12-11): a stop is an interruption, not a result.
+      // A run that can't be picked up is reported by the next process (recoverChat).
+      for (const r of going) log(`run ${r.id} for ${r.agent} cut off: ${reason}; it resumes after the restart`)
+      await Promise.race([Promise.all([...queuedWrites, flushed, evalWrites]), new Promise((r) => setTimeout(r, ms))])
       return going.length
     },
     /** The ops log (src/ops.ts), for the process's own crash handlers. */
