@@ -22,6 +22,7 @@ export interface ModelsView {
   /** Gemini API and Vertex AI keys; disconnected when left out. */
   gemini?: KeyStatus
   vertex?: KeyStatus
+  sail?: KeyStatus
   servers: EndpointView[]
   search: SearchSettingsView
   background: { autoTitle: boolean; idleSummaries: boolean; homeIdeas: boolean }
@@ -101,6 +102,7 @@ export const KEY_CONNECTIONS = {
   openrouter: { name: 'OpenRouter', placeholder: 'sk-or-…', get: 'https://openrouter.ai/settings/keys' },
   gemini: { name: 'Gemini', placeholder: 'AIza…', get: 'https://aistudio.google.com/apikey' },
   vertex: { name: 'Vertex AI', placeholder: 'Key from Google Cloud', get: 'https://console.cloud.google.com/apis/credentials' },
+  sail: { name: 'Sail', placeholder: 'sk_…', get: 'https://sailresearch.com' },
 } as const
 export type KeyConnection = keyof typeof KEY_CONNECTIONS
 
@@ -160,6 +162,7 @@ export function modelsPage(v: ModelsView): string {
     keyRow('openrouter', v.openrouter, 'Account or API key') +
     keyRow('gemini', v.gemini ?? { status: 'disconnected' }, 'API key') +
     keyRow('vertex', v.vertex ?? { status: 'disconnected' }, 'API key') +
+    keyRow('sail', v.sail ?? { status: 'disconnected' }, 'API key') +
     ownServerRows(v.servers) +
     `</ul>`
   return KIT_CSS + MODELS_CSS +

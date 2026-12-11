@@ -34,6 +34,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
 import { directLane } from './step.ts'
 import { flexLane, flexPrice, flexWaiting } from './flex-lane.ts'
+import { SAIL_PROVIDER } from './sail-models.ts'
 import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
@@ -53,7 +54,7 @@ import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, f
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
-import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_ORPHAN_MS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
+import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_ORPHAN_MS, flexModelId, SailConnections, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
@@ -436,6 +437,10 @@ export interface ServeOptions {
   claude?: ClaudeConnections
   gemini?: GeminiConnections
   vertex?: VertexConnections
+  /** Owners' own Sail keys (sail.ts SailConnections). */
+  sailKeys?: SailConnections
+  /** Sail for owners' own keys (tests): a client for a key. */
+  sailFor?: (key: string) => Sail
   openrouter?: OpenRouterConnections
   /** Owners' own Anthropic-compatible servers (custom-endpoints.ts). */
   customEndpoints?: CustomEndpoints
@@ -937,10 +942,16 @@ export function createService(opts: ServeOptions) {
   const openrouter = opts.openrouter ?? new OpenRouterConnections()
   const gemini = opts.gemini ?? new GeminiConnections()
   const vertex = opts.vertex ?? new VertexConnections()
+  const sailKeys = opts.sailKeys ?? new SailConnections()
   /** Owners' own API keys, by provider (model-keys.ts), and their SuperGrok / X plan once signed in. */
-  const keyConnections = [claude, openrouter, gemini, vertex]
+  const keyConnections = [claude, openrouter, gemini, vertex, sailKeys]
   /** The pasted-key connections by their id on Model connections, `languid connect` and the API. */
-  const keyById = { claude, openrouter, gemini, vertex } as const
+  const keyById = { claude, openrouter, gemini, vertex, sail: sailKeys } as const
+  /** Sail on an owner's own key, for their flexible steps (src/flex-lane.ts), or undefined without one. */
+  const ownerSail = (did: string): Sail | undefined => {
+    const key = sailKeys.openKey(did)
+    return key ? (opts.sailFor?.(key) ?? new Sail({ SAIL_API_KEY: key })) : undefined
+  }
   type KeyId = keyof typeof keyById
   const isKeyId = (id: string): id is KeyId => Object.hasOwn(keyById, id)
   /** Owners' own Anthropic-compatible servers: each is a provider of its own, `custom-<id>`. */
@@ -948,6 +959,20 @@ export function createService(opts: ServeOptions) {
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
+  /**
+   * Who runs a model at Sail's flex speed for an owner (src/flex-lane.ts): their own Sail key for a `sail` model. Languid's
+   * own Sail key for a model its credit pays for waits on LANGUID_FLEX_CREDIT=on (Cameron, 2026-12-11: owners' own Sail
+   * keys first; no house model is on Sail).
+   */
+  const flexClient = (did: string, model: { provider: string; id: string }) => {
+    if (!flexModelId(model)) return undefined
+    if (model.provider === SAIL_PROVIDER) {
+      const own = ownerSail(did)
+      return own ? { sail: own, ownKey: true } : undefined
+    }
+    if (process.env.LANGUID_FLEX_CREDIT !== 'on' || !(canInfer() || opts.sail) || ownerFunded(did, model)) return undefined
+    return { sail: { submit: (body: Record<string, unknown>, speed: SailSpeed, key: string) => sail.submit(body, speed, key), fetch: (id: string) => sail.fetch(id) }, ownKey: false }
+  }
   /**
    * An owner from open sign-in with no credit left and no model connection of their own (ChatGPT or Grok plan, an API
    * key, their own server): nothing their agents run on would be paid for, so the welcome page asks for one first.
@@ -1824,9 +1849,8 @@ export function createService(opts: ServeOptions) {
             {
               agent: entry.name,
               owner: payer,
-              on: () => (canInfer() || !!opts.sail) && st.backgroundSpeed() === 'flex',
-              funded: (m) => !ownerFunded(payer, m),
-              sail: { submit: (body, speed, key) => sail.submit(body, speed, key), fetch: (id) => sail.fetch(id) },
+              on: () => st.backgroundSpeed() === 'flex',
+              client: (m) => flexClient(payer, m),
               peek: reads.view,
               update: (fn) => {
                 const s = readState()
@@ -1834,10 +1858,10 @@ export function createService(opts: ServeOptions) {
                 saveState(s)
               },
               // Billed as the step it is: a model that returns the answer, behind the same meter as every call.
-              bill: (model, message, options) => {
+              bill: (model, message, options, ownKey) => {
                 const answer = Promise.resolve(message)
                 const once = { streamSimple: () => ({ result: () => answer }) } as unknown as Models
-                return meteredModels(once, payer, readState, saveState, log, () => false, entry.name, reads.view).streamSimple(model, { messages: [] }, options as any).result()
+                return meteredModels(once, payer, readState, saveState, log, () => ownKey, entry.name, reads.view).streamSimple(model, { messages: [] }, options as any).result()
               },
               log,
             },
@@ -4813,10 +4837,11 @@ export function createService(opts: ServeOptions) {
       { id: 'openrouter', name: 'OpenRouter', kind: 'key', ...key(openrouter.status(did)) },
       { id: 'gemini', name: 'Gemini', kind: 'key', ...key(gemini.status(did)) },
       { id: 'vertex', name: 'Vertex AI', kind: 'key', ...key(vertex.status(did)) },
+      { id: 'sail', name: 'Sail', kind: 'key', ...key(sailKeys.status(did)) },
     ]
   }
   const connectionId = (v: unknown) => {
-    if (v !== 'chatgpt' && v !== 'grok' && !(typeof v === 'string' && isKeyId(v))) throw invalid('provider must be chatgpt, grok, claude, openrouter, gemini or vertex')
+    if (v !== 'chatgpt' && v !== 'grok' && !(typeof v === 'string' && isKeyId(v))) throw invalid('provider must be chatgpt, grok, claude, openrouter, gemini, vertex or sail')
     return v as 'chatgpt' | 'grok' | KeyId
   }
   const connectionLimit = (did: string) => {
@@ -8894,11 +8919,13 @@ export function createService(opts: ServeOptions) {
       try {
         if (f.ready) {
           if (Date.now() - Date.parse(f.readyAt ?? f.at) < FLEX_ORPHAN_MS) continue
-          const j = await sail.fetch(f.sail).catch((e) => (e instanceof SailError && e.status === 404 ? undefined : Promise.reject(e)))
+          const client = f.ownKey ? undefined : sail
+          const j = client ? await client.fetch(f.sail).catch((e) => (e instanceof SailError && e.status === 404 ? undefined : Promise.reject(e))) : undefined
           const u = j?.usage
           const state = readState()
           if (!state.flexSteps?.[key]) continue
           delete state.flexSteps[key]
+          // On the owner's own key Sail bills them; on Languid's, the answer is charged as it stands.
           if (u && (j.status === 'completed' || j.status === 'incomplete')) {
             chargeInference(state, f.owner, f.agent, f.model, 'flex', { inputTokens: Number(u.input_tokens) || 0, cachedTokens: Number(u.input_tokens_details?.cached_tokens) || 0, outputTokens: Number(u.output_tokens) || 0 }, new Date(), 'machine')
           }
@@ -8906,7 +8933,13 @@ export function createService(opts: ServeOptions) {
           log(`flex step ${key} dropped: finished at Sail and no run took it`)
           continue
         }
-        const j = await sail.fetch(f.sail)
+        const client = f.ownKey ? ownerSail(f.owner) : sail
+        // The owner removed their Sail key: the run picks it up and goes direct.
+        if (!client) {
+          ready(key)
+          continue
+        }
+        const j = await client.fetch(f.sail)
         const status = typeof j?.status === 'string' ? j.status : 'failed'
         if ((status !== 'queued' && status !== 'in_progress') || age > FLEX_GIVE_UP_MS) ready(key)
       } catch (e: any) {
@@ -11236,7 +11269,7 @@ export function createService(opts: ServeOptions) {
   }
   /** The owner's connected tools: Home lists them, and any one is setup's second step. */
   function ownerTools(state: StateView, did: string): HomeView['tools'] {
-    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
+    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', sailKeys.has(did) ? 'Sail' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
     return { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models }
   }
@@ -13888,9 +13921,12 @@ export function createService(opts: ServeOptions) {
         ...(() => {
           // Background runs: shown only for a model Sail runs at flex, on Languid's credit (src/flex-lane.ts).
           const m = models.find((x) => x.provider === h.config.provider && x.id === h.config.model)
-          const flex = m && (canInfer() || opts.sail) && !ownerFunded(h.entry.owner, m) ? flexPrice(m, MANAGED_MARKUP) : undefined
+          const via = m && flexClient(h.entry.owner, m)
+          // As charged: Sail's own prices on the owner's key, Languid's markup on credit.
+          const markup = via?.ownKey ? 0 : MANAGED_MARKUP
+          const flex = m && via ? flexPrice(m, markup) : undefined
           if (!m || !flex || !m.cost) return {}
-          const k = 1 + MANAGED_MARKUP
+          const k = 1 + markup
           return { background: { speed: h.backgroundSpeed(), now: { input: m.cost.input * k, output: m.cost.output * k }, flex: { input: flex.input, output: flex.output } } }
         })(),
         recentModels: canonicalModelIds(reads.preferences(who.did)?.recentModels),
@@ -15220,6 +15256,7 @@ export function createService(opts: ServeOptions) {
         openrouter: keyOf(openrouter.status(who.did)),
         gemini: keyOf(gemini.status(who.did)),
         vertex: keyOf(vertex.status(who.did)),
+        sail: keyOf(sailKeys.status(who.did)),
         servers: customEndpoints.list(who.did),
         search: {
           providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
@@ -15364,10 +15401,10 @@ export function createService(opts: ServeOptions) {
           res.writeHead(303, { location: started.url, 'set-cookie': next ? [stateCookie, holdCreditReturn(next)] : stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'gemini-save' || action === 'vertex-save') {
+        else if (action === 'gemini-save' || action === 'vertex-save' || action === 'sail-save') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
-          const id = action === 'gemini-save' ? 'gemini' : 'vertex'
+          const id = action === 'gemini-save' ? 'gemini' : action === 'vertex-save' ? 'vertex' : 'sail'
           try {
             await keyById[id].save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
@@ -15376,6 +15413,7 @@ export function createService(opts: ServeOptions) {
           }
         } else if (action === 'gemini-remove') await gemini.remove(who.did, await chatgpt.runtime(who.did))
         else if (action === 'vertex-remove') await vertex.remove(who.did, await chatgpt.runtime(who.did))
+        else if (action === 'sail-remove') await sailKeys.remove(who.did, await chatgpt.runtime(who.did))
         else if (action === 'custom-save' || action === 'custom-edit') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)

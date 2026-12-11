@@ -2,7 +2,7 @@
 // Model connections (/settings/models) on the website, kept on the service, which is what an agent's
 // model calls use. pi's own /login signs in pi on this computer only, which a Languid agent never sees.
 
-export const CONNECTION_IDS = ['chatgpt', 'grok', 'claude', 'openrouter', 'gemini', 'vertex'] as const
+export const CONNECTION_IDS = ['chatgpt', 'grok', 'claude', 'openrouter', 'gemini', 'vertex', 'sail'] as const
 export type ConnectionId = (typeof CONNECTION_IDS)[number]
 
 /** One connection as the service reports it. Never a credential: a key's last characters at most. */
@@ -53,9 +53,10 @@ export const KEY_PAGES: Partial<Record<ConnectionId, string>> = {
   openrouter: 'https://openrouter.ai/settings/keys',
   gemini: 'https://aistudio.google.com/apikey',
   vertex: 'https://console.cloud.google.com/apis/credentials',
+  sail: 'https://sailresearch.com',
 }
 
-/** The provider a name means: chatgpt, grok, claude, openrouter, gemini or vertex, and a few other names for them. */
+/** The provider a name means: chatgpt, grok, claude, openrouter, gemini, vertex or sail, and a few other names for them. */
 export function connectionId(name: string): ConnectionId | undefined {
   const n = name.trim().toLowerCase()
   if (['chatgpt', 'openai', 'codex', 'openai-codex', 'gpt'].includes(n)) return 'chatgpt'
@@ -64,6 +65,7 @@ export function connectionId(name: string): ConnectionId | undefined {
   if (['openrouter', 'or'].includes(n)) return 'openrouter'
   if (['gemini', 'google', 'aistudio', 'ai-studio'].includes(n)) return 'gemini'
   if (['vertex', 'vertex-ai', 'vertexai', 'google-vertex'].includes(n)) return 'vertex'
+  if (['sail', 'sail-research', 'sailresearch'].includes(n)) return 'sail'
   return undefined
 }
 

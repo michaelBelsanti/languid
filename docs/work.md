@@ -43,15 +43,18 @@ A lane is a source of inference with a price. A step uses the cheapest lane that
 within the price cap: the model's list price plus Languid's 5% markup. No lane ever charges more.
 
 - **`direct`**: the model's own provider at the cap. It serves every model and every step.
-- **`sail-flex`** (`src/flex-lane.ts`): Sail Research's flex speed, at Sail's flex list price plus 5%. It serves
-  only steps with latency other than `now` (routine runs and schedule wakeups; never chat or tasks), of an agent whose
-  config has `backgroundSpeed: 'flex'` (Settings → Background runs), on a model Languid's credit pays for that Sail
-  runs at flex (`flexModelId` in `src/sail.ts`: a house model by its upstream weights, or a Together id).
+- **`sail-flex`** (`src/flex-lane.ts`): Sail Research's flex speed. It serves only steps with latency other than `now`
+  (routine runs and schedule wakeups; never chat or tasks), of an agent whose config has `backgroundSpeed: 'flex'`
+  (Settings → Background runs), on a model someone runs at flex for the owner (`flexClient` in `server.ts`): a `sail`
+  model on the owner's own Sail key (Sail bills them; nothing is held or charged here), or, only with
+  `LANGUID_FLEX_CREDIT=on`, a credit model Sail runs at flex (`flexModelId`), on Languid's key at Sail's flex list
+  price plus 5%.
 
 ### Deferred steps
 
 The flex lane answers later. Its first call submits a background Responses call (the transcript and tools, through
-pi's Responses converters) with an Idempotency-Key from the agent, thread and step, holds credit for its worst case,
+pi's Responses converters) with an Idempotency-Key from the agent, thread and step, holds credit for its worst case
+(none on the owner's own key),
 writes a pointer to `state.flexSteps` (owner, agent, thread, step, Sail's id, the credit held; never the prompt or
 answer) and returns a `deferred` message. `ThreadTurn` writes nothing for it and ends the run (outcome done, the run
 record marked `flexible` and `deferred`). The thread stays unfinished: its wakeup has no reply naming it.

@@ -1,6 +1,7 @@
 // Flexible background steps (docs/work.md, "Lanes"): a step nobody waits on (a routine run, a schedule wakeup), of an
 // agent whose Background runs setting is Flexible, goes to Sail Research at its flex speed, which starts it within the
-// hour for less. The owner pays Sail's flex list price plus Languid's markup, under the model's own cap (src/step.ts).
+// hour for less. On the owner's own Sail key (a `sail` model, src/sail-models.ts) Sail bills them its flex price; on a
+// model Languid's credit pays for, they pay Sail's flex list price plus Languid's markup, under the model's own cap.
 //
 // The lane answers later. Its first call submits a background Responses call (with the step's tools), keeps a pointer
 // to it in state.json (state.flexSteps: who, which thread, Sail's id, the credit held; never the prompt or answer) and
@@ -11,11 +12,11 @@
 // releases its credit and runs on the model's own provider instead.
 
 import crypto from 'node:crypto'
-import { getCurrentTools, type AssistantMessage, type Model } from '@earendil-works/pi-ai'
+import { getCurrentTools, type Api, type AssistantMessage, type Model, type ToolCall as AssistantToolCall, type TranscriptContext } from '@earendil-works/pi-ai'
 import { convertResponsesMessages, convertResponsesTools } from '@earendil-works/pi-ai/api/openai-responses-shared'
 import type { Lane, Price } from './step.ts'
 import { SERVED_BY } from './step.ts'
-import { DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_LANE, flexKey, flexListPrice, flexModelId, inferenceRefusal, SAIL_MODELS, SailError, sailCost, type FlexStep, type Sail } from './sail.ts'
+import { DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_LANE, flexKey, flexListPrice, flexModelId, inferenceRefusal, SAIL_MODELS, SailError, sailCost, type FlexStep, type Sail, type SailResponse } from './sail.ts'
 import { managedPrice } from './owners.ts'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
@@ -29,16 +30,18 @@ export const FLEX_MARK = 'languidFlex'
 export interface FlexDeps {
   agent: string
   owner: string
-  /** The agent's Background runs setting is Flexible, and Sail is set up on this service. */
+  /** The agent's Background runs setting is Flexible. */
   on(): boolean
-  /** Languid's credit pays for the model (not the owner's own key or plan). */
-  funded(model: { provider: string; id: string }): boolean
-  sail: Pick<Sail, 'submit' | 'fetch'>
+  /**
+   * Who runs the model at flex for this owner: their own Sail key (a `sail` model; nothing reserved or charged), or
+   * Languid's (a model Languid's credit pays for, when the service offers that). Undefined: nobody.
+   */
+  client(model: { provider: string; id: string }): { sail: Pick<Sail, 'submit' | 'fetch'>; ownKey: boolean } | undefined
   peek(): StateView
   /** Read the state, change it and save it. */
   update(fn: (state: State) => void): void
   /** Bill a finished answer as the step it is (src/owners.ts meteredModels): credit, usage, the run's tally, the meter. */
-  bill(model: Model<any>, message: AssistantMessage, options: Record<string, unknown>): Promise<AssistantMessage>
+  bill(model: Model<Api>, message: AssistantMessage, options: Record<string, unknown>, ownKey: boolean): Promise<AssistantMessage>
   log(message: string): void
   now?(): number
 }
@@ -55,24 +58,24 @@ export function flexWaiting(state: StateView, agent: string, thread: string): Fl
 }
 
 /** A step's context as a Sail Responses request: the transcript and tools pi would send an OpenAI Responses model. */
-export function responsesBody(model: Model<any>, sailId: string, context: { messages: any[] }, maxTokens: number): Record<string, unknown> {
-  const target = { ...model, id: sailId, provider: 'sail', api: 'openai-responses', input: model.input ?? ['text'] } as Model<any>
-  const input = convertResponsesMessages(target, context as any, new Set(), { supportsMidConvoSystemMessages: false })
+export function responsesBody(model: Model<Api>, sailId: string, context: TranscriptContext, maxTokens: number): Record<string, unknown> {
+  const target = { ...model, id: sailId, provider: 'sail', api: 'openai-responses', input: model.input ?? ['text'] } as Model<Api>
+  const input = convertResponsesMessages(target, context, new Set(), { supportsMidConvoSystemMessages: false })
   const tools = getCurrentTools(context.messages)
   return { model: sailId, input, ...(tools.length ? { tools: convertResponsesTools(tools, {}) } : {}), max_output_tokens: maxTokens }
 }
 
 /** Sail's finished Responses call as the step's reply, priced at Sail's flex list price (what it cost Languid). */
-export function replyOf(model: Model<any>, sailId: string, j: any, now = Date.now()): AssistantMessage {
+export function replyOf(model: Model<Api>, sailId: string, j: SailResponse, now = Date.now()): AssistantMessage {
   const content: AssistantMessage['content'] = []
   for (const item of Array.isArray(j?.output) ? j.output : []) {
     if (item?.type === 'reasoning') {
-      const text = [...(item.summary ?? []), ...(item.content ?? [])].map((s: any) => (typeof s?.text === 'string' ? s.text : '')).join('')
+      const text = [...(item.summary ?? []), ...(item.content ?? [])].map((s) => (typeof s?.text === 'string' ? s.text : '')).join('')
       if (text) content.push({ type: 'thinking', thinking: text })
     } else if (item?.type === 'message' && Array.isArray(item.content)) {
       for (const c of item.content) if (c?.type === 'output_text' && typeof c.text === 'string' && c.text) content.push({ type: 'text', text: c.text })
     } else if (item?.type === 'function_call' && typeof item.name === 'string') {
-      let args: Record<string, any> = {}
+      let args: AssistantToolCall['arguments'] = {}
       try {
         const parsed = JSON.parse(typeof item.arguments === 'string' && item.arguments ? item.arguments : '{}')
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed
@@ -102,7 +105,7 @@ export function replyOf(model: Model<any>, sailId: string, j: any, now = Date.no
   } as AssistantMessage
 }
 
-const deferredReply = (model: Model<any>, sailId: string, id: string, now: number): AssistantMessage =>
+const deferredReply = (model: Model<Api>, sailId: string, id: string, now: number): AssistantMessage =>
   ({
     role: 'assistant',
     content: [],
@@ -124,15 +127,16 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
   return {
     id: FLEX_LANE,
     background: true,
-    price: (model) => (deps.on() && deps.funded(model) ? flexPrice(model, markup) : undefined),
+    price: (model) => (deps.on() && deps.client(model) ? flexPrice(model, markup) : undefined),
     stream(model, context, options, step) {
-      const viaDirect = async () => {
-        const m = await direct.stream(model, context, options, step).result()
+      const viaDirect = async (): Promise<AssistantMessage> => {
+        const m = (await direct.stream(model, context, options, step).result()) as AssistantMessage & Record<string, unknown>
         if (m && typeof m === 'object') m[SERVED_BY] = direct.id
         return m
       }
       const sailId = flexModelId(model)
-      if (!step || !sailId) return { result: viaDirect }
+      const via = deps.client(model)
+      if (!step || !sailId || !via) return { result: viaDirect }
       const n = Array.isArray(context?.messages) ? context.messages.length : 0
       const key = flexKey(deps.agent, step.thread, n)
       const drop = (why: string) => {
@@ -141,11 +145,11 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
         })
         deps.log(`flex step ${deps.agent} ${step.thread} dropped (${why}): running it on ${model.provider}`)
       }
-      const poll = async (f: FlexStep): Promise<any> => {
+      const poll = async (f: FlexStep): Promise<AssistantMessage> => {
         const age = now() - Date.parse(f.at)
-        let j: any
+        let j: SailResponse
         try {
-          j = await deps.sail.fetch(f.sail)
+          j = await via.sail.fetch(f.sail)
         } catch (e) {
           if (e instanceof SailError && e.status === 404) {
             drop('gone at Sail')
@@ -161,9 +165,9 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
           deps.update((s) => {
             if (s.flexSteps) delete s.flexSteps[key]
           })
-          const reply = replyOf(model, sailId, j, now())
-          ;(reply as any)[FLEX_MARK] = true
-          return deps.bill(model, reply, options as Record<string, unknown>)
+          const reply = replyOf(model, sailId, j, now()) as AssistantMessage & Record<string, unknown>
+          reply[FLEX_MARK] = true
+          return deps.bill(model, reply, options as Record<string, unknown>, !!f.ownKey)
         }
         if (WAITING.has(status) && age < FLEX_GIVE_UP_MS) {
           if (f.ready) deps.update((s) => {
@@ -178,7 +182,7 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
         drop(WAITING.has(status) ? 'no answer within the hour and a half' : `Sail said ${status}`)
         return viaDirect()
       }
-      const submit = async (): Promise<any> => {
+      const submit = async (): Promise<AssistantMessage> => {
         const view = deps.peek()
         if (Object.values(view.flexSteps ?? {}).filter((f) => f.owner === deps.owner).length >= MAX_FLEX_STEPS) return viaDirect()
         const maxTokens = typeof options?.maxTokens === 'number' ? options.maxTokens : DEFAULT_MAX_OUTPUT_TOKENS
@@ -189,25 +193,25 @@ export function flexLane(deps: FlexDeps, direct: Lane, markup: number): Lane {
           deps.log(`flex step ${deps.agent} ${step.thread}: can't build the request (${e instanceof Error ? e.message : String(e)})`)
           return viaDirect()
         }
-        // Worst case: every character a token's worth of a third, and all of the output.
-        const reservedUsd = managedPrice(sailCost(sailId, 'flex', { inputTokens: Math.ceil(JSON.stringify(body).length / 3), cachedTokens: 0, outputTokens: maxTokens }))
-        if (inferenceRefusal(view, deps.owner, reservedUsd)) return viaDirect()
+        // Worst case: every character a token's worth of a third, and all of the output. Nothing on the owner's own key.
+        const reservedUsd = via.ownKey ? 0 : managedPrice(sailCost(sailId, 'flex', { inputTokens: Math.ceil(JSON.stringify(body).length / 3), cachedTokens: 0, outputTokens: maxTokens }))
+        if (!via.ownKey && inferenceRefusal(view, deps.owner, reservedUsd)) return viaDirect()
         const idem = crypto.createHash('sha256').update(`languid-flex\n${deps.agent}\n${key}`).digest('hex')
         let r: { id: string; status: string }
         try {
-          r = await deps.sail.submit(body, 'flex', idem)
+          r = await via.sail.submit(body, 'flex', idem)
         } catch (e) {
           deps.log(`flex step ${deps.agent} ${step.thread}: Sail refused it (${e instanceof Error ? e.message : String(e)})`)
           return viaDirect()
         }
         deps.update((s) => {
-          ;(s.flexSteps ??= {})[key] = { owner: deps.owner, agent: deps.agent, thread: step.thread, step: n, model: sailId, sail: r.id, at: new Date(now()).toISOString(), reservedUsd }
+          ;(s.flexSteps ??= {})[key] = { owner: deps.owner, agent: deps.agent, thread: step.thread, step: n, model: sailId, sail: r.id, at: new Date(now()).toISOString(), reservedUsd, ...(via.ownKey ? { ownKey: true as const } : {}) }
         })
         deps.log(`flex step ${deps.agent} ${step.thread} submitted to Sail (${sailId})`)
         return deferredReply(model, sailId, r.id, now())
       }
       const waiting = deps.peek().flexSteps?.[key]
-      let answer: Promise<any> | undefined
+      let answer: Promise<AssistantMessage> | undefined
       return { result: () => (answer ??= waiting ? poll(waiting) : submit()) }
     },
   }

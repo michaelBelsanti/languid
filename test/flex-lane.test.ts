@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, normalizeContext } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { flexLane, flexPrice, responsesBody, type FlexDeps } from '../src/flex-lane.ts'
 import { FLEX_GIVE_UP_MS, Sail } from '../src/sail.ts'
@@ -18,14 +18,17 @@ import { directLane, pickLane, priceCap, SERVED_BY } from '../src/step.ts'
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
+/** Sail's JSON and the state file, read loosely. */
+type J = ReturnType<typeof JSON.parse>
+
 const GLM = { provider: 'together', id: 'zai-org/GLM-5.3', api: 'openai-completions', cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 } }
 
 /** Sail's Responses API, in memory: background calls by id, each answered when the test says. */
 function fakeSail() {
-  const calls = new Map<string, { body: any; key: string; answer?: any }>()
-  const posts: { body: any; key: string }[] = []
+  const calls = new Map<string, { body: J; key: string; answer?: J }>()
+  const posts: { body: J; key: string }[] = []
   let n = 0
-  const fetchImpl = (async (url: string, init: any) => {
+  const fetchImpl = (async (url: string, init: J) => {
     const u = new URL(url)
     const json = (status: number, j: unknown) => new Response(JSON.stringify(j), { status, headers: { 'content-type': 'application/json' } })
     if (init.method === 'POST' && u.pathname.endsWith('/responses')) {
@@ -46,7 +49,7 @@ function fakeSail() {
   return {
     sail: () => new Sail({ SAIL_API_KEY: 'test' }, fetchImpl),
     posts,
-    answer(id: string, a: any) {
+    answer(id: string, a: J) {
       calls.get(id)!.answer = { id, ...a }
     },
   }
@@ -57,7 +60,7 @@ function disk(file: string) {
   const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {})
   return {
     peek: read,
-    update: (fn: (s: any) => void) => {
+    update: (fn: (s: J) => void) => {
       const s = read()
       fn(s)
       fs.writeFileSync(file, JSON.stringify(s))
@@ -67,7 +70,7 @@ function disk(file: string) {
 
 test('the flex lane: background only, priced under the cap, and only for models Sail runs at flex', () => {
   const direct = directLane({ streamSimple: () => ({ result: async () => ({}) }) }, 0.05)
-  const deps = { agent: 'a', owner: 'did:plc:o', on: () => true, funded: () => true, sail: fakeSail().sail(), peek: () => ({}), update: () => {}, bill: async (_m: any, m: any) => m, log: () => {} } as FlexDeps
+  const deps: FlexDeps = { agent: 'a', owner: 'did:plc:o', on: () => true, client: () => ({ sail: fakeSail().sail(), ownKey: false }), peek: () => ({}) as J, update: () => undefined, bill: async (_m, m) => m, log: () => undefined }
   const flex = flexLane(deps, direct, 0.05)
   assert.equal(pickLane([direct, flex], GLM, 0.05, 'now').id, 'direct', 'chat never waits')
   assert.equal(pickLane([direct, flex], GLM, 0.05, 'soon').id, 'sail-flex')
@@ -77,7 +80,7 @@ test('the flex lane: background only, priced under the cap, and only for models 
   assert.equal(Math.round(p.input * 1000), 420, 'Sail flex $0.40 plus 5%')
   assert.equal(pickLane([direct, flex], { ...GLM, provider: 'openrouter' }, 0.05, 'soon').id, 'direct', 'not a Together model')
   assert.equal(pickLane([direct, flexLane({ ...deps, on: () => false }, direct, 0.05)], GLM, 0.05, 'soon').id, 'direct', 'the agent is set to Now')
-  assert.equal(pickLane([direct, flexLane({ ...deps, funded: () => false }, direct, 0.05)], GLM, 0.05, 'soon').id, 'direct', "the owner's own key")
+  assert.equal(pickLane([direct, flexLane({ ...deps, client: () => undefined }, direct, 0.05)], GLM, 0.05, 'soon').id, 'direct', 'nobody runs it at flex for this owner')
 })
 
 test('a step Sail fails, loses or keeps past the limit runs on the model’s own provider', async () => {
@@ -88,7 +91,7 @@ test('a step Sail fails, loses or keeps past the limit runs on the model’s own
     let clock = Date.parse('2026-12-11T00:00:00Z')
     let directCalls = 0
     const direct = directLane({ streamSimple: () => ({ result: async () => (directCalls++, { role: 'assistant', content: [{ type: 'text', text: 'direct' }], stopReason: 'stop', usage: {} }) }) }, 0.05)
-    const lane = flexLane({ agent: 'a', owner: 'did:plc:o', on: () => true, funded: () => true, sail: s.sail(), ...store, bill: async (_m, m) => m, log: () => {}, now: () => clock }, direct, 0.05)
+    const lane = flexLane({ agent: 'a', owner: 'did:plc:o', on: () => true, client: () => ({ sail: s.sail(), ownKey: false }), ...store, bill: async (_m, m) => m, log: () => undefined, now: () => clock }, direct, 0.05)
     const context = { messages: [{ role: 'system', content: 'Be brief.', timestamp: 0 }, { role: 'user', content: 'hi', timestamp: 0 }] }
     const step = (thread: string) => lane.stream(GLM, context, { maxTokens: 64 }, { thread, latency: 'soon' }).result()
 
@@ -109,12 +112,12 @@ test('a step Sail fails, loses or keeps past the limit runs on the model’s own
     assert.equal(directCalls, 2)
 
     // Sail refuses the request.
-    const refusing = flexLane({ agent: 'a', owner: 'did:plc:o', on: () => true, funded: () => true, sail: { submit: async () => Promise.reject(new Error('503')), fetch: async () => ({}) }, ...store, bill: async (_m, m) => m, log: () => {} }, direct, 0.05)
+    const refusing = flexLane({ agent: 'a', owner: 'did:plc:o', on: () => true, client: () => ({ sail: { submit: async () => Promise.reject(new Error('503')), fetch: async () => ({}) }, ownKey: false }), ...store, bill: async (_m, m) => m, log: () => undefined }, direct, 0.05)
     assert.equal((await refusing.stream(GLM, context, {}, { thread: 't3', latency: 'soon' }).result())[SERVED_BY], 'direct')
 
     // The body carries the transcript and tools as Responses input.
-    const body = responsesBody(GLM as any, 'zai-org/GLM-5.3', { messages: [{ role: 'system', content: 'Be brief.', toolsAdded: [{ name: 'memory', description: 'Memory', parameters: { type: 'object', properties: {} } }], timestamp: 0 }, { role: 'user', content: 'hi', timestamp: 0 }] }, 64)
-    assert.equal((body.tools as any[])[0].name, 'memory')
+    const body = responsesBody(GLM as never, 'zai-org/GLM-5.3', normalizeContext({ systemPrompt: 'Be brief.', tools: [{ name: 'memory', description: 'Memory', parameters: { type: 'object', properties: {} } as never }], messages: [{ role: 'user', content: 'hi', timestamp: 0 }] }), 64)
+    assert.equal((body.tools as J[])[0].name, 'memory')
     assert.match(JSON.stringify(body.input), /Be brief/)
     assert.match(JSON.stringify(body.input), /hi/)
   } finally {
@@ -130,7 +133,8 @@ test('a Machine run on the flex lane survives a restart between submit and answe
   const { NSID } = await import('../src/records.ts')
   const { DEFAULT_POLICY } = await import('../src/policy.ts')
   const { MAX_STEPS, machinePolicy, permissionsFrom } = await import('../src/machines.ts')
-  const faux = fauxProvider({ provider: 'together', models: [{ id: GLM.id, cost: GLM.cost }] })
+  // The shipped path: a `sail` model on the owner's own Sail key.
+  const faux = fauxProvider({ provider: 'sail', models: [{ id: GLM.id, cost: { input: 0.98, output: 3.08, cacheRead: 0.18, cacheWrite: 0 } }] })
   const model = faux.getModel()
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
@@ -149,7 +153,7 @@ test('a Machine run on the flex lane survives a restart between submit and answe
     models.setProvider(faux.provider)
     const h = new Harness(state, entry, await agentSession(state, entry), models)
     const direct = directLane(models, 0.05)
-    h.lanes = [direct, flexLane({ agent: entry.name, owner: 'did:plc:owner', on: () => true, funded: () => true, sail: s.sail(), ...disk(file), bill: async (_m, m) => (billed.push(m.usage.cost.total), m), log: () => {} }, direct, 0.05)]
+    h.lanes = [direct, flexLane({ agent: entry.name, owner: 'did:plc:owner', on: () => true, client: () => ({ sail: s.sail(), ownKey: true }), ...disk(file), bill: async (_m, m, _o, ownKey) => (billed.push(ownKey ? m.usage.cost.total : -1), m), log: () => undefined }, direct, 0.05)]
     await h.load()
     return h
   }
@@ -168,12 +172,13 @@ test('a Machine run on the flex lane survives a restart between submit and answe
   assert.equal(await run(), true)
   assert.equal(replies().length, 0, 'nothing is written while Sail works')
   assert.equal(s.posts.length, 1)
-  assert.ok(s.posts[0].body.tools.some((x: any) => x.name === 'memory'), "the step's tools go with it")
+  assert.ok(s.posts[0].body.tools.some((x: J) => x.name === 'memory'), "the step's tools go with it")
   assert.equal(s.posts[0].body.max_output_tokens, 4096)
-  const waiting = Object.values(disk(file).peek().flexSteps ?? {}) as any[]
+  const waiting = Object.values(disk(file).peek().flexSteps ?? {}) as J[]
   assert.equal(waiting.length, 1)
   assert.equal(waiting[0].thread, thread)
-  assert.ok(waiting[0].reservedUsd > 0, 'credit is held')
+  assert.equal(waiting[0].reservedUsd, 0, 'no Languid credit is held on the owner’s own key')
+  assert.equal(waiting[0].ownKey, true)
 
   // Asked again before Sail is done (a restart, a sweep): still waiting, nothing submitted twice.
   h = await boot()
@@ -208,4 +213,38 @@ test('a Machine run on the flex lane survives a restart between submit and answe
   assert.equal(last.value.wakeup?.uri, wakeup.uri)
   assert.deepEqual(disk(file).peek().flexSteps, {}, 'nothing left waiting')
   assert.equal(faux.getPendingResponseCount(), 1, 'the model’s own provider was never asked')
+})
+
+test("Sail on the owner's own key: its models in pi, flexible at Sail's flex price, nothing held against credit", async () => {
+  const { sailProviderEntry } = await import('../src/sail-models.ts')
+  const { SailConnections } = await import('../src/sail.ts')
+  const entry = sailProviderEntry() as J
+  assert.equal(entry.api, 'openai-responses')
+  const glm = entry.models.find((m: J) => m.id === 'zai-org/GLM-5.3')
+  assert.equal(glm.thinkingLevelMap.off, null, 'GLM 5.3 always reasons: off is never sent as none')
+  assert.equal(glm.thinkingLevelMap.low, 'low')
+  const sailGlm = { provider: 'sail', id: 'zai-org/GLM-5.3', cost: glm.cost }
+  const s = fakeSail()
+  let posted = 0
+  const deps: FlexDeps = {
+    agent: 'a',
+    owner: 'did:plc:o',
+    on: () => true,
+    client: () => ({ sail: s.sail(), ownKey: true }),
+    // An owner with no credit at all: their own key still runs.
+    peek: () => ({ owners: { 'did:plc:o': { budgetUsd: 0, spentUsd: 0 } }, flexSteps: {} }) as J,
+    update: () => void posted++,
+    bill: async (_m, m) => m,
+    log: () => undefined,
+  }
+  const direct = directLane({ streamSimple: () => ({ result: async () => ({ stopReason: 'stop', content: [] }) }) }, 0.05)
+  const lane = flexLane(deps, direct, 0)
+  assert.equal(pickLane([direct, lane], sailGlm, 0.05, 'soon').id, 'sail-flex')
+  const r = await lane.stream(sailGlm, { messages: [{ role: 'user', content: 'hi', timestamp: 0 }] }, {}, { thread: 't', latency: 'soon' }).result()
+  assert.equal(r.stopReason, 'deferred')
+  assert.equal(s.posts[0].body.model, 'zai-org/GLM-5.3')
+  assert.equal(posted, 1)
+  // Keys are checked with Sail before they're kept.
+  const keys = new SailConnections({ check: async () => 'ok' })
+  assert.equal(keys.provider, 'sail')
 })

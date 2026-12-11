@@ -9,6 +9,8 @@ import type { State } from './state.ts'
 import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage, type UsageSource } from './usage.ts'
 import { HOUSE_UPSTREAMS } from './model-aliases.ts'
+import { checkKey, KeyConnections, type KeyCheck } from './model-keys.ts'
+import { SAIL_PROVIDER } from './sail-models.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
 
@@ -230,9 +232,17 @@ export class Sail {
   }
 
   /** A background call as Sail answers it: status, output items and usage. */
-  async fetch(id: string): Promise<any> {
+  async fetch(id: string): Promise<SailResponse> {
     return this.call(`/responses/${encodeURIComponent(id)}`, { method: 'GET' })
   }
+}
+
+/** A Responses call as Sail answers it, as far as Languid reads it. */
+export interface SailResponse {
+  id?: string
+  status?: string
+  output?: { type?: string; name?: string; arguments?: string; call_id?: string; id?: string; summary?: { text?: string }[]; content?: { type?: string; text?: string }[] }[]
+  usage?: { input_tokens?: number; input_tokens_details?: { cached_tokens?: number }; output_tokens?: number }
 }
 
 /** The lane id of flexible background steps (src/flex-lane.ts). */
@@ -246,7 +256,7 @@ export const FLEX_LANE = 'sail-flex'
  */
 export function flexModelId(model: { provider: string; id: string }): string | undefined {
   const up = HOUSE_UPSTREAMS[`${model.provider}/${model.id}`]
-  const id = up ? up.id : model.provider === 'together' ? model.id : undefined
+  const id = up ? up.id : model.provider === 'together' || model.provider === SAIL_PROVIDER ? model.id : undefined
   return id && SAIL_MODELS[id]?.flex ? id : undefined
 }
 
@@ -272,6 +282,8 @@ export interface FlexStep {
   at: string
   /** Credit held against the owner's budget until the answer is billed or dropped. */
   reservedUsd: number
+  /** It runs on the owner's own Sail key: nothing held or charged here, and Sail is asked with their key. */
+  ownKey?: true
   /** Sail has finished it (or given up): the wakeup sweep may run its thread again. */
   ready?: boolean
   readyAt?: string
@@ -284,3 +296,13 @@ export const flexKey = (agent: string, thread: string, step: number) => `${agent
 export const FLEX_GIVE_UP_MS = 90 * 60_000
 /** A finished flexible step no run picked up in this long (the agent went back to Now, or was deleted) is billed and dropped. */
 export const FLEX_ORPHAN_MS = 30 * 60_000
+
+/** Ask Sail whether a key works: list its models, which costs nothing. */
+export const checkSailKey = (key: string, fetcher: typeof fetch = fetch) => checkKey(`${SAIL_URL}/models`, { authorization: `Bearer ${key}` }, fetcher)
+
+/** Owners' own Sail keys: a key serves every `sail` model for them (src/sail-models.ts), billed to their Sail account. */
+export class SailConnections extends KeyConnections {
+  constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck>; fetcher?: typeof fetch } = {}) {
+    super({ provider: SAIL_PROVIDER, vendor: 'Sail', prefix: 'sk_', pattern: /^sk_[A-Za-z0-9_-]{10,250}$/, check: (k) => checkSailKey(k, opts.fetcher) }, opts)
+  }
+}
