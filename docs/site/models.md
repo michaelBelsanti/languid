@@ -118,7 +118,7 @@ Your plan's usage limits apply.
 
 ### Connect an Anthropic API key
 
-Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude plans can't connect here. To put your plan to work, have your agent run [Claude Code](claude-code.md) on your computer.
+An Anthropic API key makes Claude your agent's model, billed by Anthropic at API prices. A Claude plan can't be your agent's model: Anthropic lets a plan work only in Anthropic's own apps. To put your plan to work, your agent runs [Claude Code](claude-code.md) on your computer.
 
 1. Create a key in the [Claude Console](https://console.anthropic.com/settings/keys).
 2. On [Model connections](/settings/models#claude), choose **Connect** on the **Claude** row, paste the key and choose **Connect**. Languid checks the key with Anthropic before saving it.
@@ -126,7 +126,7 @@ Anthropic lets other apps use Claude only with an API key, billed at API prices.
 
 ### Connect a Gemini or Vertex AI key
 
-Google lets other apps use Gemini only with an API key, billed by Google. Antigravity and Gemini CLI sign-ins can't connect here. To put your Antigravity plan to work, have your agent run [Antigravity](antigravity.md) on your computer.
+A Gemini API key or Vertex AI key makes Gemini your agent's model, billed by Google. An Antigravity or Gemini CLI sign-in can't be your agent's model: Google lets those sign-ins work only in Google's own apps. To put your Antigravity plan to work, your agent runs [Antigravity](antigravity.md) on your computer.
 
 **Gemini API key**
 

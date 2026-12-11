@@ -1,10 +1,20 @@
 # Claude Code
 
-Let your agent hand work to Claude Code on one of your computers, on your own Claude plan. For example, your agent runs `claude -p "Fix the failing test"` in a project folder on your laptop.
+Your agent can't use a Claude plan as their model. Anthropic lets a Claude plan work only in Anthropic's own apps, such as Claude Code.
 
-Your agent runs Claude Code as a command on a [computer](computers.md) you connected. You sign in to Claude Code yourself on that computer. Your plan's usage limits apply. Languid never sees your Claude sign-in and doesn't bill the usage.
+You can still put the plan to work. Your agent runs Claude Code on a computer you connected, and reports back.
 
-Anthropic lets other apps use Claude only with an [API key](models.md#connect-an-anthropic-api-key), billed for each use. Claude Code, Anthropic's coding tool, is the way to use your Claude plan.
+## How your agent uses Claude Code
+
+For example, your agent runs `claude -p "Fix the failing test"` in a project folder on your laptop.
+
+1. You install Claude Code on a [computer](computers.md) you connected, and sign in to it yourself.
+2. Your agent runs `claude` there with a task.
+3. Your agent reads the result and reports back to you.
+
+Claude Code does the work, on your plan's usage limits. Languid never sees your Claude sign-in and doesn't bill the usage.
+
+To use Claude as your agent's own model, connect an [Anthropic API key](models.md#connect-an-anthropic-api-key). Anthropic bills each use at API prices.
 
 For the other direction, Claude Code sending slow work to your agent, see [Hand off long jobs from Claude Code](claude-code-handoff.md).
 

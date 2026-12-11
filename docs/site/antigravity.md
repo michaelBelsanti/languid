@@ -1,10 +1,20 @@
 # Antigravity
 
-Let your agent hand work to Google's Antigravity CLI on one of your computers, on your own Google account. For example, your agent runs `agy -p "Fix the failing test"` in a project folder on your laptop.
+Your agent can't use an Antigravity plan as their model. Google lets an Antigravity sign-in work only in Google's own apps.
 
-Your agent runs the Antigravity CLI, `agy`, as a command on a [computer](computers.md) you connected. You sign in to `agy` yourself on that computer. Your plan's limits apply. Languid never sees your Google sign-in and doesn't bill the usage.
+You can still put the plan to work. Your agent runs Google's Antigravity CLI, `agy`, on a computer you connected, and reports back.
 
-Google doesn't let other apps use an Antigravity sign-in. To use Gemini from Languid itself, connect a [Gemini API key or Vertex AI key](models.md#connect-a-gemini-or-vertex-ai-key).
+## How your agent uses Antigravity
+
+For example, your agent runs `agy -p "Fix the failing test"` in a project folder on your laptop.
+
+1. You install `agy` on a [computer](computers.md) you connected, and sign in to it yourself.
+2. Your agent runs `agy` there with a task.
+3. Your agent reads the result and reports back to you.
+
+Antigravity does the work, on your plan's limits. Languid never sees your Google sign-in and doesn't bill the usage.
+
+To use Gemini as your agent's own model, connect a [Gemini API key or Vertex AI key](models.md#connect-a-gemini-or-vertex-ai-key).
 
 ## Set up Antigravity on a computer
 
