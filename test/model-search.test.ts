@@ -27,7 +27,7 @@ test('model search filters names, IDs, makers and providers and navigates visibl
   const list = element({
     hidden: true,
     querySelector: (s: string) => s === '.menu-empty' ? empty : search,
-    querySelectorAll: (s: string) => s === '[role=group]:not(.levels)' ? groups : s === '.menu-more' || s === '[data-expanded]' ? [] : options,
+    querySelectorAll: (s: string) => s === '[role=group]:not(.levels):not(.speeds)' ? groups : s === '.menu-more' || s === '[data-expanded]' ? [] : options,
     addEventListener: (name: string, fn: any) => { listeners[name] = fn },
   })
   const pill = { addEventListener: (_: string, fn: any) => { listeners.open = fn }, setAttribute() {}, focus() { document.activeElement = pill } }

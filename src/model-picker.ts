@@ -18,8 +18,8 @@ export const MODEL_PICKER_JS = String.raw`
         const row = o.parentElement?.classList.contains('model-row') ? o.parentElement : null
         const text = (o.dataset.label + ' ' + o.dataset.value + ' ' + (row?.dataset.maker ?? '')).toLowerCase()
         // Slow lists only the models that run slow, at their slow price; Fast leaves out Languid's Slow-only picks.
-        const slow = list.dataset.speed === 'slow'
-        const note = o.querySelector('.opt-note')
+        const slow = list.dataset?.speed === 'slow'
+        const note = o.querySelector?.('.opt-note')
         if (note && row?.hasAttribute('data-slow')) note.textContent = slow ? row.dataset.slow : row.dataset.fast
         o.hidden = !terms.every((term) => text.includes(term)) || (narrowed && !!o.closest('[data-top]')) ||
           (!narrowed && !!row?.hasAttribute('data-extra') && !row.closest('[data-expanded]')) ||
