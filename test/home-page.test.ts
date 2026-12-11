@@ -93,20 +93,20 @@ test('the OS comes from the browser, for the install command shown first', () =>
   assert.equal(osOf('Mozilla/5.0 (Linux; Android 14)'), 'mac')
 })
 
-test('setup is one faint line at the foot that opens into the steps, a computer first', () => {
+test('setup is one line at the foot naming each step with its check, opening into the steps, a computer first', () => {
   const html = homeMain(view({ os: 'windows' }), opts)
-  assert.match(html, /<details class="setup"><summary aria-label="Set up Languid">[^]*?Setup: <span class="of">0 of 2<\/span> · Connect this computer/)
+  assert.match(html, /<details class="setup"><summary aria-label="Set up Languid"><span class="lbl">Setup <span class="of">0 of 2<\/span><\/span><span class="ss"><span class="s next"><span class="ck"><\/span>Connect this computer<\/span><span class="s"><span class="ck"><\/span>Connect your tools<\/span><\/span><span class="chev">Show<\/span><\/summary>/)
   assert.ok(html.indexOf('class="sugg"') < html.indexOf('class="setup"'))
   assert.match(html, /<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer/)
   assert.match(html, /id="os-windows" checked/)
   const risk = html.indexOf(esc(RISK_TITLE))
-  assert.ok(risk > html.indexOf('Connect this computer') && risk < html.indexOf('Connect your tools'))
+  assert.ok(risk > html.indexOf('<span class="t">Connect this computer') && risk < html.indexOf('<span class="t">Connect your tools'))
   assert.ok(html.includes('claude mcp add --transport http languid https://languid.ai/mcp'))
   assert.match(homeMain(view(), { ...opts, showSetup: true }), /<details class="setup" open>/)
   const done = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts)
   assert.doesNotMatch(done, /class="setup"/)
   assert.doesNotMatch(homeMain(view({ setupHidden: true }), opts), /class="setup"/)
-  assert.match(homeMain(view({ computers: [{ name: 'c', online: true }] }), opts), /1 of 2<\/span> · Connect your tools/)
+  assert.match(homeMain(view({ computers: [{ name: 'c', online: true }] }), opts), /1 of 2<\/span><\/span><span class="ss"><span class="s done"><span class="ck"><svg[^]*?<\/svg><\/span>Connect this computer<\/span><span class="s next"><span class="ck"><\/span>Connect your tools<\/span>/)
 })
 
 test('suggestions that talk about the owner instead of as them are dropped, so Home falls back to static ones', () => {

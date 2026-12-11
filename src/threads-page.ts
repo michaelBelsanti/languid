@@ -3,7 +3,7 @@
 // form, so it works without script), Active or Archived, and one row per thread that opens it.
 
 import { KIT_CSS } from './ui-kit.ts'
-import { agentBase, ago, esc, ICON_ARCHIVE, page, type Page } from './web.ts'
+import { agentBase, ago, esc, ICON_ARCHIVE, page, toast, type Page } from './web.ts'
 
 export interface ThreadsView {
   agent: string
@@ -15,6 +15,7 @@ export interface ThreadsView {
   source?: string
   sources?: { id: string; name: string }[]
   now?: number
+  notice?: { text: string; error?: boolean }
 }
 
 const CSS =
@@ -24,6 +25,9 @@ const CSS =
   '.th-show{display:flex;gap:var(--s-2)}' +
   '.th-show a{display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--muted);text-decoration:none}' +
   '.th-show a:hover{color:var(--fg);border-color:var(--fg)}.th-show a[aria-current]{color:var(--fg);border-color:var(--fg)}' +
+  // Restore on an archived row: a small pill at the row's end, where Archive sits on active ones.
+  '.th-list li{position:relative}.th-list li:has(.th-restore) .k-row{padding-right:6.5rem}' +
+  '.th-list .th-restore{position:absolute;right:8px;top:50%;transform:translateY(-50%);margin:0}' +
   '.th-list{max-width:46rem}.th-list .k-row{min-height:3rem}.th-list .k-sub b{color:var(--fg);font-weight:var(--w-medium)}' +
   '</style>'
 
@@ -61,6 +65,10 @@ export function threadsPage(v: ThreadsView): Page {
     (t.excerpt ? `<span class="k-sub">${marked(t.excerpt, v.q)}</span>` : '') +
     `</span>${t.source ? `<span class="k-tag">${esc(t.source)}</span>` : ''}${t.archived && !v.archived ? '<span class="k-tag">Archived</span>' : ''}<time class="k-meta" datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>` +
     // Archive, with Undo in its place after (nav.js); not on a thread that's archived already.
+    // Restore on one that is.
+    (t.archived
+      ? `<form class="th-restore" method="post" action="${at}"><input type="hidden" name="action" value="restore"><input type="hidden" name="thread" value="${esc(t.rkey)}"><button class="small" aria-label="Restore thread: ${esc(t.name)}">Restore</button></form>`
+      : '') +
     (t.archived ? '' : `<button type="button" class="th-archive" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`) +
     `</li>`
   const none = v.q ? 'No threads match.' : v.archived ? 'No archived threads.' : 'No threads yet.'
@@ -70,6 +78,7 @@ export function threadsPage(v: ThreadsView): Page {
     KIT_CSS +
       CSS +
       `<h1>Threads</h1>` +
+      toast(v.notice) +
       `<div class="th-bar"><form method="get" action="${at}" role="search">` +
       (v.archived ? '<input type="hidden" name="show" value="archived">' : '') +
       (v.source ? `<input type="hidden" name="source" value="${esc(v.source)}">` : '') +

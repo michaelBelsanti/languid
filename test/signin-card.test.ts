@@ -72,18 +72,26 @@ test('a sign-in started by a signed-in owner comes back to them without the flow
     const started = await logins.startWeb(OWNER, 'https://languid.example', '/agents/void', undefined, undefined, undefined, undefined, undefined, OWNER)
     return new URL(String(started.headers.location)).searchParams.get('state')!
   }
-  const back = (state: string, cookie: string | undefined, signedIn?: string) => logins.callback(new URLSearchParams({ state, code: 'x', iss: 'https://host.invalid' }), cookie, signedIn)
+  // languid_retry: the second load, from this origin (the first, without the flow cookie, only loads it again).
+  const back = (state: string, cookie: string | undefined, signedIn?: string) => logins.callback(new URLSearchParams({ state, code: 'x', iss: 'https://host.invalid', languid_retry: '1' }), cookie, signedIn)
 
-  // Someone else's browser (or one signed in as someone else) gets nothing from the link.
+  // Someone else's browser (or one signed in as someone else) gets nothing from the link: an error, or its own home.
   const st = await start()
   await assert.rejects(back(st, undefined), /timed out or was started in another browser/)
-  await assert.rejects(back(st, undefined, 'did:plc:someoneelse0000000000000'), /timed out or was started in another browser/)
+  const elsewhere = await back(st, undefined, 'did:plc:someoneelse0000000000000')
+  assert.equal(elsewhere.status, 303)
+  assert.equal(elsewhere.headers.location, 'https://languid.example/')
+  assert.equal(elsewhere.headers['set-cookie'], undefined)
   assert.deepEqual(granted, [])
   // The owner's own browser, signed in here as them, finishes it though the flow cookie didn't come back.
   const ok = await back(st, 'languid_session=x', OWNER)
   assert.equal(ok.status, 303)
   assert.equal(ok.headers.location, 'https://languid.example/agents/void')
   assert.deepEqual(granted, [OWNER])
-  // Once only.
-  await assert.rejects(back(st, undefined, OWNER), /timed out or was started in another browser/)
+  // Once only: loading it again (a reload, or back) just goes home, still signed in, granting nothing more.
+  const again = await back(st, undefined, OWNER)
+  assert.equal(again.status, 303)
+  assert.equal(again.headers.location, 'https://languid.example/')
+  assert.deepEqual(granted, [OWNER])
+  await assert.rejects(back(st, undefined), /timed out or was started in another browser/)
 })

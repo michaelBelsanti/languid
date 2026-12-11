@@ -16,6 +16,8 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 461, date: '2026-12-11', title: 'Restore threads, clear memory files, see setup steps', body: 'Archived threads have Restore on their row in Threads → Archived. A memory file\u2019s Edit saves an empty file, and Correct is gone from it. Home\u2019s setup line names each step with a check. An agent\u2019s Apps tab opens again.', href: '/docs/agents' },
+  { n: 460, date: '2026-12-11', title: 'Signing in on iPhone', body: 'Coming back from your sign-in server in Safari on an iPhone could say \u201cthis sign-in timed out or was started in another browser\u201d, though reloading worked. That page now finishes the sign-in by itself. On a phone, the landing page also drops the circle beside the heading, and the snail no longer sits in the plants.', href: '/docs/quickstart' },
   { n: 459, date: '2026-12-11', title: 'Everything in one place', body: 'Under its heading, the home page now says “Every conversation and memory in one place, on any model.” The first of the three lines under it is now “Yours, wherever you go.”', href: '/docs' },
   { n: 458, date: '2026-12-11', title: 'Save correction says Saved', body: 'Saving a correction now keeps you on the page with what you wrote, the button says Saved, and Back to chat takes you back. Saving again after more edits updates the same correction. If it can\u2019t save, the reason shows on the page and your edit stays.', href: '/training' },
   { n: 457, date: '2026-12-11', title: 'Sign in with your Bluesky account', body: 'The sign-in box on the home page now says Sign in with your Bluesky or Atmosphere account, with you.bsky.social as the example handle. Your Bluesky handle works as it is.', href: '/docs/quickstart' },

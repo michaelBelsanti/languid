@@ -60,6 +60,7 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | command | what it does |
 |---|---|
 | `languid agent create <name>` | Make an agent. `--model provider/id` picks the model |
+| `languid agent stray-spaces <name>…` | Check the spaces a failed agent create left behind. `--delete` removes the empty ones |
 | `languid agent list` | Your agents, with their handles and models. `--json` prints them as JSON |
 | `languid blocks <handle>` | The agent's memory blocks. `--json` prints them as JSON |
 | `languid agent model <handle>` | Show the agent's model |

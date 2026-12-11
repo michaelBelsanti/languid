@@ -164,6 +164,8 @@ export const grantsSelfAgent = (scope: string) => {
   return space && parts.some((s) => s.startsWith('blob')) && parts.some((s) => s === 'repo:*' || s.startsWith('repo:*?'))
 }
 const FLOW_COOKIE = 'languid_login'
+/** Marks a callback loaded again from this origin, so a browser that still sends no flow cookie isn't sent round twice. */
+const RETRY_PARAM = 'languid_retry'
 /** A browser's signed-in session (web sign-in): a session token, the same kind the CLI gets. */
 export const SESSION_COOKIE = 'languid_session'
 /** The browser's other signed-in accounts: their session tokens, dot-separated (see the account menu). */
@@ -1150,6 +1152,20 @@ export class Logins {
   async callback(params: URLSearchParams, cookieHeader: string | undefined, signedIn?: string): Promise<Page> {
     this.sweep()
     const browser = cookie(cookieHeader, FLOW_COOKIE)
+    const retried = params.has(RETRY_PARAM)
+    params = new URLSearchParams(params)
+    params.delete(RETRY_PARAM)
+    // Back from the PDS without the flow cookie: iOS Safari can hold a SameSite=Lax cookie back on the cross-site
+    // return (2026-12-11: a new owner's first callback failed, and reloading the same URL signed him in). Load the
+    // same callback once more from this origin, where the browser sends it; the code isn't redeemed until then.
+    if (!browser && !retried && params.has('state') && (params.has('code') || params.has('error'))) {
+      const again = `/oauth/callback?${new URLSearchParams([...params, [RETRY_PARAM, '1']])}`
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
+        body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${esc(again)}"><title>Signing in</title><p style="font-family:system-ui,sans-serif;padding:24px">Signing in… <a href="${esc(again)}">Continue</a></p>`,
+      }
+    }
     let l = browser ? [...this.pending.values()].find((p) => p.browser && same(p.browser, browser)) : undefined
     // No flow cookie came back (or another sign-in's): a sign-in this browser's own session started is found by the
     // state its host sent back, which the OAuth client checks against what it stored. Someone else's callback link
@@ -1172,6 +1188,8 @@ export class Logins {
       if (l?.status === 'pending') this.fail(l, 'cancelled at the PDS')
       throw new LoginError(400, 'sign-in cancelled', 'cancelled')
     }
+    // Nothing pending, but this browser is signed in here: a reload or back to a callback that already went through.
+    if (!l && signedIn) return { status: 303, headers: { location: `${this.origin}/`, 'cache-control': 'no-store' }, body: '' }
     if (!l || l.status !== 'pending') {
       this.emit({ type: 'failed', kind: l?.kind ?? 'web', handle: l?.handle ?? '', reason: l ? `came back to a sign-in that was ${l.status}` : 'came back to a sign-in this service no longer had' })
       throw new LoginError(400, 'this sign-in timed out or was started in another browser. Sign in again.')

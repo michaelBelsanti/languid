@@ -276,7 +276,7 @@ test('the Apps tab’s forms: a Bluesky write goes to the label page; confirming
   const log = memLog()
   let gates: AccountGates | undefined
   const ctx = {
-    reads: { agent: (n: string) => (n === 'scout' ? { owner: 'did:plc:owner', agent: { did: self.did } } : undefined) },
+    reads: { agent: (n: string) => (n === 'scout' ? { name: 'scout', owner: 'did:plc:owner', agent: { did: self.did, handle: 'scout' } } : undefined) },
     signedInPage: () => ({ did: 'did:plc:owner', handle: 'owner.test' }),
     writePage: (_req: unknown, res: { page?: unknown }, p: unknown) => void (res.page = p),
     seeOther: (res: { location?: string }, location: string) => void (res.location = location),

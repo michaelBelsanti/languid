@@ -1807,6 +1807,7 @@ const CLI_OPTIONS = {
   letta: { type: 'string' },
   project: { type: 'string' },
   'dry-run': { type: 'boolean', default: false },
+  delete: { type: 'boolean', default: false },
   'no-wait': { type: 'boolean', default: false },
   detach: { type: 'boolean', default: false },
   sync: { type: 'boolean', default: false },
@@ -1938,6 +1939,14 @@ async function main() {
           await client.revokeAppPassword(name!)
           console.log('App password revoked.')
         }
+        return
+      }
+      if (rest[0] === 'stray-spaces') {
+        const names = rest.slice(1)
+        if (!names.length) throw new UsageError('missing <name> argument: the agent names whose spaces to look at', 'agent')
+        const { spaces } = await clientFromState(state, '').straySpaces(names, values.delete)
+        for (const s of spaces) console.log(`${s.name.padEnd(24)} ${s.status}${s.reason ? `  ${c.dim(s.reason)}` : ''}`)
+        if (!values.delete && spaces.some((s) => s.status === 'empty')) console.log(c.dim('delete the empty ones with: languid agent stray-spaces <name>… --delete'))
         return
       }
       if (rest[0] === 'create') {

@@ -81,6 +81,25 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const h = await store(name, who.did)
+    const path = `${agentBase(name)}/threads`
+    if (req.method === 'POST') {
+      // Restore: an archived thread back to Active, from its row in Archived.
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 64 * 1024))
+      const th = form.get('thread') ?? ''
+      const t = h.threads.find((x) => x.rkey === th)
+      if (form.get('action') !== 'restore' || !t) return seeOtherWithNotice(res, who.did, path, { text: 'No such thread.', error: true }, '&show=archived')
+      if (t.value.archivedAt) await withLock(h.entry.name, () => h.setThreadArchived(th, false))
+      log(`${who.handle} restored ${name}'s thread ${th} from the threads list`)
+      const title = h.threadList().find((x) => x.rkey === th)?.name ?? 'the thread'
+      return seeOtherWithNotice(res, who.did, path, { text: `Restored “${title}”` }, '&show=archived')
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), consume)
+    const notice = error ? { text: error, error: true } : done ? { text: done } : undefined
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200)
     const archived = url.searchParams.get('show') === 'archived'
     const threads = q
@@ -93,7 +112,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const ids = [...new Set(from.values())].sort()
     const source = url.searchParams.get('source') ?? ''
     const shown = threads.filter((t) => !source || from.get(t.rkey) === source).map((t) => (from.has(t.rkey) ? { ...t, source: sourceName(from.get(t.rkey)!) } : t))
-    return writePage(req, res, threadsPage({ agent: name, threads: shown, q, archived, ...((ids as string[]).includes(source) ? { source } : {}), sources: ids.map((id) => ({ id, name: sourceName(id) })) }))
+    return writePage(req, res, threadsPage({ agent: name, threads: shown, q, archived, ...(notice ? { notice } : {}), ...((ids as string[]).includes(source) ? { source } : {}), sources: ids.map((id) => ({ id, name: sourceName(id) })) }))
   }
 
   /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */

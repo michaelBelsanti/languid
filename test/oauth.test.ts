@@ -179,7 +179,18 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
   // A callback from a browser that didn't open the link is refused.
   const stray = (await post('/oauth/login/start', { handle: alice.handle })).body
   const strayBrowser = await browse(stray)
-  assert.equal((await fetch(`${url}/oauth/callback?state=${strayBrowser.st}&code=x`)).status, 400)
+  // The first time, without the flow cookie, the callback loads itself again from this origin (iOS Safari holds the
+  // cookie back on the cross-site return); with no cookie the second time either, it's refused.
+  const bounce = await fetch(`${url}/oauth/callback?state=${strayBrowser.st}&code=x`)
+  assert.equal(bounce.status, 200)
+  const again = /content="0;url=([^"]+)"/.exec(await bounce.text())![1]!.replaceAll('&#38;', '&')
+  assert.match(again, /^\/oauth\/callback\?state=.+&code=x&languid_retry=1$/)
+  assert.equal((await fetch(`${url}${again}`)).status, 400)
+  // A browser that does send its cookie on that second load signs in: the bounce loses nothing.
+  const lateBrowser = await browse((await post('/oauth/login/start', { handle: alice.handle })).body)
+  const late = await fetch(`${url}/oauth/callback?state=${lateBrowser.st}&code=x&languid_retry=1`, { headers: { cookie: lateBrowser.cookie } })
+  assert.equal(late.status, 200)
+  assert.ok((await late.text()).includes('code'), 'the retried callback reaches the confirmation page')
 
   // Someone not invited can't sign in, and their terminal is told why.
   const m = await signIn(mallory)

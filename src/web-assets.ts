@@ -678,7 +678,7 @@ const SYSTEM = [
   '.set-nav a:hover{background:var(--tint);color:var(--fg)}.set-nav a[aria-current]{background:var(--tint2);color:var(--fg)}',
   '.set-nav a .dot{width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}.set-nav a svg.ext{margin-left:.2rem}',
   // The next setup step, while setup isn't done: a row like the others, marked with the same dot as What's new.
-  '.set-nav a.finish{margin:0 0 var(--s-1);color:var(--fg)}.set-nav a.finish::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}',
+  '.set-nav a.finish{margin:0 0 var(--s-1);color:var(--fg);white-space:normal}.set-nav a.finish::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}',
   '.set-pane{min-width:0}.app-body>main .set-pane>h1:first-child{margin-top:0;font-size:var(--d-lg)}',
   // Page titles on a phone: about 32px, so a title doesn't take a sixth of the screen.
   '@media(max-width:47.99rem){.app-body>main h1{font-size:2rem}}',

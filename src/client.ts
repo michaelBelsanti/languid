@@ -480,6 +480,11 @@ export class LanguidClient {
     return xrpc<{ name: string; did: string; handle: string; space: string }>(this.url, 'ai.languid.agent.create', { body: { name, model }, headers: this.headers, ledger: this.ledger })
   }
 
+  /** Agent spaces a failed create left under the signed-in owner's DID: what each holds, or (`remove`) delete the empty ones. */
+  straySpaces(names: string[], remove = false) {
+    return xrpc<{ spaces: { name: string; space: string; status: 'gone' | 'empty' | 'deleted' | 'kept'; reason?: string }[] }>(this.url, 'ai.languid.agent.straySpaces', { body: { names, delete: remove }, headers: this.headers, ledger: this.ledger })
+  }
+
   /** Models the service can call for its agents. */
   async listModels() {
     return (await this.get<{ models: ServiceModel[] }>('ai.languid.model.list')).models

@@ -108,6 +108,9 @@ const BED_H = 120
 const G = 104
 const SNAIL_X = 872
 const SNAIL_SCALE = 0.8
+/** On a phone the right cluster covers x 868 to 956 of the bed: Marshell moves left, between the left cluster and the middle clump. */
+const SNAIL_X_PHONE = 728
+const SNAIL_Y = G - 58 * SNAIL_SCALE
 /** Two low clumps and a small flower behind him: what he has grown so far. */
 const RIBBON = [
   clump(820, G, [[-50, 30], [-12, 40], [24, 34], [60, 24]]),
@@ -117,7 +120,7 @@ const RIBBON = [
 
 function bed(snail: string) {
   // A few units above the ground: the ink band below is the ground now, and his foot must never merge with its edge.
-  const sy = G - 58 * SNAIL_SCALE
+  const sy = SNAIL_Y
   // Break the ground just left and right of Marshell (brand rule).
   const left = SNAIL_X + 9 * SNAIL_SCALE - 7
   const right = SNAIL_X + 57 * SNAIL_SCALE + 7
@@ -165,5 +168,6 @@ export const LANDING_GARDEN_STYLE = [
   '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}}',
   '@media (prefers-reduced-motion:reduce){.garden .sw{animation:none}}',
   // On a phone there is no room beside the heading: the clusters stay low, in the corners by the sign-in.
-  '@media (max-width:40rem){.garden .side{height:8.5rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:11rem}}',
+  // No sun or moon either: beside the heading it reads as a stray circle (2026-12-11). Marshell moves off the right cluster, so his lines never touch a plant's.
+  `@media (max-width:40rem){.garden .side{height:8.5rem}.garden .orb{display:none}.hero{padding-bottom:11rem}.garden .bed :is(.snail,.halo){transform:translate(${SNAIL_X_PHONE}px,${f(SNAIL_Y)}px) scale(${SNAIL_SCALE})}}`,
 ].join('')

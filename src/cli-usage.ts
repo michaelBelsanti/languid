@@ -73,6 +73,7 @@ export const COMMANDS: Record<string, string[]> = {
   agent: [
     'languid agent list [--json]  your agents',
     'languid agent create <name> [--model provider/id]  make an agent',
+    'languid agent stray-spaces <name>… [--delete]  agent spaces a failed create left behind; --delete removes the empty ones',
     'languid agent model <name> [provider/id]  show or change the model',
     'languid agent instructions <name> [--set "…" | --append "…" | --undo]  show or change the instructions; --undo restores the text before the last change',
     'languid agent grading <handle> on|off  grade each reply against the agent\'s evals (a decision model, after each run)',

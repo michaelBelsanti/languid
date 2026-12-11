@@ -1,5 +1,5 @@
 // The Memory page: one closed row per block, pinned first, each opening in place to its text, Pin or
-// Unpin, and Correct (not on blocks Languid writes).
+// Unpin, and Edit (not on blocks Languid writes).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MEMORY_JS, memoryPage } from '../src/memory-page.ts'
@@ -44,12 +44,12 @@ test('memory page: a summary line, two kit sections and one closed row per block
   assert.doesNotMatch(html, /the same for every agent|Setup steps scout walks you through/)
   assert.doesNotMatch(system, /class="correct"/)
   assert.match(system, /<div class="text long">/)
-  // The opened body: text, then Unpin, the numbers, and Correct with the one filled button.
+  // The opened body: text, then Unpin, the numbers, and Edit; no Correct.
   const persona = html.slice(html.indexOf('<li data-label="persona">'), html.indexOf('id="unpinned"'))
   assert.match(persona, /<div class="body"><div class="text">I am scout\.<\/div><div class="acts"><form method="post" action="\/agents\/scout\/memory"><input type="hidden" name="action" value="pin">[^]*?name="pinned" value="off">[^]*?Unpin<\/button><\/form>/)
   assert.match(persona, /<span class="facts"><span class="k-dots"><span><span>11 of 5,000<\/span><span>Updated Dec 2, 2026<\/span>/)
-  assert.match(persona, /<details class="correct"><summary [^>]*><svg[^]*?<\/svg>Correct<\/summary>[^]*?<button class="k-primary">Send correction<\/button>/)
-  assert.equal(html.match(/class="k-primary"/g)?.length, 3, 'one filled button per correctable block')
+  assert.match(persona, /<details class="edit">[^]*?<p class="go"><button>Save<\/button><\/p><\/form><\/details><\/div>/)
+  assert.doesNotMatch(html, /class="correct"|Send correction/)
   assert.match(html, /<li data-label="onboarding">[^]*?<span class="k-sub">Setup steps<\/span>/)
   assert.doesNotMatch(html, /block_replace/)
   // Not pinned: a book glyph and Pin.
@@ -62,6 +62,8 @@ test('memory page: an Edit form with the text, on every file but read-only ones'
   assert.match(html, /<details class="edit"><summary><svg[^]*?<\/svg>Edit<\/summary><form method="post" action="\/agents\/scout\/memory"><input type="hidden" name="action" value="edit"><input type="hidden" name="label" value="projects"><label for="edit-projects">projects\.md<\/label><textarea id="edit-projects" name="text"[^>]*>Launch\.\nWebsite\.<\/textarea>/)
   const system = html.slice(html.indexOf('<li data-label="languid-system">'), html.indexOf('<li data-label="persona">'))
   assert.doesNotMatch(system, /class="edit"/)
+  // Clearing the file is allowed: the textarea isn't required.
+  assert.doesNotMatch(html.match(/<textarea id="edit-projects"[^>]*>/)![0], /required/)
 })
 
 test('memory page: empty states and the notice', () => {

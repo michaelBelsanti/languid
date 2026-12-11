@@ -26,6 +26,8 @@ The script puts Languid in `~/.languid/app` and the `languid` command in `~/.loc
 
 `languid` signs you in with your Bluesky or other atproto account, makes your first agent and opens a chat. It needs [Node 22.18 or newer](https://nodejs.org/en/download). The [browser](https://languid.ai) works too, with nothing to install.
 
+<img src="assets/languid-terminal.gif" alt="A terminal running languid run haiku-demo, which answers with a three-line haiku about snails." width="700">
+
 ## What you can do
 
 - **[Keep every conversation](https://languid.ai/docs/trajectories).** Threads, memory and settings live in a private space in your own account. Export any thread as an ATIF trajectory.

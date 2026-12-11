@@ -315,8 +315,8 @@ test('the account circle opens the credit, Notifications, Send feedback, Docs an
 
 test('Settings has one sub-nav in groups, the next setup step by name while setup is not done, and Admin only for admins', () => {
   const nav = settingsNav('/computers', { news: true, setup: 'computer' })
-  assert.match(settingsNav('/usage', { setup: 'tools' }), /<a class="finish" href="\/\?setup=show">Connect your tools<\/a>/)
-  assert.match(nav, /^<nav class="set-nav" aria-label="Settings"><a class="finish" href="\/\?setup=show">Connect this computer<\/a><h2>Account<\/h2><a href="\/profile">About you<\/a><a href="\/settings\/notifications">Notifications<\/a><h2>Connections<\/h2><a href="\/settings\/models">Models<\/a><a href="\/computers" aria-current="page">Computers<\/a><a href="\/settings\/apps">Apps<\/a><a href="\/settings\/api-keys">API keys<\/a><a href="\/analytics">Languid Analytics<\/a><h2>Money<\/h2><a href="\/usage">Usage<\/a><a href="\/billing">Billing<\/a><h2>Languid<\/h2><a href="\/whats-new">What’s new<span class="dot"/)
+  assert.match(settingsNav('/usage', { setup: 'tools' }), /<h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect your tools<\/a>/)
+  assert.match(nav, /^<nav class="set-nav" aria-label="Settings"><h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect this computer<\/a><h2>Account<\/h2><a href="\/profile">About you<\/a><a href="\/settings\/notifications">Notifications<\/a><h2>Connections<\/h2><a href="\/settings\/models">Models<\/a><a href="\/computers" aria-current="page">Computers<\/a><a href="\/settings\/apps">Apps<\/a><a href="\/settings\/api-keys">API keys<\/a><a href="\/analytics">Languid Analytics<\/a><h2>Money<\/h2><a href="\/usage">Usage<\/a><a href="\/billing">Billing<\/a><h2>Languid<\/h2><a href="\/whats-new">What’s new<span class="dot"/)
   assert.doesNotMatch(nav, /\/admin/)
   assert.match(settingsNav('/admin', { admin: true }), /<a href="\/admin" aria-current="page">Admin<\/a>/)
   assert.doesNotMatch(settingsNav('/usage'), /class="finish"/)
@@ -408,5 +408,8 @@ test('the Threads page lists every thread with search, Active or Archived', asyn
   // Each active row archives (nav.js swaps it for Undo); an archived one has no button.
   assert.match(body, /<\/time><\/a><button type="button" class="th-archive" data-thread="a" data-name="Backup spot-check" aria-label="Archive thread: Backup spot-check" title="Archive"><svg/)
   assert.doesNotMatch(body, /class="th-archive" data-thread="b"/)
+  // An archived one has Restore instead, a plain form back to this page.
+  assert.match(body, /<form class="th-restore" method="post" action="\/agents\/scout\/threads"><input type="hidden" name="action" value="restore"><input type="hidden" name="thread" value="b"><button class="small" aria-label="Restore thread: Greeting the void">Restore<\/button><\/form>/)
+  assert.doesNotMatch(body, /class="th-restore"[^]*data-thread="a"|name="thread" value="a"/)
   assert.match(threadsPage({ agent: 'scout', threads: [], q: '', archived: true, now }).body, /<p class="k-empty th-list">No archived threads\.<\/p>/)
 })
