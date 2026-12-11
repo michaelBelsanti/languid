@@ -30,13 +30,14 @@ test('Recent and Favorites lead; every model sits under the connection that pays
   assert.match(favorites, /aria-pressed="true" aria-label="Remove &#60;Two&#62; from favorites"/)
   // The current model counts as recent even before anything was picked here.
   assert.match(groupOf(html, 'Recent'), /data-value="faux\/one"/)
+  // Each model once: one is in Recent, so not again under Languid.
   const languid = groupOf(html, 'Languid')
-  assert.match(languid, /data-value="faux\/one"/)
+  assert.doesNotMatch(languid, /data-value="faux\/one"/)
   assert.match(languid, /data-value="faux\/two"/)
   assert.ok(html.indexOf('role="group" aria-label="Recent"') < html.indexOf('role="group" aria-label="Favorites"'))
   assert.ok(html.indexOf('role="group" aria-label="Favorites"') < html.indexOf('role="group" aria-label="Languid"'))
-  // Listed twice, selected wherever it's listed.
-  assert.equal((html.match(/data-value="faux\/one" data-label="One" aria-selected="true"/g) ?? []).length, 2)
+  // Listed once, selected.
+  assert.equal((html.match(/data-value="faux\/one" data-label="One" aria-selected="true"/g) ?? []).length, 1)
   assert.match(html, /aria-pressed="false" aria-label="Add One to favorites"/)
   assert.match(String(chatPage({ ...view, favoriteModels: [] }).body), /aria-label="Favorites" data-top data-favorites hidden/)
   // Connections nobody has are left out; there are no maker chips.
