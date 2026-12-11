@@ -116,11 +116,14 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
   // the program they go to (a prompt for another CLI, a page written to a file), unless a shell runs them.
   const code = shellVisible(command)
   const codeLiteral = dequote(code)
+  // Each needs a word of the subcommand itself (agent, app-password, create) besides the dynamic part: a read-only
+  // command that starts with a variable (`"$REL"/bin/x`) and greps for `(tests|pass|fail)` in a languid checkout was
+  // refused (feedback 2026-12-11), as was `grep app-password $DIR`.
   const built =
-    (/app-?pass/i.test(literal) && (/\bcreate\b/.test(literal) || isDynamic(command))) ||
+    (/app-?pass/i.test(literal) && (/\bcreate\b/.test(literal) || (isDynamic(command) && /\bagent\b/.test(literal)))) ||
     (/\bagent\b/.test(codeLiteral) && /\bcreate\b/.test(codeLiteral) && isDynamic(code)) ||
-    // A program named by a variable (`$A $B create`) while the command spells out parts of languid or a password.
-    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && /languid|pass|agent/i.test(codeLiteral))
+    // A program named by a variable (`$A $B create`) while the command spells out a word of `agent app-password create`.
+    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && /\bagent\b|app-?pass|password|\bcreate\b/i.test(codeLiteral))
   if (create || built) {
     return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your owner can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
   }

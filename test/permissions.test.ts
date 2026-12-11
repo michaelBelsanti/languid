@@ -94,6 +94,11 @@ test('deny rules see quote-spliced, wrapped and find-run commands', async () => 
     assert.ok(agentShellProblem('bash', c), c)
   }
   for (const c of ['languid agent app-password list', 'languid status', 'echo $HOME', 'ls $DIR']) assert.equal(agentShellProblem('bash', c), undefined, c)
+  // Read-only commands that start with a variable or only mention app passwords (feedback 2026-12-11: a test summary grep was refused).
+  const summary = `node --version; REL=$(ls -dt /tmp/languid-release-* | head -1); echo "$REL"; "$REL"/node_modules/.bin/tsx --version; grep -E '^([#]|ℹ) (tests|pass|fail) ' "$REL"/test.log; command -v node22 || ls ~/.local/node-22/bin/node`
+  for (const c of [summary, 'grep -rn app-password $DIR', 'grep -rn "createAppPassword" src | head', '"$NODE" --version; ls /opt/languid']) assert.equal(agentShellProblem('bash', c), undefined, c)
+  // Building the subcommand from variables is still refused.
+  for (const c of ['$L agent $A $C', 'A=app-password; $L agent $A $C', '"$BIN" agent app-$P create', 'languid agent app-password $C']) assert.ok(agentShellProblem('bash', c), c)
   // Prompts for another CLI and files written from a heredoc are data (feedback 2026-12-11).
   const page = "f=$(mktemp /tmp/game.XXXX).html\ncat > \"$f\" <<'HTML'\n<script>\n  ${score} = 0; // pass the agent a create button\n$('#b').on('click', () => score++)\n</script>\nHTML\nnode --check \"$f\" 2>/dev/null; open \"$f\""
   for (const c of [page, "git status --short; agy --model m -p 'You are a read-only agent. Do not create files. Check $PATH and `ls`.' --output-format json"]) {
