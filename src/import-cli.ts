@@ -348,12 +348,15 @@ export async function uploadTranscripts(client: ImportClient, source: Transcript
         size += n
       }
     }
-    if (transcripts % 100 === 0) opts.print?.(`${transcripts} uploaded`)
+    opts.print?.(`uploading: ${transcripts.toLocaleString('en-US')} transcripts, ${sizeText(bytes)}`)
   }
   if (!transcripts) throw new Error('nothing to import there')
   await send(true)
   return { job: job!, transcripts, bytes }
 }
+
+/** A size in KB or MB. */
+export const sizeText = (chars: number) => (chars < 1024 * 1024 ? `${Math.max(1, Math.round(chars / 1024))} KB` : `${(chars / 1024 / 1024).toFixed(chars < 10 * 1024 * 1024 ? 1 : 0)} MB`)
 
 /** One line of a job's progress. */
 export function statusLine(j: ImportStatus): string {

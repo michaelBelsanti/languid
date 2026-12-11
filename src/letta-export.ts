@@ -15,6 +15,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ofTotal, type Progress } from './cli-progress.ts'
 import type { LettaRow } from './letta-import.ts'
 
 export const LETTA_URL = 'https://api.letta.com'
@@ -68,7 +69,7 @@ export function lettaApi(apiKey: string, base = LETTA_URL): LettaApi {
 const rowKey = (m: LettaRow) => `${m.id}/${m.message_type}`
 
 /** Every row of a listing, oldest first, following inclusive `after` cursors until a page adds nothing. */
-export async function listAll<T extends { id?: string }>(api: LettaApi, path: string, query: Query, key: (r: T) => string = (r) => String(r.id)): Promise<T[]> {
+export async function listAll<T extends { id?: string }>(api: LettaApi, path: string, query: Query, key: (r: T) => string = (r) => String(r.id), onPage?: (rows: number) => void): Promise<T[]> {
   const seen = new Set<string>()
   const out: T[] = []
   let after: string | undefined
@@ -81,14 +82,15 @@ export async function listAll<T extends { id?: string }>(api: LettaApi, path: st
       seen.add(key(r))
       out.push(r)
     }
+    onPage?.(out.length)
     after = page.at(-1)!.id
   }
 }
 
 /** Messages in one history, listed whole; undefined when a malformed record stops the listing. */
-async function listWhole(api: LettaApi, path: string, query: Query): Promise<LettaRow[] | undefined> {
+async function listWhole(api: LettaApi, path: string, query: Query, onPage?: (rows: number) => void): Promise<LettaRow[] | undefined> {
   try {
-    return await listAll<LettaRow>(api, path, { ...query, order: 'asc', include_err: true }, rowKey)
+    return await listAll<LettaRow>(api, path, { ...query, order: 'asc', include_err: true }, rowKey, onPage)
   } catch (e) {
     if (e instanceof LettaError && e.status === 400 && MALFORMED.test(e.body)) return undefined
     throw e
@@ -132,11 +134,16 @@ async function returnFor(api: LettaApi, path: string, query: Query, call: LettaR
 const callIds = (m: LettaRow) => [...new Set([m.tool_call?.tool_call_id, ...(m.tool_calls ?? []).map((c) => c.tool_call_id)].filter((x): x is string => !!x))]
 
 /** One history (the agent's own, or a conversation's), oldest first, with every tool call's return. */
-async function history(api: LettaApi, path: string, query: Query, cachePath: string, print: (l: string) => void, concurrency: number): Promise<{ rows: LettaRow[]; perCall: number; damaged: number }> {
-  const whole = await listWhole(api, path, query)
-  if (whole) return { rows: whole, perCall: 0, damaged: 0 }
-  print(`${path}: Letta refuses to list some stored tool records; listing without tool returns, then each return on its own`)
-  const rows = await listAll<LettaRow>(api, path, { ...query, order: 'asc', include_err: true, include_return_message_types: WITHOUT_RETURNS }, rowKey)
+async function history(api: LettaApi, path: string, query: Query, cachePath: string, p: Progress, concurrency: number, label: string): Promise<{ rows: LettaRow[]; perCall: number; damaged: number }> {
+  const print = p.line
+  const whole = await listWhole(api, path, query, (n) => p.step(`${label}: ${n.toLocaleString('en-US')} messages read`))
+  if (whole) {
+    p.line(`${label}: ${whole.length.toLocaleString('en-US')} messages`)
+    return { rows: whole, perCall: 0, damaged: 0 }
+  }
+  print(`${label}: Letta refuses to list some damaged tool results, so reading the messages again without them, then each tool result on its own`)
+  const rows = await listAll<LettaRow>(api, path, { ...query, order: 'asc', include_err: true, include_return_message_types: WITHOUT_RETURNS }, rowKey, (n) => p.step(`${label}: ${n.toLocaleString('en-US')} messages read (without tool results)`))
+  p.line(`${label}: ${rows.length.toLocaleString('en-US')} messages without tool results`)
   // Returns fetched by an earlier, stopped run.
   const cached = new Map<string, LettaRow[]>()
   if (existsSync(cachePath)) {
@@ -158,7 +165,7 @@ async function history(api: LettaApi, path: string, query: Query, cachePath: str
         const returns = await returnFor(api, path, query, call, callIds(call))
         cached.set(String(call.id), returns)
         appendFileSync(cachePath, JSON.stringify({ call: call.id, returns }) + '\n')
-        if (++done % 1000 === 0) print(`tool returns: ${done.toLocaleString('en-US')} of ${todo.length.toLocaleString('en-US')}`)
+        p.step(`${label}: tool results ${ofTotal(++done, todo.length)}`)
       }
     }),
   )
@@ -172,6 +179,7 @@ async function history(api: LettaApi, path: string, query: Query, cachePath: str
       rows.push(r)
     }
   }
+  if (todo.length) p.line(`${label}: ${todo.length.toLocaleString('en-US')} tool results read one by one${damaged ? `, ${damaged.toLocaleString('en-US')} stored damaged in Letta` : ''}`)
   return { rows, perCall: todo.length, damaged }
 }
 
@@ -182,17 +190,20 @@ export function sortRows(rows: (LettaRow & { seq_id?: number })[]) {
   return rows.sort((a, b) => (d(a) < d(b) ? -1 : d(a) > d(b) ? 1 : (a.seq_id ?? 0) - (b.seq_id ?? 0) || (RANK[a.message_type ?? ''] ?? 9) - (RANK[b.message_type ?? ''] ?? 9)))
 }
 
-export async function exportLetta(api: LettaApi, agentId: string, dir: string, print: (line: string) => void, opts: { concurrency?: number } = {}) {
+export async function exportLetta(api: LettaApi, agentId: string, dir: string, print: ((line: string) => void) | Progress, opts: { concurrency?: number } = {}) {
+  const p: Progress = typeof print === 'function' ? { step: () => undefined, line: print, done: () => undefined } : print
   if (!/^agent-[0-9a-f-]+$/.test(agentId)) throw new Error('a Letta agent id looks like agent-…')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const concurrency = opts.concurrency ?? 8
   const agent = await api.get<Record<string, unknown>>(`/v1/agents/${agentId}`, { include: ['agent.tools', 'agent.blocks', 'agent.sources', 'agent.tags', 'agent.identities'] })
   for (const k of SECRET_FIELDS) delete agent[k]
-  print(`exporting ${String(agent.name ?? agentId)} from Letta`)
+  p.line(`exporting ${String(agent.name ?? agentId)} (${agentId}) from Letta into ${dir}`)
+  p.step('reading memory blocks')
   let blocks = ((agent.memory as { blocks?: LettaRow[] } | undefined)?.blocks ?? (agent.blocks as LettaRow[] | undefined) ?? []) as LettaRow[]
   if (!blocks.length) blocks = await listAll<LettaRow>(api, `/v1/agents/${agentId}/core-memory/blocks`, {})
-  const passages = await listAll<LettaRow>(api, `/v1/agents/${agentId}/archival-memory`, { ascending: true })
-  print(`${blocks.length.toLocaleString('en-US')} blocks, ${passages.length.toLocaleString('en-US')} archival passages`)
+  const passages = await listAll<LettaRow>(api, `/v1/agents/${agentId}/archival-memory`, { ascending: true }, undefined, (n) => p.step(`archival memory: ${n.toLocaleString('en-US')} passages read`))
+  p.line(`memory: ${blocks.length.toLocaleString('en-US')} blocks, ${passages.length.toLocaleString('en-US')} archival passages`)
+  p.step('listing conversations')
   const conversations = await listAll<{ id?: string; name?: string }>(api, '/v1/conversations/', { agent_id: agentId, archive_status: 'all', order_by: 'created_at', include_hidden: true }).catch((e) => {
     if (e instanceof LettaError && (e.status === 404 || e.status === 410)) return []
     throw e
@@ -200,17 +211,19 @@ export async function exportLetta(api: LettaApi, agentId: string, dir: string, p
   const messages = new Map<string, LettaRow & { conversation_id?: string }>()
   let perCall = 0
   let damaged = 0
-  const own = await history(api, `/v1/agents/${agentId}/messages`, {}, join(dir, '.returns-default.jsonl'), print, concurrency)
+  if (conversations.length) p.line(`${conversations.length.toLocaleString('en-US')} conversations besides the main history`)
+  const own = await history(api, `/v1/agents/${agentId}/messages`, {}, join(dir, '.returns-default.jsonl'), p, concurrency, 'main history')
   for (const m of own.rows) messages.set(rowKey(m), { ...m, conversation_id: 'default' })
   perCall += own.perCall
   damaged += own.damaged
-  for (const c of conversations) {
+  for (const [i, c] of conversations.entries()) {
     if (!c.id) continue
-    const h = await history(api, `/v1/conversations/${c.id}/messages`, {}, join(dir, `.returns-${c.id}.jsonl`), print, concurrency)
+    const h = await history(api, `/v1/conversations/${c.id}/messages`, {}, join(dir, `.returns-${c.id}.jsonl`), p, concurrency, `conversation ${i + 1} of ${conversations.length}${c.name ? ` (${String(c.name).slice(0, 40)})` : ''}`)
     for (const m of h.rows) messages.set(rowKey(m), { ...m, conversation_id: c.id })
     perCall += h.perCall
     damaged += h.damaged
   }
+  p.step(`saving the export to ${dir}`)
   const rows = sortRows([...messages.values()])
   writeFileSync(join(dir, 'agent.json'), JSON.stringify(agent, null, 2) + '\n', { mode: 0o600 })
   writeFileSync(join(dir, 'blocks.json'), JSON.stringify(blocks, null, 2) + '\n', { mode: 0o600 })
@@ -220,5 +233,6 @@ export async function exportLetta(api: LettaApi, agentId: string, dir: string, p
   writeFileSync(join(dir, 'passages.jsonl'), byDate.map((p) => JSON.stringify(p)).join('\n') + (byDate.length ? '\n' : ''), { mode: 0o600 })
   const manifest = { format: 'letta-export/1', agent_id: agentId, name: agent.name, created_at: new Date().toISOString(), messages: rows.length, first: rows[0]?.date, last: rows.at(-1)?.date, tool_returns_fetched_per_call: perCall, damaged_tool_returns: damaged, passages: passages.length, blocks: blocks.length, conversations: conversations.length }
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 })
+  p.done()
   return manifest
 }

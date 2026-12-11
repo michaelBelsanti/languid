@@ -12,6 +12,7 @@ import path from 'node:path'
 import readline from 'node:readline/promises'
 import { installCommand, joinCodeArgv, labelText, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses } from './enroll.ts'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
+import { progress } from './cli-progress.ts'
 // The harness, models, service, runner, manager and web modules load where they're used (await import):
 // together they take most of a second to load, and chat, help and most commands need none of them.
 import { SpaceRepo } from './atproto/space.ts'
@@ -1886,7 +1887,7 @@ async function main() {
           const key = process.env.LETTA_API_KEY
           if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'agent')
           const { exportLetta, lettaApi, LETTA_URL } = await import('./letta-export.ts')
-          const m = await exportLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, dir, (l) => console.log(c.dim(l)))
+          const m = await exportLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, dir, progress())
           console.log(`exported ${m.messages.toLocaleString('en-US')} messages, ${m.passages.toLocaleString('en-US')} passages and ${m.blocks} blocks to ${dir}${m.damaged_tool_returns ? ` (${m.damaged_tool_returns} tool results Letta stored without output)` : ''}`)
         }
         const known = await fetchOwnerAgents(state)
@@ -1895,9 +1896,13 @@ async function main() {
           console.log(`made ${made.handle}`)
         }
         const { importLetta } = await import('./letta-import-cli.ts')
-        const { written, stats } = await importLetta(dir, clientFromState(state, name), (l) => console.log(c.dim(l)), { agentName: name, restart: values.restart === true })
-        console.log(`${name}: ${written.toLocaleString('en-US')} records written. ${stats.threads} threads, ${stats.messages} messages, ${stats.calls} tool calls, ${stats.results} results (${stats.damagedResults} stored damaged in Letta), ${stats.blocks} blocks, ${stats.passages} passages`)
-        if (stats.orphanResults) console.log(c.dim(`${stats.orphanResults} tool results had no call in the export and were left out`))
+        const { written, stats } = await importLetta(dir, clientFromState(state, name), progress(), { agentName: name, restart: values.restart === true })
+        const n = (x: number) => x.toLocaleString('en-US')
+        console.log(`${name}: done, ${n(written)} saved: ${n(stats.threads)} threads, ${n(stats.messages)} messages, ${n(stats.calls)} tool calls with ${n(stats.results)} results${stats.damagedResults ? ` (${n(stats.damagedResults)} stored damaged in Letta)` : ''}, ${n(stats.blocks)} memory blocks, ${n(stats.passages)} archival passages`)
+        const left = [...Object.entries(stats.skipped).map(([k, v]) => `${n(v)} ${k.replace(/_/g, ' ')}`), ...(stats.orphanResults ? [`${n(stats.orphanResults)} tool results with no call`] : [])]
+        if (left.length) console.log(c.dim(`left out: ${left.join(', ')}`))
+        const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
+        if (web) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${name}`)
         return
       }
       if (rest[0] === 'export') {
@@ -2891,7 +2896,7 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { isSource, localTranscripts, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
+      const { isSource, localTranscripts, sizeText, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
       const [source, where] = rest
       if (source === 'status') {
         const client = clientFromState(state, values.agent ?? '')
@@ -2910,10 +2915,13 @@ async function main() {
       }
       const client = clientFromState(state, agent)
       const filters = { ...(since !== undefined ? { since } : {}), ...(values.project ? { project: values.project } : {}) }
-      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { dryRun: values['dry-run'], print: (l) => console.log(c.dim(l)) })
-      console.log(`${values['dry-run'] ? 'checking' : 'importing'} ${up.transcripts.toLocaleString('en-US')} transcript${up.transcripts === 1 ? '' : 's'} (${Math.max(1, Math.round(up.bytes / 1024 / 1024))} MB) into ${agent}: job ${c.cyan(up.job)}`)
+      const p = progress()
+      p.step(`finding ${source} transcripts`)
+      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { dryRun: values['dry-run'], print: p.step })
+      p.line(`uploaded ${up.transcripts.toLocaleString('en-US')} transcript${up.transcripts === 1 ? '' : 's'} (${sizeText(up.bytes)}); ${values['dry-run'] ? 'counting them (dry run, nothing is saved)' : `importing them into ${agent}`}: job ${c.cyan(up.job)}`)
       if (values['no-wait']) return console.log(c.dim(`follow it with: languid import status ${up.job}`))
-      const j = await waitForImport(client, up.job, (l) => console.log(l))
+      const j = await waitForImport(client, up.job, (l) => p.step(l))
+      p.line(statusLine(j))
       for (const e of j.errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
       const skipped = Object.entries(j.skipped)
       if (skipped.length) console.log(c.dim(`left out: ${skipped.map(([k, n]) => `${n} ${k}`).join(', ')}`))
