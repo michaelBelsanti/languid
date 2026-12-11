@@ -331,6 +331,7 @@ function mapSecrets(state: State, f: (v: string) => string): State {
   const s: State = { ...state }
   if (s.owner) s.owner = account(s.owner)
   if (s.ops) s.ops = account(s.ops)
+  if (s.training) s.training = account(s.training)
   if (s.agents) s.agents = each(s.agents, pair)!
   if (s.deletedAgents) s.deletedAgents = each(s.deletedAgents, pair)
   if (s.authorities) s.authorities = each(s.authorities, account)
