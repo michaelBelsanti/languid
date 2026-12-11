@@ -291,6 +291,8 @@ Check `error` in your code; `message` is for people and can change.
 | `429 RateLimitExceeded`, `TooManyRuns` or `QueueFull` | Too many requests, runs or waiting messages at once. | Wait the number of seconds in the `Retry-After` header, or until a run finishes, then try again. |
 | `500` and up | Something went wrong in Languid. | Try again in a few seconds. If it keeps happening, [send feedback](/feedback). |
 
+Every error: [Errors](errors.md).
+
 ## Send a message again safely
 
 If a request times out or your connection drops, you can't tell whether Languid got your message. Send it again with the **same** `clientMessageId`:
