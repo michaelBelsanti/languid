@@ -61,18 +61,27 @@ export function displayName(u: DiscordUser | undefined, member?: { nick?: string
  * conversation), with their names. A mention of or reply to this bot is for it, even when others
  * are mentioned too; one for another bot is theirs; then a name in the text decides.
  */
-export function addressingOf(m: DiscordMessage, me: { id: string; name: string; roles?: string[] }, bots: Map<string, string>): Addressing {
+export function addressingOf(m: DiscordMessage, me: { id: string; name: string; roles?: string[] }, bots: Map<string, string>, inServer = true): Addressing {
   const roles = me.roles ?? []
   const replyTo = m.referenced_message?.author
   // Bots mentioned or replied to count as bots even when this one hasn't met them.
   const agents = new Map([...bots].map(([id, name]) => [id, [name]]))
-  for (const u of [...(m.mentions ?? []), ...(replyTo ? [replyTo] : [])]) if (u.bot && !agents.has(u.id)) agents.set(u.id, [displayName(u)])
+  // People mentioned or replied to, by name: in a server, a message to one of them isn't this bot's (a DM is).
+  const people = new Map<string, string[]>()
+  for (const u of [...(m.mentions ?? []), ...(replyTo ? [replyTo] : [])]) {
+    if (u.bot && !agents.has(u.id)) agents.set(u.id, [displayName(u)])
+    else if (inServer && !u.bot && !people.has(u.id)) people.set(u.id, [displayName(u)])
+  }
+  const mentions = (m.mentions ?? []).filter((u) => inServer || u.id === me.id || agents.has(u.id)).map((u) => u.id)
+  const replyId = replyTo && (inServer || replyTo.id === me.id || agents.has(replyTo.id)) ? replyTo.id : undefined
   return addressOf({
     me: { id: me.id, names: [me.name] },
     agents,
-    mentions: (m.mentions ?? []).map((u) => u.id),
+    people,
+    ...(m.author?.id ? { from: String(m.author.id) } : {}),
+    mentions,
     mentionsMe: (m.mention_roles ?? []).some((r) => roles.includes(r)),
-    ...(replyTo ? { replyTo: replyTo.id } : {}),
+    ...(replyId ? { replyTo: replyId } : {}),
     text: m.content ?? '',
     byName: 'anywhere',
   })
