@@ -89,6 +89,8 @@ export interface ImportJob {
   calledAt?: string
   /** Waiting for the account's PDS write budget (src/import-budget.ts) until then. */
   pausedUntil?: string
+  /** Why it's paused: imports' share of the budget is spent, the PDS answered 429, or a smaller import into the same account goes first. */
+  pauseReason?: 'budget' | 'limit' | 'turn'
   error?: string
   createdAt: string
   updatedAt: string
