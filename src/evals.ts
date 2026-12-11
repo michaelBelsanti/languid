@@ -1102,8 +1102,12 @@ export const splitModel = (spec: string) => {
   return { provider: spec.slice(0, i), model: spec.slice(i + 1) }
 }
 
-/** Who wrote a case, from where it lives. The gate counts only the owner's cases and the holdout. */
-export type CaseAuthor = 'owner' | 'agent' | 'public' | 'holdout'
+/**
+ * Who wrote a case, from where it lives. The gate counts only the owner's cases and the holdout (and, for an agent
+ * trained on it, the community suite's held-out split: src/community-suite.ts). `community` cases ship with the
+ * service (evals/cases), so their scripts are trusted; `public` ones come from someone's repo, and aren't.
+ */
+export type CaseAuthor = 'owner' | 'agent' | 'public' | 'holdout' | 'community'
 
 /** A case to run: the record, where it came from, and a ref to put in runs and results. */
 export interface CaseRef {
@@ -1121,7 +1125,7 @@ export async function openHoldout(authority: Actor, entry: AgentEntry): Promise<
   return openAgentSpace(authority, `${entry.name}.holdout`, [entry.owner])
 }
 
-const caseRef = (c: CaseRef) => (c.author === 'public' ? { $type: 'com.atproto.repo.strongRef', uri: c.uri, cid: c.cid } : { $type: `${DEFS}#spaceRef`, uri: c.uri, cid: c.cid })
+const caseRef = (c: CaseRef) => (c.author === 'public' || c.author === 'community' ? { $type: 'com.atproto.repo.strongRef', uri: c.uri, cid: c.cid } : { $type: `${DEFS}#spaceRef`, uri: c.uri, cid: c.cid })
 const fromSpace = (r: SpaceRecord<EvalCase>, author: CaseAuthor): CaseRef => ({ uri: r.uri, cid: r.cid, rkey: r.rkey, author, value: r.value })
 
 /**
@@ -1203,18 +1207,21 @@ async function publicRecord(uri: string, pds: string): Promise<{ uri: string; ci
   return { uri: r.uri ?? uri, cid: r.cid, value: r.value }
 }
 
-/** A public suite and its cases, each checked against the CID the suite pins. */
-export async function suiteCases(uri: string, pds: string): Promise<{ suite: { uri: string; cid: string; value: any }; cases: CaseRef[] }> {
+/** A public suite and its cases, each checked against the CID the suite pins. Its held-out cases come back in `holdout`, apart. */
+export async function suiteCases(uri: string, pds: string): Promise<{ suite: { uri: string; cid: string; value: any }; cases: CaseRef[]; holdout: CaseRef[] }> {
   const suite = await publicRecord(uri, pds)
   if (suite.value.$type !== NSID.evalSuite) throw new Error(`${uri} is not an ${NSID.evalSuite}`)
-  const cases: CaseRef[] = []
-  for (const ref of suite.value.cases ?? []) {
-    if (ref.$type && ref.$type !== 'com.atproto.repo.strongRef') throw new Error(`${uri}: a public suite can only hold public cases (got ${ref.uri})`)
-    const c = await publicRecord(ref.uri, pds)
-    if (c.cid !== ref.cid) throw new Error(`${ref.uri} has changed since the suite pinned it (${ref.cid}, now ${c.cid}); the suite needs a new version`)
-    cases.push({ uri: c.uri, cid: c.cid, rkey: ref.uri.split('/').pop()!, author: 'public', value: c.value })
+  const read = async (refs: { $type?: string; uri: string; cid: string }[] | undefined) => {
+    const out: CaseRef[] = []
+    for (const ref of refs ?? []) {
+      if (ref.$type && ref.$type !== 'com.atproto.repo.strongRef') throw new Error(`${uri}: a public suite can only hold public cases (got ${ref.uri})`)
+      const c = await publicRecord(ref.uri, pds)
+      if (c.cid !== ref.cid) throw new Error(`${ref.uri} has changed since the suite pinned it (${ref.cid}, now ${c.cid}); the suite needs a new version`)
+      out.push({ uri: c.uri, cid: c.cid, rkey: ref.uri.split('/').pop()!, author: 'public', value: c.value })
+    }
+    return out
   }
-  return { suite, cases }
+  return { suite, cases: await read(suite.value.cases), holdout: await read(suite.value.holdout) }
 }
 
 export interface EvalOptions {

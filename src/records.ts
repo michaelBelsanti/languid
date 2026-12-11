@@ -494,6 +494,11 @@ export interface AgentConfig {
      * are its replies inside these dates (YYYY-MM-DD; `until` not included), with the owner's 👍 anywhere. Unset: all.
      */
     goodEra?: { from?: string; until?: string }
+    /**
+     * Train on the community suite (src/community-suite.ts): its train split in the training data, its held-out split
+     * in every checkpoint's gate. Off unless the owner turns it on.
+     */
+    community?: boolean
     /** Stretches of the agent's history never trained on (eval trials that posted for real, or anything the owner flags): ISO times. */
     excluded?: { from: string; to: string; why?: string }[]
   }

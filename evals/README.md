@@ -50,6 +50,12 @@ This runs on your local dev stack. Eval runs can never post or send: every send 
 
 A case is held out when the first byte of the SHA-256 of its file name is 0 mod 5 (`src/eval-split.ts`), about one in five. It depends only on the name, so moving a case between splits means renaming it. Don't rename cases to change their split.
 
+## Training on it
+
+An agent trains on the suite with `languid train community <handle> on` (off by default): the train split's good examples join its training data, and every checkpoint's gate adds the held-out split, next to the agent's own held-out cases (src/community-suite.ts). `just community-dataset [--pairs]` writes the same train split as JSONL, SFT examples or preference pairs, for training elsewhere.
+
+The suite is also published as public records (an `ai.languid.eval.suite` pinning each case by CID, the held-out split in `holdout`) with `just eval-publish --write`, so anyone can run it with `languid eval run <handle> --suite <uri> --trust`.
+
 ## Never put in a case
 
 - Private data: real conversations, people's messages, anything from an agent's memory.

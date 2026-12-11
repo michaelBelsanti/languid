@@ -52,6 +52,14 @@ eval model *args:
 eval-validate *args:
     node scripts/eval-validate.ts {{args}}
 
+# Publish the community suite (evals/cases) as public records with a suite pinning them; a dry run without --write: just secrets run -- just eval-publish [--write]
+eval-publish *args:
+    node scripts/eval-publish.ts {{args}}
+
+# The community suite's train split as training data (JSONL): SFT examples, or --pairs for preference pairs; never a held-out case
+community-dataset *args:
+    node scripts/community-dataset.ts {{args}}
+
 # Have the dev stack's factory agent build every spec in evals/factory: just factory anthropic/claude-sonnet-5-5 [--judge provider/model] [--trials 3]
 factory model *args:
     node scripts/factory.ts --model {{model}} {{args}}

@@ -155,6 +155,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid train episodes mark-silent <handle> <thread | wake> [--note "…"]  silence was right there (an unanswered wake is never silent otherwise)',
     'languid train import-good <handle> <replies.jsonl>  past replies that were good ({ message, reply, at?, channel? } or { messages } per line): what checks are validated against, kept private',
     'languid train exclude <handle> [--from <time> --to <time> [--note "…"]] [--clear]  stretches of its history never trained on (eval trials that posted, anything flagged)',
+    'languid train community <handle> [on|off]  train on the community suite: its train split in the data, its held-out split in every checkpoint\'s gate',
     'languid train era <handle> [--until YYYY-MM-DD] [--from YYYY-MM-DD] [--clear]  when its replies to others were good: validation counts only those (and your 👍) as known-good',
     'languid train checks <handle> [--json]  validate its episode checks on what it really did; under 90% agreement is flagged; ends with the replies waiting on your review (--json: what the judge read for two good moments, reviewCount)',
   ],

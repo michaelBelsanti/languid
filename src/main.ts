@@ -2526,6 +2526,14 @@ async function main() {
         if (values.json) return console.log(JSON.stringify(r, null, 2))
         return console.log(r.says)
       }
+      if (rest[0] === 'community') {
+        // Train on the community suite (evals/ in the repo): its train split in the data, its held-out split in the gate.
+        const [, agent, onOff] = rest
+        if (!agent || (onOff !== undefined && onOff !== 'on' && onOff !== 'off')) throw new UsageError('use train community <agent> [on|off]', cmd)
+        const r = await clientFromState(state, agent).trainSetCommunity({ agent, ...(onOff ? { on: onOff === 'on' } : {}) })
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        return console.log(r.says)
+      }
       if (rest[0] === 'era') {
         // When the agent's replies to others were good (validation's known-good moments): read, set or clear it.
         const agent = rest[1]

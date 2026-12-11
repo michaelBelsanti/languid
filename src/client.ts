@@ -743,6 +743,11 @@ export class LanguidClient {
     return this.get<{ agent: string; goodEra?: { from?: string; until?: string }; says: string }>('ai.languid.train.getGoodEra', { agent })
   }
 
+  /** Train on the community suite: turn it on or off, or (without `on`) read it; `says` is the service's line. */
+  async trainSetCommunity(input: { agent: string; on?: boolean }) {
+    return this.post<{ agent: string; community: boolean; holdout: number; examples: number; says: string }>('ai.languid.train.setCommunity', input)
+  }
+
   /** Set the agent's good era (YYYY-MM-DD, `until` not included); both empty clears it. */
   async trainSetGoodEra(input: { agent: string; from?: string; until?: string }) {
     return this.post<{ agent: string; goodEra?: { from?: string; until?: string }; says: string }>('ai.languid.train.setGoodEra', input)

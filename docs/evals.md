@@ -311,7 +311,7 @@ Each line is one trial:
 
 Judge checks are yes/no lists for the decision judge, used only where code can't decide (did the reply say the payment didn't go through?).
 
-The suite is maintained by pull request ([evals/README.md](../evals/README.md)). Every case with code checks has labelled examples in `evals/examples`, and `just eval-validate` (also in `just check`) fails when a case's checks pass a bad example or fail a good one. About a fifth of the cases are held out, by a hash of the file name (src/eval-split.ts); `just eval --split train|holdout` runs one split.
+The suite is maintained by pull request ([evals/README.md](../evals/README.md)). Every case with code checks has labelled examples in `evals/examples`, and `just eval-validate` (also in `just check`) fails when a case's checks pass a bad example or fail a good one. About a fifth of the cases are held out, by a hash of the file name (src/eval-split.ts); `just eval --split train|holdout` runs one split. An agent with `evals.community` on (`languid train community <handle> on`) trains on the train split's good examples and is gated on the held-out split too (src/community-suite.ts); the service reads both from the evals/ it ships with.
 
 ## On the dev stack
 

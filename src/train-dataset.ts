@@ -52,6 +52,8 @@ export interface DatasetStats {
   turns: number
   /** Turns left out because the gate scores on them or they come after one that it does. */
   heldOut: number
+  /** Examples from the community suite's train split (src/community-suite.ts), when the agent trains on it. */
+  community?: number
   excluded: Partial<Record<Exclusion, number>>
   /** About how many tokens, at four characters a token. */
   tokens: number

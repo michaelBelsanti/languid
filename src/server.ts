@@ -5861,7 +5861,8 @@ export function createService(opts: ServeOptions) {
     const te = await import('./train-eval.ts')
     const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
     const eps = await te.loadEpisodes(owner, evals.holdoutSpace(h.entry))
-    const gateCases = await evals.gateCases(readers, h.entry)
+    // With Train on the community suite on, its held-out split too (src/community-suite.ts).
+    const gateCases = await (await import('./community-suite.ts')).trainingGateCases(readers, h.entry, h.config)
     const gate = gateCases.length
     const trials = o.trials ?? 4
     const model = agentModelOf(h)
@@ -5935,7 +5936,7 @@ export function createService(opts: ServeOptions) {
     const [te, ej] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts')])
     const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
     const space = await evals.openHoldout(owner, h.entry)
-    const cases = await evals.gateCases(readers, h.entry)
+    const cases = await (await import('./community-suite.ts')).trainingGateCases(readers, h.entry, h.config)
     const eps = await te.loadEpisodes(owner, space)
     if (!cases.length && !eps) throw new Error(`${view.run.agent} has no held-out evals or episodes to score against. Add some first.`)
     const trials = o.trials ?? 4
@@ -6003,13 +6004,17 @@ export function createService(opts: ServeOptions) {
     const caller: Caller = { did: job.owner, via: 'session' }
     const { h, owner, evals, readers } = await ownerEvals(agent, caller)
     const space = await evals.openHoldout(owner, h.entry)
-    const allCases = await evals.gateCases(readers, h.entry)
+    // The checkpoint's gate: the agent's own cases, and with Train on the community suite on, its held-out split
+    // (src/community-suite.ts). Only the agent's own cases' rubrics become episode checks.
+    const ownCases = await evals.gateCases(readers, h.entry)
+    const cs = await import('./community-suite.ts')
+    const allCases = cs.communityOn(h.config) ? [...ownCases, ...cs.communityCases('holdout')] : ownCases
     const eps = await te.loadEpisodes(owner, space)
     const sample = job.full ? undefined : te.sampleFor(eps?.set, allCases, { price: priceOf(h, agentModelOf(h)), cap: te.BASELINE_CAP })
     const inSample = sample ? new Set(sample.cases) : undefined
     const cases = inSample ? allCases.filter((c) => inSample.has(c.uri)) : allCases
     const set = eps && sample ? { set: te.sampledSet(eps.set, sample), version: sample.version } : eps ? { set: eps.set, version: eps.version } : undefined
-    const found = eps ? await checksFor(h, owner, space, eps, allCases) : undefined
+    const found = eps ? await checksFor(h, owner, space, eps, ownCases) : undefined
     // Every model call of the evaluation waits out a queueing provider (train-eval.ts untilProviderAnswers): the
     // model's own steps with its tier's window, the judge's questions with a paid one's.
     const waited = (what: string) => (reason: string) => log(`training: ${job.key}: ${what} waiting on its provider: ${reason}`)
@@ -7203,6 +7208,30 @@ export function createService(opts: ServeOptions) {
     return { agent: h.entry.agent.handle ?? h.entry.name, excluded: next, says: next.length ? next.map((x) => `left out of training: ${x.from} to ${x.to}${x.why ? ` (${x.why})` : ''}`).join('\n') : 'nothing left out by time' }
   }
   // The agent's good era, read and set (thin clients: the CLI does what the Training page's form does).
+  /**
+   * Train on the community suite (src/community-suite.ts): its train split joins the agent's training data and its
+   * held-out split joins every checkpoint's gate. Off by default. Without `on`, says where it stands.
+   */
+  procedures['ai.languid.train.setCommunity'] = async (input, caller) => {
+    trainingCaller(caller)
+    const { h } = await ownerEvals(input?.agent, caller)
+    const cs = await import('./community-suite.ts')
+    if (typeof input?.on === 'boolean' && input.on !== cs.communityOn(h.config)) {
+      const { community: _c, ...rest } = h.config.evals ?? {}
+      await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(input.on ? { community: true } : {}) } }))
+      log(`training: ${caller.handle ?? caller.did} turned ${input.on ? 'on' : 'off'} the community suite for ${h.entry.name}`)
+    }
+    const on = cs.communityOn(h.config)
+    const held = cs.communityCases('holdout').length
+    const train = cs.communityExamples(h.config.systemPrompt).length
+    return {
+      agent: h.entry.agent.handle ?? h.entry.name,
+      community: on,
+      holdout: held,
+      examples: train,
+      says: on ? `Trains on the community suite: ${train} examples in its data, ${held} held-out cases in every checkpoint's gate.` : 'Doesn’t train on the community suite.',
+    }
+  }
   queries['ai.languid.train.getGoodEra'] = async (input, caller) => {
     trainingCaller(caller)
     const { h } = await ownerEvals(input?.agent, caller)
@@ -7309,6 +7338,15 @@ export function createService(opts: ServeOptions) {
       const practice = stored?.set.train ?? []
       for (const ex of practice) got.examples.push({ messages: ex.messages, tools: ex.tools, thread: ex.thread, wakes: [] })
       if (practice.length) log(`training: ${practice.length} practice examples from ${h.entry.name}'s 👎 cases in its data`)
+      // Train on the community suite: its train split's good examples, after the agent's own instructions. Never a
+      // held-out case: those are the gate (src/community-suite.ts).
+      const cs = await import('./community-suite.ts')
+      if (cs.communityOn(h.config)) {
+        const shared = cs.communityExamples(h.config.systemPrompt)
+        for (const ex of shared) got.examples.push(ex)
+        got.stats.community = shared.length
+        log(`training: ${shared.length} community suite examples in ${h.entry.name}'s data`)
+      }
       got.stats.examples = got.examples.length
       if (corrected) log(`training: ${corrected} of ${h.entry.name}'s ${train.length} training corrections in its data`)
       log(`training: ${caller.handle ?? caller.did} built ${got.stats.examples} examples from ${got.stats.threads} of ${h.entry.name}'s threads (${got.stats.heldOut} turns held out)${key ? ` for run ${key}` : ''}: ${JSON.stringify(got.stats.excluded)}`)
