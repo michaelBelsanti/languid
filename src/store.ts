@@ -3802,6 +3802,11 @@ export class AgentStore {
       })
   }
 
+  /** Characters of pinned files the system prompt shows in full (Harness: a share of the model's window). */
+  protected pinnedRoom(_thread?: string): number {
+    return Number.POSITIVE_INFINITY
+  }
+
   /** The system prompt as it is now (its notices last). A thread's requests hold theirs still: see compileTranscript. */
   renderSystemPrompt(session: SessionOptions = {}, thread?: string): string {
     const text = renderSections(this.systemSections(session, thread))
@@ -3816,7 +3821,18 @@ export class AgentStore {
   systemSections(session: SessionOptions = {}, thread?: string): PromptSection[] {
     const files = [...this.files.values()].map((r) => r.value).sort((a, b) => (a.path < b.path ? -1 : 1))
     // A Machine run works on its goal, not with the owner: Languid's notes stay listed, not shown in full.
-    const inFull = (f: FileRecord) => f.pinned === true && !f.blob && !(session.machine && f.path === SYSTEM_PATH)
+    const pinnedish = (f: FileRecord) => f.pinned === true && !f.blob && !(session.machine && f.path === SYSTEM_PATH)
+    // Pinned files in full only up to their share of the model's window (pinnedRoom): compaction can shorten the
+    // thread, never memory, so pinned files bigger than a small model's window failed every turn (Void, 2026-12-10:
+    // 120K tokens against 64K). Those that don't fit are listed instead, with a note to view them.
+    let room = this.pinnedRoom(thread)
+    const left = new Set<string>()
+    for (const f of files.filter(pinnedish)) {
+      const n = (f.text ?? '').length
+      if (n <= room) room -= n
+      else left.add(f.path)
+    }
+    const inFull = (f: FileRecord) => pinnedish(f) && !left.has(f.path)
     const pinned = files.filter(inFull)
     const listed = files.filter((f) => !inFull(f))
     const esc = (s: string) => s.replace(/"/g, '&quot;')
@@ -3850,6 +3866,7 @@ export class AgentStore {
     if (!tree.length) out.push({ key: 'files:none', text: '', group: 'files' })
     for (const line of tree) out.push({ ...line, group: 'files' })
     out.push({ key: 'files:hint', group: 'files', text: FILES_HINT })
+    if (left.size) out.push({ key: 'files:over-room', group: 'files', text: `Pinned, but too big to show in full with your model's context window: ${[...left].map(shown).join(', ')}. View them when you need them; shorten or unpin files so the rest fit.` })
     if (session.machine) {
       out.push({ key: 'environment', text: `<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
       if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner) })

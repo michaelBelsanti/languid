@@ -179,6 +179,16 @@ test('blocks become files once, the memory tool works on them, and every change 
   assert.match(prompt, /<files>\n[\s\S]*ai\.languid\.file\/notes\.md \(0 chars\)/)
   assert.match(prompt, new RegExp(`ai\\.languid\\.file/people/${stranger.replace(/[.:]/g, '\\$&')}\\.md \\(10 chars, about ${stranger.replace(/[.:]/g, '\\$&')} \\(other\\)\\): A friend`))
   assert.doesNotMatch(prompt, /<pinned_blocks>|<block label=/)
+  // Pinned files bigger than their share of the model's window are listed, not shown in full (Void, 2026-12-10).
+  const room = again as unknown as { pinnedRoom: (thread?: string) => number }
+  const own = room.pinnedRoom
+  room.pinnedRoom = () => 5
+  const tight = again.renderSystemPrompt()
+  room.pinnedRoom = own
+  assert.doesNotMatch(tight, /<file path="ai\.languid\.file\/projects\.md"/)
+  assert.match(tight, /ai\.languid\.file\/projects\.md \(17 chars\): Ongoing work/)
+  assert.match(tight, /Pinned, but too big to show in full with your model's context window: [^\n]*ai\.languid\.file\/projects\.md/)
+  assert.ok(Number.isFinite(own.call(again)), "a known model's window bounds pinned files")
 
   // The memory tool.
   const mem = (args: Record<string, unknown>) => again.exclusive(() => again.memoryTool(args))

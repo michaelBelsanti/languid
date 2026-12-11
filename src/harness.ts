@@ -244,6 +244,18 @@ export class Harness extends AgentStore {
     return m
   }
 
+  /** Pinned files take at most a third of the model's window (about 4 characters a token), so the prompt always fits. */
+  protected override pinnedRoom(thread?: string): number {
+    let window: number
+    try {
+      window = windowOf(this.model(thread))
+    } catch {
+      // A model the catalog doesn't know fails at the model call with its own error; nothing to fit here.
+      return Number.POSITIVE_INFINITY
+    }
+    return Math.floor(window / 3) * 4
+  }
+
   override async setModel(provider: string, model: string) {
     if (!this.models.getModel(provider as any, model)) throw new Error(`Unknown model ${provider}/${model}`)
     await super.setModel(provider, model)
