@@ -46,6 +46,8 @@ export interface ImportStatus {
   error?: string
   /** Waiting for the account's PDS write budget until then. */
   pausedUntil?: string
+  /** What a job going on waits for, in the service's words (shown as it is, with " until" pausedUntil). */
+  waiting?: string
   /** The last record it wrote (a pause doesn't move it); older services have only updatedAt. */
   movedAt?: string
   createdAt?: string
@@ -713,10 +715,18 @@ export function bringsText(c: Partial<Record<string, number>> | ImportTally): st
 }
 
 /** One line of a job's progress. */
+/** What a job going on waits for, from the service: "queued behind 2 other imports on Languid", "… until 21:53". */
+export function waitingLine(j: ImportStatus): string | undefined {
+  const until = j.pausedUntil && Date.parse(j.pausedUntil) > Date.now() ? ` until ${hhmm(j.pausedUntil)}` : ''
+  if (j.waiting) return `${j.waiting}${until}`
+  // An older service says only that it's paused.
+  return until ? `paused for the PDS rate limit${until}` : undefined
+}
+
 export function statusLine(j: ImportStatus): string {
   const c = j.counts
   const going = j.status === 'running' || j.status === 'uploading' || j.status === 'queued'
-  const paused = going && j.pausedUntil && Date.parse(j.pausedUntil) > Date.now() ? `paused for the PDS rate limit until ${hhmm(j.pausedUntil)}` : ''
+  const paused = (going && waitingLine(j)) || ''
   let when = ''
   if (!going) {
     const end = j.endedAt ?? j.updatedAt

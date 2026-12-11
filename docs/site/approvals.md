@@ -191,6 +191,8 @@ Write it with your own atproto session. An app that signs people in needs this p
 space:ai.languid.space.agent?collection=ai.languid.tool.approval&action=create
 ```
 
+> An app with this permission can approve anything your agent asks, including commands on your computers and Always allow. The limits on [apps that answer through Languid](#sign-people-in-with-oauth) don't apply to a record the app writes itself. Grant it only to apps you'd trust with your Inbox.
+
 ```http
 POST /xrpc/com.atproto.space.putRecord   (to your PDS, as you)
 {

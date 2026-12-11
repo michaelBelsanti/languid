@@ -114,6 +114,8 @@ An import is background work. When your agent writes as your own account, an imp
 
 A long history can take days on such an account. The command says when it's waiting. You can stop it and run it again later. An agent account Languid made has no such limit.
 
+Two imports into the same account share its allowance, and the smaller one goes first, so a few conversations aren't stuck behind a long history. An import that's waiting for the allowance doesn't hold up anyone else's. The command says what an import is waiting for: the allowance and until when, a smaller import going first, or other imports ahead of it on Languid.
+
 ## Run an import again
 
 Running the same import again updates the conversations it brought in before, and adds new ones. A conversation that grew since then gets its new messages. A conversation an earlier import stopped partway through gets the rest. Nothing is saved twice.

@@ -2993,7 +2993,7 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { bringsText, countTranscripts, dryRunTranscripts, hhmm, importInJobs, isSource, JOB_BYTES, leftOut, localTranscripts, NothingHere, readFrom, sizeText, statusLine, stripRulesFor, unitOf, uploadTranscripts } = await import('./import-cli.ts')
+      const { bringsText, countTranscripts, dryRunTranscripts, importInJobs, waitingLine, isSource, JOB_BYTES, leftOut, localTranscripts, NothingHere, readFrom, sizeText, statusLine, stripRulesFor, unitOf, uploadTranscripts } = await import('./import-cli.ts')
       const [source] = rest
       // languid import <source> [path] [handle], or --agent <handle>: a positional that is one of your agents (and no
       // file or folder) is the agent.
@@ -3098,8 +3098,8 @@ async function main() {
         progress: (k, bytes, raw) => p.step(`uploading: ${upTo(k)} ${units(total)} (${sizes(bytes, raw)})`),
         busy: (text) => p.step(`uploading: ${text}`),
         each: (st, before) => {
-          const paused = st.pausedUntil && Date.parse(st.pausedUntil) > Date.now() ? `, paused for the PDS rate limit until ${hhmm(st.pausedUntil)}` : ''
-          p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}${paused}: ${upTo(before.transcripts + (st.counts.transcripts ?? 0))} ${units(total)}, ${many(st.counts.sessions ?? 0, 'conversation')}, ${many(st.counts.written ?? 0, 'record')} saved so far`)
+          const waiting = waitingLine(st)
+          p.step(`${waiting ?? (st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid')}: ${upTo(before.transcripts + (st.counts.transcripts ?? 0))} ${units(total)}, ${many(st.counts.sessions ?? 0, 'conversation')}, ${many(st.counts.written ?? 0, 'record')} saved so far`)
         },
       })
       p.done()
