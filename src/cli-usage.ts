@@ -191,6 +191,10 @@ export const COMMANDS: Record<string, string[]> = {
     'languid errors stop <handle>  stop sharing them',
     'languid errors clear <handle>  delete the agent\'s error reports',
     'languid errors inbox [--json]  error reports and agent feedback other owners shared with you',
+    'languid errors list [--since 7d] [--source run|xrpc|job|cli|service|browser|computer|integration] [--code X] [--status open|acknowledged|resolved|regressed|all] [--limit n] [--json]',
+    '    every error Languid saw, grouped by signature, newest first (installation owner only)',
+    'languid errors show <signature> [--json]  one group and its latest occurrences',
+    'languid errors resolve|ack|reopen <signature> [--note "…"]  mark a group; a resolved one that happens again shows as regressed',
   ],
   feedback: [
     'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',

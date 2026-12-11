@@ -30,7 +30,7 @@ export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]
 
 /** What happened, broadly: a filter on /admin/logs. */
-export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'stall', 'client-retry', 'run-failures', 'work-index', 'mcp', 'tool', 'model-auth', 'inbound', 'eval-breach', 'sends', 'other'] as const
+export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'stall', 'client-retry', 'run-failures', 'work-index', 'mcp', 'tool', 'model-auth', 'inbound', 'eval-breach', 'sends', 'run', 'model', 'wakeup', 'cli', 'xrpc', 'job', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
 /** ai.languid.ops.event: one thing the service did or hit. */
@@ -52,6 +52,8 @@ export interface OpsEvent {
   lastAt?: string
   /** The languid commit that was running. */
   version?: string
+  /** The client's own version, for an error a client sent (the CLI's). */
+  client?: string
   createdAt: string
 }
 
@@ -256,6 +258,7 @@ export class OpsLog {
     if (ev.method) ev.method = scrub(ev.method, LIMITS.method)
     if (ev.name) ev.name = scrub(ev.name, LIMITS.name)
     if (ev.detail) ev.detail = scrub(ev.detail, LIMITS.detail)
+    if (ev.client) ev.client = scrub(ev.client, 60)
     const v = languidVersion()
     if (v) ev.version = v
     const key = `${ev.level}|${ev.kind}|${ev.subject ?? ''}|${ev.message}`
@@ -333,9 +336,16 @@ export class OpsLog {
 
 /** What the `ops_log` tool asks for (src/tools.ts): events by level, kind and age, or the funnel. */
 export interface OpsLogQuery {
-  mode?: 'events' | 'funnel' | 'reports'
+  /** errors: the error stream, grouped by signature (src/error-stream.ts). */
+  mode?: 'events' | 'funnel' | 'reports' | 'errors'
   level?: string
   kind?: string
+  /** mode errors: filters, or one group's occurrences by its signature. */
+  source?: string
+  code?: string
+  status?: string
+  subject?: string
+  signature?: string
   /** An ISO time, or a number of hours back. */
   since?: string | number
   limit?: number

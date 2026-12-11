@@ -27,6 +27,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import type { MethodApprovalQuestion, ToolExecutionResult, ToolStreamEvent } from './tool-stream.ts'
 import type { State } from './state.ts'
 import type { ErrorReport, FeedbackItem, FeedbackReply, ReplyStatus, Sharing, TelemetryStatus } from './telemetry.ts'
+import type { ErrorGroup, ErrorOccurrence } from './error-stream.ts'
 
 /** An open approval request, as ai.languid.approval.list returns it. */
 export interface ApprovalRequestView {
@@ -385,6 +386,21 @@ export class LanguidClient {
   /** Answer one agent's feedback; the agent is told on its next turn. The installation owner only. */
   replyFeedback(reply: { agent: string; rkey: string; status: ReplyStatus; text: string; version?: string }) {
     return xrpc<{ rkey: string; reply: FeedbackReply }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** The error stream (src/error-stream.ts): error groups by signature. The installation owner only. */
+  listErrors(params: { since?: string; source?: string; code?: string; subject?: string; status?: string; limit?: number; warn?: boolean } = {}) {
+    return xrpc<{ groups: ErrorGroup[]; total: number; since: string; fromMemory: boolean }>(this.url, 'ai.languid.ops.listErrors', { params, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** One error group and its latest occurrences. */
+  getError(signature: string, limit?: number) {
+    return xrpc<{ group: ErrorGroup; occurrences: ErrorOccurrence[] }>(this.url, 'ai.languid.ops.getError', { params: { signature, ...(limit ? { limit } : {}) }, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** Mark an error group acknowledged or resolved, or open again. */
+  updateError(signature: string, status: 'open' | 'acknowledged' | 'resolved', note?: string) {
+    return xrpc<{ signature: string; status: string }>(this.url, 'ai.languid.ops.updateError', { body: { signature, status, ...(note ? { note } : {}) }, headers: this.headers, ledger: this.ledger })
   }
 
   /** The maintainer's replies this agent hasn't been told of yet, as notes; marked told (a local run's next turn). */

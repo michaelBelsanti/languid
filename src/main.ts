@@ -16,7 +16,7 @@ import { progress } from './cli-progress.ts'
 // The harness, models, service, runner, manager and web modules load where they're used (await import):
 // together they take most of a second to load, and chat, help and most commands need none of them.
 import { SpaceRepo } from './atproto/space.ts'
-import { Session, xrpc } from './atproto/xrpc.ts'
+import { Session, xrpc, XrpcError } from './atproto/xrpc.ts'
 import type { FeedbackSink } from './store.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
@@ -28,6 +28,7 @@ import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES,
 import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { describeError, isExpected, isNetworkError } from './cli-errors.ts'
+import { reportCliFailure } from './cli-report.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
 import { RISK_DOCS_SHORT, RISK_SHORT } from './computer-risk.ts'
 import { reportComputerError, scriptError, sendProblemReport } from './computer-report.ts'
@@ -236,6 +237,15 @@ function activeServer(state: ReturnType<typeof loadState>): { url?: string; toke
   return {
     url: process.env.LANGUID_SERVER ?? state.server?.url,
     token: process.env.LANGUID_SERVER_TOKEN ?? state.server?.token,
+  }
+}
+
+/** activeServer, or nothing when the state file can't be read. */
+function safeServer(): { url?: string; token?: string } {
+  try {
+    return activeServer(loadState())
+  } catch {
+    return {}
   }
 }
 
@@ -1235,10 +1245,30 @@ async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string
 /** `languid permissions`: the agent settings page's permission rules, from the terminal. */
 async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'errors'
-  const subs = ['share', 'stop', 'clear', 'inbox', 'status']
+  const subs = ['share', 'stop', 'clear', 'inbox', 'status', 'list', 'show', 'resolve', 'ack', 'reopen']
   const sub = subs.includes(rest[0]) ? rest[0] : 'status'
   const args = subs.includes(rest[0]) ? rest.slice(1) : rest
   if (!(await serviceUp(state))) throw new UsageError('errors needs a running languid service', cmd)
+  // The error stream (src/error-stream.ts): the service groups and words it; this only prints.
+  if (sub === 'list' || sub === 'show' || sub === 'resolve' || sub === 'ack' || sub === 'reopen') {
+    const { errorDetailText, errorListText } = await import('./error-stream.ts')
+    const client = clientFromState(state, '')
+    if (sub === 'list') {
+      const params = { since: values.since, source: values.source, code: values.code, status: values.status, ...(values.limit ? { limit: Number(values.limit) } : {}) }
+      const r = await client.listErrors(params)
+      if (values.json) return console.log(JSON.stringify(r, null, 2))
+      return console.log(errorListText(r, { since: r.since, source: values.source, code: values.code, status: values.status }, r.fromMemory ? " (the ops space could not be read: only the service's recent events)" : ''))
+    }
+    const signature = args[0]
+    if (!signature) throw new UsageError(`give the group's signature: languid errors ${sub} <signature> (languid errors list shows them)`, cmd)
+    if (sub === 'show') {
+      const d = await client.getError(signature, values.limit ? Number(values.limit) : undefined)
+      return console.log(values.json ? JSON.stringify(d, null, 2) : errorDetailText(d))
+    }
+    const status = sub === 'resolve' ? 'resolved' : sub === 'ack' ? 'acknowledged' : 'open'
+    const r = await client.updateError(signature, status, typeof values.note === 'string' ? values.note : undefined)
+    return console.log(values.json ? JSON.stringify(r, null, 2) : `${signature}: ${r.status}`)
+  }
   const when = (iso: string) => iso.replace('T', ' ').slice(0, 16) + ' UTC'
   const line = (r: { name: string; source: string; message: string; createdAt: string; method?: string; provider?: string; model?: string }, who?: string) =>
     `${c.dim(when(r.createdAt))} ${who ? `${who} ` : ''}${c.red(r.name)} ${c.dim(`[${r.source}${r.method ? ` ${r.method}` : ''}${r.provider ? ` ${r.provider}/${r.model ?? ''}` : ''}]`)} ${r.message.split('\n')[0]}`
@@ -1626,6 +1656,8 @@ const CLI_OPTIONS = {
   holdout: { type: 'boolean', default: false },
   suite: { type: 'string' },
   since: { type: 'string' },
+  source: { type: 'string' },
+  code: { type: 'string' },
   until: { type: 'string' },
   from: { type: 'string' },
   clear: { type: 'boolean' },
@@ -3716,6 +3748,7 @@ if (isCliEntry) {
   main().catch(async (e) => {
     if (e instanceof UnknownCommand) {
       console.error(unknownCommand(e.command))
+      if (/^[a-z][a-z-]{1,30}$/.test(e.command)) await reportCliFailure({ message: `no command ${e.command}`, command: e.command }, safeServer())
       process.exit(2)
     }
     if (e instanceof UsageError) {
@@ -3736,6 +3769,15 @@ if (isCliEntry) {
     if (process.env.LANGUID_DEBUG) console.error(e)
     else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
     if (bug) await reportCrash(e).catch(() => {})
+    // Every failed command reaches the service's error stream: class (or network code), message and command
+    // word only. Not a refusal the service already logged itself (src/server.ts noteRefusal).
+    const logged = e instanceof XrpcError && e.nsid.startsWith('ai.languid.') && (e.status >= 500 || [400, 403, 409, 413, 422].includes(e.status))
+    if (!logged) {
+      const command = process.argv.slice(2).find((a) => !a.startsWith('-'))
+      const code = e?.cause?.code ?? e?.cause?.errors?.[0]?.code ?? e?.cause?.cause?.code
+      const name = typeof code === 'string' ? code : e instanceof XrpcError && e.error ? e.error : (e?.constructor?.name ?? e?.name)
+      await reportCliFailure({ name, message: describeError(e, { service }), command, bug }, safeServer())
+    }
     process.exit(1)
   })
 }

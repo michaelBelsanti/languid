@@ -33,6 +33,8 @@ export interface ImportHost {
   store(agent: unknown, owner: string): Promise<ImportStore>
   withLock<T>(agent: string, fn: () => Promise<T>): Promise<T>
   log(line: string): void
+  /** A job failed for good: for the ops log's error stream. */
+  failed?(agent: string, what: string, error: unknown): void
 }
 
 /** Jobs an owner may have going (uploading, queued or running) at once. */
@@ -171,6 +173,7 @@ export function createImportRunner(host: ImportHost) {
             }
             saveImportJob(job)
             host.log(`import ${job.id}: ${job.status === 'failed' ? 'failed' : 'will retry'}: ${msg}`)
+            if (job.status === 'failed') host.failed?.(job.agent, `import ${job.source}`, e)
           }
         }
       } while (again)

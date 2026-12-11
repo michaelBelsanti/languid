@@ -191,7 +191,8 @@ import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
-import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
+import { computerEvent, errorEvent, type Kind, OpsLog, type OpsEvent, opsLogText, opsSince, OpsSpace, reportEvent, RETENTION_DAYS } from './ops.ts'
+import { checkQuery, durationHours, ERROR_STATUS_COLLECTION, ERROR_STATUSES, errorDetailText, errorListText, getError, listErrors, type ErrorQuery, type ErrorStatusRecord } from './error-stream.ts'
 import { Analytics } from './analytics/index.ts'
 import { threadsPage } from './threads-page.ts'
 import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, NAV_ITEMS } from './analytics-events.ts'
@@ -265,7 +266,7 @@ import { appStep, approvalWords, routineWhen, type AppItem, type AppStep } from 
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles, writeFileAtomicQuiet } from './durable.ts'
-import { type ToolLoop, toolLoopNote } from './tool-failures.ts'
+import { scrubText, type ToolLoop, toolLoopNote } from './tool-failures.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -1033,7 +1034,10 @@ export function createService(opts: ServeOptions) {
   }
   /** The ops log as text, for the maintainer's agents' ops_log tool (src/ops.ts opsLogText). */
   async function opsLogFor(query: Parameters<typeof opsLogText>[0]): Promise<string> {
+    const hours = durationHours(query.since)
+    if (hours !== undefined) query = { ...query, since: hours }
     if (query.mode === 'funnel') return opsLogText(query, { events: [], fromMemory: false }, await funnel.list())
+    if (query.mode === 'errors') return errorsText({ ...query })
     return opsLogText(query, await ops.list(), undefined)
   }
   /**
@@ -1113,10 +1117,38 @@ export function createService(opts: ServeOptions) {
     }
     return t
   }
+  /**
+   * An XRPC method's deliberate refusal, for the error stream (src/error-stream.ts): a 5xx as an error,
+   * and the 4xx that point at a bug or a missing permission (400, 403, 409, 413, 422) as warnings. Not
+   * sign-in (401), not found (404) or rate limits (429): those are callers', not Languid's.
+   */
+  function noteRefusal(nsid: string, e: XrpcHttpError, input: unknown, caller: string) {
+    if (e.status < 500 && ![400, 403, 409, 413, 422].includes(e.status)) return
+    const agent = (input as { agent?: unknown } | undefined)?.agent
+    const subject = typeof agent === 'string' && reads.agent(agent) ? agent : caller
+    const message = `${e.status} ${e.error}: ${e.message}`
+    ops.event({ level: e.status >= 500 ? 'error' : 'warn', kind: 'xrpc', name: e.error, method: nsid, subject, message: caller === reads.installOwner() ? message : scrubText(message) })
+  }
+  /** A background job failed (an examiner pass, a training job): a warning in the error stream, scrubbed for another owner's agent. */
+  function jobFailed(what: string, agent: string, e: unknown) {
+    const ev = errorEvent('warn', 'job', e, { subject: agent, method: what })
+    const owner = reads.agent(agent)?.owner
+    if (owner && owner !== reads.installOwner()) ev.message = scrubText(ev.message)
+    ops.event(ev)
+  }
   /** Record an error for an agent, in the background. A report that can't be written is only logged. */
   function reportError(agent: unknown, source: Source, error: unknown, extra: { method?: string; provider?: string; model?: string } = {}) {
     // Languid's own bugs always reach the ops log (no content, just the agent's name and the error).
     if (source === 'service') ops.event(errorEvent('error', 'bug', error, { subject: typeof agent === 'string' ? agent : undefined, method: extra.method }))
+    // Every failed run, model call and wakeup goes to the ops log too (the error stream, src/error-stream.ts),
+    // as a warning so Error triage isn't woken by a provider's blip. No content: the scrubbed error only.
+    // Another owner's agent's error loses URLs, hosts, emails and paths (as tool-loop notes do).
+    else {
+      const ev = errorEvent('warn', source, error, { subject: typeof agent === 'string' ? agent : undefined, method: [extra.method, extra.provider && `${extra.provider}/${extra.model ?? ''}`].filter(Boolean).join(' ') || undefined })
+      const owner = typeof agent === 'string' ? reads.agent(agent)?.owner : undefined
+      if (owner && owner !== reads.installOwner()) ev.message = scrubText(ev.message)
+      ops.event(ev)
+    }
     if (opts.telemetry === false || typeof agent !== 'string' || !reads.agent(agent)) return
     void writeReport(agent, errorReport(source, error, extra))
   }
@@ -4041,7 +4073,7 @@ export function createService(opts: ServeOptions) {
   }
 
   // Transcripts from other agent tools (src/import-run.ts): uploaded in chunks, written by a durable background job.
-  const imports = createImportRunner({ store: (agent, owner) => store(agent, owner), withLock, log })
+  const imports = createImportRunner({ store: (agent, owner) => store(agent, owner), withLock, log, failed: (agent, what, e) => jobFailed(what, agent, e) })
   setTimeout(() => imports.resume(), 20_000).unref()
 
   const queries: Record<string, Handler> = {
@@ -4764,6 +4796,96 @@ export function createService(opts: ServeOptions) {
   /** The installation owner also reads what's shared with the ops account, the feedback destination. */
   const readsAs = (did: string) => (did === reads.installOwner() ? maintainerDids() : [did])
   queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(readsAs(caller.did), Math.min(500, Math.max(1, Number(limit) || 100))) })
+  // The error stream (src/error-stream.ts): ops events grouped by signature, for agents and `languid errors list`.
+  let sharedErrorCache: { at: number; events: Promise<OpsEvent[]> } | undefined
+  /**
+   * Error reports agents shared with the maintainer from before their failures reached the ops log
+   * (run, model, wakeup and CLI errors), as ops events. A report the ops log already has (same kind
+   * and agent, within a minute of an event's span) is left out. Read every 10 minutes at most.
+   */
+  function sharedErrorEvents(have: OpsEvent[]): Promise<OpsEvent[]> {
+    if (!sharedErrorCache || Date.now() - sharedErrorCache.at > 10 * 60_000) {
+      const events = sharedWith(maintainerDids(), 200).then((agents) =>
+        agents.flatMap((a) => {
+          const owner = reads.agent(a.agent)?.owner
+          const other = !!owner && owner !== reads.installOwner()
+          return a.reports
+            .filter((r) => r.source !== 'service')
+            .map((r): OpsEvent => {
+              const ev: OpsEvent = { level: r.source === 'cli' ? 'error' : 'warn', kind: r.source as Kind, message: other ? scrubText(r.message) : r.message, subject: a.agent, createdAt: r.createdAt }
+              if (r.name) ev.name = r.name
+              const method = [r.method, r.provider && `${r.provider}/${r.model ?? ''}`].filter(Boolean).join(' ')
+              if (method) ev.method = method
+              if (r.version) ev.version = r.version
+              return ev
+            })
+        }),
+      )
+      sharedErrorCache = { at: Date.now(), events }
+      events.catch(() => (sharedErrorCache = undefined))
+    }
+    const near = (r: OpsEvent) => {
+      const t = Date.parse(r.createdAt)
+      return have.some((e) => e.kind === r.kind && e.subject === r.subject && t >= Date.parse(e.createdAt) - 60_000 && t <= Date.parse(e.lastAt ?? e.createdAt) + 60_000)
+    }
+    return sharedErrorCache.events.then((evs) => evs.filter((r) => !near(r)))
+  }
+  async function errorStreamInput(): Promise<{ events: OpsEvent[]; statuses: Map<string, ErrorStatusRecord>; fromMemory: boolean; label: (s: string) => string }> {
+    const read = await ops.list()
+    const shared = await sharedErrorEvents(read.events).catch((e: unknown) => {
+      log(`error stream: shared reports not read: ${e instanceof Error ? e.message : e}`)
+      return [] as OpsEvent[]
+    })
+    const statuses = new Map<string, ErrorStatusRecord>()
+    try {
+      for (const r of await (await opsSpace.open()).list<ErrorStatusRecord>(ERROR_STATUS_COLLECTION)) statuses.set(r.rkey, r.value)
+    } catch (e: unknown) {
+      log(`error stream: statuses not read: ${e instanceof Error ? e.message : e}`)
+    }
+    const agents = reads.view().agents
+    const label = (s: string) => (Object.hasOwn(agents, s) ? agents[s].agent.handle ?? s : s)
+    return { events: [...read.events, ...shared], statuses, fromMemory: read.fromMemory, label }
+  }
+  const errorQueryOf = (input: Record<string, unknown>): ErrorQuery => {
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+    let since: string
+    try {
+      since = opsSince(durationHours(input.since) ?? input.since, Date.now(), 24 * 7)
+      checkQuery({ source: str(input.source), status: str(input.status) })
+    } catch (e: unknown) {
+      throw invalid(e instanceof Error ? e.message : String(e))
+    }
+    const q: ErrorQuery = { since, warn: input.warn !== false && input.warn !== 'false' }
+    for (const k of ['source', 'code', 'subject', 'status'] as const) if (str(input[k])) q[k] = str(input[k])
+    if (Number(input.limit) > 0) q.limit = Number(input.limit)
+    return q
+  }
+  /** The error stream as text, for the maintainer's agents' ops_log (mode "errors"). */
+  async function errorsText(input: Record<string, unknown>): Promise<string> {
+    const { events, statuses, fromMemory, label } = await errorStreamInput()
+    const note = fromMemory ? " (the ops space could not be read: only this process's recent events)" : ''
+    const signature = typeof input.signature === 'string' ? input.signature.trim().toLowerCase() : ''
+    if (signature) {
+      const d = getError(events, statuses, signature, Number(input.limit) || 20, label)
+      return d ? errorDetailText(d) : `No error with signature ${signature.slice(0, 40)} in the last ${RETENTION_DAYS} days${note}.`
+    }
+    const q = errorQueryOf(input)
+    return errorListText(listErrors(events, statuses, q, label), q, note)
+  }
+  queries['ai.languid.ops.listErrors'] = async (input, caller) => {
+    requireInstallOwner(caller)
+    const q = errorQueryOf(input)
+    const { events, statuses, fromMemory, label } = await errorStreamInput()
+    return { ...listErrors(events, statuses, q, label), since: q.since, fromMemory }
+  }
+  queries['ai.languid.ops.getError'] = async ({ signature, limit }, caller) => {
+    requireInstallOwner(caller)
+    if (typeof signature !== 'string' || !/^[0-9a-f]{12}$/.test(signature)) throw invalid('signature must be the 12 hex characters listErrors gives')
+    const { events, statuses, label } = await errorStreamInput()
+    const d = getError(events, statuses, signature, Number(limit) || 20, label)
+    if (!d) throw new XrpcHttpError(404, 'ErrorNotFound', `no error with signature ${signature} in the last ${RETENTION_DAYS} days`)
+    return d
+  }
   /** The reports owners have shared with any of `dids`: only agents whose owner said yes and which have that recipient as a member. */
   async function sharedWith(dids: string[], n: number) {
     const state = reads.view()
@@ -5420,6 +5542,44 @@ export function createService(opts: ServeOptions) {
   }
   procedures[APP_PASSWORD_NSIDS.create] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'create', input?.name)
   procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
+  procedures['ai.languid.ops.updateError'] = async ({ signature, status, note }, caller) => {
+    requireInstallOwner(caller)
+    if (typeof signature !== 'string' || !/^[0-9a-f]{12}$/.test(signature)) throw invalid('signature must be the 12 hex characters listErrors gives')
+    if (!(ERROR_STATUSES as readonly string[]).includes(status)) throw invalid(`status must be one of ${ERROR_STATUSES.join(', ')}`)
+    if (note !== undefined && (typeof note !== 'string' || note.length > 1000)) throw invalid('note must be text of at most 1000 characters')
+    const repo = await opsSpace.open()
+    if (status === 'open') {
+      await repo.delete(ERROR_STATUS_COLLECTION, signature).catch((e: unknown) => {
+        if (!(e instanceof XrpcError && /NotFound/.test(e.error ?? ''))) throw e
+      })
+      return { signature, status }
+    }
+    const rec: ErrorStatusRecord = { status, updatedAt: new Date().toISOString(), ...(note ? { note: scrub(note, 1000) } : {}), ...(languidVersion() ? { version: languidVersion() } : {}) }
+    await repo.put(ERROR_STATUS_COLLECTION, signature, { ...rec })
+    return { signature, ...rec }
+  }
+  // Any signed-in client's own failure (the CLI's: a command that failed, or one it doesn't know), for the
+  // error stream. Name, message, command word and versions only, scrubbed; never arguments or content.
+  procedures['ai.languid.ops.clientError'] = async (input, caller) => {
+    const str = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined)
+    const message = str(input?.message, 1000)
+    if (!message) throw invalid('message is required')
+    const command = str(input?.command, 40)
+    const client = str(input?.client, 60)
+    const platform = str(input?.platform, 40)
+    const name = str(input?.name, 120)
+    const ev: Omit<OpsEvent, 'createdAt'> = {
+      level: input?.bug === true ? 'error' : 'warn',
+      kind: 'cli',
+      message: caller.did === reads.installOwner() ? message : scrubText(message),
+      subject: caller.did,
+      method: `cli${command && /^[a-z][a-z0-9-]*$/.test(command) ? ` ${command}` : ''}${platform && /^[\w/.-]+$/.test(platform) ? ` (${platform})` : ''}`,
+    }
+    if (name && /^[\w.-]+$/.test(name)) ev.name = name
+    if (client && /^[\w.+-]+$/.test(client)) ev.client = client
+    ops.event(ev)
+    return {}
+  }
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
   /** Owner-only eval endpoints read and write as the owner, and the agent's own repo as the agent. */
@@ -6568,6 +6728,7 @@ export function createService(opts: ServeOptions) {
       .catch((e: unknown) => {
         Object.assign(job, { status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 500), endedAt: new Date().toISOString() })
         log(`training: ${job.kind} for ${job.agent} failed: ${job.error}`)
+        jobFailed(`training ${job.kind}`, job.agent, e)
       })
       .finally(() => saveTrainJob(job))
   }
@@ -7520,6 +7681,7 @@ export function createService(opts: ServeOptions) {
       void askedSleep({ ...p, restarts: (p.restarts ?? 0) + 1 }).catch((e) => {
         sleepFailures.set(p.pass, e instanceof Error ? e.message : String(e))
         log(`sleep pass ${p.pass} for ${p.name} failed: ${e instanceof Error ? e.message : e}`)
+        jobFailed('examiner pass', p.name, e)
       })
     }
   }, 30_000).unref()
@@ -7970,6 +8132,7 @@ export function createService(opts: ServeOptions) {
     void askedSleep({ name: h.entry.name, owner: caller.did, hours, maxUsd, pass }).catch((e) => {
       sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
       log(`sleep pass ${pass} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
+      jobFailed('examiner pass', h.entry.name, e)
     })
     return { pass, running: true, maxUsd, handle: h.entry.agent.handle ?? h.entry.name }
   }
@@ -8034,6 +8197,7 @@ export function createService(opts: ServeOptions) {
           await sleepAgent(name, entry.owner, { hours: 24, maxUsd: 0.5 })
         } catch (e) {
           log(`sleep pass for ${name} failed: ${e instanceof Error ? e.message : e}`)
+          jobFailed('nightly examiner pass', name, e)
         }
       }
     } finally {
@@ -13807,6 +13971,7 @@ export function createService(opts: ServeOptions) {
               sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
               sleepFailedFor.set(name, e instanceof Error ? e.message : String(e))
               log(`sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`)
+              jobFailed('examiner pass', name, e)
             })
             .finally(() => sleepRunning.delete(name))
           log(`${who.handle} started a sleep-time pass for ${name} (${pass})`)
@@ -16888,7 +17053,10 @@ export function createService(opts: ServeOptions) {
       health.request(nsid, Date.now() - started)
       send(200, result ?? {})
     } catch (e: any) {
-      if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
+      if (e instanceof XrpcHttpError) {
+        noteRefusal(nsid, e, input, caller.did)
+        return send(e.status, { error: e.error, message: e.message })
+      }
       log(`${nsid} failed: ${e?.stack ?? e}`)
       // Only the caller's own agent gets the report; the ops log gets every unexpected failure.
       const agents = reads.view().agents

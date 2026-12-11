@@ -145,7 +145,7 @@ export interface FeedbackSink {
   inbox?(opts: { kind?: string; limit?: number; status?: string; open?: boolean }): Promise<string>
   triage?(input: { feedback: string; status: string; note?: string; fix?: string }): Promise<string>
   /** The service's ops log (src/ops.ts opsLogText), as text: only on the maintainer's own agents. */
-  opsLog?(query: { mode?: string; level?: string; kind?: string; since?: string | number; limit?: number; stack?: boolean }): Promise<string>
+  opsLog?(query: { mode?: string; level?: string; kind?: string; since?: string | number; limit?: number; stack?: boolean; source?: string; code?: string; status?: string; subject?: string; signature?: string }): Promise<string>
   /** The maintainer's replies to the agent's feedback it hasn't seen yet, as notes; marked delivered as they're taken. */
   replies?(agent: string): Promise<string[]>
   /** Issues in the ops space (src/ops-issues.ts issueAction), as text: only on the maintainer's own agents. */
@@ -2553,7 +2553,7 @@ export class AgentStore {
       try {
         const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
         const since = typeof params?.since === 'number' ? params.since : str(params?.since)
-        return { text: await this.feedback.opsLog({ mode: str(params?.mode), level: str(params?.level), kind: str(params?.kind), since, limit: Number(params?.limit) || undefined, stack: params?.stack === true }), isError: false }
+        return { text: await this.feedback.opsLog({ mode: str(params?.mode), level: str(params?.level), kind: str(params?.kind), since, limit: Number(params?.limit) || undefined, stack: params?.stack === true, source: str(params?.source), code: str(params?.code), status: str(params?.status), subject: str(params?.subject), signature: str(params?.signature) }), isError: false }
       } catch (e: any) {
         return { text: `ops log not read: ${e?.message ?? e}`, isError: true }
       }

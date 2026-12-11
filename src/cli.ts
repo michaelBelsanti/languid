@@ -65,9 +65,14 @@ async function quickAnswer(args: string[]): Promise<boolean> {
   if (!first.startsWith('-') && first !== 'help' && !usage.COMMAND_NAMES.has(first)) return unknown(first)
   return false
 
-  function unknown(word: string): true {
+  async function unknown(word: string): Promise<true> {
     console.error(usage.unknownCommand(word))
     process.exitCode = 2
+    // A command word this client doesn't know is often one a newer client has: the service's error stream hears of it.
+    if (/^[a-z][a-z-]{1,30}$/.test(word)) {
+      const { reportCliFailure, stateServer } = await import('./cli-report.ts')
+      await reportCliFailure({ message: `no command ${word}`, command: word }, await stateServer())
+    }
     return true
   }
 

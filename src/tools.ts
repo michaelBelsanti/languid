@@ -24,6 +24,7 @@ import { DESKTOP_SPECS } from './desktop.ts'
 import { FILE_ROOT } from './files.ts'
 import { now, type ToolDefinition } from './records.ts'
 import { KINDS } from './ops.ts'
+import { ERROR_SOURCES } from './error-stream.ts'
 import { ISSUE_AREAS, ISSUE_SEVERITIES, ISSUE_STATUSES } from './ops-issues.ts'
 
 type Schema = Record<string, unknown>
@@ -608,15 +609,21 @@ export const TOOL_SPECS: Spec[] = [
     description:
       "Read the Languid service's own ops log, newest first: errors, crashes, stalls, bugs, boots and problem reports, with time (UTC), level, kind, repeat count, message, subject (an agent name or owner DID), method and version. " +
       'mode "reports" lists problem reports with their detail; mode "funnel" summarizes the sign-up funnel (how far new owners got). ' +
+      'mode "errors" is the error stream: every error and warning grouped by signature (source, code such as UND_ERR_SOCKET, ScopeMissingError or HTTP 404, and the message with ids taken out), with count, first and last seen, versions, agents and status, newest first (default 7 days, unresolved only); give a signature for that group\'s latest occurrences. ' +
       "It holds no content of anyone's agents, only metadata and scrubbed errors. Read-only. Only the Languid maintainer's own agents have this tool.",
     parameters: obj(
       {
-        mode: { type: 'string', enum: ['events', 'reports', 'funnel'], description: 'events (default), reports, or funnel' },
+        mode: { type: 'string', enum: ['events', 'reports', 'funnel', 'errors'], description: 'events (default), reports, funnel, or errors (grouped by signature)' },
         level: { type: 'string', enum: ['error', 'warn', 'info'], description: 'Only events of this level' },
         kind: { type: 'string', enum: [...KINDS], description: 'Only events of this kind' },
-        since: str('Start of the window: an ISO time, or a number of hours back (default 24 hours; 7 days for reports and funnel)'),
+        since: str('Start of the window: an ISO time, or a number of hours back, or like 7d (default 24 hours; 7 days for reports, funnel and errors)'),
         limit: { type: 'number', description: 'How many events to return, newest first (default 50, at most 200)' },
         stack: { type: 'boolean', description: 'Include stack frames' },
+        source: { type: 'string', enum: [...ERROR_SOURCES], description: 'mode errors: only groups from this source' },
+        code: str('mode errors: only groups whose code matches, like UND_ERR_SOCKET, ScopeMissingError or HTTP 404'),
+        status: { type: 'string', enum: ['open', 'acknowledged', 'resolved', 'regressed', 'all'], description: 'mode errors: only groups with this status (default: all but resolved)' },
+        subject: str('mode errors: only groups that concerned this agent handle or owner DID'),
+        signature: str('mode errors: one group, by its 12-character signature, with its latest occurrences'),
       },
       [],
     ),
