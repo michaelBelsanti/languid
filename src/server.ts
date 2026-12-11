@@ -1818,6 +1818,7 @@ export function createService(opts: ServeOptions) {
         // Background steps of an agent set to Flexible run on Sail's flex speed (src/flex-lane.ts); everything else direct.
         const payer = entry.owner ?? installOwner(state)
         const direct = directLane(models, MANAGED_MARKUP)
+        st.canRunSlow = (m) => !!flexClient(payer, m)
         st.lanes = [
           direct,
           flexLane(

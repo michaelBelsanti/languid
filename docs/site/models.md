@@ -37,7 +37,7 @@ The model picker has a **Speed** row above **Reasoning**:
 
 Your credit pays for Slow at Sail's flexible price plus 5%. With your own [Sail key](#connect-a-sail-key), every Sail model runs slow at Sail's own price instead.
 
-The speed is saved with the model: in a thread for that thread, on Home for new threads and your agent's [routines](routines.md#run-in-the-background-for-less). A slow reply shows **Waiting for compute** in the thread until it starts. After the first step, the rest of the reply follows within seconds. If Sail can't run it, Languid tries again, up to 3 times; then the reply fails, nothing is charged, and you can retry. A slow reply never switches to Fast on its own. Tasks always run Fast.
+The speed is saved with the model: in a thread for that thread, on Home for new threads and your agent's [routines](routines.md#run-in-the-background-for-less). A slow reply shows **Waiting for compute** in the thread until it starts. After the first step, the rest of the reply follows within seconds. If Sail can't run it, Languid tries again, up to 3 times; then the reply fails, nothing is charged, and you can retry. A slow reply never switches to Fast on its own. Picking a model that can't run slow sets the speed to Fast. Tasks always run Fast.
 
 ## Change your agent's model
 

@@ -1104,7 +1104,10 @@ export class AgentStore {
   async setModel(provider: string, model: string) {
     return this.exclusive(async () => {
       if (provider === this.config.provider && model === this.config.model) return
-      await this.putConfig({ ...this.config, provider, model, updatedAt: now() })
+      // A model that can't run Slow takes the speed to Fast with it: Slow is never quietly run Fast (src/speed.ts).
+      const { speed: _s, backgroundSpeed: _b, ...rest } = this.config
+      const fast = this.defaultSpeed() === 'slow' && this.canRunSlow && !this.canRunSlow({ provider, id: model })
+      await this.putConfig({ ...(fast ? rest : this.config), provider, model, updatedAt: now() } as AgentConfig)
     })
   }
 
@@ -1573,8 +1576,13 @@ export class AgentStore {
 
   /** Set the agent's default speed (the older Background runs setting goes with it). */
   async setDefaultSpeed(speed: 'fast' | 'slow') {
-    await this.updateConfig({ speed: speed === 'slow' ? 'slow' : undefined, backgroundSpeed: undefined })
+    // Slow only for a model that can run slow: otherwise the setting would say Slow while turns run Fast.
+    const slow = speed === 'slow' && (!this.canRunSlow || this.canRunSlow({ provider: this.config.provider, id: this.config.model }))
+    await this.updateConfig({ speed: slow ? 'slow' : undefined, backgroundSpeed: undefined })
   }
+
+  /** Whether a model can run Slow for this agent's owner (the service sets it: src/flex-lane.ts). Unset, any can. */
+  canRunSlow?: (model: { provider: string; id: string }) => boolean
 
   limitGuests(): boolean {
     return this.configTrusted ? this.config.limitGuests === true : false
@@ -1662,7 +1670,10 @@ export class AgentStore {
     const thread = this.threads.find((t) => t.rkey === rkey)
     if (!thread) throw new Error(`unknown thread ${rkey}`)
     const { model: _old, ...rest } = thread.value
-    const value: Thread = model ? { ...rest, model: { provider: model.provider, id: model.id, ...(model.reasoning ? { reasoning: model.reasoning } : {}), ...(model.speed ? { speed: model.speed } : {}) } } : rest
+    // Slow only on a model that can run slow: a thread that would be Slow on one that can't is saved Fast.
+    const slowWanted = model && (model.speed ?? this.defaultSpeed()) === 'slow'
+    const speed = model && slowWanted && this.canRunSlow && !this.canRunSlow(model) ? 'fast' : model?.speed
+    const value: Thread = model ? { ...rest, model: { provider: model.provider, id: model.id, ...(model.reasoning ? { reasoning: model.reasoning } : {}), ...(speed ? { speed } : {}) } } : rest
     const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
     const rec: Rec<Thread> = { ...thread, uri, cid, value }
     this.remember([rec])
