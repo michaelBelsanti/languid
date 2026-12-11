@@ -1603,34 +1603,43 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
 }
 
 /**
- * A whole Letta agent (src/letta-export.ts, src/letta-import-cli.ts): exported through Letta's API when given its ID,
- * or read from an export folder, then written into the agent, made first if it doesn't exist (docs/site/import.md).
+ * A whole Letta agent (src/letta-export.ts, src/letta-import-cli.ts): pulled through Letta's API when given its ID,
+ * streamed page by page into the agent, or read from an export folder; the agent is made first if it doesn't exist
+ * (docs/site/import.md). A dry run reads and converts it all and sends nothing.
  */
-async function importLettaAgent(state: ReturnType<typeof loadState>, name: string, o: { lettaId?: string; folder?: string; restart?: boolean }) {
+async function importLettaAgent(state: ReturnType<typeof loadState>, name: string, o: { lettaId?: string; folder?: string; restart?: boolean; dryRun?: boolean }) {
   const { lettaId, folder } = o
   if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', 'import')
-  const dir = folder ?? `letta-${lettaId}`
-  if (lettaId) {
-    // Export from Letta first. The key comes from the environment only, so it stays out of shell history.
-    const key = process.env.LETTA_API_KEY
-    if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'import')
-    const { exportLetta, lettaApi, LETTA_URL } = await import('./letta-export.ts')
-    const m = await exportLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, dir, progress())
-    console.log(`exported ${m.messages.toLocaleString('en-US')} messages, ${m.passages.toLocaleString('en-US')} passages and ${m.blocks} blocks to ${dir}${m.damaged_tool_returns ? ` (${m.damaged_tool_returns} tool results Letta stored without output)` : ''}`)
-  }
+  const n = (x: number) => x.toLocaleString('en-US')
+  const { plural } = await import('./letta-import-cli.ts')
   const known = await fetchOwnerAgents(state)
-  if (!known.includes(name)) {
+  if (!o.dryRun && !known.includes(name)) {
     const made = await makeAgent(state, name)
     console.log(`made ${made.handle}`)
   }
-  const { importLetta } = await import('./letta-import-cli.ts')
-  const { written, stats } = await importLetta(dir, clientFromState(state, name), progress(), { agentName: name, restart: o.restart === true })
-  const n = (x: number) => x.toLocaleString('en-US')
-  console.log(`${name}: done, ${n(written)} saved: ${n(stats.threads)} threads, ${n(stats.messages)} messages, ${n(stats.calls)} tool calls with ${n(stats.results)} results${stats.damagedResults ? ` (${n(stats.damagedResults)} stored damaged in Letta)` : ''}, ${n(stats.blocks)} memory blocks, ${n(stats.passages)} archival passages`)
-  const left = [...Object.entries(stats.skipped).map(([k, v]) => `${n(v)} ${k.replace(/_/g, ' ')}`), ...(stats.orphanResults ? [`${n(stats.orphanResults)} tool results with no call`] : [])]
+  const target = o.dryRun ? undefined : clientFromState(state, name)
+  let r: { written: number; unchanged: number; stats: import('./letta-import.ts').ImportStats }
+  if (lettaId) {
+    // The key comes from the environment only, so it stays out of shell history.
+    const key = process.env.LETTA_API_KEY
+    if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'import')
+    const { pullLetta, lettaApi, LETTA_URL, pullDir } = await import('./letta-export.ts')
+    const pulled = await pullLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, target, progress(), { agentName: name, dir: pullDir(home(), lettaId), restart: o.restart === true })
+    if (pulled.damaged) console.log(c.dim(`${plural(pulled.damaged, 'tool result')} Letta stored without output`))
+    r = pulled
+  } else {
+    if (o.dryRun) throw new UsageError('a dry run takes a Letta agent id (agent-…), not a folder', 'import')
+    const { importLetta } = await import('./letta-import-cli.ts')
+    r = await importLetta(folder!, target!, progress(), { agentName: name, restart: o.restart === true })
+  }
+  const { stats } = r
+  const what = `${plural(stats.threads, 'thread')}, ${plural(stats.messages, 'message')}, ${plural(stats.calls, 'tool call')} with ${plural(stats.results, 'result')}${stats.damagedResults ? ` (${n(stats.damagedResults)} stored damaged in Letta)` : ''}, ${plural(stats.blocks, 'memory block')}, ${plural(stats.passages, 'archival passage')}`
+  if (o.dryRun) console.log(`dry run, nothing sent: ${name} would get ${what}`)
+  else console.log(`${name}: done, ${n(r.written)} saved${r.unchanged ? `, ${n(r.unchanged)} already there` : ''}: ${what}`)
+  const left = [...Object.entries(stats.skipped).map(([k, v]) => `${n(v)} ${k.replace(/_/g, ' ')}`), ...(stats.orphanResults ? [`${plural(stats.orphanResults, 'tool result')} with no call`] : [])]
   if (left.length) console.log(c.dim(`left out: ${left.join(', ')}`))
   const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
-  if (web) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${name}`)
+  if (web && !o.dryRun) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${name}`)
 }
 
 function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['getPermissions']>>) {
@@ -1956,7 +1965,7 @@ async function main() {
         const lettaId = typeof values.letta === 'string' ? values.letta : undefined
         if (!name || (!folder && !lettaId)) throw new UsageError('use import letta <letta agent id | export folder> --agent <name>', 'import')
         console.log(c.dim(`this is now: languid import letta ${lettaId ?? folder} --agent ${name}`))
-        return importLettaAgent(state, name, { ...(lettaId ? { lettaId } : {}), ...(folder ? { folder } : {}), restart: values.restart === true })
+        return importLettaAgent(state, name, { ...(lettaId ? { lettaId } : {}), ...(folder ? { folder } : {}), restart: values.restart === true, dryRun: values['dry-run'] === true })
       }
       if (rest[0] === 'export') {
         // JSONL, one trajectory per conversation; tasks are embedded in the conversation that started them.
@@ -2973,7 +2982,7 @@ async function main() {
       const agent = await agentName(state, agentArg, cmd, true)
       // A whole Letta agent: by its ID through Letta's API, or an export folder it made (memory and archive too).
       if (source === 'letta' && where && (/^agent-[0-9a-f-]+$/.test(where) || fs.existsSync(path.join(where, 'manifest.json')))) {
-        return importLettaAgent(state, agent, { ...(/^agent-/.test(where) && !fs.existsSync(where) ? { lettaId: where } : { folder: where }), restart: values.restart === true })
+        return importLettaAgent(state, agent, { ...(/^agent-/.test(where) && !fs.existsSync(where) ? { lettaId: where } : { folder: where }), restart: values.restart === true, dryRun: values['dry-run'] === true })
       }
       let since: number | undefined
       if (values.since !== undefined) {

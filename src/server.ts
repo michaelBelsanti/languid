@@ -42,7 +42,8 @@ import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
-import { createImportRunner } from './import-run.ts'
+import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
+import { importBudget } from './import-budget.ts'
 import { sourceName } from './import/types.ts'
 import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
@@ -5531,17 +5532,9 @@ export function createService(opts: ServeOptions) {
         if (e instanceof ImportInputError) throw invalid(e.message)
         throw e
       }
-      if (clean.length) {
-        await withLock(h.entry.name, async () => {
-          try {
-            await h.repo.applyWrites(clean.map((w) => ({ op: 'create' as const, ...w })))
-          } catch (e) {
-            // A rerun: some records exist already. Write them one by one (putRecord replaces).
-            if (!(e instanceof XrpcError) || e.status >= 500) throw e
-            for (const w of clean) await h.repo.put(w.collection, w.rkey, w.value)
-          }
-        })
-      }
+      // Within the account's import budget (src/import-budget.ts): a self agent writes on the owner's own PDS, paced;
+      // an agent account is on this installation's PDS, which takes the service's bypass key.
+      const out = clean.length ? await writeImportRecords(h, clean, { budget: importBudget(), paced: paced(h), withLock }) : { written: 0, unchanged: 0 }
       if (finish === true) {
         // The import may have added passages: read them again.
         AgentStore.memoryIndex?.resetPassages(h.entry.space)
@@ -5549,7 +5542,7 @@ export function createService(opts: ServeOptions) {
         loadedStores.delete(h.entry.name)
         log(`${h.entry.name}: import finished by ${caller.did}`)
       }
-      return { written: clean.length }
+      return out
     },
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.

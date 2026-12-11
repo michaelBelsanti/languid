@@ -98,8 +98,9 @@ export class SpaceRepo {
   /**
    * Creates, updates and deletes in one transaction; values are written as given (with their $type).
    * Returns each write's uri and cid where the PDS says (a delete has no cid; an older PDS may say nothing).
+   * `patienceMs: 0` hands a 429 straight back: imports wait it out themselves, outside the agent's lock.
    */
-  async applyWrites(writes: SpaceWrite[]): Promise<{ uri: string; cid?: string }[]> {
+  async applyWrites(writes: SpaceWrite[], o: { patienceMs?: number } = {}): Promise<{ uri: string; cid?: string }[]> {
     const out = await withRateLimitPatience(() => this.session.call<{ results?: { cid?: string }[] } | undefined>('com.atproto.space.applyWrites', {
       body: {
         space: this.space,
@@ -110,7 +111,7 @@ export class SpaceRepo {
             : { $type: `com.atproto.space.applyWrites#${w.op}`, collection: w.collection, rkey: w.rkey, value: w.value },
         ),
       },
-    }))
+    }), o)
     const results = Array.isArray(out?.results) ? out.results : []
     return writes.map((w, i) => ({ uri: `${this.space}/${this.repo}/${w.collection}/${w.rkey}`, ...(typeof results[i]?.cid === 'string' ? { cid: results[i].cid } : {}) }))
   }

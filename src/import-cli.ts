@@ -28,6 +28,10 @@ export interface ImportStatus {
   skipped: Record<string, number>
   errors: { transcript: string; error: string }[]
   error?: string
+  /** Waiting for the account's PDS write budget until then. */
+  pausedUntil?: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 /** One transcript to upload: its name, and its files (read when it's uploaded). */
@@ -464,8 +468,20 @@ export const sizeText = (chars: number) => (chars < 1024 * 1024 ? `${Math.max(1,
 /** One line of a job's progress. */
 export function statusLine(j: ImportStatus): string {
   const c = j.counts
-  const n = (k: string) => (c[k] ?? 0).toLocaleString('en-US')
-  return `${j.status}: ${n('transcripts')} transcripts, ${n('sessions')} conversations, ${n('messages')} messages, ${n('calls')} tool calls${j.dryRun ? '' : `; ${n('written')} saved, ${n('unchanged')} already there`}${j.errors.length ? `; ${j.errors.length} couldn't be read` : ''}`
+  const p = (k: string, one: string, many = `${one}s`) => {
+    const v = c[k] ?? 0
+    return `${v.toLocaleString('en-US')} ${v === 1 ? one : many}`
+  }
+  const paused = j.pausedUntil && Date.parse(j.pausedUntil) > Date.now() && (j.status === 'running' || j.status === 'uploading') ? `, paused for the PDS rate limit until ${hhmm(j.pausedUntil)}` : ''
+  const when = j.updatedAt ? ` (${j.status === 'done' || j.status === 'failed' ? '' : 'last moved '}${hhmm(j.updatedAt)})` : ''
+  return `${j.status}${paused}${when}: ${p('transcripts', 'file')}, ${p('sessions', 'conversation')}, ${p('messages', 'message')}, ${p('calls', 'tool call')}${j.dryRun ? '' : `; ${(c.written ?? 0).toLocaleString('en-US')} saved, ${(c.unchanged ?? 0).toLocaleString('en-US')} already there`}${j.errors.length ? `; ${j.errors.length.toLocaleString('en-US')} couldn't be read` : ''}${j.status === 'failed' && j.error ? `; ${j.error}` : ''}`
+}
+
+/** A time on this computer's clock: HH:MM today, else the date too. */
+export function hhmm(iso: string): string {
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-CA')} ${time}`
 }
 
 /** What an import would bring, read on this computer with the same adapters the service uses: nothing is uploaded. */

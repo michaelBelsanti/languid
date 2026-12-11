@@ -26,7 +26,7 @@ The command uploads the files, then follows the import and prints what came over
 | `opencode` | A file from `opencode export <session>`, the storage folder or the database | `~/.local/share/opencode` |
 | `pi` | A sessions folder or one session file | `~/.pi/agent/sessions` |
 | `letta-code` | A conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` |
-| `letta` | A Letta agent's ID (`agent-…`) for the whole agent, its export folder, or a `messages.jsonl` | |
+| `letta` | A Letta agent's ID (`agent-…`) for the whole agent ([below](#import-a-letta-agent)), or a `messages.jsonl` of its messages | |
 | `atif` | An [ATIF trajectory](trajectories.md), or a file of them one per line | |
 
 ## Import a Letta agent
@@ -38,7 +38,11 @@ export LETTA_API_KEY=…
 languid import letta <letta agent id> --agent <name>
 ```
 
-If you don't have an agent called `<name>`, Languid makes one; an agent that already has threads of its own can't take this import. The command saves the Letta agent to a folder, `letta-<letta agent id>`, then sends it. If it stops, run it again: it picks up where it stopped. `--restart` sends the folder again from the start. To send a folder you already have, give the folder instead of the ID. For a Letta server you run yourself, set `LETTA_BASE_URL` too.
+If you don't have an agent called `<name>`, Languid makes one; an agent that already has threads of its own can't take this import. The command reads the Letta agent a page at a time and sends each page as it goes, so an agent of any size fits. If it stops, run it again: it picks up where it stopped, and nothing is sent twice. What it has read is kept in `~/.languid/letta/<letta agent id>` until then; `--restart` reads the agent again from the start. `--dry-run` reads and counts everything and sends nothing. For a Letta server you run yourself, set `LETTA_BASE_URL` too. An export folder made by an older Languid can be given instead of the ID.
+
+### Import speed
+
+An import is background work. When your agent writes as your own account, Languid uses at most about a third of that account's write allowance on its server (by default, a server allows about 1,600 new records an hour and 11,600 a day), so your agent's own replies and memory always have room. A long history can take days on such an account; the command says when it's waiting, and you can stop it and run it again later. An agent account Languid made isn't limited this way.
 
 | From Letta | In Languid |
 |---|---|

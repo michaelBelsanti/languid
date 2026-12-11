@@ -76,6 +76,8 @@ export interface ImportJob {
   skipped: Record<string, number>
   errors: { transcript: string; error: string }[]
   restarts?: number
+  /** Waiting for the account's PDS write budget (src/import-budget.ts) until then. */
+  pausedUntil?: string
   error?: string
   createdAt: string
   updatedAt: string
