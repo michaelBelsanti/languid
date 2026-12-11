@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 452, date: '2026-12-11', title: 'Supporter plans are $5, $10 and $20', body: 'The $100 and $200 supporter plans are gone. The $5, $10 and $20 plans are unchanged: half of each comes back as model credit every month.', href: '/plans' },
   { n: 451, date: '2026-12-11', title: 'Keep an agent off the web', body: 'Search the web and Read web pages are now rows under What your agent can do. Set either to Never and your agent no longer has that tool. Ask sends every search or page to your Inbox first.', href: '/docs/agents#web-search' },
   { n: 450, date: '2026-12-11', title: 'Tool calls written as text run', body: 'Models on your own server that write their tool calls as text, such as Qwen\'s <tool_call> blocks or Mistral\'s [TOOL_CALLS], now run those calls. A call Languid can\'t read ends the run with an error on the thread.', href: '/docs/self-host#a-model-on-your-own-gpu' },
   { n: 449, date: '2026-12-11', title: 'Self-host on a private PLC directory', body: 'selfhost/install.sh --plc points Languid at your own PLC directory. When sign-in can\'t find an account\'s DID, the page names the DID and the directory it asked.', href: '/docs/self-host#a-pds-on-a-private-plc-directory' },

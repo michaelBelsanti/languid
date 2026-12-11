@@ -1,8 +1,8 @@
-// `/plans`: the supporter plans (Cameron, 2026-12-09: "people have a way to support me … $5, $10, $20, $100, and
-// $200 plans"). Public, so the launch post can link it: signed out, Choose goes through sign-in and back. Each tier
+// `/plans`: the supporter plans, $5, $10 and $20 (Cameron, 2026-12-09: "people have a way to support me"; $100 and $200
+// dropped 2026-12-11). Public, so the launch post can link it: signed out, Choose goes through sign-in and back. Each tier
 // says what it costs and the model credit it brings each month. Plain forms, no script.
 
-import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, SUPPORT_TRAINING_FROM, type Subscription } from './billing.ts'
+import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, type Subscription } from './billing.ts'
 import { esc, toast, page, type Page } from './web.ts'
 
 export interface PlansView {
@@ -33,7 +33,6 @@ function perkRows(markupPct: number): Perk[] {
     { label: `No ${markupPct}% fee on credit`, sub: 'Credit costs what the provider charges', at: (usd) => usd >= SUPPORT_NO_MARKUP_FROM },
     { label: 'Early access', sub: 'New features before everyone else', at: (usd) => usd >= SUPPORT_EARLY_FROM },
     { label: 'Cloud sandbox', sub: 'A Linux computer with a volume for files', at: (usd) => usd >= SUPPORT_SANDBOX_FROM },
-    { label: 'Training', sub: 'Fine-tune models for your agents', at: (usd) => usd >= SUPPORT_TRAINING_FROM, soon: true },
   ]
 }
 
@@ -51,7 +50,7 @@ const CSS =
   '.pl h1{font-size:var(--d-xl);line-height:1.05;margin:0 0 var(--s-3)}' +
   '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5;max-width:40rem}' +
   '.pl .notice,.pl .error{margin:0 0 var(--s-5)}' +
-  // The table breaks out of the reading column to fit five tiers.
+  // The table breaks out of the reading column to fit the tiers.
   '.pl-grid{width:100%;margin-top:var(--s-5);border-collapse:collapse;table-layout:fixed}' +
   '.pl-grid th,.pl-grid td{padding:var(--s-3) var(--s-3);border-bottom:var(--hairline) solid var(--hair);text-align:center;vertical-align:middle;font-weight:var(--w-regular)}' +
   '.pl-grid col.pl-lab{width:21rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
