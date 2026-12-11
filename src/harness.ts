@@ -23,6 +23,7 @@ import { MANAGED_MARKUP } from './owners.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { STEP_OPTION } from './meter.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
+import { currentRun } from './runs.ts'
 import { withTextToolCall } from './text-tool-call.ts'
 import { errorCause, explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
@@ -690,6 +691,8 @@ export class ThreadTurn {
   private controller?: AbortController
   /** Set while the turn works a Machine run: its wakeup, its narrowed policy and its step limit. */
   private machine?: MachineRun
+  /** The run's last step was handed to the flexible lane, which answers later (src/flex-lane.ts). */
+  deferred = false
 
   constructor(h: Harness, thread: string) {
     this.h = h
@@ -734,6 +737,7 @@ export class ThreadTurn {
     this.aborted = false
     this.failed = new FailureTally()
     this.loop = undefined
+    this.deferred = false
     let failures = 0
     let overflowed = false
     this.h.threadHooks.set(this.thread, this.hooks)
@@ -778,6 +782,7 @@ export class ThreadTurn {
           const r = await this.h.compact(this.thread, { trigger: 'overflow', signal: this.controller.signal, ...(window ? { contextWindow: window } : {}) }).catch((e: unknown) => ({ compacted: false, reason: e instanceof Error ? e.message : String(e) }))
           if (r.compacted) continue
         }
+        if (this.deferred) return true
         if (last?.stopReason !== 'error') failures = 0
         if (last && (last.stopReason === 'error' || last.stopReason === 'aborted')) {
           throw new Error(`model ${last.stopReason}: ${last.errorMessage ?? 'unknown error'}`)
@@ -896,6 +901,14 @@ export class ThreadTurn {
             h.lanesFor(),
             MANAGED_MARKUP,
           )
+          // A flexible step (src/flex-lane.ts) answers later: nothing is written, and the run ends here. The thread
+          // stays unfinished, and the wakeup sweep runs it again once Sail has the answer.
+          if (typeof step.next === 'object') {
+            this.deferred = true
+            const tally = currentRun()
+            if (tally) tally.deferred = true
+            return
+          }
           // A tool call written as the reply's text (Inkling does this): run it as the call it is.
           message = withTextToolCall(step.message, this.tools.map((t) => t.name))
           lane = step.lane

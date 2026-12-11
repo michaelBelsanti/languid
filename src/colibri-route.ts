@@ -7,9 +7,11 @@
 //      it answers unaddressed messages there, even on Mentions; other agents need a mention.
 //   3. Sticky: in a channel on All, the agent that answered this person there in the last 20 minutes
 //      answers their unaddressed follow-ups.
-//   4. Otherwise agents on All claim it: each waits a random 1.5-4s and stands down if another agent
+//   4. People too: a mention of or reply to a person, or their name at the start, is theirs; and an
+//      unaddressed "you" right after another person's message is taken as said to them (followsPerson).
+//   5. Otherwise agents on All claim it: each waits a random 1.5-4s and stands down if another agent
 //      started typing or posted there since (Colibri's typing event is the shared lock).
-//   5. An agent answers another agent only when addressed; the shared loop guard caps those turns.
+//   6. An agent answers another agent only when addressed; the shared loop guard caps those turns.
 //
 // Pure functions over Colibri's message views, so the rules can be tested without a socket.
 
@@ -131,9 +133,42 @@ export function namesOf(a: { handle?: string; displayName?: string }): string[] 
   return out
 }
 
-/** Who a message is for, from this agent's side. `agents`: other agents (Languid's, and accounts labelled bots) by DID, with their names. */
-export function colibriAddressing(m: ColibriMsg, me: { did: string; names: string[] }, agents: Map<string, string[]>): Addressing {
-  return addressOf({ me: { id: me.did, names: me.names }, agents, mentions: m.mentions, ...(m.parent?.author ? { replyTo: m.parent.author } : {}), text: m.text, byName: 'start' })
+/**
+ * Who a message is for, from this agent's side. `agents`: other agents (Languid's, and accounts labelled bots) by DID,
+ * with their names; `people`: people seen in the place, so "Cameron, …" is Cameron's. A mention of or reply to anyone
+ * else is theirs, unless this agent is named in it.
+ */
+export function colibriAddressing(m: ColibriMsg, me: { did: string; names: string[] }, agents: Map<string, string[]>, people: Map<string, string[]> = new Map()): Addressing {
+  return addressOf({ me: { id: me.did, names: me.names }, agents, people, from: m.author.did, mentions: m.mentions, ...(m.parent?.author ? { replyTo: m.parent.author } : {}), text: m.text, byName: 'start' })
+}
+
+/** People (not agents, not this one) who wrote in `history`, by DID, with their names; plus `extra` (the owner). */
+export function peopleOf(history: ColibriMsg[], me: string, isAgent: (did: string) => boolean, extra: { did: string; handle?: string; displayName?: string }[] = []): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const a of [...extra, ...history.map((h) => h.author)]) {
+    if (a.did === me || isAgent(a.did) || out.has(a.did)) continue
+    const names = namesOf(a)
+    if (names.length) out.set(a.did, names)
+  }
+  return out
+}
+
+/** How long after a person's message an unaddressed "you" question is taken as said to them. */
+export const FOLLOWS_MS = 6 * 3600_000
+
+/**
+ * The person an unaddressed message seems to be talking to, from the place's history: it says "you" and comes right
+ * after (within FOLLOWS_MS) a message by another person, not an agent. Schromp, three hours after Cameron's last word in
+ * #General: "are you planning on integrating colibri further like how you did for discord?" (2026-12-11). Undefined
+ * when the message before is the author's own, an agent's, this agent's, or too old.
+ */
+export function followsPerson(history: ColibriMsg[], m: ColibriMsg, me: string, isAgent: (did: string) => boolean): string | undefined {
+  if (!/\b(you|your|yours|you're|youre|you've|you'll|you'd|u|ur)\b/i.test(m.text)) return undefined
+  const prev = [...history].reverse().find((h) => h.uri !== m.uri && h.at <= m.at)
+  if (!prev || m.at - prev.at > FOLLOWS_MS) return undefined
+  const did = prev.author.did
+  if (did === m.author.did || did === me || isAgent(did) || prev.author.isBot) return undefined
+  return did
 }
 
 /** How long an agent keeps answering the person it answered, in one place. */
@@ -180,6 +215,8 @@ export interface RouteInput {
   /** In a Colibri thread: who owns it. */
   thread?: 'me' | 'other' | 'none'
   sticky: 'me' | 'other' | 'none'
+  /** The person an unaddressed message seems to answer (followsPerson), by name. */
+  follows?: string
 }
 
 export type Route = { go: 'answer'; addressed: Addressed; claimThread?: boolean } | { go: 'claim' } | { go: 'skip'; why: string }
@@ -196,6 +233,7 @@ export function routeMessage(r: RouteInput): Route {
   if (r.level !== 'all') return { go: 'skip', why: 'not addressed to it' }
   if (r.sticky === 'me') return { go: 'answer', addressed: 'none' }
   if (r.sticky === 'other') return { go: 'skip', why: 'another agent is talking with them' }
+  if (r.follows) return { go: 'skip', why: `probably said to ${r.follows}` }
   return { go: 'claim' }
 }
 

@@ -452,11 +452,19 @@ export interface AgentConfig {
   wakeOnJobEnd?: boolean
   /** Whether computer tools that change things ask first (`ask`, absent), run without asking (`allow`) or go to a classifier (`auto`): set in the chat's + menu and on the agent's Settings. */
   approval?: 'ask' | 'allow' | 'auto'
+  /** How its routine runs and wakeups get inference (src/flex-lane.ts): `flex` waits for Sail's flex compute, for less; absent, now. Chat always runs now. */
+  backgroundSpeed?: 'flex'
   /**
    * Sites web_fetch opens without asking (src/fetch-domains.ts): hosts, or "*.example.com" for subdomains. Only the
    * owner adds them (Settings, or "Always allow" on a fetch); counted only in a config the service sealed.
    */
   fetchDomains?: string[]
+  /**
+   * Tools whose new conversations the owner's computers with the runner import into the agent as they finish
+   * (src/import-sync.ts; `languid import <tool> <agent> --sync`). `since`: when the owner turned it on. Only the owner
+   * turns them on; counted only in a config the service sealed, so an agent can't ask for the owner's files.
+   */
+  importSync?: { source: string; since: string }[]
   /**
    * Who besides the owner may message the agent (src/messaging.ts): `me` (absent) only the owner, `chosen` the DIDs in
    * `allow`, `follows` those plus accounts the owner follows on Bluesky, `anyone` every account. `deny` never gets

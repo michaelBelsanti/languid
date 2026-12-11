@@ -5,8 +5,9 @@
 //
 // Inference goes through a lane: a source of model calls with a price. The dispatcher picks the
 // cheapest lane that serves the model, and no lane may charge more than the price cap: the model's
-// list price plus Languid's markup (Cameron, 2026-11-24: "Price cap is together +5%"). Today there
-// is one lane, `direct`, which calls the model's own provider at that cap.
+// list price plus Languid's markup (Cameron, 2026-11-24: "Price cap is together +5%"). `direct` calls
+// the model's own provider at that cap; `sail-flex` (src/flex-lane.ts) serves background steps of
+// agents set to Flexible, and answers later (a deferred step).
 //
 // No imports from the rest of the service, so workers outside it can load this.
 
@@ -36,9 +37,14 @@ export interface Lane {
   id: string
   /** What the owner pays on this lane for the model, or undefined if the lane doesn't serve it. */
   price(model: PricedModel): Price | undefined
+  /** Serves only steps nobody waits on (latency other than 'now'). */
+  background?: boolean
   /** pi-ai's event stream: iterable for deltas, and result() for the finished message. */
-  stream(model: any, context: any, options: StreamOptions): { result(): Promise<any>; [Symbol.asyncIterator]?(): AsyncIterator<any> }
+  stream(model: any, context: any, options: StreamOptions, step?: { thread: string; latency: Latency }): { result(): Promise<any>; [Symbol.asyncIterator]?(): AsyncIterator<any> }
 }
+
+/** Set on a message by a lane that handed the step to another lane (a flexible step gone direct): the lane that answered. */
+export const SERVED_BY = 'languidServedBy'
 
 /** The most any lane may charge for a model: its list price plus `markup`. Undefined for a model with no price. */
 export function priceCap(model: PricedModel, markup: number): Price | undefined {
@@ -54,12 +60,14 @@ const weight = (p: Price) => p.input * 0.3 + p.cacheRead * 0.6 + p.output * 0.1
 
 /**
  * The lane a step uses: the cheapest one that serves the model within the cap. A model with no price
- * (the owner's own key) goes to the first lane that serves it. Throws if none does.
+ * (the owner's own key) goes to the first lane that serves it. A background lane serves no 'now' step.
+ * Throws if none does.
  */
-export function pickLane(lanes: Lane[], model: PricedModel, markup: number, _latency: Latency = 'now'): Lane {
+export function pickLane(lanes: Lane[], model: PricedModel, markup: number, latency: Latency = 'now'): Lane {
   const cap = priceCap(model, markup)
   let best: { lane: Lane; w: number } | undefined
   for (const lane of lanes) {
+    if (lane.background && latency === 'now') continue
     const p = lane.price(model)
     if (!p) continue
     if (!cap) return lane
@@ -128,12 +136,13 @@ export async function advance(input: StepInput, lanes: Lane[], markup: number): 
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     ...(input.reasoning && input.reasoning !== 'off' ? { reasoning: input.reasoning } : {}),
-  })
+  }, { thread: input.thread, latency: input.latency })
   if (input.onEvent && stream[Symbol.asyncIterator]) for await (const event of stream as AsyncIterable<any>) input.onEvent(event)
   const message = await stream.result()
   if (message.stopReason === 'error' || message.stopReason === 'aborted') throw new StepError(message)
   input.signal?.throwIfAborted()
-  if (message.stopReason === 'deferred') return { message, next: { deferred: message.deferred }, lane: lane.id }
+  const served = typeof message[SERVED_BY] === 'string' ? message[SERVED_BY] : lane.id
+  if (message.stopReason === 'deferred') return { message, next: { deferred: message.deferred }, lane: served }
   const calls = (message.content ?? []).some((p: any) => p.type === 'toolCall')
-  return { message, next: calls ? 'continue' : 'done', lane: lane.id }
+  return { message, next: calls ? 'continue' : 'done', lane: served }
 }

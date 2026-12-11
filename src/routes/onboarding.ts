@@ -7,6 +7,7 @@ import type { Actor } from '../atproto/space.ts'
 import { INKLING, } from '../models.ts'
 import { ClaudeConnections } from '../anthropic.ts'
 import { GeminiConnections, VertexConnections } from '../google.ts'
+import type { SailConnections } from '../sail.ts'
 import { KeyError, OpenRouterConnections } from '../model-keys.ts'
 import { CustomEndpoints, EndpointError, } from '../custom-endpoints.ts'
 import { KEY_CONNECTIONS, type KeyConnection, type KeyStatus, keyPage, modelsPage } from '../models-page.ts'
@@ -61,6 +62,7 @@ export interface OnboardingDeps {
   openrouter: OpenRouterConnections
   gemini: GeminiConnections
   vertex: VertexConnections
+  sailKeys: SailConnections
   customEndpoints: CustomEndpoints
   creditReturn: (req: http.IncomingMessage, url: URL, did: string) => Promise<{ location?: string; cookie?: string; waiting?: boolean }>
   followCreditReturn: (res: http.ServerResponse, r: { location?: string; cookie?: string }, p?: Page) => boolean
@@ -75,11 +77,11 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
   const logins = ctx.logins
   const {
     isHttps, clientErrorTimes, sharesUsage, ops, analytics, ownerActor, ownerProfileOf, saveOwnerAnswers, teachAgents,
-    funnel, funnelStep, until, failureText, chatgpt, claude, openrouter, gemini, vertex, customEndpoints,
+    funnel, funnelStep, until, failureText, chatgpt, claude, openrouter, gemini, vertex, sailKeys, customEndpoints,
     creditReturn, followCreditReturn, holdCreditReturn,
     ownerDomain, withLock, accountMailDeps,
   } = deps
-  const keyById = { claude, openrouter, gemini, vertex } as const
+  const keyById = { claude, openrouter, gemini, vertex, sail: sailKeys } as const
 
   async function clientErrorsRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     const done = () => (res.writeHead(204, { 'cache-control': 'no-store' }), res.end())
@@ -256,6 +258,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
         openrouter: keyOf(openrouter.status(who.did)),
         gemini: keyOf(gemini.status(who.did)),
         vertex: keyOf(vertex.status(who.did)),
+        sail: keyOf(sailKeys.status(who.did)),
         servers: customEndpoints.list(who.did),
         search: {
           providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
@@ -400,10 +403,10 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
           res.writeHead(303, { location: started.url, 'set-cookie': next ? [stateCookie, holdCreditReturn(next)] : stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'gemini-save' || action === 'vertex-save') {
+        else if (action === 'gemini-save' || action === 'vertex-save' || action === 'sail-save') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
-          const id = action === 'gemini-save' ? 'gemini' : 'vertex'
+          const id = action === 'gemini-save' ? 'gemini' : action === 'vertex-save' ? 'vertex' : 'sail'
           try {
             await keyById[id].save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
@@ -412,6 +415,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
           }
         } else if (action === 'gemini-remove') await gemini.remove(who.did, await chatgpt.runtime(who.did))
         else if (action === 'vertex-remove') await vertex.remove(who.did, await chatgpt.runtime(who.did))
+        else if (action === 'sail-remove') await sailKeys.remove(who.did, await chatgpt.runtime(who.did))
         else if (action === 'custom-save' || action === 'custom-edit') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)

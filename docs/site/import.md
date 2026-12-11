@@ -16,7 +16,24 @@ For Claude Code, Codex, OpenCode, pi, Hermes and `letta-code`, the command reads
 languid import chatgpt ~/Downloads/chatgpt-export.zip --agent <handle>
 ```
 
-The command uploads the files, and Languid writes the conversations while they upload. The command prints what came over at the end. A large history takes a while. Keep the terminal open until the upload is done: after that, Languid's servers finish the import even if you close the terminal or Languid restarts. If the command stops early, run it again, and it goes on from there. `--no-wait` returns once the upload is done. If the tool has no conversations on this computer, the command says so and stops.
+The command uploads the files, and Languid writes the conversations while they upload. The command prints what came over at the end. A large history takes a while. If the tool has no conversations on this computer, the command says so and stops.
+
+If this computer runs the [runner](computers.md) (`languid computer setup`), the runner does the import in the background. The command shows how it goes, and Ctrl-C only stops showing it, so you can close the terminal. The import also goes on after the runner restarts or the computer wakes from sleep. `--detach` hands the import over and returns at once. The menu bar or tray icon shows each import while it goes. `--foreground` runs it in the terminal instead.
+
+### Keep a tool in sync
+
+`--sync` also turns on a sync: from then on, your computers with the runner bring that tool's new conversations into the agent as they finish. A conversation counts as finished once it has had no changes for 10 minutes. The runner checks every 5 minutes, and anything it brings is written as part of the same allowance an import uses. A sync never brings conversations from before you turned it on: the import you ran with `--sync` brings those.
+
+```sh
+languid import claude-code <handle> --sync   # import now, then keep in sync
+languid import sync                          # list the syncs that are on
+languid import sync off                      # turn every sync off
+languid import sync off claude-code          # or just one tool's
+```
+
+Syncs are off until you turn one on, and each is for one tool and one agent. Only you can turn one on. The menu bar or tray icon lists the syncs that are on.
+
+Without the runner, the import runs in the terminal. Keep it open until the upload is done: after that, Languid's servers finish the import even if you close the terminal or Languid restarts. If the command stops early, run it again, and it goes on from there. `--no-wait` returns once the upload is done.
 
 To see what an import would bring, add `--dry-run`. The command reads the files on this computer the same way Languid does, and uploads none of them. Then it sends Languid your agent's name, the tool's name, and two things for each conversation: the tool's own ID for it, such as a Claude Code session ID, and how many messages it has. Languid compares them with your agent's threads and answers with counts:
 
@@ -150,7 +167,7 @@ languid import status
 languid import status <job>
 ```
 
-The first lists your latest imports. The second shows one import: its conversations (threads and subagent runs), messages and tool calls, and how many records it saved of all it makes. It also shows when it last wrote one. While it waits for your account's write allowance, it shows until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
+The first lists your latest imports, with the runner's on this computer first. The second shows one import: its conversations (threads and subagent runs), messages and tool calls, and how many records it saved of all it makes. It also shows when it last wrote one. While it waits for your account's write allowance, it shows until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
 
 To stop an import, run `languid import cancel <job>`, or `languid import cancel` when only one is going. What it saved stays.
 

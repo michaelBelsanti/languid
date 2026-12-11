@@ -71,6 +71,11 @@ test('people other than the owner message an agent through the owner’s list', 
   await assert.rejects(svc.deliverMessage(sender, { agent: entry.agent.handle, text: 'hi' }), /isn't taking messages/)
   // The owner messaging their own agent this way is told to use its chat.
   await assert.rejects(svc.deliverMessage(state.owner!.did, { agent: entry.agent.handle, text: 'hi' }), /your own agent/)
+  // A clientMessageId is 1 to 128 characters, refused otherwise rather than dropped (a dropped one lets a retry in twice).
+  for (const bad of ['x'.repeat(129), '', 42]) {
+    await assert.rejects(svc.deliverMessage(sender, { agent: entry.agent.handle, text: 'hi', clientMessageId: bad as string }), /clientMessageId must be a string of 1 to 128 characters/)
+  }
+  await assert.rejects(svc.deliverMessage(sender, { agent: entry.agent.handle, text: 'hi', clientMessageId: 'x'.repeat(100) }), /isn't taking messages/)
 
   // People I choose: a sender not on the list waits in the Inbox, once however often they write.
   await svc.setMessaging(entry.name, { who: 'chosen' })

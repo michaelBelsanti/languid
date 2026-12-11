@@ -820,6 +820,11 @@ export class AgentStore {
       const { accountGates: _g, ...rest } = next
       next = rest
     }
+    // Which of the owner's tools sync into it: the same, so an agent can't ask for the owner's files.
+    if (!this.configTrusted && !opts.domainsGiven && next.importSync !== undefined) {
+      const { importSync: _s, ...rest } = next
+      next = rest
+    }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
     const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...sealed })
     this.config = sealed
@@ -1116,18 +1121,23 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'tangled' in patch || 'accountGates' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'tangled' in patch || 'accountGates' in patch || 'importSync' in patch })
     })
   }
 
   /** What the agent may do on its account (src/account-gates.ts): the defaults unless the service sealed the config. */
   accountGates(): AccountGates | undefined {
     return this.configTrusted ? this.config.accountGates : undefined
+  }
+
+  /** Tools whose new conversations sync into the agent (src/import-sync.ts): none unless the service sealed the config. */
+  importSync(): { source: string; since: string }[] {
+    return this.configTrusted ? (this.config.importSync ?? []) : []
   }
 
   /** The sites web_fetch opens without asking (src/fetch-domains.ts): none unless the service sealed the config. */
@@ -1549,6 +1559,11 @@ export class AgentStore {
   }
 
   /** Whether guests in chat apps get turn and spend caps: only what a config the service sealed says; off by default. */
+  /** How its routine runs and wakeups get inference: `flex` on Sail's flex compute, or `now`. */
+  backgroundSpeed(): 'now' | 'flex' {
+    return this.config.backgroundSpeed === 'flex' ? 'flex' : 'now'
+  }
+
   limitGuests(): boolean {
     return this.configTrusted ? this.config.limitGuests === true : false
   }

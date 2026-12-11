@@ -149,7 +149,7 @@ export function docCardAt(pathname: string): DocPage | undefined {
 
 // `?v=` changes when the card's look does, so Bluesky and others fetch it again instead of reusing a cached one.
 const parentOf = (p: DocPage) => (p.parent !== undefined ? DOC_PAGES.find((d) => d.slug === p.parent) : undefined)
-const cardHref = (p: DocPage): string => (parentOf(p) ? cardHref(parentOf(p)!) : `/docs/${p.slug || 'index'}.png?v=dark`)
+const cardHref = (p: DocPage): string => (parentOf(p) ? cardHref(parentOf(p)!) : `/docs/${p.slug || 'index'}.png?v=fit`)
 const cardTitle = (p: DocPage) => (p.slug ? p.title : 'Languid docs')
 const cardSection = (p: DocPage) => (p.slug ? p.section : 'Docs')
 
@@ -159,7 +159,7 @@ export async function docCard(doc: DocPage, origin: string): Promise<Buffer> {
   // interfaces and blocked the event loop for 0.3-1s (stall profiles, 2026-11-28 to 30). It needs only the header.
   if (process.report) (process.report as { excludeNetwork?: boolean }).excludeNetwork = true
   const { cardPng } = await import('./og-image.ts')
-  return cardPng({ title: cardTitle(doc), section: cardSection(doc), description: doc.description, address: `${new URL(origin).host}${href(doc)}` })
+  return cardPng({ title: cardTitle(doc), section: cardSection(doc), address: `${new URL(origin).host}${href(doc)}` })
 }
 
 const sources = new Map<string, string>()

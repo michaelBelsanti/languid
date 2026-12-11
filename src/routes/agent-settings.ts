@@ -7,6 +7,7 @@ import { IDLE_LIMITS, } from '../compaction.ts'
 import { agentSession, checkHandle, deactivateAgent, handleDomain, isOpsAgent, knownAccounts, moveHandle, OPS_AGENT_KEPT, resolveHandle, } from '../manager.ts'
 import type { Actor } from '../atproto/space.ts'
 import { XrpcError, } from '../atproto/xrpc.ts'
+import { flexPrice } from '../flex-lane.ts'
 import { canonicalModelId, canonicalModelIds, flatRate, } from '../models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from '../eval-check.ts'
 import { type Connection, } from '../model-groups.ts'
@@ -31,7 +32,7 @@ import { defaultMode, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor
 import type { McpTool as RemoteTool } from '../mcp-client.ts'
 import { withSource } from '../usage.ts'
 import { agentBase, esc, notFoundPage, sentence, simplePage, flowPage, } from '../web.ts'
-import { managedPrice, houseModels, HANDLE_LABEL, } from '../owners.ts'
+import { managedPrice, MANAGED_MARKUP, houseModels, HANDLE_LABEL, } from '../owners.ts'
 import { transferRefusal } from '../transfer.ts'
 import { isMemoryMachine, } from '../machines.ts'
 import { runKey, } from '../runs.ts'
@@ -57,6 +58,7 @@ export interface AgentSettingsDeps {
   ownerModels: (did: string) => Promise<Models>
   keepRunnable: (h: Harness, did: string) => Promise<readonly Model<Api>[]>
   hostedModel: (owner: string, model: { provider: string; id: string }) => boolean
+  flexClient: (did: string, model: { provider: string; id: string }) => { ownKey: boolean } | undefined
   offeredTo: <M extends { provider: string; id: string }>(did: string, agent: string, models: readonly M[]) => Promise<readonly M[]>
   noteRecentModel: (did: string, value: string) => void
   connectionOf: (did: string, model: { provider: string }) => Connection
@@ -109,7 +111,7 @@ export interface AgentSettingsDeps {
 export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
   const { opts, readState, reads, log, logins, signIn, webSession, signedInPage, pageLimit, tooMany, readText, writePage, seeOther, sendJson, issueNotice, takeNotice } = ctx
   const {
-    store, withLock, ownerActor, ownerModels, keepRunnable, hostedModel, offeredTo, noteRecentModel,
+    store, withLock, ownerActor, ownerModels, keepRunnable, hostedModel, flexClient, offeredTo, noteRecentModel,
     connectionOf, reasoningOf, refreshRunners, agentComputers, attachComputer, detachComputer,
     migrated, setJobWakeups, setMemoryAfter, deleteArchivedThread, mcpHost,
     pendingConnects, protocol, serviceOrigin, serviceRaised, ops, resumeGranted, grantCovers,
@@ -840,6 +842,14 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
           noteRecentModel(who.did, value)
           return back({ text: `Saved. ${name} uses ${m.name} now.` }, 'model')
         }
+        if (action === 'background') {
+          const speed = form.get('backgroundSpeed')
+          if (speed !== 'now' && speed !== 'flex') return back({ text: 'Pick Now or Flexible.', error: true }, 'model')
+          if (speed === h.backgroundSpeed()) return back({ text: 'No change to background runs.' }, 'model')
+          await withLock(h.entry.name, () => h.updateConfig({ backgroundSpeed: speed === 'flex' ? 'flex' : undefined }))
+          log(`${who.handle} set ${name}'s background runs to ${speed} from settings`)
+          return back({ text: speed === 'flex' ? `Saved. ${name}'s routines run when compute is free.` : `Saved. ${name}'s routines run right away.` }, 'model')
+        }
         if (action === 'prompt') {
           const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
           if (!prompt.trim()) return back({ text: "The instructions can't be empty.", error: true }, 'instructions')
@@ -1412,6 +1422,17 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: h.config.reasoning ?? DEFAULT_REASONING,
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
+        ...(() => {
+          // Background runs: shown only for a model Sail runs at flex, on Languid's credit (src/flex-lane.ts).
+          const m = models.find((x) => x.provider === h.config.provider && x.id === h.config.model)
+          const via = m && flexClient(h.entry.owner, m)
+          // As charged: Sail's own prices on the owner's key, Languid's markup on credit.
+          const markup = via?.ownKey ? 0 : MANAGED_MARKUP
+          const flex = m && via ? flexPrice(m, markup) : undefined
+          if (!m || !flex || !m.cost) return {}
+          const k = 1 + markup
+          return { background: { speed: h.backgroundSpeed(), now: { input: m.cost.input * k, output: m.cost.output * k }, flex: { input: flex.input, output: flex.output } } }
+        })(),
         recentModels: canonicalModelIds(reads.preferences(who.did)?.recentModels),
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,

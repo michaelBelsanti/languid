@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Delete one of the agent's routines: the old schedule method. Prefer ai.languid.routines.delete. Runs it already made stay. Owner only.",
+      "description": "Delete one of the agent's schedule routines: the old schedule method. Prefer ai.languid.routines.delete. Runs it already made stay. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -36,6 +36,10 @@
         {
           "name": "AgentNotFound",
           "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: no rkey, or that routine isn't a schedule routine: change it with ai.languid.routines.*."
         },
         {
           "name": "ScheduleNotFound",

@@ -64,6 +64,8 @@ export interface LocalTranscript {
 export interface Filters {
   /** Only transcripts changed on or after this time (ms). */
   since?: number
+  /** Only transcripts last changed before this time (ms): a sync leaves conversations still going for later. */
+  until?: number
   /** Only transcripts whose project (folder or working directory) contains this. */
   project?: string
 }
@@ -105,7 +107,11 @@ function* walk(dir: string, match: (name: string) => boolean): Generator<string>
 }
 
 const fileOf = (p: string, name = path.basename(p)) => ({ name, read: () => fs.readFileSync(p, 'utf8') })
-const sinceOk = (f: Filters, p: string) => f.since === undefined || mtime(p) >= f.since
+const sinceOk = (f: Filters, p: string) => (f.since === undefined && f.until === undefined) || inWindow(f, mtime(p))
+/** Whether a time (ms; 0 when the source doesn't say) is inside the filters' since and until. */
+const inWindow = (f: Filters, t: number) => (f.since === undefined || !t || t >= f.since) && (f.until === undefined || !t || t < f.until)
+/** Whether any filter is set, so each item has to be looked at. */
+const filtering = (f: Filters) => f.since !== undefined || f.until !== undefined || !!f.project
 const projectOk = (f: Filters, ...names: (string | undefined)[]) => !f.project || names.some((n) => n?.toLowerCase().includes(f.project!.toLowerCase()))
 
 /** The first line of a file. */
@@ -228,12 +234,12 @@ async function* chatgpt(root: string, f: Filters): AsyncGenerator<LocalTranscrip
     let i = 0
     for await (const text of jsonListItems(l.stream())) {
       i++
-      if (f.since !== undefined || f.project) {
+      if (filtering(f)) {
         // Filters only: the service reads the conversation.
         try {
           const c = JSON.parse(text)
           const t = Number(c?.update_time ?? c?.create_time ?? 0) * 1000
-          if (f.since !== undefined && t && t < f.since) continue
+          if (!inWindow(f, t)) continue
           if (!projectOk(f, String(c?.title ?? ''))) continue
         } catch {
           // Sent as it is: the service reports what it can't read.
@@ -287,7 +293,7 @@ async function* opencode(root: string, f: Filters): AsyncGenerator<LocalTranscri
   }
   const keep = (info: Row) => {
     const t = Number((info.time as Row | undefined)?.updated ?? (info.time as Row | undefined)?.created ?? 0)
-    return (f.since === undefined || !t || t >= f.since) && projectOk(f, String(info.directory ?? ''), String(info.title ?? ''))
+    return inWindow(f, t) && projectOk(f, String(info.directory ?? ''), String(info.title ?? ''))
   }
   if (!isDir(root) && root.endsWith('.json')) return yield { name: path.basename(root), files: [fileOf(root)] }
   const storage = isDir(path.join(root, 'storage')) ? path.join(root, 'storage') : isDir(path.join(root, 'session')) ? root : undefined
@@ -394,7 +400,7 @@ export function hermesDbs(root: string): string[] {
 async function* hermes(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
   const keep = (s: Row) => {
     const t = Number(s.last_activity_at ?? s.ended_at ?? s.started_at ?? 0) * 1000
-    return (f.since === undefined || !t || t >= f.since) && projectOk(f, String(s.cwd ?? ''), String(s.title ?? ''))
+    return inWindow(f, t) && projectOk(f, String(s.cwd ?? ''), String(s.title ?? ''))
   }
   const dbs = hermesDbs(root)
   if (dbs.length) {
@@ -460,7 +466,7 @@ async function* hermes(root: string, f: Filters): AsyncGenerator<LocalTranscript
     for await (const l of rl) {
       if (!l.trim()) continue
       i++
-      if (f.since !== undefined || f.project) {
+      if (filtering(f)) {
         try {
           if (!keep(JSON.parse(l))) continue
         } catch {
@@ -589,7 +595,7 @@ export async function uploadTranscripts(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript> | AsyncIterator<LocalTranscript>,
-  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number, raw: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: (text: string) => void; busyWaitMs?: number; rules?: StripRules } = {},
+  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number, raw: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: (text: string) => void; busyWaitMs?: number; rules?: StripRules; onJob?: (job: string) => void } = {},
 ): Promise<{ job: string; transcripts: number; bytes: number; raw: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean; stream?: boolean }> {
   const it = Symbol.asyncIterator in list ? (list as AsyncIterable<LocalTranscript>)[Symbol.asyncIterator]() : (list as AsyncIterator<LocalTranscript>)
   let job: string | undefined
@@ -623,6 +629,7 @@ export async function uploadTranscripts(
       await new Promise((res) => setTimeout(res, opts.busyWaitMs ?? asked ?? BUSY_WAIT_MS))
     }
     if (!job && r.stream) stream = true
+    if (job !== r.job) opts.onJob?.(r.job)
     job = r.job
     if (items.length) chunk++
     items = []
@@ -668,7 +675,7 @@ export async function importInJobs(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript>,
-  o: { progress?: (transcripts: number, bytes: number, raw: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: (text: string) => void; rules?: StripRules } = {},
+  o: { progress?: (transcripts: number, bytes: number, raw: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: (text: string) => void; rules?: StripRules; onJob?: (job: string) => void } = {},
 ): Promise<{ jobs: ImportStatus[]; transcripts: number; bytes: number; raw: number }> {
   const it = list[Symbol.asyncIterator]()
   const jobs: ImportStatus[] = []
@@ -678,7 +685,7 @@ export async function importInJobs(
   let carry: Awaited<ReturnType<typeof itemsOf>> | undefined
   for (;;) {
     const before = { transcripts }
-    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), ...(o.rules ? { rules: o.rules } : {}), progress: (t, b, r) => o.progress?.(before.transcripts + t, bytes + b, raw + r) })
+    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), ...(o.rules ? { rules: o.rules } : {}), ...(o.onJob ? { onJob: o.onJob } : {}), progress: (t, b, r) => o.progress?.(before.transcripts + t, bytes + b, raw + r) })
     transcripts += up.transcripts
     bytes += up.bytes
     raw += up.raw
@@ -823,7 +830,7 @@ export async function waitForImport(client: ImportClient, job: string, print: (l
     const line = statusLine(j)
     if (line !== last) print(line)
     last = line
-    if (j.status === 'done' || j.status === 'failed') return j
+    if (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled' || j.status === 'abandoned') return j
     await new Promise((r) => setTimeout(r, 2000))
   }
 }

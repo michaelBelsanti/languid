@@ -28,8 +28,17 @@ test('who a message is for: a mention or reply to this bot, to another bot, a na
   assert.deepEqual(addressingOf(msg({ type: 19, referenced_message: { id: '0', author: blipBot } }), me, others), { to: 'other', others: ['Blip'] })
   // A reply to a bot that isn't Languid's is still another bot's.
   assert.deepEqual(addressingOf(msg({ type: 19, referenced_message: { id: '0', author: { id: 'x', username: 'Dyno', bot: true } } }), me, others), { to: 'other', others: ['Dyno'] })
-  // A reply to a person, or a mention of one, is nobody's in particular.
-  assert.equal(addressingOf(msg({ type: 19, referenced_message: { id: '0', author: { id: 'u2', username: 'wolf' } }, mentions: [{ id: 'u2' }] }), me, others).to, 'none')
+  // In a server, a reply to a person, or a mention of one, is theirs (2026-12-11: Void answered a question meant for Cameron).
+  const wolf = { id: 'u2', username: 'wolf' }
+  assert.deepEqual(addressingOf(msg({ type: 19, referenced_message: { id: '0', author: wolf }, mentions: [wolf] }), me, others), { to: 'other', others: ['wolf'] })
+  assert.deepEqual(addressingOf(msg({ mentions: [wolf], content: '<@u2> are you coming?' }), me, others), { to: 'other', others: ['wolf'] })
+  // ...unless it names this bot too, or only answers the author's own message.
+  assert.deepEqual(addressingOf(msg({ mentions: [wolf], content: '<@u2> what does Void think?' }), me, others), { to: 'you', how: 'name', others: [] })
+  assert.equal(addressingOf(msg({ type: 19, referenced_message: { id: '0', author: cameron } }), me, others).to, 'none')
+  // A name Discord doesn't link isn't known as a person's: nobody's in particular.
+  assert.deepEqual(addressingOf(msg({ mentions: [], content: 'wolf, are you around?', referenced_message: null }), me, others, true).to, 'none')
+  // In a DM, a person mentioned or replied to doesn't take the message away from this bot.
+  assert.equal(addressingOf(msg({ type: 19, referenced_message: { id: '0', author: wolf }, mentions: [wolf] }), me, others, false).to, 'none')
   // Names in the text.
   assert.deepEqual(addressingOf(msg({ content: 'thanks Void!' }), me, others), { to: 'you', how: 'name', others: [] })
   assert.deepEqual(addressingOf(msg({ content: 'blip, what do you think?' }), me, others), { to: 'other', others: ['Blip'] })

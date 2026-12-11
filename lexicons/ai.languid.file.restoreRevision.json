@@ -3,22 +3,25 @@
   "id": "ai.languid.file.restoreRevision",
   "defs": {
     "main": {
-      "type": "query",
+      "type": "procedure",
       "description": "Put a memory file of one of the caller's agents back as one revision kept it. The text it replaces becomes a revision too, so the restore can be undone. A deleted file comes back at its old path, if that path is free. Owner only.",
-      "parameters": {
-        "type": "params",
-        "required": [
-          "agent",
-          "rkey"
-        ],
-        "properties": {
-          "agent": {
-            "type": "string",
-            "description": "The agent's name."
-          },
-          "rkey": {
-            "type": "string",
-            "description": "The revision's key, from ai.languid.file.listRevisions."
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "rkey"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "rkey": {
+              "type": "string",
+              "description": "The revision's key, from ai.languid.file.listRevisions."
+            }
           }
         }
       },

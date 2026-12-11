@@ -36,6 +36,11 @@
             "items": { "type": "string" },
             "description": "Sites web_fetch opens without asking: hosts, or *.example.com for subdomains. Only the owner adds them."
           },
+          "importSync": {
+            "type": "array",
+            "items": { "type": "ref", "ref": "#importSync" },
+            "description": "Tools whose new conversations the owner's computers import into this agent as they finish. Only the owner turns them on."
+          },
           "messaging": { "type": "ref", "ref": "#messaging" },
           "members": {
             "type": "array",
@@ -95,6 +100,15 @@
         "public": { "type": "boolean", "description": "Matches only GET calls made without signing in (ai.languid.xrpc.call with auth none)." },
         "write": { "type": "boolean", "description": "true: matches only writes. false: only reads. Absent: both." },
         "effect": { "type": "string", "knownValues": ["allow", "approve", "deny"], "description": "allow: runs. approve: asks the owner first. deny: doesn't run." }
+      }
+    },
+    "importSync": {
+      "type": "object",
+      "description": "One tool whose new conversations the owner's computers with the runner import into this agent as they finish.",
+      "required": ["source", "since"],
+      "properties": {
+        "source": { "type": "string", "description": "The tool, as languid import names it (claude-code, codex, hermes and so on)." },
+        "since": { "type": "string", "format": "datetime", "description": "When the owner turned it on: conversations from before then come only with an import of their own." }
       }
     },
     "messaging": {

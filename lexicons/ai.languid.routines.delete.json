@@ -39,7 +39,7 @@
         },
         {
           "name": "MachineNotFound",
-          "description": "404: the agent has no routine with that rkey."
+          "description": "404: the agent has no routine with that rkey, or the service didn't write that routine record."
         }
       ]
     }

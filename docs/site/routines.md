@@ -116,6 +116,17 @@ A routine uses your agent's model unless you pick another. [Credit](/settings/cr
 
 [Activity](/agent/activity) shows each run and its cost. [Usage](models.md#what-spent-your-credit) breaks spending down by routine.
 
+## Run in the background for less
+
+**Background runs**, under **Model** in your agent's [Settings](/agent/settings?tab=general#model), picks when routine runs get their model:
+
+- **Now** (the default): each step runs right away.
+- **Flexible**: each step waits for spare compute, usually within the hour, at a lower price. Settings shows both prices.
+
+Flexible covers routine runs and scheduled wake-ups. Chat, tasks and anything you're waiting on always run now. A step that hasn't run within an hour and a half runs now, at the usual price.
+
+The choice appears for models on your own [Sail key](models.md#connect-a-sail-key). [Activity](/agent/activity) marks flexible runs, and a run still waiting shows **Flexible, waiting for compute**.
+
 ## Memory after conversations
 
 When a thread has had no new message for 30 minutes, your agent saves what's worth keeping to their [memory files](agents.md#memory-files). The setting is **Update memory after conversations**, under **Threads** in your agent's [Settings](/agent/settings). It's on by default, and it no longer appears in the list of routines.

@@ -45,6 +45,11 @@ export interface SettingsView {
   models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection }[]
   /** How hard the agent's model reasons, for threads that pick none: pi's thinking level. */
   reasoning?: string
+  /**
+   * Background runs (src/flex-lane.ts): Now, or Flexible on Sail's flex compute. Present only when the agent's model
+   * runs at flex on Languid's credit: with what each costs per million tokens, input and output, as charged.
+   */
+  background?: { speed: 'now' | 'flex'; now: { input: number; output: number }; flex: { input: number; output: number } }
   /** Models this owner picked lately, newest first, as provider/id. */
   recentModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
@@ -343,12 +348,23 @@ export function agentSettingsPage(v: SettingsView): Page {
     optgroup(HOUSE_LABEL, house, true) +
     optgroup('Recent', recent, inRecent) +
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
+  const bg = v.background
+  const perM = (p: { input: number; output: number }) => `$${p.input.toFixed(2)} in, $${p.output.toFixed(2)} out`
+  const backgroundRow = bg
+    ? form(
+        'background',
+        `<div class="field"><span id="background-label">Background runs</span>${segmented({ name: 'backgroundSpeed', labelledBy: 'background-label', value: bg.speed, options: [['now', 'Now'], ['flex', 'Flexible']] })}</div>` +
+          `<p class="muted">Now ${perM(bg.now)}. Flexible ${perM(bg.flex)}. Per million tokens.</p>`,
+        'autosave',
+      )
+    : ''
   const modelCard =
     `<section class="card" id="model"><h3>Model${SAVED}</h3>` +
     form('model', `<div class="field"><select name="model" aria-label="Model" title="Model for new threads">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
       `</select></div>`, 'autosave') +
+    backgroundRow +
     `</section>`
 
   // ---- instructions

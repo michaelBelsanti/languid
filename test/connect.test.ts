@@ -72,7 +72,7 @@ test('connection methods: list, device start with code, keys refused politely, r
   t.after(async () => { await connections.close(); await service.close() })
   const client = new LanguidClient(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, token, '')
   const list = await client.listConnections()
-  assert.deepEqual(list.map((c) => `${c.id} ${c.kind} ${c.status}`), ['chatgpt device disconnected', 'grok device disconnected', 'claude key disconnected', 'openrouter key disconnected', 'gemini key disconnected', 'vertex key disconnected'])
+  assert.deepEqual(list.map((c) => `${c.id} ${c.kind} ${c.status}`), ['chatgpt device disconnected', 'grok device disconnected', 'claude key disconnected', 'openrouter key disconnected', 'gemini key disconnected', 'vertex key disconnected', 'sail key disconnected'])
   const started = await client.startConnection('chatgpt')
   assert.deepEqual(started, { id: 'chatgpt', name: 'ChatGPT', kind: 'device', status: 'pending', code: 'WXYZ-9876', url: 'https://auth.openai.com/codex/device' })
   assert.equal((await client.startConnection('grok')).code, 'WXYZ-9876')

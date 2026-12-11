@@ -59,6 +59,10 @@ export interface RunRecord {
   chargedUsdMicros: number
   /** Any of its calls ran on the owner's own key or plan. */
   ownKey?: boolean
+  /** Any of its steps ran on the flexible lane (src/flex-lane.ts). */
+  flexible?: true
+  /** It ended with a step waiting at Sail; a later run picks up the answer. */
+  deferred?: true
   toolCalls: number
   /** Sends to people outside Languid (src/outbound-sends.ts): posts, channel messages, replies a chat app relays. */
   sends?: number
@@ -81,6 +85,9 @@ export class RunTally {
   cost = 0
   charged = 0
   ownKey = false
+  /** A step ran on the flexible lane, or one waits there (src/flex-lane.ts). */
+  flexible = false
+  deferred = false
   toolCalls = 0
   /** Sends to people outside Languid (src/outbound-sends.ts sendsOf). */
   sends = 0
@@ -92,8 +99,9 @@ export class RunTally {
   events: RunEventEntry[] = []
 
   /** A metered model call ended (src/owners.ts). */
-  addCall(c: { model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean }) {
+  addCall(c: { model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean; flex?: true }) {
     this.modelCalls++
+    if (c.flex) this.flexible = true
     this.input += c.input
     this.output += c.output
     this.cached += c.cached
@@ -152,6 +160,8 @@ export function runRecord(
     costUsdMicros: micros(t.cost),
     chargedUsdMicros: micros(t.charged),
     ...(t.ownKey ? { ownKey: true } : {}),
+    ...(t.flexible || t.deferred ? { flexible: true as const } : {}),
+    ...(t.deferred ? { deferred: true as const } : {}),
     toolCalls: t.toolCalls,
     ...(t.sends ? { sends: t.sends } : {}),
     approvals: { ...t.approvals },

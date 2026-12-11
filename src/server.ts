@@ -37,6 +37,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
+import { directLane } from './step.ts'
+import { flexLane, flexWaiting } from './flex-lane.ts'
+import { SAIL_PROVIDER } from './sail-models.ts'
 import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
@@ -49,11 +52,12 @@ import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } fr
 import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
 import { STRIP_RULES } from './import/strip.ts'
 import { importBudget } from './import-budget.ts'
+import { syncText, withSync, type ShownSync } from './import-sync.ts'
 import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
-import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
+import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_ORPHAN_MS, flexModelId, SailConnections, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
@@ -133,8 +137,8 @@ import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNo
 import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
-import { type AboutState, } from './about-page.ts'
-import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
+import { type AboutState } from './about-page.ts'
+import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
@@ -180,6 +184,7 @@ import { analyticsReport, Projects } from './analytics-projects.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
+import { boolParam, intParam, whereParam, withoutInternalKeys } from './xrpc-params.ts'
 
 /** A file method's work, with the store's refusals (a missing file, a taken path, a limit) as InvalidRequest. */
 async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -400,6 +405,10 @@ export interface ServeOptions {
   claude?: ClaudeConnections
   gemini?: GeminiConnections
   vertex?: VertexConnections
+  /** Owners' own Sail keys (sail.ts SailConnections). */
+  sailKeys?: SailConnections
+  /** Sail for owners' own keys (tests): a client for a key. */
+  sailFor?: (key: string) => Sail
   openrouter?: OpenRouterConnections
   /** Owners' own Anthropic-compatible servers (custom-endpoints.ts). */
   customEndpoints?: CustomEndpoints
@@ -901,10 +910,16 @@ export function createService(opts: ServeOptions) {
   const openrouter = opts.openrouter ?? new OpenRouterConnections()
   const gemini = opts.gemini ?? new GeminiConnections()
   const vertex = opts.vertex ?? new VertexConnections()
+  const sailKeys = opts.sailKeys ?? new SailConnections()
   /** Owners' own API keys, by provider (model-keys.ts), and their SuperGrok / X plan once signed in. */
-  const keyConnections = [claude, openrouter, gemini, vertex]
+  const keyConnections = [claude, openrouter, gemini, vertex, sailKeys]
   /** The pasted-key connections by their id on Model connections, `languid connect` and the API. */
-  const keyById = { claude, openrouter, gemini, vertex } as const
+  const keyById = { claude, openrouter, gemini, vertex, sail: sailKeys } as const
+  /** Sail on an owner's own key, for their flexible steps (src/flex-lane.ts), or undefined without one. */
+  const ownerSail = (did: string): Sail | undefined => {
+    const key = sailKeys.openKey(did)
+    return key ? (opts.sailFor?.(key) ?? new Sail({ SAIL_API_KEY: key })) : undefined
+  }
   type KeyId = keyof typeof keyById
   const isKeyId = (id: string): id is KeyId => Object.hasOwn(keyById, id)
   /** Owners' own Anthropic-compatible servers: each is a provider of its own, `custom-<id>`. */
@@ -912,6 +927,22 @@ export function createService(opts: ServeOptions) {
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
+  /** Change the state's flexible steps (src/flex-lane.ts) and save it. */
+  const editFlexSteps = (fn: (s: State) => void) => editState(fn)
+  /**
+   * Who runs a model at Sail's flex speed for an owner (src/flex-lane.ts): their own Sail key for a `sail` model. Languid's
+   * own Sail key for a model its credit pays for waits on LANGUID_FLEX_CREDIT=on (Cameron, 2026-12-11: owners' own Sail
+   * keys first; no house model is on Sail).
+   */
+  const flexClient = (did: string, model: { provider: string; id: string }) => {
+    if (!flexModelId(model)) return undefined
+    if (model.provider === SAIL_PROVIDER) {
+      const own = ownerSail(did)
+      return own ? { sail: own, ownKey: true } : undefined
+    }
+    if (process.env.LANGUID_FLEX_CREDIT !== 'on' || !(canInfer() || opts.sail) || ownerFunded(did, model)) return undefined
+    return { sail: { submit: (body: Record<string, unknown>, speed: SailSpeed, key: string) => sail.submit(body, speed, key), fetch: (id: string) => sail.fetch(id) }, ownKey: false }
+  }
   /**
    * An owner from open sign-in with no credit left and no model connection of their own (ChatGPT or Grok plan, an API
    * key, their own server): nothing their agents run on would be paid for, so the welcome page asks for one first.
@@ -1409,7 +1440,10 @@ export function createService(opts: ServeOptions) {
             // A Machine turned off starts none of the runs it had waiting (a failing one's retries included).
             const off = new Set(h.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled !== true).map((m) => m.uri))
             // The first one that can go: not running already, not waiting on the owner's answer, and its Machine on.
-            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !(p.value.kind === 'machine' && (parked(h, p.value.thread) || off.has(p.value.source.uri))))
+            // A run whose step waits at Sail (src/flex-lane.ts) goes on once the Sail reconciler marks it ready.
+            const view = reads.view()
+            const atSail = (thread: string) => flexWaiting(view, name, thread).some((f) => !f.ready)
+            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !atSail(p.value.thread) && !(p.value.kind === 'machine' && (parked(h, p.value.thread) || off.has(p.value.source.uri))))
             // Reserve only a real step, with no await between the check and the reservation.
             if (!w) return undefined
             // A Machine run is a run like any conversation's (launchMachine): it reserves its thread itself.
@@ -1774,6 +1808,31 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name, reads.view)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
+        // Background steps of an agent set to Flexible run on Sail's flex speed (src/flex-lane.ts); everything else direct.
+        const payer = entry.owner ?? installOwner(state)
+        const direct = directLane(models, MANAGED_MARKUP)
+        st.lanes = [
+          direct,
+          flexLane(
+            {
+              agent: entry.name,
+              owner: payer,
+              on: () => st.backgroundSpeed() === 'flex',
+              client: (m) => flexClient(payer, m),
+              peek: reads.view,
+              update: editFlexSteps,
+              // Billed as the step it is: a model that returns the answer, behind the same meter as every call.
+              bill: (model, message, options, ownKey) => {
+                const answer = Promise.resolve(message)
+                const once = { streamSimple: () => ({ result: () => answer }) } as unknown as Models
+                return meteredModels(once, payer, readState, saveState, log, () => ownKey, entry.name, reads.view).streamSimple(model, { messages: [] }, options as import('@earendil-works/pi-ai').SimpleStreamOptions).result()
+              },
+              log,
+            },
+            direct,
+            MANAGED_MARKUP,
+          ),
+        ]
         st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
         // Approvals are the owner's records, in their own repo of the space: read and written as them.
         st.approverActor = approverActor
@@ -4512,62 +4571,30 @@ export function createService(opts: ServeOptions) {
         return { path: shown(p), text: v.blob ? '' : s.documentOf(v), body: v.text ?? '', description: v.description ?? '', pinned: v.pinned === true, readOnly: v.readOnly === true, chars: (v.text ?? '').length, limit: limitOf(v), ...(v.props ? { props: v.props } : {}), ...(v.subject ? { subject: v.subject } : {}), updatedAt: v.updatedAt, uri: r.uri, cid: r.cid }
       })
     },
-    'ai.languid.file.write': async ({ agent, path, text }, caller) => {
-      const s = await store(agent, caller.did)
-      if (typeof text !== 'string') throw invalid('text is required (a string)')
-      return fileCall(async () => {
-        const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(String(path ?? ''), text, { by: caller.did, via: 'api' })))
-        return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
-      })
-    },
-    'ai.languid.file.edit': async ({ agent, path, oldText, newText, insertLine, text }, caller) => {
-      const s = await store(agent, caller.did)
-      return fileCall(async () => {
-        const how = { by: caller.did, via: 'api' as const }
-        const args = insertLine !== undefined ? { command: 'insert', path, insert_line: insertLine, insert_text: text } : { command: 'str_replace', path, old_str: oldText, new_str: typeof newText === 'string' ? newText : '' }
-        await withLock(s.entry.name, () => s.exclusive(() => s.memoryTool(args, how)))
-        const r = s.files.get(normalizePath(path))!
-        return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
-      })
-    },
-    'ai.languid.file.move': async ({ agent, from, to }, caller) => {
-      const s = await store(agent, caller.did)
-      return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from as string, to as string, { by: caller.did, via: 'api' }))) }))
-    },
-    'ai.languid.file.delete': async ({ agent, path }, caller) => {
-      const s = await store(agent, caller.did)
-      return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path as string, { by: caller.did, via: 'api' }))) }))
-    },
     'ai.languid.file.search': async ({ agent, query, path, limit }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(() => {
-        const r = s.searchMemory(query as string, { path: typeof path === 'string' ? path : undefined, limit: typeof limit === 'number' ? limit : undefined })
+        const r = s.searchMemory(query as string, { path: typeof path === 'string' ? path : undefined, limit: intParam(limit, 'limit', 1, 50) })
         return { hits: r.hits.map((h) => ({ ...h, path: shown(h.path) })), indexing: r.indexing }
       })
     },
     'ai.languid.file.grep': async ({ agent, pattern, path, ignoreCase, limit }, caller) => {
       const s = await store(agent, caller.did)
-      return fileCall(() => ({ matches: s.grepMemory(pattern, { path, ignoreCase: ignoreCase === true, limit: typeof limit === 'number' ? limit : undefined }).map((m) => ({ ...m, path: shown(m.path) })) }))
+      return fileCall(() => ({ matches: s.grepMemory(pattern as string, { path: typeof path === 'string' ? path : undefined, ignoreCase: boolParam(ignoreCase, 'ignoreCase'), limit: intParam(limit, 'limit', 1, 200) }).map((m) => ({ ...m, path: shown(m.path) })) }))
     },
     'ai.languid.file.query': async ({ agent, path, where, sort, limit, cursor }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(() => {
-        const key = typeof sort === 'string' ? sort : undefined
-        const r = s.queryMemory(path as string, { ...(where !== undefined ? { where: where as NonNullable<Parameters<Store['queryMemory']>[1]>['where'] } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof limit === 'number' ? { limit } : {}), ...(typeof cursor === 'string' ? { cursor } : {}) })
+        const key = typeof sort === 'string' && sort ? sort : undefined
+        const w = whereParam(where)
+        const n = intParam(limit, 'limit', 1, 200)
+        const r = s.queryMemory(path as string, { ...(w ? { where: w } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(n !== undefined ? { limit: n } : {}), ...(typeof cursor === 'string' && cursor ? { cursor } : {}) })
         return { files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { cursor: r.cursor } : {}) }
       })
     },
     'ai.languid.file.listRevisions': async ({ agent, path }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(async () => ({ revisions: (await s.listRevisions(path as string)).map((r) => ({ ...r, path: shown(r.path) })) }))
-    },
-    'ai.languid.file.restoreRevision': async ({ agent, rkey }, caller) => {
-      const s = await store(agent, caller.did)
-      if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
-      return fileCall(async () => {
-        const r = await withLock(s.entry.name, () => s.exclusive(() => s.restoreRevision(rkey, { by: caller.did, via: 'api' })))
-        return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
-      })
     },
     // A thread as apps draw it: the owner's messages, routine starts, task results, and replies with their steps.
     'ai.languid.thread.getItems': async ({ agent, thread }, caller) => {
@@ -4742,10 +4769,11 @@ export function createService(opts: ServeOptions) {
       { id: 'openrouter', name: 'OpenRouter', kind: 'key', ...key(openrouter.status(did)) },
       { id: 'gemini', name: 'Gemini', kind: 'key', ...key(gemini.status(did)) },
       { id: 'vertex', name: 'Vertex AI', kind: 'key', ...key(vertex.status(did)) },
+      { id: 'sail', name: 'Sail', kind: 'key', ...key(sailKeys.status(did)) },
     ]
   }
   const connectionId = (v: unknown) => {
-    if (v !== 'chatgpt' && v !== 'grok' && !(typeof v === 'string' && isKeyId(v))) throw invalid('provider must be chatgpt, grok, claude, openrouter, gemini or vertex')
+    if (v !== 'chatgpt' && v !== 'grok' && !(typeof v === 'string' && isKeyId(v))) throw invalid('provider must be chatgpt, grok, claude, openrouter, gemini, vertex or sail')
     return v as 'chatgpt' | 'grok' | KeyId
   }
   const connectionLimit = (did: string) => {
@@ -5559,10 +5587,10 @@ export function createService(opts: ServeOptions) {
     'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => createSchedule(await store(agent, caller.did), input, caller.did),
     'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => {
       if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
-      await updateMachine(await store(agent, caller.did), rkey, { enabled }, caller.did, 'ScheduleNotFound')
+      await updateMachine(await store(agent, caller.did), rkey, { enabled }, caller.did, 'ScheduleNotFound', { schedule: true })
       return {}
     },
-    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey, 'ScheduleNotFound'),
+    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey, 'ScheduleNotFound', { schedule: true }),
     'ai.languid.run.setJobWakeups': async ({ agent, enabled }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof enabled !== 'boolean') throw invalid('enabled must be boolean')
@@ -5784,6 +5812,24 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.importTranscripts': async (input, caller) => imports.importTranscripts(input, caller),
     // Stop an import (`languid import cancel`): its uploads go, what it wrote stays.
     'ai.languid.agent.cancelImport': async (input, caller) => imports.cancelImport(input, caller),
+    // Turn a tool's sync into the agent on or off (src/import-sync.ts; `languid import <tool> <agent> --sync`,
+    // `languid import sync off`). Only through here, by its owner: the config's importSync counts only when sealed.
+    'ai.languid.agent.setImportSync': async (input, caller) => {
+      const h = await store(input?.agent, caller.did)
+      if (typeof input?.source !== 'string' || typeof input?.on !== 'boolean') throw invalid('source (a tool) and on (true or false) are required')
+      let next
+      try {
+        next = withSync(h.importSync(), input.source, input.on)
+      } catch (e) {
+        throw invalid(e instanceof Error ? e.message : String(e))
+      }
+      if (JSON.stringify(next) !== JSON.stringify(h.importSync())) {
+        await withLock(h.entry.name, () => h.updateConfig({ importSync: next.length ? next : undefined }))
+        log(`${h.entry.name}: ${input.source} sync ${input.on ? 'on' : 'off'}`)
+      }
+      const handle = h.entry.agent.handle ?? h.entry.name
+      return { syncs: next.map((s) => ({ ...s, agent: h.entry.name, handle, text: syncText(s, handle) })) }
+    },
     // How much of a dry run's conversations the agent has already (`languid import --dry-run`): reads only.
     'ai.languid.agent.checkImport': async (input, caller) => imports.checkImport(input, caller),
     'ai.languid.agent.importRecords': xrpc(async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
@@ -5814,7 +5860,11 @@ export function createService(opts: ServeOptions) {
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
     'ai.languid.computer.invite': async ({ agents, ttlMinutes, uses, labels }, caller) => {
-      const names: string[] = Array.isArray(agents) ? agents.map(String) : []
+      // Left out (or an empty list, as clients send it): every agent of the owner's. Otherwise a list of their agents' names; unknown ones are AgentNotFound.
+      if (agents !== undefined && agents !== null && (!Array.isArray(agents) || agents.some((a) => typeof a !== 'string' || !a.trim()))) {
+        throw invalid('agents must be a list of your agent names; leave it out for every agent')
+      }
+      const names: string[] = (agents as string[] | undefined) ?? []
       let more: { reusable?: boolean; uses?: number; labels?: Labels }
       try {
         more = { ...(uses !== undefined && uses !== 1 ? { reusable: true, uses: parseUses(uses) } : {}), labels: parseLabels(labels) }
@@ -5905,6 +5955,42 @@ export function createService(opts: ServeOptions) {
   }
   procedures[APP_PASSWORD_NSIDS.create] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'create', input?.name)
   procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
+  // The memory file methods that change files: POST, with a JSON body (src/files.ts has the rules).
+  procedures['ai.languid.file.write'] = async ({ agent, path, text }, caller) => {
+    const s = await store(agent, caller.did)
+    if (typeof text !== 'string') throw invalid('text is required (a string)')
+    return fileCall(async () => {
+      const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(String(path ?? ''), text, { by: caller.did, via: 'api' })))
+      return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
+    })
+  }
+  procedures['ai.languid.file.edit'] = async ({ agent, path, oldText, newText, insertLine, text }, caller) => {
+    const s = await store(agent, caller.did)
+    return fileCall(async () => {
+      const how = { by: caller.did, via: 'api' as const }
+      const line = intParam(insertLine, 'insertLine', 0, 1_000_000)
+      const args = line !== undefined ? { command: 'insert', path, insert_line: line, insert_text: text } : { command: 'str_replace', path, old_str: oldText, new_str: typeof newText === 'string' ? newText : '' }
+      await withLock(s.entry.name, () => s.exclusive(() => s.memoryTool(args, how)))
+      const r = s.files.get(normalizePath(String(path ?? '')))!
+      return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
+    })
+  }
+  procedures['ai.languid.file.move'] = async ({ agent, from, to }, caller) => {
+    const s = await store(agent, caller.did)
+    return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from as string, to as string, { by: caller.did, via: 'api' }))) }))
+  }
+  procedures['ai.languid.file.delete'] = async ({ agent, path }, caller) => {
+    const s = await store(agent, caller.did)
+    return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path as string, { by: caller.did, via: 'api' }))) }))
+  }
+  procedures['ai.languid.file.restoreRevision'] = async ({ agent, rkey }, caller) => {
+    const s = await store(agent, caller.did)
+    if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+    return fileCall(async () => {
+      const r = await withLock(s.entry.name, () => s.exclusive(() => s.restoreRevision(rkey, { by: caller.did, via: 'api' })))
+      return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
+    })
+  }
   procedures['ai.languid.ops.updateError'] = async ({ signature, status, note }, caller) => {
     requireInstallOwner(caller)
     if (typeof signature !== 'string' || !/^[0-9a-f]{12}$/.test(signature)) throw invalid('signature must be the 12 hex characters listErrors gives')
@@ -7113,6 +7199,20 @@ export function createService(opts: ServeOptions) {
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
   queries['ai.languid.agent.getImport'] = async (input, caller) => imports.getImport(input, caller)
+  // Every sync the caller turned on, across their agents (src/import-sync.ts): what a runner imports as it goes.
+  queries['ai.languid.agent.listImportSync'] = async (_input, caller) => {
+    const syncs: ShownSync[] = []
+    for (const name of agentsOf(reads.view(), caller.did)) {
+      const h = await store(name, caller.did).catch((e: unknown) => {
+        log(`listImportSync: ${name} not loaded: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
+      if (!h) continue
+      const handle = h.entry.agent.handle ?? h.entry.name
+      for (const s of h.importSync()) syncs.push({ ...s, agent: h.entry.name, handle, text: syncText(s, handle) })
+    }
+    return { syncs }
+  }
   // What `languid import` may leave out before it uploads: only what the adapters never read (src/import/strip.ts).
   queries['ai.languid.agent.importRules'] = async ({ source }) => (typeof source === 'string' && Object.hasOwn(STRIP_RULES, source) ? { rules: STRIP_RULES[source] } : {})
   queries['ai.languid.train.getJob'] = async (input, caller) => {
@@ -7933,10 +8033,57 @@ export function createService(opts: ServeOptions) {
   let sailTimer: ReturnType<typeof setInterval> | undefined
   let creditEmailTimer: ReturnType<typeof setInterval> | undefined
   let sailReconciling: Promise<void> | undefined
+  /**
+   * Agents' flexible steps waiting at Sail (src/flex-lane.ts): one Sail finished (or gave up on, or that ran out of
+   * time) is marked ready, and the wakeup sweep runs its thread again, whose step then takes the answer. A ready step
+   * no run took in FLEX_ORPHAN_MS (the agent went back to Now, or was deleted) is billed as it stands and dropped.
+   */
+  const reconcileFlexSteps = async () => {
+    const mark = (key: string, change: (f: NonNullable<State['flexSteps']>[string]) => void) =>
+      editFlexSteps((state) => {
+        const f = state.flexSteps?.[key]
+        if (f) change(f)
+      })
+    const ready = (key: string) => mark(key, (f) => Object.assign(f, { ready: true, readyAt: new Date().toISOString() }))
+    for (const [key, f] of Object.entries(reads.view().flexSteps ?? {})) {
+      const age = Date.now() - Date.parse(f.at)
+      try {
+        if (f.ready) {
+          if (Date.now() - Date.parse(f.readyAt ?? f.at) < FLEX_ORPHAN_MS) continue
+          const client = f.ownKey ? undefined : sail
+          const j = client ? await client.fetch(f.sail).catch((e) => (e instanceof SailError && e.status === 404 ? undefined : Promise.reject(e))) : undefined
+          const u = j?.usage
+          editFlexSteps((state) => {
+            if (!state.flexSteps?.[key]) return
+            delete state.flexSteps[key]
+            // On the owner's own key Sail bills them; on Languid's, the answer is charged as it stands.
+            if (u && (j.status === 'completed' || j.status === 'incomplete')) {
+              chargeInference(state, f.owner, f.agent, f.model, 'flex', { inputTokens: Number(u.input_tokens) || 0, cachedTokens: Number(u.input_tokens_details?.cached_tokens) || 0, outputTokens: Number(u.output_tokens) || 0 }, new Date(), 'machine')
+            }
+          })
+          log(`flex step ${key} dropped: finished at Sail and no run took it`)
+          continue
+        }
+        const client = f.ownKey ? ownerSail(f.owner) : sail
+        // The owner removed their Sail key: the run picks it up and goes direct.
+        if (!client) {
+          ready(key)
+          continue
+        }
+        const j = await client.fetch(f.sail)
+        const status = typeof j?.status === 'string' ? j.status : 'failed'
+        if ((status !== 'queued' && status !== 'in_progress') || age > FLEX_GIVE_UP_MS) ready(key)
+      } catch (e: unknown) {
+        if ((e instanceof SailError && e.status === 404) || age > FLEX_GIVE_UP_MS) ready(key)
+        else log(`flex step ${key}: asking Sail failed: ${errMsg(e)}`)
+      }
+    }
+  }
   /** Poll Sail for unsettled deferred completions so billing never depends on clients calling getCompletion. */
   const reconcileCompletions = () => {
     if (sailReconciling) return sailReconciling
     sailReconciling = (async () => {
+      await reconcileFlexSteps()
       const hs = hostStore()
       const pending = Object.entries(hs?.allKv<SailCompletion>('completions') ?? reads.view().completions ?? {}).filter(([, c]) => !c.billed)
       if (!pending.length) return
@@ -10108,7 +10255,7 @@ export function createService(opts: ServeOptions) {
   }
   /** The owner's connected tools: Home lists them, and any one is setup's second step. */
   function ownerTools(state: StateView, did: string): HomeView['tools'] {
-    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
+    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', sailKeys.has(did) ? 'Sail' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
     return { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models }
   }
@@ -11567,7 +11714,12 @@ export function createService(opts: ServeOptions) {
   function machineNotFound(code: string) {
     return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such routine')
   }
-  async function updateMachine(h: Store, rkey: unknown, rawInput: unknown, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean } = {}) {
+  /** The old schedule methods act on schedule routines only: another routine is changed with ai.languid.routines.*. */
+  function scheduleOnly(m: { rkey: string; value: Machine }) {
+    const type = m.value.trigger?.type
+    if (type !== 'schedule') throw invalid(`routine ${m.rkey} runs on ${type ? `a ${type} trigger` : 'no trigger'}, not a schedule: change it with ai.languid.routines.update or ai.languid.routines.delete`)
+  }
+  async function updateMachine(h: Store, rkey: unknown, rawInput: unknown, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean; schedule?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     const input = rawInput as Record<string, unknown> | undefined
     if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model as Parameters<typeof checkMachineModel>[1])
@@ -11575,6 +11727,7 @@ export function createService(opts: ServeOptions) {
       await migrated(h)
       const m = await h.repo.get<Machine>(NSID.machine, rkey)
       if (!m || !h.controlTrusted(m)) throw machineNotFound(notFound)
+      if (o.schedule) scheduleOnly(m)
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: unknown) { throw invalid(errMsg(e)) }
       const sealed = h.seal(NSID.machine, rkey, value)
@@ -11588,12 +11741,14 @@ export function createService(opts: ServeOptions) {
     })
   }
   // Runs already made stay work: deleting stops only future ones.
-  async function deleteMachine(h: Store, rkey: unknown, notFound = 'MachineNotFound') {
+  // A routine record the service didn't write is no routine (store.ts controlTrusted), as for updateMachine.
+  async function deleteMachine(h: Store, rkey: unknown, notFound = 'MachineNotFound', o: { schedule?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const gone = await h.repo.get<Machine>(NSID.machine, rkey)
-      if (!gone) throw machineNotFound(notFound)
+      if (!gone || !h.controlTrusted(gone)) throw machineNotFound(notFound)
+      if (o.schedule) scheduleOnly(gone)
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
       syncHook(h.entry.name, rkey, undefined)
@@ -12186,7 +12341,10 @@ export function createService(opts: ServeOptions) {
     const text = typeof input.text === 'string' ? input.text.trim() : ''
     if (!text) throw invalid('text is required')
     if (text.length > 16_000) throw invalid('text is too long (at most 16,000 characters)')
-    const clientMessageId = typeof input.clientMessageId === 'string' && input.clientMessageId && input.clientMessageId.length <= 64 ? input.clientMessageId : undefined
+    // Refused like ai.languid.agent.run's, never dropped: a dropped key would let a retry arrive twice.
+    const asked = input.clientMessageId ?? undefined
+    if (asked !== undefined && (typeof asked !== 'string' || !asked || asked.length > 128)) throw invalid('clientMessageId must be a string of 1 to 128 characters')
+    const clientMessageId = asked as string | undefined
     const h = await store(entry.name, null)
     const handle = await handleOfDid(sender.did)
     const shownSender = handle === sender.did ? sender.did : `@${handle}`
@@ -13278,6 +13436,7 @@ export function createService(opts: ServeOptions) {
     openrouter,
     gemini,
     vertex,
+    sailKeys,
     customEndpoints,
     creditReturn,
     followCreditReturn,
@@ -13297,6 +13456,7 @@ export function createService(opts: ServeOptions) {
     ownerModels,
     keepRunnable,
     hostedModel,
+    flexClient,
     offeredTo,
     noteRecentModel,
     connectionOf,
@@ -13850,12 +14010,13 @@ export function createService(opts: ServeOptions) {
     let input: Record<string, unknown> | undefined
     try {
       let result: unknown
+      // Keys only the service sets (a training job's __job) never come from a request: withoutInternalKeys.
       if (req.method === 'GET' && Object.hasOwn(queries, nsid)) {
-        result = await queries[nsid]((input = Object.fromEntries(url.searchParams)), caller)
+        result = await queries[nsid]((input = withoutInternalKeys(Object.fromEntries(url.searchParams))), caller)
       } else if (req.method === 'POST' && Object.hasOwn(procedures, nsid)) {
         // A transcript upload has its own cap (src/import-jobs.ts importLimits), counted as the body streams in.
         const importCap = nsid === 'ai.languid.agent.importTranscripts' ? importLimits().request : undefined
-        input = importCap ? await readJson(req, importCap, `That import is too big: the limit is ${mbText(importCap)} a request.`) : await readJson(req, MAX_BODY.owner)
+        input = withoutInternalKeys(importCap ? await readJson(req, importCap, `That import is too big: the limit is ${mbText(importCap)} a request.`) : await readJson(req, MAX_BODY.owner))
         result = await procedures[nsid](input ?? {}, caller)
       } else {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })

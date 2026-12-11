@@ -24,8 +24,9 @@
             },
             "clientMessageId": {
               "type": "string",
-              "maxLength": 64,
-              "description": "A key you make up for each message, so a message sent twice arrives once. Longer than 64 characters is ignored."
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "A key you make up for each message, so a message sent twice arrives once: 1 to 128 characters. Any other value is refused with InvalidRequest."
             }
           }
         }
@@ -70,7 +71,7 @@
       "errors": [
         {
           "name": "InvalidRequest",
-          "description": "400: no text, text over 16,000 characters, or a message to your own agent or from the agent itself."
+          "description": "400: no text, text over 16,000 characters, a clientMessageId that isn't 1 to 128 characters, or a message to your own agent or from the agent itself."
         },
         {
           "name": "AgentNotFound",

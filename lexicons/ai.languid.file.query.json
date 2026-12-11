@@ -20,6 +20,11 @@
             "description": "The folder. Absent: every file.",
             "maxLength": 600
           },
+          "where": {
+            "type": "string",
+            "description": "Frontmatter the files must have, as JSON text of an object: {\"key\": value} for an equal value, or {\"key\": {\"gt\": n}} with gt, gte, lt, lte, ne or contains. For example {\"status\":\"open\"}. Absent: every file in the folder.",
+            "maxLength": 4000
+          },
           "sort": {
             "type": "string",
             "description": "A frontmatter key to sort by, \"-key\" for descending, or \"path\"."
@@ -65,7 +70,7 @@
         },
         {
           "name": "InvalidRequest",
-          "description": "400: a bad path, a missing file, a read-only file, a file over its character limit, or another reason the change can't be made, said in the message."
+          "description": "400: a bad path, a where that isn't JSON text of an object, a limit out of range, or a cursor from somewhere else, said in the message."
         }
       ]
     },

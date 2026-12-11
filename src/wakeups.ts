@@ -340,9 +340,10 @@ export async function performWakeup(h: Harness, wakeup: SpaceRecord<Wakeup>, sig
   abort.throwIfAborted()
   await h.prepareThread(wakeup.value.thread)
   const messages = h.compileTranscript(wakeup.value.thread, [])
-  // One step (src/step.ts), through a lane like every other run.
+  // One step (src/step.ts), through a lane like every other run. Never the flexible lane: an old schedule's reply
+  // isn't a run the sweep can pick up again when the answer comes (they become Machines, which can).
   const requestAt = Date.now()
-  const step = await advance({ thread: wakeup.value.thread, latency: 'soon', model: h.model(), context: { messages }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon', [STEP_OPTION]: true } }, h.lanesFor?.() ?? [directLane(h.models, MANAGED_MARKUP)], MANAGED_MARKUP)
+  const step = await advance({ thread: wakeup.value.thread, latency: 'soon', model: h.model(), context: { messages }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon', [STEP_OPTION]: true } }, (h.lanesFor?.() ?? [directLane(h.models, MANAGED_MARKUP)]).filter((l) => !l.background), MANAGED_MARKUP)
   if (step.next !== 'done') throw new Error('wakeup worker does not execute tools')
   const latencyMs = Date.now() - requestAt
   const first = messages[0] as { role: string } | undefined

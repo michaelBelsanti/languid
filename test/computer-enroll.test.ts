@@ -177,6 +177,15 @@ test('revoking a code stops it at once; expired codes fail; TTL is capped at 30 
   assert.equal((await post('ai.languid.computer.invite', { uses: 5, ttlMinutes: 30 * 1440 + 1 })).status, 400)
   assert.equal((await post('ai.languid.computer.invite', { uses: 0.5 })).status, 400)
   assert.equal((await post('ai.languid.computer.invite', { uses: 2, labels: { 'bad key': 'x' } })).status, 400)
+  // agents is a list of the owner's agent names (empty, or left out, for all of them): nothing else means "every agent".
+  for (const agents of ['scout', [1], [''], { scout: true }]) {
+    const r = await post('ai.languid.computer.invite', { agents })
+    assert.equal(r.status, 400, JSON.stringify(agents))
+    assert.equal(r.body.error, 'InvalidRequest')
+  }
+  assert.equal((await post('ai.languid.computer.invite', { agents: ['nobody'] })).body.error, 'AgentNotFound')
+  assert.equal((await post('ai.languid.computer.invite', { agents: null })).status, 200)
+  assert.equal((await post('ai.languid.computer.invite', { agents: [] })).status, 200)
 
   const late = (await post('ai.languid.computer.invite', { uses: 5, ttlMinutes: 60 })).body
   const state = loadState()

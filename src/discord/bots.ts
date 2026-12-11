@@ -747,7 +747,7 @@ export class DiscordBots {
     // Who it's for. A mention of, or reply to, another bot is that bot's: this one doesn't answer
     // or even overhear it (Cameron, 2026-12-03: his reply to Void was answered by Blip).
     const bots = this.otherBots(e)
-    const addressing = addressingOf(m, { id: e.botUserId, name: e.name, roles }, bots)
+    const addressing = addressingOf(m, { id: e.botUserId, name: e.name, roles }, bots, !!m.guild_id)
     if (addressing.to === 'other') return this.host.log(`discord ${e.name}: left a message in ${where} to ${addressing.others.join(', ')}`)
     const mentioned = addressing.to === 'you'
     draft.addressed = mentioned ? (addressing.how ?? 'mention') : m.guild_id ? 'none' : 'mention'
@@ -1008,7 +1008,7 @@ export { alwaysLabel }
 
 /** Added to a message the agent overheard, so it knows it may stay silent. */
 export const OVERHEARD_NOTE =
-  "[Discord: this message was not addressed to you. Call send_message only if you have something useful to add; otherwise don't, and nothing is posted.]"
+  "[Discord: this message was not addressed to you. Call send_message only if you have something useful to add; otherwise don't, and nothing is posted. People here talk to each other too: when it reads as said to someone else, stay silent.]"
 
 /** The one reminder an agent gets when it ends a turn without answering a message addressed to it. */
 export function reminderText(about: string): string {

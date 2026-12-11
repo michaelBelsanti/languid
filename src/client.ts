@@ -871,6 +871,16 @@ export class LanguidClient {
     return this.post<{ conversations: number; imported: number; partial: number; new: number }>('ai.languid.agent.checkImport', body)
   }
 
+  /** Turn a tool's sync into this agent on or off (src/import-sync.ts). */
+  setImportSync(source: string, on: boolean) {
+    return this.post<{ syncs: import('./import-sync.ts').ShownSync[] }>('ai.languid.agent.setImportSync', { source, on })
+  }
+
+  /** Every tool sync the owner turned on, across their agents. */
+  listImportSync() {
+    return this.get<{ syncs: import('./import-sync.ts').ShownSync[] }>('ai.languid.agent.listImportSync')
+  }
+
   cancelImport(job?: string) {
     return this.post<{ job: string; status: string }>('ai.languid.agent.cancelImport', job ? { job } : {})
   }

@@ -31,7 +31,7 @@ test("a docs page shares its own title, line and card", () => {
   const doc = DOC_PAGES.find((p) => p.slug === 'routines')!
   const body = docsPage(doc, ORIGIN).body
   assert.match(body, /<meta property="og:title" content="Routines · Languid docs">/)
-  assert.match(body, new RegExp(`<meta property="og:image" content="${ORIGIN}/docs/routines\\.png\\?v=dark">`))
+  assert.match(body, new RegExp(`<meta property="og:image" content="${ORIGIN}/docs/routines\\.png\\?v=fit">`))
   assert.match(body, /<meta name="twitter:card" content="summary_large_image">/)
   assert.ok(body.includes(`<meta name="description" content="${doc.description}">`))
   assert.equal(body.match(/property="og:title"/g)?.length, 1)

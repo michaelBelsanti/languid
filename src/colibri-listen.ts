@@ -13,7 +13,7 @@
 import crypto from 'node:crypto'
 import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
-import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
+import { claimWaitMs, colibriAddressing, followsPerson, namesOf, peopleOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from './images.ts'
 import { discard, readCapped, safeFetch } from './net-guard.ts'
 import { audioType, MAX_AUDIO_BYTES } from './transcribe.ts'
@@ -415,8 +415,10 @@ export async function colibriWake(
   const agents = new Map(known)
   for (const x of [...history, m]) if (x.author.isBot && x.author.did !== w.did && !agents.has(x.author.did)) agents.set(x.author.did, namesOf(x.author).length ? namesOf(x.author) : [personName(x.author)])
   const isAgent = (did: string) => agents.has(did)
+  const people = peopleOf([...history, m], w.did, isAgent, [{ did: w.owner.did, ...(w.owner.handle ? { handle: w.owner.handle } : {}), ...(w.owner.name ? { displayName: w.owner.name } : {}) }])
 
-  const addressing: Addressing = h.kind === 'message' ? colibriAddressing(m, { did: w.did, names: w.names }, agents) : { to: 'you', how: h.kind, others: [] }
+  const addressing: Addressing = h.kind === 'message' ? colibriAddressing(m, { did: w.did, names: w.names }, agents, people) : { to: 'you', how: h.kind, others: [] }
+  const follows = h.kind === 'message' && addressing.to === 'none' ? followsPerson(history, m, w.did, isAgent) : undefined
   const owned = h.thread ? w.threads.owns(h.thread) : false
   // The thread's start is in `history` only when the thread is short.
   const whole = (thread?.messageCount ?? Infinity) <= HISTORY
@@ -427,6 +429,7 @@ export async function colibriWake(
     addressing,
     ...(owner ? { thread: owner } : {}),
     sticky: owner === 'me' || owner === 'other' ? 'none' : stickyOf(history, m.author.did, m.at, w.did, isAgent),
+    ...(follows ? { follows: people.get(follows)?.[0] ?? personName(history.find((x) => x.author.did === follows)?.author ?? { did: follows }) } : {}),
   })
   if (route.go === 'skip') return { taken: false, why: route.why }
   if (route.go === 'claim') {

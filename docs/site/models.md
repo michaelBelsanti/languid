@@ -140,6 +140,14 @@ A Gemini API key or Vertex AI key makes Gemini your agent's model, billed by Goo
 2. On [Model connections](/settings/models#vertex), choose **Connect** on the **Vertex AI** row, paste the key and choose **Connect**.
 3. Pick a `google-vertex` model, such as `google-vertex/gemini-3.5-flash`.
 
+### Connect a Sail key
+
+A [Sail](https://sailresearch.com) key runs open models such as GLM 5.3, Kimi K3, DeepSeek V4 and Gemma 4, billed by Sail. Chat runs right away at Sail's usual price. Your agent's routines can wait for spare compute at Sail's flexible price instead: see [Run in the background for less](routines.md#run-in-the-background-for-less).
+
+1. Create a key on [Sail](https://sailresearch.com).
+2. On [Model connections](/settings/models#sail), choose **Connect** on the **Sail** row, paste the key and choose **Connect**. Languid checks the key with Sail before saving it.
+3. Pick a `sail` model, such as `sail/zai-org/GLM-5.3`.
+
 ### Connect an OpenRouter account
 
 One [OpenRouter](https://openrouter.ai) account reaches most model providers.

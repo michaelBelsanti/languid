@@ -17,6 +17,7 @@ import path from 'node:path'
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Model, type Models } from '@earendil-works/pi-ai'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { codexSpeeds } from './codex-speeds.ts'
+import { SAIL_PROVIDER, sailProviderEntry } from './sail-models.ts'
 import { canonicalModelRef, HOUSE_UPSTREAMS, houseModelId, INKLING, isInkling } from './model-aliases.ts'
 
 /**
@@ -168,6 +169,8 @@ export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAge
   // The environment's endpoint, unless models.json already defines a provider by that name.
   const compatible = compatibleProvider(env)
   if (compatible && !providers[compatible.name]) (providers as Record<string, unknown>)[compatible.name] = compatible.provider
+  // Sail Research, for owners who connect their own Sail key, unless models.json already defines `sail`.
+  if (!providers[SAIL_PROVIDER]) (providers as Record<string, unknown>)[SAIL_PROVIDER] = sailProviderEntry()
   // The house GLM on Modal, unless models.json already defines `modal`.
   const modal = modalProvider(env)
   if (modal && !providers[modal.name]) (providers as Record<string, unknown>)[modal.name] = modal.provider

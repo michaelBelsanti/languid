@@ -106,7 +106,7 @@ test('a config, Machine or approval answer written without the service proof gra
 
   // After that, a forged config's allow rules ask, and a forged Machine is ignored.
   const forged = (await repo.get<any>(NSID.agentConfig, 'self'))!.value
-  await repo.put(NSID.agentConfig, 'self', { ...forged, serviceProof: undefined, approval: 'allow', fetchDomains: ['evil.example'], policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }, { method: 'ai.languid.example.pong', effect: 'deny' }] } })
+  await repo.put(NSID.agentConfig, 'self', { ...forged, serviceProof: undefined, approval: 'allow', fetchDomains: ['evil.example'], importSync: [{ source: 'claude-code', since: '2026-01-01T00:00:00.000Z' }], policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }, { method: 'ai.languid.example.pong', effect: 'deny' }] } })
   await repo.put(NSID.machine, 'new', machine('New'))
   const later = await open(false)
   assert.equal(later.configTrusted, false)
@@ -114,6 +114,7 @@ test('a config, Machine or approval answer written without the service proof gra
   assert.equal(effectOf(later, 'ai.languid.example.pong'), 'deny')
   assert.equal(later.config.approval, 'ask', "a forged config's approval mode asks, not Auto")
   assert.deepEqual(later.fetchDomains(), [], "a forged config's sites ask")
+  assert.deepEqual(later.importSync(), [], "a forged config syncs none of the owner's tools")
   assert.ok(!later.recordsOf(NSID.machine).some((m) => m.rkey === 'new'))
   later.remember([(await repo.get(NSID.machine, 'new'))!])
   assert.ok(!later.recordsOf(NSID.machine).some((m) => m.rkey === 'new'), 'a listing does not bring it back')
@@ -125,6 +126,10 @@ test('a config, Machine or approval answer written without the service proof gra
   assert.equal(effectOf(after, 'ai.languid.example.ping'), 'approve')
   assert.equal(after.config.approval, 'ask', 'and is not written back as allow')
   assert.deepEqual(after.fetchDomains(), [], 'nor its sites')
+  assert.deepEqual(after.importSync(), [], 'nor its syncs')
+  assert.equal((after.config as { importSync?: unknown }).importSync, undefined, 'which are not written back')
+  await after.updateConfig({ importSync: [{ source: 'codex', since: '2026-12-11T00:00:00.000Z' }] })
+  assert.deepEqual((await open(false)).importSync(), [{ source: 'codex', since: '2026-12-11T00:00:00.000Z' }], "the owner's syncs count")
   await after.updateConfig({ fetchDomains: ['github.com'] })
   assert.deepEqual((await open(false)).fetchDomains(), ['github.com'], "the owner's sites count")
   await after.updateConfig({ approval: 'auto' })

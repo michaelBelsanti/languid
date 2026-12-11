@@ -56,7 +56,8 @@ export const RECENT_CALLS = 50
 
 /** Totals for one agent and model on one day. `cost` is what the provider charged; `charged` is what the owner paid Languid (0 on their own key). */
 export type UsageTotals = { calls: number; input: number; output: number; cached: number; cost: number; charged: number }
-export type UsageCall = { at: string; agent: string; model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean; machine?: string; source?: UsageSource }
+/** `flex`: a flexible background step (src/flex-lane.ts), run on Sail at its flex price. */
+export type UsageCall = { at: string; agent: string; model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean; flex?: true; machine?: string; source?: UsageSource }
 /** A finished run, as the Usage page lists it (from its ai.languid.run record). */
 export type TopRun = {
   at: string

@@ -100,6 +100,10 @@
               "format": "datetime",
               "description": "Waiting for the account's PDS write budget until then."
             },
+            "waiting": {
+              "type": "string",
+              "description": "What an import going on waits for, in words to show as they are (with pausedUntil as its time)."
+            },
             "error": {
               "type": "string",
               "description": "Why it failed."
@@ -233,6 +237,10 @@
           "type": "string",
           "format": "datetime",
           "description": "Waiting for the account's PDS write budget until then."
+        },
+        "waiting": {
+          "type": "string",
+          "description": "What an import going on waits for, in words to show as they are (with pausedUntil as its time)."
         },
         "error": {
           "type": "string",

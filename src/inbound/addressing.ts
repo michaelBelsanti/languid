@@ -3,6 +3,9 @@
 // text decides (anywhere on Discord, at the start on Colibri: "Void, …", "scout and Void: …").
 // Several agents' accounts can sit in one conversation (Cameron, 2026-12-03: his reply to Void was
 // answered by Blip), so each applies these rules to the same message and leaves others' to them.
+// People count too (2026-12-11: Void answered a Colibri question meant for Cameron): a mention of or
+// reply to someone else, or a message that opens with a person's name, is theirs, unless it names this
+// agent somewhere in its text ("@alice what do you think, Void?").
 
 export interface Addressing {
   /** you: this agent; other: another agent or bot, not this one; none: nobody in particular. */
@@ -18,6 +21,10 @@ export interface AddressInput {
   me: { id: string; names: string[] }
   /** Other agents and bots by id, with the names people call each by (the first is how it's shown). */
   agents: Map<string, string[]>
+  /** People (not agents) known in the conversation by id, with their names (the first is how it's shown). */
+  people?: Map<string, string[]>
+  /** The id of the message's author: a reply to their own message or a mention of themselves addresses nobody. */
+  from?: string
   /** Ids mentioned in the message. */
   mentions: string[]
   /** Mentioned some other way that means this agent (a Discord role it has). */
@@ -69,19 +76,29 @@ export function addressOf(i: AddressInput): Addressing {
   const { me } = i
   if (i.mentions.includes(me.id) || i.mentionsMe) return { to: 'you', how: 'mention', others: [] }
   if (i.replyTo === me.id) return { to: 'you', how: 'reply', others: [] }
-  const shown = (id: string) => i.agents.get(id)?.[0] ?? id
+  const people = i.people ?? new Map<string, string[]>()
+  const shown = (id: string) => i.agents.get(id)?.[0] ?? people.get(id)?.[0] ?? id
   const others = new Set<string>()
   for (const id of i.mentions) if (id !== me.id && i.agents.has(id)) others.add(shown(id))
   if (i.replyTo && i.replyTo !== me.id && i.agents.has(i.replyTo)) others.add(shown(i.replyTo))
   if (others.size) return { to: 'other', others: [...others] }
+  // This agent's name anywhere: a message that also mentions or answers a person may still be for it.
+  const namedMe = me.names.some((n) => namesIn(i.text, n))
   if (i.byName === 'start') {
-    const all = new Map(i.agents)
+    const all = new Map([...people, ...i.agents])
     all.set(me.id, me.names)
     const named = leadingNames(i.text, all)
     if (named.includes(me.id)) return { to: 'you', how: 'name', others: [] }
-    return named.length ? { to: 'other', others: named.map(shown) } : { to: 'none', others: [] }
+    if (named.length) return { to: 'other', others: named.map(shown) }
+  } else if (namedMe) return { to: 'you', how: 'name', others: [] }
+  // A person mentioned or replied to (not the author themselves).
+  if (!namedMe) {
+    for (const id of i.mentions) if (id !== me.id && id !== i.from) others.add(shown(id))
+    if (i.replyTo && i.replyTo !== i.from) others.add(shown(i.replyTo))
+    if (others.size) return { to: 'other', others: [...others] }
   }
-  if (me.names.some((n) => namesIn(i.text, n))) return { to: 'you', how: 'name', others: [] }
+  if (i.byName === 'start') return { to: 'none', others: [] }
   for (const [id, ns] of i.agents) if (id !== me.id && ns.some((n) => namesIn(i.text, n))) others.add(shown(id))
+  if (!others.size) for (const id of leadingNames(i.text, people)) others.add(shown(id))
   return others.size ? { to: 'other', others: [...others] } : { to: 'none', others: [] }
 }

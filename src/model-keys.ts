@@ -92,6 +92,12 @@ export class KeyConnections {
     return s ? { status: 'connected', hint: s.hint, addedAt: s.addedAt } : { status: 'disconnected' }
   }
 
+  /** The owner's key itself, opened, for a call the service makes outside their runtime (src/flex-lane.ts). Never shown or logged. */
+  openKey(did: string): string | undefined {
+    const s = this.read(did)
+    return s ? unseal(s.key) : undefined
+  }
+
   /** Give an owner's runtime their key, if they have one. Call before routing their calls to it. */
   async apply(did: string, runtime: ModelRuntime) {
     if (this.applied.has(runtime)) return

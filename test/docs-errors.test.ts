@@ -7,7 +7,7 @@
 //   - an object literal { error: 'Name', message … } or { error: 'Name' }: a body sent directly
 //   - new GroupError(…, <status>, 'Name') and new ServiceAuthError('Name', …): turned into the same body
 //   - `e.error ?? 'Name'`: the name sent when an error carries none of its own
-//   - the routine methods' not-found name: `notFound = 'Name'` and update/deleteMachine(…, 'Name')
+//   - the routine methods' not-found name: `notFound = 'Name'` and update/deleteMachine(…, 'Name'), with or without options after it
 // Every such name is caller-facing unless INTERNAL lists it with the reason.
 
 import assert from 'node:assert/strict'
@@ -24,7 +24,7 @@ const PATTERNS: RegExp[] = [
   /new ServiceAuthError\(\s*'([A-Z][A-Za-z]+)'/g,
   /\be\.error \?\? '([A-Z][A-Za-z]+)'/g,
   /\bnotFound = '([A-Z][A-Za-z]+)'/g,
-  /\b(?:update|delete)Machine\([^\n]*, '([A-Z][A-Za-z]+)'\)/g,
+  /\b(?:update|delete)Machine\([^\n]*?, '([A-Z][A-Za-z]+)'(?:\)|, \{)/g,
 ]
 
 /** Names src/ sends that are deliberately not on the page: only Languid's own programs and pages, or the server's operator, see them. */

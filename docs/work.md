@@ -41,7 +41,38 @@ returns the reply to write and what comes next (`done`, `continue` when the repl
 
 A lane is a source of inference with a price. A step uses the cheapest lane that serves its model
 within the price cap: the model's list price plus Languid's 5% markup. No lane ever charges more.
-Today there is one lane, `direct`, the model's own provider at the cap.
+
+- **`direct`**: the model's own provider at the cap. It serves every model and every step.
+- **`sail-flex`** (`src/flex-lane.ts`): Sail Research's flex speed. It serves only steps with latency other than `now`
+  (routine runs and schedule wakeups; never chat or tasks), of an agent whose config has `backgroundSpeed: 'flex'`
+  (Settings → Background runs), on a model someone runs at flex for the owner (`flexClient` in `server.ts`): a `sail`
+  model on the owner's own Sail key (Sail bills them; nothing is held or charged here), or, only with
+  `LANGUID_FLEX_CREDIT=on`, a credit model Sail runs at flex (`flexModelId`), on Languid's key at Sail's flex list
+  price plus 5%.
+
+### Deferred steps
+
+The flex lane answers later. Its first call submits a background Responses call (the transcript and tools, through
+pi's Responses converters) with an Idempotency-Key from the agent, thread and step, holds credit for its worst case
+(none on the owner's own key),
+writes a pointer to `state.flexSteps` (owner, agent, thread, step, Sail's id, the credit held; never the prompt or
+answer) and returns a `deferred` message. `ThreadTurn` writes nothing for it and ends the run (outcome done, the run
+record marked `flexible` and `deferred`). The thread stays unfinished: its wakeup has no reply naming it.
+
+- **Waiting.** The wakeup sweep skips a thread with a flexible step not yet `ready`.
+- **Reconciler.** The Sail loop in `server.ts` (`reconcileFlexSteps`, every minute) asks Sail about each step and marks
+  it `ready` when Sail is done, has failed, has forgotten it, or 90 minutes have passed.
+- **Taking the answer.** The sweep runs the thread again; the same step (same message count) reaches the lane, which
+  fetches the answer from Sail, drops the pointer (releasing the credit), and returns the reply (text, reasoning and
+  function calls as tool calls) priced at Sail's flex list price. It's billed through the same meter as any call and
+  written as a normal step (lane `sail-flex` in its context). Tool calls run and the loop goes on, the next step
+  going to Sail again.
+- **Falling back.** Sail refusing the submit, failing, answering 404, or not answering within 90 minutes: the pointer
+  goes and the step runs on `direct` at the usual price.
+- **Orphans.** A ready step no run took within 30 minutes (the agent went back to Now, or was deleted) is billed from
+  Sail's usage and dropped.
+- **Restarts.** Everything is in `state.json` and at Sail, so a restart or deploy at any point goes on: a step asked
+  again before Sail is done is deferred again, never submitted twice.
 
 ## Leases
 

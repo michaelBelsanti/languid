@@ -194,6 +194,23 @@ final class Runner {
     return (handle, url.flatMap(URL.init(string:)))
   }
 
+  /** Its background imports going (src/import-background.ts), one line each, as src/tray.ts importLines shows them. */
+  var importLines: [String] {
+    let dir = config.home + "/imports"
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+    // The syncs that are on (src/import-sync.ts), while the runner keeps doing rounds.
+    var syncs: [String] = []
+    if let s = readJSON(dir + "/sync.json"), let shown = s["shown"] as? [String], let at = s["at"] as? String,
+       let when = ISO8601DateFormatter.withFraction.date(from: at), Date().timeIntervalSince(when) < 15 * 60 {
+      syncs = shown.map { "Sync: " + $0 }
+    }
+    return syncs + names.sorted().compactMap { (name: String) -> String? in
+      guard name.hasSuffix(".json"), name != "runner.json", name != "sync.json", let r = readJSON(dir + "/" + name) else { return nil }
+      guard let status = r["status"] as? String, status == "queued" || status == "running", let line = r["line"] as? String else { return nil }
+      return "Importing " + line
+    }
+  }
+
   func start() {
     guard process == nil, !paused else { return }
     let p = Process()
@@ -323,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ago = RelativeDateTimeFormatter().localizedString(for: last.at, relativeTo: Date())
         menu.addItem(disabled("Last tool call: \(last.tool), \(ago)"))
       }
+      for line in r.importLines { menu.addItem(disabled(line)) }
       menu.addItem(.separator())
     }
     let login = action("Start at Login", #selector(toggleLogin))
@@ -400,3 +418,12 @@ app.setActivationPolicy(.accessory)
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()
+
+extension ISO8601DateFormatter {
+  /** Dates as JavaScript's toISOString writes them (with milliseconds). */
+  static let withFraction: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f
+  }()
+}
