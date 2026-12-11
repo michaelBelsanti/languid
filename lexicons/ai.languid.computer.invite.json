@@ -15,7 +15,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Agents the computer works for. Leave it out for every agent of the caller's."
+              "description": "Names of the caller's agents the computer works for. Leave it out, or send an empty list, for every agent of the caller's. Anything but a list of names is refused with InvalidRequest."
             },
             "ttlMinutes": {
               "type": "integer",
@@ -85,6 +85,10 @@
         }
       },
       "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "400: agents isn't a list of names, a ttlMinutes out of range, or bad uses or labels."
+        },
         {
           "name": "AgentNotFound",
           "description": "404: no such agent of the caller's."

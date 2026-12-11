@@ -212,6 +212,7 @@ import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-t
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
 import type { Where as FileWhere } from './file-index.ts'
+import { boolParam, intParam, whereParam, withoutInternalKeys } from './xrpc-params.ts'
 
 /** A file method's work, with the store's refusals (a missing file, a taken path, a limit) as InvalidRequest. */
 async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -222,6 +223,7 @@ async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
     throw invalid(e instanceof Error ? e.message : String(e))
   }
 }
+
 import type { PageCtx, Route } from './routes/ctx.ts'
 import type { ApprovalAnswerInput, ApprovalListParams, GetCompletionParams, VoiceTranscribeInput, WebFetchParams, WebSearchParams } from './lexicon-input.ts'
 import { adminRoutes } from './routes/admin.ts'
@@ -4605,62 +4607,30 @@ export function createService(opts: ServeOptions) {
         return { path: shown(p), text: v.blob ? '' : s.documentOf(v), body: v.text ?? '', description: v.description ?? '', pinned: v.pinned === true, readOnly: v.readOnly === true, chars: (v.text ?? '').length, limit: limitOf(v), ...(v.props ? { props: v.props } : {}), ...(v.subject ? { subject: v.subject } : {}), updatedAt: v.updatedAt, uri: r.uri, cid: r.cid }
       })
     },
-    'ai.languid.file.write': async ({ agent, path, text }, caller) => {
-      const s = await store(agent, caller.did)
-      if (typeof text !== 'string') throw invalid('text is required (a string)')
-      return fileCall(async () => {
-        const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(path, text, { by: caller.did, via: 'api' })))
-        return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
-      })
-    },
-    'ai.languid.file.edit': async ({ agent, path, oldText, newText, insertLine, text }, caller) => {
-      const s = await store(agent, caller.did)
-      return fileCall(async () => {
-        const how = { by: caller.did, via: 'api' as const }
-        const args = insertLine !== undefined ? { command: 'insert', path, insert_line: insertLine, insert_text: text } : { command: 'str_replace', path, old_str: oldText, new_str: typeof newText === 'string' ? newText : '' }
-        await withLock(s.entry.name, () => s.exclusive(() => s.memoryTool(args, how)))
-        const r = s.files.get(normalizePath(path))!
-        return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
-      })
-    },
-    'ai.languid.file.move': async ({ agent, from, to }, caller) => {
-      const s = await store(agent, caller.did)
-      return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from, to, { by: caller.did, via: 'api' }))) }))
-    },
-    'ai.languid.file.delete': async ({ agent, path }, caller) => {
-      const s = await store(agent, caller.did)
-      return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path, { by: caller.did, via: 'api' }))) }))
-    },
     'ai.languid.file.search': async ({ agent, query, path, limit }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(() => {
-        const r = s.searchMemory(query, { path, limit: typeof limit === 'number' ? limit : undefined })
+        const r = s.searchMemory(query, { path, limit: intParam(limit, 'limit', 1, 50) })
         return { hits: r.hits.map((h) => ({ ...h, path: shown(h.path) })), indexing: r.indexing }
       })
     },
     'ai.languid.file.grep': async ({ agent, pattern, path, ignoreCase, limit }, caller) => {
       const s = await store(agent, caller.did)
-      return fileCall(() => ({ matches: s.grepMemory(pattern, { path, ignoreCase: ignoreCase === true, limit: typeof limit === 'number' ? limit : undefined }).map((m) => ({ ...m, path: shown(m.path) })) }))
+      return fileCall(() => ({ matches: s.grepMemory(pattern, { path, ignoreCase: boolParam(ignoreCase, 'ignoreCase'), limit: intParam(limit, 'limit', 1, 200) }).map((m) => ({ ...m, path: shown(m.path) })) }))
     },
     'ai.languid.file.query': async ({ agent, path, where, sort, limit, cursor }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(() => {
-        const key = typeof sort === 'string' ? sort : undefined
-        const r = s.queryMemory(path, { ...(where !== undefined ? { where } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof limit === 'number' ? { limit } : {}), ...(typeof cursor === 'string' ? { cursor } : {}) })
+        const key = typeof sort === 'string' && sort ? sort : undefined
+        const w = whereParam(where)
+        const n = intParam(limit, 'limit', 1, 200)
+        const r = s.queryMemory(path, { ...(w ? { where: w } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(n !== undefined ? { limit: n } : {}), ...(typeof cursor === 'string' && cursor ? { cursor } : {}) })
         return { files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { cursor: r.cursor } : {}) }
       })
     },
     'ai.languid.file.listRevisions': async ({ agent, path }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(async () => ({ revisions: (await s.listRevisions(path)).map((r) => ({ ...r, path: shown(r.path) })) }))
-    },
-    'ai.languid.file.restoreRevision': async ({ agent, rkey }, caller) => {
-      const s = await store(agent, caller.did)
-      if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
-      return fileCall(async () => {
-        const r = await withLock(s.entry.name, () => s.exclusive(() => s.restoreRevision(rkey, { by: caller.did, via: 'api' })))
-        return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
-      })
     },
     // A thread as apps draw it: the owner's messages, routine starts, task results, and replies with their steps.
     'ai.languid.thread.getItems': async ({ agent, thread }, caller) => {
@@ -5647,10 +5617,10 @@ export function createService(opts: ServeOptions) {
     'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => createSchedule(await store(agent, caller.did), input, caller.did),
     'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => {
       if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
-      await updateMachine(await store(agent, caller.did), rkey, { enabled }, caller.did, 'ScheduleNotFound')
+      await updateMachine(await store(agent, caller.did), rkey, { enabled }, caller.did, 'ScheduleNotFound', { schedule: true })
       return {}
     },
-    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey, 'ScheduleNotFound'),
+    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey, 'ScheduleNotFound', { schedule: true }),
     'ai.languid.run.setJobWakeups': async ({ agent, enabled }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof enabled !== 'boolean') throw invalid('enabled must be boolean')
@@ -5901,7 +5871,11 @@ export function createService(opts: ServeOptions) {
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
     'ai.languid.computer.invite': async ({ agents, ttlMinutes, uses, labels }, caller) => {
-      const names: string[] = Array.isArray(agents) ? agents.map(String) : []
+      // Left out (or an empty list, as clients send it): every agent of the owner's. Otherwise a list of their agents' names; unknown ones are AgentNotFound.
+      if (agents !== undefined && agents !== null && (!Array.isArray(agents) || agents.some((a) => typeof a !== 'string' || !a.trim()))) {
+        throw invalid('agents must be a list of your agent names; leave it out for every agent')
+      }
+      const names: string[] = agents ?? []
       let more: { reusable?: boolean; uses?: number; labels?: Labels }
       try {
         more = { ...(uses !== undefined && uses !== 1 ? { reusable: true, uses: parseUses(uses) } : {}), labels: parseLabels(labels) }
@@ -5992,6 +5966,42 @@ export function createService(opts: ServeOptions) {
   }
   procedures[APP_PASSWORD_NSIDS.create] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'create', input?.name)
   procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
+  // The memory file methods that change files: POST, with a JSON body (src/files.ts has the rules).
+  procedures['ai.languid.file.write'] = async ({ agent, path, text }, caller) => {
+    const s = await store(agent, caller.did)
+    if (typeof text !== 'string') throw invalid('text is required (a string)')
+    return fileCall(async () => {
+      const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(path, text, { by: caller.did, via: 'api' })))
+      return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
+    })
+  }
+  procedures['ai.languid.file.edit'] = async ({ agent, path, oldText, newText, insertLine, text }, caller) => {
+    const s = await store(agent, caller.did)
+    return fileCall(async () => {
+      const how = { by: caller.did, via: 'api' as const }
+      const line = intParam(insertLine, 'insertLine', 0, 1_000_000)
+      const args = line !== undefined ? { command: 'insert', path, insert_line: line, insert_text: text } : { command: 'str_replace', path, old_str: oldText, new_str: typeof newText === 'string' ? newText : '' }
+      await withLock(s.entry.name, () => s.exclusive(() => s.memoryTool(args, how)))
+      const r = s.files.get(normalizePath(path))!
+      return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
+    })
+  }
+  procedures['ai.languid.file.move'] = async ({ agent, from, to }, caller) => {
+    const s = await store(agent, caller.did)
+    return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from, to, { by: caller.did, via: 'api' }))) }))
+  }
+  procedures['ai.languid.file.delete'] = async ({ agent, path }, caller) => {
+    const s = await store(agent, caller.did)
+    return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path, { by: caller.did, via: 'api' }))) }))
+  }
+  procedures['ai.languid.file.restoreRevision'] = async ({ agent, rkey }, caller) => {
+    const s = await store(agent, caller.did)
+    if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+    return fileCall(async () => {
+      const r = await withLock(s.entry.name, () => s.exclusive(() => s.restoreRevision(rkey, { by: caller.did, via: 'api' })))
+      return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
+    })
+  }
   procedures['ai.languid.ops.updateError'] = async ({ signature, status, note }, caller) => {
     requireInstallOwner(caller)
     if (typeof signature !== 'string' || !/^[0-9a-f]{12}$/.test(signature)) throw invalid('signature must be the 12 hex characters listErrors gives')
@@ -14100,13 +14110,19 @@ export function createService(opts: ServeOptions) {
   function machineNotFound(code: string) {
     return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such routine')
   }
-  async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean } = {}) {
+  /** The old schedule methods act on schedule routines only: another routine is changed with ai.languid.routines.*. */
+  function scheduleOnly(m: { rkey: string; value: Machine }) {
+    const type = m.value.trigger?.type
+    if (type !== 'schedule') throw invalid(`routine ${m.rkey} runs on ${type ? `a ${type} trigger` : 'no trigger'}, not a schedule: change it with ai.languid.routines.update or ai.languid.routines.delete`)
+  }
+  async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean; schedule?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model)
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const m = await h.repo.get<Machine>(NSID.machine, rkey)
       if (!m || !h.controlTrusted(m)) throw machineNotFound(notFound)
+      if (o.schedule) scheduleOnly(m)
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
       const sealed = h.seal(NSID.machine, rkey, value)
@@ -14120,12 +14136,14 @@ export function createService(opts: ServeOptions) {
     })
   }
   // Runs already made stay work: deleting stops only future ones.
-  async function deleteMachine(h: Store, rkey: unknown, notFound = 'MachineNotFound') {
+  // A routine record the service didn't write is no routine (store.ts controlTrusted), as for updateMachine.
+  async function deleteMachine(h: Store, rkey: unknown, notFound = 'MachineNotFound', o: { schedule?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const gone = await h.repo.get<Machine>(NSID.machine, rkey)
-      if (!gone) throw machineNotFound(notFound)
+      if (!gone || !h.controlTrusted(gone)) throw machineNotFound(notFound)
+      if (o.schedule) scheduleOnly(gone)
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
       syncHook(h.entry.name, rkey, undefined)
@@ -15948,7 +15966,10 @@ export function createService(opts: ServeOptions) {
     const text = typeof input.text === 'string' ? input.text.trim() : ''
     if (!text) throw invalid('text is required')
     if (text.length > 16_000) throw invalid('text is too long (at most 16,000 characters)')
-    const clientMessageId = typeof input.clientMessageId === 'string' && input.clientMessageId && input.clientMessageId.length <= 64 ? input.clientMessageId : undefined
+    // Refused like ai.languid.agent.run's, never dropped: a dropped key would let a retry arrive twice.
+    const asked = input.clientMessageId ?? undefined
+    if (asked !== undefined && (typeof asked !== 'string' || !asked || asked.length > 128)) throw invalid('clientMessageId must be a string of 1 to 128 characters')
+    const clientMessageId = asked as string | undefined
     const h = await store(entry.name, null)
     const handle = await handleOfDid(sender.did)
     const shownSender = handle === sender.did ? sender.did : `@${handle}`
@@ -17937,12 +17958,13 @@ export function createService(opts: ServeOptions) {
     let input: any
     try {
       let result: unknown
+      // Keys only the service sets (a training job's __job) never come from a request: withoutInternalKeys.
       if (req.method === 'GET' && Object.hasOwn(queries, nsid)) {
-        result = await queries[nsid]((input = Object.fromEntries(url.searchParams)), caller)
+        result = await queries[nsid]((input = withoutInternalKeys(Object.fromEntries(url.searchParams))), caller)
       } else if (req.method === 'POST' && Object.hasOwn(procedures, nsid)) {
         // A transcript upload has its own cap (src/import-jobs.ts importLimits), counted as the body streams in.
         const importCap = nsid === 'ai.languid.agent.importTranscripts' ? importLimits().request : undefined
-        input = importCap ? await readJson(req, importCap, `That import is too big: the limit is ${mbText(importCap)} a request.`) : await readJson(req, MAX_BODY.owner)
+        input = withoutInternalKeys(importCap ? await readJson(req, importCap, `That import is too big: the limit is ${mbText(importCap)} a request.`) : await readJson(req, MAX_BODY.owner))
         result = await procedures[nsid](input, caller)
       } else {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })

@@ -34,6 +34,7 @@ import { sameUrlKey, urlsIn } from './web-search.ts'
 import { hostAllowed, hostOf } from './fetch-domains.ts'
 import type { AgentStore } from './store.ts'
 import { FILE_ROOT, limitOf as fileLimit, normalizePath, shown } from './files.ts'
+import { whereParam } from './xrpc-params.ts'
 
 type Schema = Record<string, unknown>
 
@@ -511,13 +512,14 @@ export const FILE_METHODS: Method[] = [
     nsid: 'ai.languid.file.query',
     kind: 'query',
     description: 'Files in a folder whose frontmatter matches, with their frontmatter, like rows of a table. where: { key: value }, or { key: { gt, gte, lt, lte, ne, contains } }.',
-    input: obj({ path: str('The folder'), where: { type: 'object' }, sort: str('A key, "-key" for descending, or "path"'), limit: int('Files per page', 1, 200, 50), cursor: str('From the previous page') }, ['path']),
+    input: obj({ path: str('The folder'), where: { type: 'object', description: 'Frontmatter keys and the values they must have; JSON text of the object works too' }, sort: str('A key, "-key" for descending, or "path"'), limit: int('Files per page', 1, 200, 50), cursor: str('From the previous page') }, ['path']),
     output: obj({ files: { type: 'array', items: { type: 'object' } }, cursor: str('The next page') }, ['files']),
     target: fileTarget(false),
     shape: FILE_SHAPE,
     async run(args, ctx) {
       const sort = typeof args?.sort === 'string' ? args.sort : undefined
-      const r = ctx.store.queryMemory(args?.path, { ...(args?.where !== undefined ? { where: args.where } : {}), ...(sort ? { sort: sort.replace(/^-/, ''), desc: sort.startsWith('-') } : {}), limit: args?.limit, cursor: args?.cursor })
+      const where = whereParam(args?.where)
+      const r = ctx.store.queryMemory(args?.path, { ...(where ? { where } : {}), ...(sort ? { sort: sort.replace(/^-/, ''), desc: sort.startsWith('-') } : {}), limit: args?.limit, cursor: args?.cursor })
       return { files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { cursor: r.cursor } : {}) }
     },
   },

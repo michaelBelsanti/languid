@@ -180,7 +180,9 @@ Owner bearer token; every agent lookup is owner-scoped.
 Policy rules written for `ai.languid.machine.*` also cover the new names. Not
 `ai.languid.machine.list`: that's still the old name of `ai.languid.computer.list`.
 `ai.languid.run.createSchedule`, `setScheduleEnabled`, `deleteSchedule`, `setJobWakeups` and
-`run.list` are shortcuts over routines.
+`run.list` are shortcuts over routines. `setScheduleEnabled` and `deleteSchedule` act only on
+schedule routines. A routine record the service didn't write is no routine: update and delete answer
+`MachineNotFound` for it.
 
 ## Agents setting up routines
 
@@ -333,8 +335,8 @@ The generic agent script tool cannot create schedules or enable job wakeups.
 | method | kind | input/output |
 | --- | --- | --- |
 | `ai.languid.run.createSchedule` | procedure | agent, prompt, startsAt, optional intervalSeconds/enabled; returns schedule record |
-| `ai.languid.run.setScheduleEnabled` | procedure | agent, rkey, enabled |
-| `ai.languid.run.deleteSchedule` | procedure | agent, rkey; deletes the schedule record |
+| `ai.languid.run.setScheduleEnabled` | procedure | agent, rkey, enabled; a schedule routine only (another is `InvalidRequest`) |
+| `ai.languid.run.deleteSchedule` | procedure | agent, rkey; deletes the schedule record, a schedule routine only (another is `InvalidRequest`) |
 | `ai.languid.run.setJobWakeups` | procedure | agent, enabled |
 | `ai.languid.run.list` | query | agent; returns schedules, wakeups, pending event references and wakeOnJobEnd |
 
