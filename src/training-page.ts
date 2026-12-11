@@ -5,7 +5,7 @@ import { validationLine } from './episode-checks.ts'
 import { rolloutsLine, type Rollout } from './rollouts.ts'
 import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type CheckFailure, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, notice, section, segmented, tag } from './ui-kit.ts'
-import { ago, esc, toast, page, type Page } from './web.ts'
+import { ago, esc, toast, page, VERDICT_ICONS, type Page } from './web.ts'
 
 const METHOD_NAME = Object.fromEntries(METHODS.map(([k, name]) => [k, name])) as Record<string, string>
 
@@ -59,6 +59,7 @@ const CSS =
   '.tr-chev{display:inline-flex;vertical-align:middle;margin-left:var(--s-2);color:var(--faint)}.tr-chev svg{width:1rem;height:1rem}.tr-val td a{color:inherit;text-decoration:none}.tr-val td a:hover{text-decoration:underline}.tr-q{margin:0;white-space:pre-wrap;font-size:var(--t-sm)}' +
   '.k-head h1 .k-tag{vertical-align:middle;margin-left:var(--s-2)}.tr-ckrow{align-items:center}.tr-step{font-size:var(--t-sm);color:var(--muted)}' +
   '.tr-nums{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:var(--s-1)}.tr-nums b{font-weight:var(--w-medium);color:var(--fg)}.tr-nums .miss b{color:var(--red)}.tr-nums .miss b::after{content:" \\2715";font-size:.8em}' +
+  '.tr-fb{align-items:flex-start}.tr-fb .k-main{gap:var(--s-1)}.tr-fb-mark{flex:none;display:inline-flex;color:var(--red);padding-top:2px}.tr-fb-mark svg{width:18px;height:18px}.tr-fb .tr-tags{display:flex;flex-wrap:wrap;gap:var(--s-1);justify-content:flex-start;margin:var(--s-1) 0}.tr-fb .k-title{white-space:normal;overflow:visible;text-overflow:clip}' +
   '.tr-state{flex:none}.tr-ckrow .k-do button{height:var(--control)}' +
   '@media (max-width:40rem){.tr-ckrow{flex-wrap:wrap}.tr-ckrow .k-main{flex-basis:100%}}' +
   // A phone: Model, Evals and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
@@ -90,6 +91,44 @@ const SOURCE_NAME: Record<string, string> = {
   'thumbs-up': 'good replies',
   'thumbs-down': 'bad replies',
   'owner-correction': 'corrections',
+  'feedback-practice': 'practice from bad replies',
+}
+
+/** A case made from the owner's 👎 (src/feedback-cases.ts), as the page shows it. */
+export interface FeedbackRow {
+  case: string
+  /** The chat it came from. */
+  href: string
+  note: string
+  /** No note was given: the note is what the examiner read as wrong. */
+  inferred?: boolean
+  at: string
+  checks: { name: string; title: string; kind: 'exact' | 'code' | 'judge'; state: 'Validated' | 'Not validated' | 'Validating'; line?: string }[]
+  /** The gate's own exact checks the moment already fails. */
+  caughtBy: string[]
+  practice: number
+  examples: number
+  pairs: number
+}
+
+const shortDate = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
+/** One case from a 👎: the mark and its date, the note, its checks (each with its validation), and what it gives training. */
+export function feedbackRow(agent: string, f: FeedbackRow): string {
+  const checks = f.checks.map((k) => tag(`${k.title} · ${k.kind === 'judge' ? 'Judge' : 'Exact'}${k.state === 'Validated' ? '' : ` · ${k.state}`}`, k.state === 'Not validated' ? 'bad' : k.state === 'Validated' ? 'on' : 'off')).join('')
+  const caught = f.caughtBy.map((n) => tag(checkName(n), 'on')).join('')
+  const training = [f.practice ? `${f.practice} practice` : '', f.examples ? `${f.examples} examples` : '', f.pairs ? `${f.pairs} pairs` : ''].filter(Boolean).join(' · ')
+  return (
+    `<li><div class="k-row tr-fb"><span class="tr-fb-mark" aria-label="Bad reply">${VERDICT_ICONS.bad}</span><span class="k-main">` +
+    `<span class="k-title">${esc(f.note)}${f.inferred ? ` ${tag('Inferred')}` : ''}</span>` +
+    `<span class="k-sub">${esc(agent)} · ${esc(shortDate(f.at))} · <a href="${esc(f.href)}">Chat</a></span>` +
+    `<span class="tr-tags">${tag('Held out')}${checks}${caught}${!f.checks.length && !f.caughtBy.length ? tag('No checks', 'bad') : ''}</span>` +
+    (training ? `<span class="k-sub">Training · ${esc(training)}</span>` : '') +
+    `</span></div></li>`
+  )
 }
 
 /** What an agent is scored on: its episodes by source and its held-out evals. */
@@ -106,6 +145,8 @@ export interface AgentCases {
   name?: string
   /** When its replies to others were good (validation's known-good moments); unset: all of them. */
   era?: { from?: string; until?: string }
+  /** Cases made from the owner's 👎, newest first. */
+  feedback?: FeedbackRow[]
   /** Replies counted as good that a check failed: the owner says which is right (👍 the reply, 👎 it). */
   disputed?: { episode: string; checks: string[]; message: string; reply: string; thread?: string; wake?: string }[]
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
@@ -167,6 +208,9 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
     : (active.length ? section('Running', `<ul class="k-list">${active.map(row).join('')}</ul>`) : '') +
       (ended.length ? section('Finished', `<ul class="k-list">${ended.map(row).join('')}</ul>`) : '')
   const cases = v.cases?.length ? section('Cases', `<ul class="k-list">${v.cases.map(caseRow).join('')}</ul>`) : ''
+  // Cases from the owner's 👎: the moment held out, its checks, what it gives training.
+  const fb = (v.cases ?? []).flatMap((c) => (c.feedback ?? []).map((f) => feedbackRow(c.agent, f)))
+  const fromBad = fb.length ? section('From bad replies', `<ul class="k-list">${fb.slice(0, 10).join('')}</ul>${fb.length > 10 ? `<details><summary class="k-btn">Show ${fb.length - 10} more</summary><ul class="k-list">${fb.slice(10).join('')}</ul></details>` : ''}`, `<span>${fb.length}</span>`) : ''
   // Replies waiting on the owner, first: a check failed them though they were counted as good. Three shown, the rest folded.
   const waiting = (v.cases ?? []).flatMap((c) => (c.name ? (c.disputed ?? []).map((d) => ({ agent: c.name!, who: c.agent, d })) : []))
   const review = waiting.length
@@ -181,7 +225,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   return page(
     200,
     'Training · Languid',
-    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}${v.safety ? `<p class="tr-safety">Eval safety · ${v.safety.refused ? `${tag(`${v.safety.refused} refused`, 'bad')}` : '0 real writes'} since ${esc(v.safety.since.slice(0, 16).replace('T', ' '))}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${review}${body}${cases}`,
+    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}${v.safety ? `<p class="tr-safety">Eval safety · ${v.safety.refused ? `${tag(`${v.safety.refused} refused`, 'bad')}` : '0 real writes'} since ${esc(v.safety.since.slice(0, 16).replace('T', ' '))}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${review}${body}${fromBad}${cases}`,
     { path: TRAINING_PATH, app: true },
   )
 }

@@ -170,7 +170,7 @@ export function sourceOf(rkey: string, c: EvalCase & { origin?: { note?: string 
   return { rkey, note: note.trim(), prompt, reply }
 }
 
-const CRITERIA_SYSTEM = `You turn an owner's feedback on their AI agent's reply into 1 to 3 concrete, checkable criteria for future replies.
+export const CRITERIA_SYSTEM = `You turn an owner's feedback on their AI agent's reply into 1 to 3 concrete, checkable criteria for future replies.
 
 Prefer code checks. Kinds:
 - {"kind": "max", "measure": <one of ${Object.keys(MEASURES).join(', ')}>, "max": <whole number>}: the reply has at most that many. Measures: ${Object.entries(MEASURES).map(([k, v]) => `${k} = ${v.about}`).join('; ')}.

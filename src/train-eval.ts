@@ -18,7 +18,7 @@ import { PRICE_PER_M_INPUT } from './auto-approve.ts'
 import { managedPrice } from './owners.ts'
 import { NSID } from './records.ts'
 import { XrpcError } from './atproto/xrpc.ts'
-import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
+import { ALWAYS_HELD, runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
 import type { RemoteJobs } from './remote-jobs.ts'
 import type { ScorePayload } from './job-worker.ts'
 import { EXACT_CHECKS, renamedCheck, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
@@ -50,7 +50,7 @@ export async function episodeCounts(owner: Actor, space: string): Promise<{ sour
 
 /** An episode set's record: counts for the page, the set itself in a blob. */
 export interface EpisodesRecord {
-  source: 'generated' | 'import'
+  source: 'generated' | 'import' | 'feedback'
   /** Channels the set was cut from (generated), or the file's name (import). */
   label: string
   count: number
@@ -229,7 +229,18 @@ export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: 
       for (const old of [...blobCache.keys()].slice(0, Math.max(0, blobCache.size - 12))) blobCache.delete(old)
     }
     Object.assign(set.contexts, got.contexts ?? {})
-    set.episodes.push(...(got.episodes ?? []).filter((e) => !silentByDefault(e)))
+    // A 👎's own set (src/feedback-cases.ts) holds its moment again: each episode once, the owner's rating winning
+    // (a generated set read before the 👎 was saved has it as an ordinary wake, maybe one to train on).
+    const at = new Map(set.episodes.map((e, i) => [e.id, i]))
+    for (const e of got.episodes ?? []) {
+      if (silentByDefault(e)) continue
+      const i = at.get(e.id)
+      if (i === undefined) (at.set(e.id, set.episodes.length), set.episodes.push(e))
+      else if (ALWAYS_HELD.has(e.source?.kind)) set.episodes[i] = e
+    }
+    if (got.cases?.length) (set.cases ??= []).push(...got.cases)
+    if (got.train?.length) (set.train ??= []).push(...got.train)
+    if (got.pairs?.length) (set.pairs ??= []).push(...got.pairs)
     // Imported known-good replies: references for validation, never episodes.
     if (got.references?.length) (set.references ??= []).push(...got.references)
   }

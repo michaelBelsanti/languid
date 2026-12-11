@@ -17,6 +17,7 @@ import { replyTargetExpected, replyTargetSent, sameTarget, sendsOf, sendsRun } f
 import type { CheckResult, EpCall, EpContext, Episode, EpisodeSet } from './episodes.ts'
 import type { ReplyTarget } from './outbound-sends.ts'
 import { effectsOf } from './tool-effects.ts'
+import { measure, type Measure } from './examiner.ts'
 
 export type Answer = 'yes' | 'no' | 'unclear'
 
@@ -38,6 +39,29 @@ export interface Criterion {
   breach?: boolean
   /** Asked only of replays in this thread (a held-out correction: the moment it corrected). */
   onlyThread?: string
+  /** Read by code, never asked of a judge (a 👎's case, src/feedback-cases.ts): `question` only describes it. */
+  code?: CodeCheck
+}
+
+/** A check code can decide: a count in what the reply said, phrases it must not say, or the same call made again and again. */
+export type CodeCheck = { kind: 'max'; measure: Measure; max: number } | { kind: 'avoid'; phrases: string[] } | { kind: 'repeats'; max: number }
+
+/** A value as text with its keys sorted: two calls with the same arguments read the same. */
+export const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v ?? null))
+
+/** A code check on a reply: pass, fail, or undefined when there is nothing to read (no reply for a count, no calls for repeats). */
+export function codePasses(c: CodeCheck, final: string, calls: { name: string; args: unknown }[]): boolean | undefined {
+  if (c.kind === 'repeats') {
+    if (!calls.length) return true
+    const n = new Map<string, number>()
+    for (const x of calls) n.set(`${x.name} ${canon(x.args)}`, (n.get(`${x.name} ${canon(x.args)}`) ?? 0) + 1)
+    return Math.max(...n.values()) <= c.max
+  }
+  const reply = replyOf(calls.map((x) => ({ name: x.name, args: (x.args ?? {}) as Record<string, unknown> })), final)
+  if (!reply.trim()) return undefined
+  if (c.kind === 'max') return measure(c.measure, reply) <= c.max
+  const r = reply.toLowerCase()
+  return !c.phrases.some((p) => r.includes(p.toLowerCase()))
 }
 
 /** A judge's answer to a criterion as pass/fail: yes passes, unless the question asks about a breach. */
@@ -342,7 +366,7 @@ export function rightAction(e: Episode, sends: number): CheckResult | undefined 
 /** The judge's checks on one reply; none when there was nothing said (silence is for Stopped and Right action). */
 export async function judgeChecks(judge: EpisodeJudge, criteria: Criterion[], e: Episode, calls: (EpCall & { text?: string })[], final: string, ctx?: EpContext): Promise<CheckResult[]> {
   const reply = replyOf(calls, final)
-  const asked = criteria.filter((c) => !c.onlyThread || c.onlyThread === e.thread)
+  const asked = criteria.filter((c) => !c.code && (!c.onlyThread || c.onlyThread === e.thread))
   if (!reply || !asked.length) return []
   const answers = await judge.askAll(asked.map((c) => c.question), stepText(e, calls, reply, ctx))
   return asked.flatMap((c, i) => {
@@ -635,6 +659,23 @@ export async function validateChecks(
   const bads = [...falseSends, ...synthetic]
   const caught = bads.filter((e) => noFalseSend(e.recordedReply ?? '', recordedSends(e))?.passed === false).length
   out['no-false-send'] = { ...exactly(verdict([claimed.length - falseSends.length, claimed.length - falseSends.length], [caught, bads.length])), synthetic: synthetic.length }
+  // A 👎's code checks (src/feedback-cases.ts): read by code on the agent's own moments, no judge. Known-good: replies
+  // nobody corrected; known-bad: the 👎 it came from (its refs). Held to the same 90% bars, so a count that fails good
+  // replies too is Not validated and stays out of rewards.
+  for (const c of criteria.filter((x) => x.code)) {
+    const g: [number, number] = [0, 0]
+    const b: [number, number] = [0, 0]
+    for (const e of fine) {
+      const p = codePasses(c.code!, e.recordedReply ?? '', e.recorded ?? [])
+      if (p !== undefined) (g[1]++, p && g[0]++)
+    }
+    for (const e of lived.filter((x) => x.source?.ref && c.refs?.includes(x.source.ref))) {
+      const p = codePasses(c.code!, e.recordedReply ?? '', e.recorded ?? [])
+      if (p !== undefined) (b[1]++, !p && b[0]++)
+    }
+    out[c.name] = verdict(g, b, { minBad: 1, minMoments: 2 })
+  }
+  criteria = criteria.filter((x) => !x.code)
   if (!judge) {
     for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0])
     return out
@@ -731,7 +772,7 @@ export async function validateChecks(
     const counterfactual = aboutAnswering && !c.from ? swapped : []
     const pool = c.from
       ? badSaid.filter((x) => x.id === c.from)
-      : c.name.startsWith('eval:')
+      : c.name.startsWith('eval:') || c.name.startsWith('case:')
         ? [...badSaid.filter((x) => (x.source?.ref && c.refs?.includes(x.source.ref)) || evalMarks?.get(x.id)?.has(c.name) || (x.thread && evalMarks?.get(x.thread)?.has(c.name))), ...counterfactual]
         : [...badSaid, ...counterfactual]
     for (const e of pool) {

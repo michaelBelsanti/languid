@@ -205,6 +205,8 @@ export interface State {
   trainingJobs?: Record<string, import('./train-jobs.ts').TrainJobState>
   /** Each agent's baseline, by agent name (training.ts Baseline): its model scored on a fixed, capped sample. */
   trainingBaselines?: Record<string, import('./training.ts').Baseline>
+  /** Agents with cases made from their owner's 👎 (src/feedback-cases.ts), by name: when the newest was made. The Training page lists them. */
+  trainingFeedback?: Record<string, string>
   /**
    * Old layout: space authority accounts this installation made on its own PDS, one per owner, by
    * owner DID. New spaces belong to the owner's own DID; these stay known (so `admin prune` leaves

@@ -5783,7 +5783,9 @@ export function createService(opts: ServeOptions) {
     o: { fresh?: boolean } = {},
   ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[]; badSamples?: { check: string; question: string; reply: string; answer?: string }[]; stretches?: import('./episode-checks.ts').Stretch[]; eraSet?: { from?: string; until?: string } }> => {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
-    const criteria = ec.criteriaFor(eps.set, rubricsOf(cases))
+    // With the checks of cases made from the owner's 👎 (src/feedback-cases.ts).
+    const { caseCriteria } = await import('./feedback-cases.ts')
+    const criteria = [...ec.criteriaFor(eps.set, rubricsOf(cases)), ...caseCriteria(eps.set.cases)]
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     // The judge remembers its answers by what it read (te.cachedJudge): validating again asks only what changed.
     const judge = j ? te.cachedJudge(te.episodeJudge(h.models as never, j.judge as never), path.join(home(), 'judge-cache', `${crypto.createHash('sha256').update(`${h.entry.owner} ${h.entry.name}`).digest('hex').slice(0, 32)}.json`), `${j.spec}@${ec.JUDGE_INPUT}`) : undefined
@@ -5828,7 +5830,8 @@ export function createService(opts: ServeOptions) {
     }
     // Scoring replays asks the held-out corrections' checks too, each only in its own thread.
     const all = [...criteria, ...pairs.map(({ good: _g, bad: _b, prompt: _p, ...c }) => c)]
-    return { ...(judge ? { judge } : {}), criteria: judge ? all : [], validation, samples, badSamples, stretches, eraSet: inEra ? eraSet : undefined }
+    // Code checks (a 👎's case) are read with or without a judge.
+    return { ...(judge ? { judge } : {}), criteria: judge ? all : all.filter((c) => c.code), validation, samples, badSamples, stretches, eraSet: inEra ? eraSet : undefined }
   }
 
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out evals and episodes.
@@ -6394,16 +6397,20 @@ export function createService(opts: ServeOptions) {
     }) ?? []
 
   /** What each agent is scored on, for the Training page, from the background (inBackground): none the first time. */
-  const casesOf = async (did: string, agents: string[]) =>
-    (inBackground(`cases ${did} ${agents.join(',')}`, 5 * 60_000, () => casesNow(did, agents)) ?? []).map((c) => {
+  const casesOf = async (did: string, withRuns: string[]) => {
+    // Agents with runs, and those with cases made from the owner's 👎 (src/feedback-cases.ts).
+    const mine = new Set(agentsOf(reads.view(), did))
+    const agents = [...new Set([...withRuns, ...Object.keys(reads.view().trainingFeedback ?? {}).filter((a) => mine.has(a))])]
+    return (inBackground(`cases ${did} ${agents.join(',')}`, 5 * 60_000, () => casesNow(did, agents)) ?? []).map((c) => {
       // Jobs change by the second: never from the cache.
       const name = agents.find((a) => (reads.agent(a)?.agent.handle ?? a) === c.agent) ?? c.agent
-      const busy = trainJobOf(name, 'generate') ? 'Generating' : trainJobOf(name, 'checks') ? 'Validating' : undefined
+      const busy = trainJobOf(name, 'generate') ? 'Generating' : trainJobOf(name, 'feedback') ? 'Making a case' : trainJobOf(name, 'checks') ? 'Validating' : undefined
       const { busy: _b, era: _e, ...rest } = c
       // The good era as saved now, not as cached.
       const era = loadedStores.get(name)?.config.evals?.goodEra ?? c.era
       return { ...rest, ...(busy ? { busy } : {}), ...(era ? { era } : {}) }
     })
+  }
   const casesNow = async (did: string, agents: string[]) => {
     const te = await import('./train-eval.ts')
     const mine = new Set(agentsOf(reads.view(), did))
@@ -6411,7 +6418,7 @@ export function createService(opts: ServeOptions) {
     for (const name of agents.filter((a) => mine.has(a))) {
       const { h, owner, evals, readers } = await ownerEvals(name, { did, via: 'session' } as Caller)
       const space = evals.holdoutSpace(h.entry)
-      const [counts, gate, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
+      const [counts, gate, checked, eps] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space), te.loadEpisodes(owner, space).catch((e: unknown) => void log(`training: ${name}'s episodes not read: ${e instanceof Error ? e.message : e}`))])
       const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => {
         const c = checked?.criteria.find((x) => x.name === n)
         return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), bad: v.bad[1], goodOf: v.good, badOf: v.bad, exact: !!v.exact, flagged: v.flagged }
@@ -6422,7 +6429,26 @@ export function createService(opts: ServeOptions) {
       const titleOf = (n: string) => checked?.criteria.find((c) => c.name === n)?.title ?? n
       const answered = new Set((await te.loadMarks(owner, space).catch(() => [])).map((m) => m.ref))
       const disputed = currentDisputed(checked).filter((d) => !d.passedBad && !answered.has(d.episode)).map((d) => ({ episode: d.episode, checks: d.checks.map(titleOf), message: d.message, reply: d.reply, ...(d.thread ? { thread: d.thread } : {}), ...(d.wake ? { wake: d.wake } : {}) }))
-      out.push({ agent: h.entry.agent.handle ?? name, name, ...(disputed.length ? { disputed } : {}), sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(baseline ? { baseline } : {}), ...(checks.length ? { checks } : {}) })
+      // Cases from the owner's 👎, newest first: where each came from, its checks with their validation, what it gives training.
+      const { validationLine } = await import('./episode-checks.ts')
+      const feedback = [...(eps?.set.cases ?? [])]
+        .sort((a, b) => (b.markedAt ?? b.createdAt).localeCompare(a.markedAt ?? a.createdAt))
+        .map((fc) => ({
+          case: fc.case,
+          href: `${agentBase(name)}?thread=${encodeURIComponent(fc.thread)}`,
+          note: fc.note,
+          ...(fc.inferred ? { inferred: true } : {}),
+          at: fc.markedAt ?? fc.createdAt,
+          checks: fc.checks.filter((k) => k.kept).map((k) => {
+            const v = checked?.validation[k.name]
+            return { name: k.name, title: k.title, kind: k.kind, state: !v ? ('Validating' as const) : v.flagged ? ('Not validated' as const) : ('Validated' as const), ...(v ? { line: validationLine(v) } : {}) }
+          }),
+          caughtBy: fc.caughtBy,
+          practice: fc.practice.length,
+          examples: fc.practice.filter((p) => p.reply).length,
+          pairs: fc.practice.filter((p) => p.rejected).length,
+        }))
+      out.push({ agent: h.entry.agent.handle ?? name, name, ...(feedback.length ? { feedback } : {}), ...(disputed.length ? { disputed } : {}), sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(baseline ? { baseline } : {}), ...(checks.length ? { checks } : {}) })
     }
     return out
   }
@@ -6560,6 +6586,7 @@ export function createService(opts: ServeOptions) {
           checks: procedures['ai.languid.train.validateChecks'],
           examine: procedures['ai.languid.eval.examine'],
           reply: procedures['ai.languid.train.scoreReply'],
+          feedback: procedures['ai.languid.train.caseFromFeedback'],
         }[job.kind]
         runTrainJob(job, (id) => handler({ ...job.input, __job: id }, caller))
       }
@@ -6743,6 +6770,87 @@ export function createService(opts: ServeOptions) {
     if (trials !== undefined && (!Number.isInteger(trials) || trials < 1 || trials > 8)) throw invalid('trials must be 1 to 8')
     return estimateRun(caller, typeof input?.key === 'string' ? input.key : '', { ...(trials ? { trials } : {}) })
   }
+  // A 👎 becomes a training case (src/feedback-cases.ts; Cameron, 2026-12-11): a durable job, one per 👎, started when the
+  // owner saves it (and again after any restart), under a cost cap. The case is an episode set of its own in the
+  // holdout space: the 👎 moment held out, checks kept only if they fail it and pass a fixed reply, practice to train on.
+  // Validation then holds its checks to the 90% bars like every other check. Owner only, for owners who train.
+  const startFeedbackCase = (agent: string, caller: Caller, key: string) =>
+    startTrainJob('feedback', agent, caller.did, (id) => procedures['ai.languid.train.caseFromFeedback']({ agent, case: key, __job: id }, caller), { agent, case: key, key: `feedback:${key}` })
+  procedures['ai.languid.train.caseFromFeedback'] = async (input, caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.case === 'string' && /^saved-[a-zA-Z0-9._:~-]{1,500}$/.test(input.case) ? input.case : ''
+    if (!key) throw invalid('case is a saved 👎 case key (saved-<message>)')
+    if (typeof input?.__job !== 'string') {
+      const { h } = await ownerEvals(input?.agent, caller)
+      return { job: startFeedbackCase(h.entry.name, caller, key) }
+    }
+    const [te, fc] = await Promise.all([import('./train-eval.ts'), import('./feedback-cases.ts')])
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const repo = new SpaceRepo(owner, space, owner.did)
+    const progress = (p: string) => trainJobProgress(input.__job, p)
+    type Saved = import('./evals.ts').EvalCase & { origin?: { thread?: { uri?: string }; message?: { uri?: string }; verdict?: string; note?: string }; createdAt?: string }
+    const gone = (e: unknown) => {
+      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound')) return null
+      throw e
+    }
+    const saved = await repo.get<Saved>(NSID.evalCase, key).catch(gone)
+    // Undone before the job ran: nothing to make.
+    if (!saved) return { skipped: 'the 👎 was undone' }
+    const o = saved.value.origin
+    if (o?.verdict !== 'bad') return { skipped: 'not a 👎' }
+    const rkeyOf = (uri?: string) => uri?.slice(uri.lastIndexOf('/') + 1) ?? ''
+    const thread = rkeyOf(o.thread?.uri)
+    const message = rkeyOf(o.message?.uri)
+    if (!thread || !message) throw invalid(`${key} wasn't saved from a conversation`)
+    progress('reading the conversation')
+    const t = await h.exportTrajectory(thread)
+    // The examiner's model: the agent's judge when that's a language model, else the agent's own (as examine). Metered.
+    const judgeSpec = evals.judgeFor(peekState(), h.config)
+    const spec = judgeSpec && !isDecisionModel(judgeSpec) ? judgeSpec : `${h.config.provider}/${h.config.model}`
+    const { provider, model: id } = evals.splitModel(spec)
+    const model = h.models.getModel(provider as never, id)
+    if (!model) throw invalid(`this service can't call ${spec}`)
+    let spent = 0
+    let calls = 0
+    const ask = async (system: string, user: string) => {
+      if (spent >= fc.CASE_COST_CAP) throw new Error(`stopped at the $${fc.CASE_COST_CAP.toFixed(2)} cap`)
+      calls++
+      progress(`model call ${calls}`)
+      const res = await h.models.streamSimple(model, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 8_000 } as never).result()
+      spent += (res as { usage?: { cost?: { total?: number } } }).usage?.cost?.total ?? 0
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`${spec} failed: ${res.errorMessage ?? res.stopReason}`)
+      return res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('')
+    }
+    const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
+    const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
+    // The owner's own recent messages, to model practice messages on: never anyone else's.
+    const samples = h.messages
+      .filter((m) => m.value.role === 'user' && m.value.author === h.entry.owner && !m.value.wakeup)
+      .map((m) => (m.value.parts ?? []).filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n').trim())
+      .filter((x) => x.length >= 8 && x.length <= 1500)
+      .slice(-30)
+    progress('finding checks')
+    const src = { case: key, uri: saved.uri, thread, message, ...(o.note ? { note: o.note } : {}), ...(saved.value.createdAt ? { markedAt: saved.value.createdAt } : {}) }
+    const built = await withSource('eval', () => fc.buildCase(t, src, { ask, ...(judge ? { judge } : {}), spent: () => spent, samples }))
+    // Still there? An undo while it ran removes what it would have made.
+    if (!(await repo.get(NSID.evalCase, key).catch(gone))) return { skipped: 'the 👎 was undone' }
+    await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, fc.setKey(message), built.set, { source: 'feedback', label: built.case.note.slice(0, 200) }))
+    editTrainingState((st) => void ((st.trainingFeedback ??= {})[h.entry.name] = new Date().toISOString()))
+    for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${caller.did} `)) trainingCache.delete(k)
+    const kept = built.case.criteria.length
+    log(`training: ${caller.handle ?? caller.did}'s 👎 on ${h.entry.name}/${message} became a case: ${kept} of ${built.case.checks.length} checks kept, ${built.case.practice.length} practice, ${built.set.train?.length ?? 0} examples, $${spent.toFixed(4)} in ${calls} calls`)
+    // Its checks are held to the 90% bars on the agent's own moments, as every check is.
+    if (kept) {
+      try {
+        startTrainJob('checks', h.entry.name, caller.did, (jid) => procedures['ai.languid.train.validateChecks']({ agent: h.entry.name, __job: jid }, caller), { agent: h.entry.name })
+      } catch (e) {
+        log(`training: validation after ${h.entry.name}'s case not started: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    return { case: built.case, examples: built.set.train?.length ?? 0, pairs: built.set.pairs?.length ?? 0, costUsd: spent }
+  }
+
   // Validate an agent's episode checks again now (src/episode-checks.ts): each check on what the agent really did.
   procedures['ai.languid.train.validateChecks'] = async (input, caller) => {
     trainingCaller(caller)
@@ -7143,11 +7251,22 @@ export function createService(opts: ServeOptions) {
     const { h, owner, evals } = await ownerEvals(agent, caller)
     const holdout = evals.holdoutSpace(h.entry)
     try {
-      const [stored, marked, corrections] = await Promise.all([te.loadEpisodes(owner, holdout), te.loadMarks(owner, holdout), te.loadCorrections(owner, holdout)])
+      const [stored, marked, corrections, rated] = await Promise.all([
+        te.loadEpisodes(owner, holdout),
+        te.loadMarks(owner, holdout),
+        te.loadCorrections(owner, holdout),
+        // The owner's 👍/👎 saved from a chat are held out (the chat saves them in the holdout space, which the trace
+        // export doesn't read): their threads never train, as a corrected reply's don't.
+        new SpaceRepo(owner, holdout, owner.did).list<{ tags?: string[]; origin?: { thread?: { uri?: string } } }>(NSID.evalCase).catch((e: unknown) => {
+          if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
+          throw e
+        }),
+      ])
       // A corrected reply never trains as it was: its thread is left out, and the train share of corrections comes in
       // as examples of the corrected reply instead (src/corrections.ts; the newest 30% stay held out as checks).
       const cx = await import('./corrections.ts')
-      const marks = [...marked, ...corrections.map((r) => ({ ref: r.value.source.thread, at: r.value.createdAt }))]
+      const ratedThreads = rated.filter((r) => r.value.tags?.includes('saved')).map((r) => r.value.origin?.thread?.uri?.split('/').pop()).filter((x): x is string => !!x)
+      const marks = [...marked, ...corrections.map((r) => ({ ref: r.value.source.thread, at: r.value.createdAt })), ...ratedThreads.map((ref) => ({ ref }))]
       const threads = h.threadList({ runs: true, archived: true }).map((t) => t.rkey)
       // One thread at a time and gently, as generating episodes does: pages are served between them.
       const got = await ds.buildDataset({
@@ -7175,6 +7294,11 @@ export function createService(opts: ServeOptions) {
         got.examples.push({ messages: ex.messages, tools: ex.tools, thread: r.value.source.thread, wakes: [] })
         corrected++
       }
+      // Practice from the owner's 👎 (src/feedback-cases.ts): new messages in the same conversation, answered as the
+      // checks want. The 👎 moment itself stays held out.
+      const practice = stored?.set.train ?? []
+      for (const ex of practice) got.examples.push({ messages: ex.messages, tools: ex.tools, thread: ex.thread, wakes: [] })
+      if (practice.length) log(`training: ${practice.length} practice examples from ${h.entry.name}'s 👎 cases in its data`)
       got.stats.examples = got.examples.length
       if (corrected) log(`training: ${corrected} of ${h.entry.name}'s ${train.length} training corrections in its data`)
       log(`training: ${caller.handle ?? caller.did} built ${got.stats.examples} examples from ${got.stats.threads} of ${h.entry.name}'s threads (${got.stats.heldOut} turns held out)${key ? ` for run ${key}` : ''}: ${JSON.stringify(got.stats.excluded)}`)
@@ -10852,6 +10976,14 @@ export function createService(opts: ServeOptions) {
         await new SpaceRepo(owner, space).put(NSID.evalCase, saved.rkey, saved.value)
         if (holdout !== true) invalidateWatch(name, NSID.evalCase)
         log(`chat: ${who.handle} saved ${name}'s message ${message} as ${holdout === true ? 'a held-out ' : 'a '}case (${verdict})`)
+        // A 👎 becomes a training case soon after, in the background (src/feedback-cases.ts): for owners who train.
+        if (verdict === 'bad' && holdout === true && canTrain(caller.did, who.handle)) {
+          try {
+            startFeedbackCase(h.entry.name, caller, saved.rkey)
+          } catch (e) {
+            log(`training: no case started from ${name}'s 👎 on ${message}: ${e instanceof Error ? e.message : e}`)
+          }
+        }
         return send(200, { case: saved.rkey, holdout: holdout === true, changedBlocks: saved.changedBlocks })
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'evals' && rest[1] === 'delete') {
@@ -10865,6 +10997,13 @@ export function createService(opts: ServeOptions) {
         const owner = await ownerActor(caller.did)
         await new SpaceRepo(owner, holdout === true ? evals.holdoutSpace(h.entry) : h.entry.space).delete(NSID.evalCase, key)
         if (holdout !== true) invalidateWatch(name, NSID.evalCase)
+        // Its case, if one was made already (src/feedback-cases.ts): the 👎 is gone, so is what it taught.
+        if (holdout === true) {
+          const { setKey } = await import('./feedback-cases.ts')
+          await new SpaceRepo(owner, evals.holdoutSpace(h.entry), owner.did).delete(NSID.trainEpisodes, setKey(key.slice('saved-'.length))).catch((e: unknown) => {
+            if (!(e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound'))) log(`training: ${name}'s case from ${key} not removed: ${e instanceof Error ? e.message : e}`)
+          })
+        }
         log(`chat: ${who.handle} deleted ${name}'s ${holdout === true ? 'held-out ' : ''}case ${key}`)
         return send(200, { case: key, deleted: true })
       }

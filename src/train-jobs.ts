@@ -4,7 +4,8 @@
 // After a restart every job left running starts again on its own: a generation from its cursor (server.ts), the others
 // from the start (a validation is the owner's own request, so its judge calls are too).
 
-export type TrainJobKind = 'generate' | 'checks' | 'dataset' | 'examine' | 'reply'
+/** feedback: a 👎 becoming a case (src/feedback-cases.ts). */
+export type TrainJobKind = 'generate' | 'checks' | 'dataset' | 'examine' | 'reply' | 'feedback'
 
 export interface TrainJobState {
   id: string

@@ -22,7 +22,7 @@ import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
-import { EXACT_CHECKS, inScope, judgeChecks, prefixCalls, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
+import { codePasses, EXACT_CHECKS, inScope, judgeChecks, prefixCalls, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
 /** inbound, echo, after-send, or a hand-made case's own kind. */
 export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
@@ -55,8 +55,9 @@ export interface EpContext {
  * Where an episode came from. Owner ratings and corrections are only ever held out (scored, never trained on);
  * the sleep-time pass and evals' attributes write theirs into the same store with their own source.
  */
-export type EpisodeSourceKind = 'generated-wake' | 'imported' | 'eval-attribute' | 'thumbs-up' | 'thumbs-down' | 'owner-correction'
-export const SOURCE_KINDS: EpisodeSourceKind[] = ['generated-wake', 'imported', 'eval-attribute', 'thumbs-up', 'thumbs-down', 'owner-correction']
+export type EpisodeSourceKind = 'generated-wake' | 'imported' | 'eval-attribute' | 'thumbs-up' | 'thumbs-down' | 'owner-correction' | 'feedback-practice'
+/** feedback-practice: a practice message written from a 👎 (src/feedback-cases.ts), trained on, never held out. */
+export const SOURCE_KINDS: EpisodeSourceKind[] = ['generated-wake', 'imported', 'eval-attribute', 'thumbs-up', 'thumbs-down', 'owner-correction', 'feedback-practice']
 /** Sources that are held out whatever the split says. */
 export const ALWAYS_HELD: ReadonlySet<EpisodeSourceKind> = new Set(['thumbs-up', 'thumbs-down', 'owner-correction'])
 
@@ -116,6 +117,12 @@ export interface EpisodeSet {
    * replayed, scored or trained on. Filled by loadEpisodes from sets saved with `references`.
    */
   references?: Episode[]
+  /** Cases made from the owner's 👎 (src/feedback-cases.ts): their checks, and what they give training. */
+  cases?: import('./feedback-cases.ts').FeedbackCase[]
+  /** Those cases' practice examples (SFT), for the history dataset. */
+  train?: import('./feedback-cases.ts').CaseExample[]
+  /** Those cases' preference pairs: a fixed reply over one broken on purpose, for the same practice message. */
+  pairs?: { messages: import('./atif-chat.ts').ChatMessage[]; chosen: string; rejected: string; case: string }[]
 }
 
 export const DEFAULT_MAX_STEPS = 8
@@ -512,6 +519,12 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
   if (said) checks.push(said)
   const scope = inScope(e, sends)
   if (scope) checks.push(scope)
+  // A 👎's code checks (src/feedback-cases.ts): read from the reply and the calls, with or without a judge.
+  for (const c of opts.criteria ?? []) {
+    if (!c.code || (c.onlyThread && c.onlyThread !== e.thread)) continue
+    const p = codePasses(c.code, final, [...before, ...made])
+    if (p !== undefined) checks.push({ name: c.name, gate: false, passed: p })
+  }
   // The judge reads a reply only when the episode ended well: a failed gate scores 0 whatever it says.
   if (end === 'ended' && opts.judge && opts.criteria?.length) {
     try {
