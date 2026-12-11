@@ -1507,7 +1507,8 @@ export function headers(formAction = "'self'", script: boolean | 'only' | 'signi
   // which fetches from this service too (the feedback box, the thread switcher, sidebar clicks for owners who share usage).
   // The sign-in pages also ask the service for handle suggestions, which show Bluesky CDN avatars ('signin').
   // The chat runs Web Tiles in frames on the tile loader's own host (src/tiles.ts).
-  const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'; frame-src https://load.webtil.es" : ''
+  // Every page may run this service's own scripts: a public page has only the view ping (src/site-traffic.ts).
+  const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'; frame-src https://load.webtil.es" : "; script-src 'self'"
   // The chat's and Home's composers preview pasted images from blob: URLs before they're sent.
   // App pages (script true or 'only') show profile pictures from /avatar/ ('self'); the chat's Bluesky embeds show CDN thumbnails.
   // data: carries the notice check and cross (NOTICE_CHECK, masks count as images): without it every notice lost its glyph.

@@ -100,6 +100,7 @@ export {
   type Page,
   type RailView,
 } from './web-assets.ts'
+import { SITE_JS_HREF } from './site-traffic.ts'
 export {
   CHAT_JS,
   CHAT_JS_HREF,
@@ -356,7 +357,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string; /** The page as Markdown: a link agents find in the head (the docs). */ markdown?: string } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string; /** The page as Markdown: a link agents find in the head (the docs). */ markdown?: string; /** false: no view ping (a page holding a secret). */ ping?: boolean } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
@@ -406,13 +407,16 @@ export function page(
       (opts.header ??
         `<header><a class="mark" href="/">${LOGO}` +
         `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>`) +
-      `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · <a href="/">Home</a> · <a href="/docs">Docs</a></footer>'}</html>`,
+      `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · <a href="/">Home</a> · <a href="/docs">Docs</a></footer>'}` +
+      // The view ping (src/site-traffic.ts): counted by the service even when Cloudflare serves the page.
+      (status === 200 && opts.ping !== false ? `<script src="${SITE_JS_HREF}" defer></script>` : '') +
+      `</html>`,
   }
 }
 
 /** A page with the title as its heading: the sign-in steps and errors. */
-export function simplePage(status: number, title: string, body: string, extra: Record<string, string | string[]> = {}, opts: { formAction?: string } = {}): Page {
-  return page(status, 'Languid', `<h2>${esc(title)}</h2>${body}`, { headers: extra, ...(opts.formAction ? { formAction: opts.formAction } : {}) })
+export function simplePage(status: number, title: string, body: string, extra: Record<string, string | string[]> = {}, opts: { formAction?: string; ping?: boolean } = {}): Page {
+  return page(status, 'Languid', `<h2>${esc(title)}</h2>${body}`, { headers: extra, ...(opts.formAction ? { formAction: opts.formAction } : {}), ...(opts.ping === false ? { ping: false } : {}) })
 }
 
 

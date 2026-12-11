@@ -184,7 +184,7 @@ import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, RUN_VIAS } from './analy
 import { analyticsRoutes } from './routes/analytics.ts'
 import { productAnalyticsRoutes } from './routes/product-analytics.ts'
 import { analyticsReport, Projects } from './analytics-projects.ts'
-import { isBot, referrerOf, SITE_DAY_COLLECTION, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, type StripeEventLike, trafficReport, trafficText } from './site-traffic.ts'
+import { isBot, referrerOf, SITE_DAY_COLLECTION, SITE_JS, SITE_JS_HREF, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, type StripeEventLike, trafficReport, trafficText } from './site-traffic.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
@@ -744,30 +744,38 @@ export function createService(opts: ServeOptions) {
   })
   /** Unique visitors and referrer domains of the public pages, per day (src/site-traffic.ts). */
   const siteVisitors = new SiteVisitors({ store: () => opsSpace.open(), log })
-  /** Count an anonymous view of a public page once it answered 200 with HTML. Cheap; never throws. */
-  const noteSiteView = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ip: string) => {
-    if (!opts.ops || req.method !== 'GET') return
-    const path = sitePath(url.pathname)
-    if (!path) return
-    const ua = String(req.headers['user-agent'] ?? '')
-    if (isBot(ua) || !String(req.headers.accept ?? '').includes('text/html')) return
-    const purpose = String(req.headers['sec-purpose'] ?? req.headers.purpose ?? '')
-    if (purpose.includes('prefetch')) return
-    if (webSession(req.headers.cookie)) return
-    res.once('finish', () => {
-      // writeHead's headers aren't readable with getHeader; the header block sent is.
-      const head = String(res.getHeader('content-type') ?? (res as unknown as { _header?: string })._header ?? '')
-      if (res.statusCode !== 200 || !/text\/html/i.test(head)) return
+  /**
+   * /v.js and /v: a public page's view ping (src/site-traffic.ts), counted when nobody is signed in and
+   * the browser isn't a program. Always an empty answer; never throws.
+   */
+  const siteViewRequest = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ip: string): boolean => {
+    if (url.pathname === '/v.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const current = `${url.pathname}${url.search}` === SITE_JS_HREF
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': current ? 'public, max-age=31536000, immutable' : 'public, max-age=300', 'x-content-type-options': 'nosniff' })
+      res.end(req.method === 'HEAD' ? undefined : SITE_JS)
+      return true
+    }
+    if (url.pathname !== '/v') return false
+    res.writeHead(204, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+    res.end()
+    try {
+      if (!opts.ops || req.method !== 'GET') return true
+      const path = sitePath(url.searchParams.get('p') ?? '')
+      const ua = String(req.headers['user-agent'] ?? '')
+      if (!path || isBot(ua) || webSession(req.headers.cookie)) return true
       let self: string[] = [String(req.headers.host ?? ''), 'languid.ai']
       try {
         self = [...self, new URL(serviceOrigin()).host]
       } catch (e: unknown) {
         log(`site traffic: no service origin: ${errMsg(e)}`)
       }
-      const ref = referrerOf(typeof req.headers.referer === 'string' ? req.headers.referer : undefined, self)
+      const ref = referrerOf(url.searchParams.get('r') || undefined, self)
       analytics.track('site.page_viewed', undefined, { path, ref: ref.bucket })
       if (ref.bucket !== 'internal') siteVisitors.note(ip, ua, ref)
-    })
+    } catch (e: unknown) {
+      log(`site traffic: view not counted: ${errMsg(e)}`)
+    }
+    return true
   }
   /** The launch numbers for the last `days` days (ops_log mode traffic, ai.languid.ops.getTraffic, /admin/analytics). */
   async function traffic(days: number) {
@@ -13816,7 +13824,7 @@ export function createService(opts: ServeOptions) {
     // The commit too, so a deploy's smoke check (scripts/smoke.ts) knows the new release took over.
     if (url.pathname === '/xrpc/_health') return send(200, { ok: true, version: languidVersion() })
     const ip = limiter?.client(req) ?? ''
-    noteSiteView(req, res, url, ip)
+    if (siteViewRequest(req, res, url, ip)) return
     // A page an owner who shares usage opened: counted by its route template (src/visits.ts).
     const route = logins ? routeTemplate(req.method ?? '', url.pathname, req.headers.accept ?? '') : undefined
     if (route) {

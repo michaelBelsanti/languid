@@ -446,7 +446,7 @@ export function mcpOauthHandlers(ctx: PageCtx, deps: McpOauthDeps) {
         if (req.method === 'GET') {
           const t = url.searchParams.get('t') ?? ''
           if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return page(simplePage(404, 'Not a sign-in link', '<p>Copy the whole link again.</p>', { 'cache-control': 'no-store' }))
-          return page(simplePage(200, 'Sign in to Languid', `<form method="post" action="/oauth/web/link"><input type="hidden" name="t" value="${t}"><p>This link signs you in on this browser once, within ten minutes of being made.</p><button class="k-primary">Sign in</button></form>`, { 'cache-control': 'no-store', 'referrer-policy': 'same-origin' }))
+          return page(simplePage(200, 'Sign in to Languid', `<form method="post" action="/oauth/web/link"><input type="hidden" name="t" value="${t}"><p>This link signs you in on this browser once, within ten minutes of being made.</p><button class="k-primary">Sign in</button></form>`, { 'cache-control': 'no-store', 'referrer-policy': 'same-origin' }, { ping: false }))
         }
         if (req.method === 'POST') {
           if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))

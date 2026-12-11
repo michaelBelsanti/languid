@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type AnalyticsStore, Registry, type Rollup } from '../src/analytics/index.ts'
 import { LANGUID_EVENTS } from '../src/analytics-events.ts'
-import { isBot, referrerOf, SITE_DAY_COLLECTION, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, trafficReport, trafficText, visitorHash } from '../src/site-traffic.ts'
+import { page } from '../src/web.ts'
+import { isBot, referrerOf, SITE_DAY_COLLECTION, SITE_JS_HREF, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, trafficReport, trafficText, visitorHash } from '../src/site-traffic.ts'
 
 const SELF = ['languid.ai', 'localhost:2590']
 
@@ -192,4 +193,12 @@ test('stripe: purchases, refunds and plan changes, with no person', () => {
   const refund = { type: 'charge.refunded', data: { object: { payment_intent: 'pi_1', amount_refunded: 500, currency: 'usd' } } }
   assert.deepEqual(check(stripeAnalytics(refund, 'took back $5.00 from did:plc:x (refund)', plans)), [{ type: 'credit.refunded', props: { cents: 500, reason: 'refund' } }])
   assert.deepEqual(stripeAnalytics({ type: 'customer.created', data: { object: {} } }, 'ignored: customer.created', plans), [])
+})
+
+test('the view ping: on public pages that answered 200, allowed by their CSP', () => {
+  const ok = page(200, 'Docs · Languid', '<h1>Docs</h1>')
+  assert.ok(ok.body.includes(`<script src="${SITE_JS_HREF}" defer></script>`))
+  assert.match(String(ok.headers['content-security-policy']), /script-src 'self'/)
+  assert.ok(!page(404, 'Not found', '<h1>Not found</h1>').body.includes(SITE_JS_HREF))
+  assert.ok(!page(200, 'Home · Languid', '<h1>Home</h1>', { app: true }).body.includes(SITE_JS_HREF), 'app pages are signed in')
 })
