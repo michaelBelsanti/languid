@@ -81,6 +81,7 @@ export const DEFAULT_PATHS: Partial<Record<TranscriptSource, string[]>> = {
   opencode: [path.join(process.env.XDG_DATA_HOME ?? path.join(HOME, '.local', 'share'), 'opencode')],
   pi: [path.join(HOME, '.pi', 'agent', 'sessions')],
   'letta-code': [path.join(HOME, '.letta', 'lc-local-backend', 'conversations'), path.join(HOME, '.letta', 'transcripts')],
+  hermes: [process.env.HERMES_HOME ?? path.join(HOME, '.hermes')],
 }
 
 const exists = (p: string) => fs.existsSync(p)
@@ -376,10 +377,123 @@ function* opencodeV2(db: import('node:sqlite').DatabaseSync, tables: Set<string>
   }
 }
 
+// Hermes Agent: its database (state.db in ~/.hermes, and one per profile), an export file (hermes sessions export),
+// a /save json file, or older Hermes's sessions folder (session_<id>.json logs and <id>.jsonl transcripts).
+
+/** Hermes's databases at a path: the file itself, or its home's state.db and each profile's. */
+export function hermesDbs(root: string): string[] {
+  if (!isDir(root)) return root.endsWith('.db') ? [root] : []
+  const profiles = path.join(root, 'profiles')
+  const each = isDir(profiles) ? fs.readdirSync(profiles).sort().map((n) => path.join(profiles, n, 'state.db')) : []
+  return [path.join(root, 'state.db'), ...each].filter(exists)
+}
+
+/** Hermes's sessions, one transcript each where they can be told apart (a database, an export file). */
+async function* hermes(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
+  const keep = (s: Row) => {
+    const t = Number(s.last_activity_at ?? s.ended_at ?? s.started_at ?? 0) * 1000
+    return (f.since === undefined || !t || t >= f.since) && projectOk(f, String(s.cwd ?? ''), String(s.title ?? ''))
+  }
+  const dbs = hermesDbs(root)
+  if (dbs.length) {
+    const { DatabaseSync } = await import('node:sqlite')
+    const { HERMES_JSON_CONTENT } = await import('./import/hermes.ts')
+    const { STRIP_RULES } = await import('./import/strip.ts')
+    const fields = new Set(STRIP_RULES.hermes.trim.messages)
+    const list = (v: unknown) => {
+      try {
+        return typeof v === 'string' ? JSON.parse(v) : v
+      } catch {
+        return v
+      }
+    }
+    const decode = (v: unknown) => {
+      if (typeof v !== 'string' || !v.startsWith(HERMES_JSON_CONTENT)) return v
+      try {
+        return JSON.parse(v.slice(HERMES_JSON_CONTENT.length))
+      } catch {
+        return v
+      }
+    }
+    for (const file of dbs) {
+      const db = new DatabaseSync(file, { readOnly: true })
+      try {
+        const tables = new Set((db.prepare(`select name from sqlite_master where type = 'table'`).all() as Row[]).map((r) => String(r.name)))
+        if (!tables.has('sessions') || !tables.has('messages')) continue
+        const prompts = tables.has('system_prompts') ? db.prepare('select prompt from system_prompts where hash = ?') : undefined
+        // Content as bytes: Hermes marks a list kept as JSON with a NUL, where node:sqlite's text ends.
+        const messages = db.prepare('select *, cast(content as blob) as content_bytes from messages where session_id = ? order by id')
+        const label = dbs.length > 1 ? `${path.relative(root, file) || path.basename(file)}:` : ''
+        for (const s of db.prepare('select * from sessions order by started_at, id').all() as Row[]) {
+          if (!s.id || !keep(s)) continue
+          const prompt = s.system_prompt ?? (s.system_prompt_hash && prompts ? (prompts.get(String(s.system_prompt_hash)) as Row | undefined)?.prompt : undefined)
+          const session: Row = { id: s.id, source: s.source, model: s.model, model_config: parse(s.model_config), title: s.title, started_at: s.started_at, ended_at: s.ended_at, last_activity_at: s.last_activity_at, cwd: s.cwd, parent_session_id: s.parent_session_id, ...(prompt ? { system_prompt: prompt } : {}) }
+          const rows = (messages.all(String(s.id)) as Row[]).map((m) => {
+            const out: Row = {}
+            for (const [k, v] of Object.entries(m)) if (fields.has(k) && v !== null) out[k] = k === 'tool_calls' ? list(v) : v
+            if (m.content_bytes instanceof Uint8Array) out.content = decode(Buffer.from(m.content_bytes).toString('utf8'))
+            return out
+          })
+          const text = JSON.stringify({ ...session, messages: rows })
+          yield { name: `${label}${String(s.id)}`, files: [{ name: 'session.json', read: () => text }] }
+        }
+      } finally {
+        db.close()
+      }
+    }
+    return
+  }
+  if (!isDir(root) && !root.endsWith('.jsonl')) return yield { name: path.basename(root), files: [fileOf(root)] }
+  if (!isDir(root)) {
+    // An export: one session per line, each its own transcript. A transcript file (one message per line) goes whole.
+    let first: Row = {}
+    try {
+      first = JSON.parse(await firstLine(root))
+    } catch {
+      // The service says what it is.
+    }
+    if (!Array.isArray(first?.messages)) return yield { name: path.basename(root), files: [fileOf(root)] }
+    const rl = createInterface({ input: fs.createReadStream(root, 'utf8'), crlfDelay: Infinity })
+    let i = 0
+    for await (const l of rl) {
+      if (!l.trim()) continue
+      i++
+      if (f.since !== undefined || f.project) {
+        try {
+          if (!keep(JSON.parse(l))) continue
+        } catch {
+          // Sent as it is: the service reports what it can't read.
+        }
+      }
+      yield { name: `${path.basename(root)}#${i}`, files: [{ name: 'session.json', read: () => l }] }
+    }
+    return
+  }
+  // Older Hermes: sessions/session_<id>.json logs, or <id>.jsonl transcripts (the log when a session has both).
+  const dir = isDir(path.join(root, 'sessions')) ? path.join(root, 'sessions') : root
+  const names = fs.readdirSync(dir).sort()
+  const logs = new Set(names.filter((n) => /^session_.+\.json$/.test(n)).map((n) => n.slice('session_'.length, -'.json'.length)))
+  let any = false
+  for (const n of names) {
+    const p = path.join(dir, n)
+    const log = /^session_.+\.json$/.test(n)
+    if (!log && !(n.endsWith('.jsonl') && !logs.has(n.slice(0, -'.jsonl'.length)))) continue
+    any = true
+    if (sinceOk(f, p)) yield { name: n, files: [fileOf(p)] }
+  }
+  if (!any) throw new NothingHere(`no Hermes sessions in ${root} (give its state.db, an export from hermes sessions export, or its sessions folder)`)
+}
+
 /** Where a source's transcripts are read from, as the CLI says it: OpenCode's database files by name, else nothing. */
 export function readFrom(source: TranscriptSource, given: string | undefined): { db: boolean; where: string } {
-  if (source !== 'opencode') return { db: false, where: '' }
-  const roots = given ? [path.resolve(given)] : (DEFAULT_PATHS.opencode ?? []).filter(exists)
+  if (source !== 'opencode' && source !== 'hermes') return { db: false, where: '' }
+  const roots = given ? [path.resolve(given)] : (DEFAULT_PATHS[source] ?? []).filter(exists)
+  if (source === 'hermes') {
+    const dbs = roots.flatMap((r) => (exists(r) ? hermesDbs(r) : []))
+    if (dbs.length) return { db: true, where: dbs.length === 1 ? path.basename(dbs[0]) : `${dbs.length} databases` }
+    // An export file holds sessions too, one per line.
+    return { db: roots.some((r) => r.endsWith('.jsonl') && !isDir(r)), where: '' }
+  }
   const dbs = roots.flatMap((r) => (exists(r) ? opencodeDbs(r) : []))
   return dbs.length ? { db: true, where: dbs.map((d) => path.basename(d)).join(' and ') } : { db: false, where: '' }
 }
@@ -398,6 +512,7 @@ export async function* localTranscripts(source: TranscriptSource, given: string 
   else if (source === 'chatgpt') yield* chatgpt(root, f)
   else if (source === 'atif') yield* atif(root, f)
   else if (source === 'opencode') yield* opencode(root, f)
+  else if (source === 'hermes') yield* hermes(root, f)
 }
 
 async function readAll(r: AsyncIterable<string> | Promise<string> | string): Promise<string> {
@@ -578,6 +693,7 @@ export const sizeText = (chars: number) => (chars < 1024 * 1024 ? `${Math.max(1,
 /** "1 file", "2 OpenCode sessions": what one of a source's transcripts is, as the CLI found it. */
 export function unitOf(source: string, opts: { db?: boolean } = {}): { one: string; many: string } {
   if (source === 'opencode' && opts.db) return { one: 'OpenCode session', many: 'OpenCode sessions' }
+  if (source === 'hermes' && opts.db) return { one: 'Hermes session', many: 'Hermes sessions' }
   if (source === 'chatgpt') return { one: 'conversation', many: 'conversations' }
   return { one: 'file', many: 'files' }
 }
@@ -611,7 +727,7 @@ export function statusLine(j: ImportStatus): string {
     const bits = [paused, j.movedAt ? `last wrote ${hhmm(j.movedAt)}` : !paused && j.updatedAt ? `updated ${hhmm(j.updatedAt)}` : ''].filter(Boolean)
     if (bits.length) when = ` (${bits.join('; ')})`
   }
-  const unit = unitOf(j.source, { db: j.source === 'opencode' })
+  const unit = unitOf(j.source, { db: j.source === 'opencode' || j.source === 'hermes' })
   const saved = j.dryRun ? '' : `; ${count(c.written ?? 0, 'record')} saved${c.records ? ` of ${(c.records ?? 0).toLocaleString('en-US')}` : ''}, ${(c.unchanged ?? 0).toLocaleString('en-US')} already there`
   return `${j.status}${when}: ${count(c.transcripts ?? 0, unit.one, unit.many)}, ${bringsText(c)}${saved}${j.errors.length ? `; ${j.errors.length.toLocaleString('en-US')} couldn't be read` : ''}${j.status === 'failed' && j.error ? `; ${j.error}` : ''}`
 }

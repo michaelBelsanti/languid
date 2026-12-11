@@ -9,7 +9,7 @@ import type { SpaceRecord, SpaceWrite } from './atproto/space.ts'
 import { APPLY_WRITES_CHUNK } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { parseTranscript } from './import/index.ts'
-import { isTranscriptSource, TranscriptError, type ImportedSession } from './import/types.ts'
+import { isTranscriptSource, TRANSCRIPT_SOURCES, TranscriptError, type ImportedSession } from './import/types.ts'
 import { addTally, emptyTally, sessionWrites, tallySession, type Write } from './import/write.ts'
 import { ended, volumeBytes, addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
 import { canonical } from './trace.ts'
@@ -349,7 +349,7 @@ export function createImportRunner(host: ImportHost) {
   async function importTranscripts(input: Record<string, unknown> | undefined, caller: { did: string }) {
     let job: ImportJob | undefined
     if (input?.job === undefined) {
-      if (!isTranscriptSource(input?.source)) throw invalid('source must be one of: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif')
+      if (!isTranscriptSource(input?.source)) throw invalid(`source must be one of: ${TRANSCRIPT_SOURCES.join(', ')}`)
       const h = await host.store(input?.agent, caller.did)
       sweep()
       const active = jobs().filter((j) => j.owner === caller.did && (j.status === 'uploading' || j.status === 'queued' || j.status === 'running'))
@@ -446,7 +446,7 @@ export function createImportRunner(host: ImportHost) {
    * is partly imported (a rerun completes it). Reads only.
    */
   async function checkImport(input: Record<string, unknown> | undefined, caller: { did: string }) {
-    if (!isTranscriptSource(input?.source)) throw invalid('source must be one of: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif')
+    if (!isTranscriptSource(input?.source)) throw invalid(`source must be one of: ${TRANSCRIPT_SOURCES.join(', ')}`)
     const list = input?.sessions
     if (!Array.isArray(list) || list.length > CHECK_MAX) throw invalid(`sessions must be a list of at most ${CHECK_MAX}`)
     const h = await host.store(input?.agent, caller.did)

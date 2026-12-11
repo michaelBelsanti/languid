@@ -2991,7 +2991,7 @@ async function main() {
         for (const j of list) console.log(`${c.cyan(j.id)}  ${j.source} into ${handles.get(j.agent) ?? j.agent}  ${statusLine(j)}`)
         return
       }
-      if (!isSource(source)) throw new UsageError('use import <chatgpt|claude-code|codex|opencode|pi|letta|letta-code|atif> [path] --agent <handle>', cmd)
+      if (!isSource(source)) throw new UsageError('use import <chatgpt|claude-code|codex|opencode|pi|hermes|letta|letta-code|atif> [path] --agent <handle>', cmd)
       const agent = await agentName(state, agentArg, cmd, true)
       // A whole Letta agent: by its ID through Letta's API, or an export folder it made (memory and archive too).
       if (source === 'letta' && where && (/^agent-[0-9a-f-]+$/.test(where) || fs.existsSync(path.join(where, 'manifest.json')))) {

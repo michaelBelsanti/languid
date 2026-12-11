@@ -4,6 +4,7 @@ import { parseAtif } from './atif.ts'
 import { parseChatGpt } from './chatgpt.ts'
 import { parseClaudeCode } from './claude-code.ts'
 import { parseCodex } from './codex.ts'
+import { parseHermes } from './hermes.ts'
 import { parseLetta } from './letta.ts'
 import { parseOpenCode } from './opencode.ts'
 import { parsePi } from './pi.ts'
@@ -18,6 +19,7 @@ const ADAPTERS: Record<TranscriptSource, (t: Transcript) => ParsedTranscript> = 
   letta: parseLetta,
   'letta-code': parseLetta,
   atif: parseAtif,
+  hermes: parseHermes,
 }
 
 /** Throws a TranscriptError when the files aren't what the source writes. */

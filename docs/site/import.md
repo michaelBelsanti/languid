@@ -1,6 +1,6 @@
 # Import conversations from other tools
 
-Bring your conversations from ChatGPT, Claude Code, Codex, OpenCode, pi and other agent tools into a Languid agent with one command. Each conversation becomes a thread in your agent's history. The thread keeps the tool calls, their results and the model's reasoning, as if your agent had run it. Only you and your agent can read imported threads.
+Bring your conversations from ChatGPT, Claude Code, Codex, OpenCode, pi, Hermes and other agent tools into a Languid agent with one command. Each conversation becomes a thread in your agent's history. The thread keeps the tool calls, their results and the model's reasoning, as if your agent had run it. Only you and your agent can read imported threads.
 
 ## Import a tool's conversations
 
@@ -10,7 +10,7 @@ On a computer signed in to Languid, run `languid import` with the tool's name an
 languid import claude-code --agent <handle>
 ```
 
-For Claude Code, Codex, OpenCode, pi and `letta-code`, the command reads the tool's usual folder on this computer. For any source, you can give a file or folder after the name:
+For Claude Code, Codex, OpenCode, pi, Hermes and `letta-code`, the command reads the tool's usual folder on this computer. For any source, you can give a file or folder after the name:
 
 ```sh
 languid import chatgpt ~/Downloads/chatgpt-export.zip --agent <handle>
@@ -32,6 +32,7 @@ my-agent.example would get 379 conversations (120 threads, 259 subagent runs ins
 | `codex` | A sessions folder or one `rollout-….jsonl` | `~/.codex/sessions` and `~/.codex/archived_sessions` |
 | `opencode` | A file from `opencode export <session>`, the storage folder or the database | `~/.local/share/opencode` |
 | `pi` | A sessions folder or one session file | `~/.pi/agent/sessions` |
+| `hermes` | Hermes's home, its `state.db`, a file from `hermes sessions export`, a `/save json` file, or an older `sessions` folder | `~/.hermes` (or `HERMES_HOME`), with every profile |
 | `letta-code` | A conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` and `~/.letta/transcripts` |
 | `letta` | A Letta agent's ID (`agent-…`) for the whole agent ([below](#import-a-letta-agent)), or a `messages.jsonl` of its messages | |
 | `atif` | An [ATIF trajectory](trajectories.md), or a file of them one per line | |
@@ -89,6 +90,8 @@ The command uploads only what Languid reads, and shows how much it sends of what
 
 That is often more than half of the folder.
 
+For Hermes, it leaves out pasted images and the copies Hermes keeps of each message for its own use, such as what it sent to the model and encrypted reasoning.
+
 ### When an upload stops
 
 - If the service has no room for more right now, the command says so. Languid keeps nothing from that import.
@@ -98,7 +101,7 @@ That is often more than half of the folder.
 
 Running the same import again updates the conversations it brought in before, and adds new ones. A conversation that grew since then gets its new messages. A conversation an earlier import stopped partway through gets the rest. Nothing is saved twice.
 
-Each conversation's thread is saved before its messages, so a conversation an import stopped in is already in your agent's history. The thread takes the tool's own title when it has one (Claude Code, ChatGPT and OpenCode keep one). Otherwise it takes the first thing you wrote, without the text the tool wrapped around it, attachments, or file paths on your computer.
+Each conversation's thread is saved before its messages, so a conversation an import stopped in is already in your agent's history. The thread takes the tool's own title when it has one (Claude Code, ChatGPT, OpenCode and Hermes keep one). Otherwise it takes the first thing you wrote, without the text the tool wrapped around it, attachments, or file paths on your computer.
 
 ## What comes over
 
@@ -107,9 +110,11 @@ Each conversation's thread is saved before its messages, so a conversation an im
 - **Instructions:** the system prompt or instructions the conversation ran with, when the tool saved them.
 - **Subagents:** work a tool handed to a subagent, as a thread inside the conversation that started it. Thread lists leave these out. An import's counts say how many conversations are threads of their own, and how many are subagent runs.
 - **Summaries:** where the tool summarized a long conversation, the summary.
-- **Where it came from:** the tool, its version, the conversation's own ID and times, and when you imported it.
+- **Where it came from:** the tool, its version, the conversation's own ID and times, and when you imported it. For Hermes, also where the conversation happened, such as `cli`, `telegram` or `discord`.
 
 Images and attached files don't come over. The message says how many there were.
+
+A Hermes conversation leaves out messages you took back with `/undo` or a rewind.
 
 A ChatGPT conversation comes over as you last saw it. Replies you regenerated and messages you edited away are left out.
 

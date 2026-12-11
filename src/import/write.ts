@@ -103,6 +103,7 @@ export function sessionWrites(s: ImportedSession, ctx: WriteContext): SessionWri
       endedAt: s.updatedAt ?? s.turns.at(-1)?.at,
       system,
       cwd: s.cwd?.slice(0, 1000),
+      platform: s.platform?.slice(0, 100),
     }),
   }
   writes.push({ collection: NSID.thread, rkey: thread, value: threadValue as unknown as Record<string, unknown> })

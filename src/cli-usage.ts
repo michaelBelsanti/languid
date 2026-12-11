@@ -91,7 +91,7 @@ export const COMMANDS: Record<string, string[]> = {
   ],
   import: [
     'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait]',
-    '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, letta, letta-code or atif',
+    '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, hermes, letta, letta-code or atif',
     '    no path: read the tool\'s usual folder; again: adds only what\'s new',
     'languid import letta <agent-…> --agent <name> [--restart] [--dry-run]  the whole Letta agent, pulled from Letta\'s API: every conversation, memory and archive (LETTA_API_KEY)',
     'languid import letta <messages.jsonl> <handle>  only message files you saved from Letta, as history',

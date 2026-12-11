@@ -16,6 +16,8 @@ import { cleanTitle, titleFrom, titleText, type TranscriptSource } from '../src/
 import { sessionWrites } from '../src/import/write.ts'
 import { parseTranscript } from '../src/import/index.ts'
 import { NSID } from '../src/records.ts'
+import { localTranscripts } from '../src/import-cli.ts'
+import { hermesHome } from './fixtures/hermes.ts'
 import type { ImportBudget } from '../src/import-budget.ts'
 
 let saved: string | undefined
@@ -135,6 +137,39 @@ test('the dry run and the service count the same, across a restart in the middle
   assert.equal(mem.records.size, dry.records)
   assert.deepEqual(job.skipped, dry.skipped)
   again.stop()
+})
+
+test('hermes: the dry run and the service count the same, the subagent sits in its parent, and a rerun writes nothing', async () => {
+  const dir = await hermesHome(fs.mkdtempSync(path.join(os.tmpdir(), 'languid-hermes-counts-')))
+  try {
+    const rules = checkRules(JSON.parse(JSON.stringify(STRIP_RULES.hermes)))!
+    const dry = await dryRunTranscripts('hermes', localTranscripts('hermes', dir, {}), undefined, rules)
+    assert.deepEqual(pick(dry as unknown as Record<string, number>), { sessions: 3, threads: 2, subagents: 1, messages: 9, calls: 2, results: 2, summaries: 1, records: 17 })
+    const { stripText } = await import('../src/import/strip.ts')
+    const items: { transcript: string; file: string; text: string }[] = []
+    for await (const t of localTranscripts('hermes', dir, {})) for (const f of t.files) items.push({ transcript: t.name, file: f.name, text: stripText(f.name, String(await f.read()), rules) })
+    const mem = memoryStore()
+    const r = runner(mem.store)
+    const a = await r.importTranscripts({ source: 'hermes', items, chunk: 0, done: true }, caller)
+    await until('done', () => loadImportJob(a.job)?.status === 'done')
+    const job = loadImportJob(a.job)!
+    assert.deepEqual(pick(job.counts as unknown as Record<string, number>), pick(dry as unknown as Record<string, number>))
+    assert.deepEqual(job.skipped, dry.skipped)
+    assert.equal(mem.records.size, dry.records)
+    const child = mem.store.threads.find((t) => (t.value.imported as { session?: string }).session === '20260102_030406_bb22')!
+    const call = mem.store.calls.find((c) => c.value.callId === 'call_1')!
+    assert.deepEqual(child.value.parent, { thread: call.value.thread, call: call.rkey }, 'linked to the delegate call that started it')
+    // Again: the same keys, so no duplicates; only each thread's provenance (the job that ran) is new.
+    const b = await r.importTranscripts({ source: 'hermes', items, chunk: 0, done: true }, caller)
+    await until('done again', () => loadImportJob(b.job)?.status === 'done')
+    const again = loadImportJob(b.job)!
+    assert.equal(again.counts.written, 3, 'the three threads, with the new job')
+    assert.equal(again.counts.unchanged, dry.records - 3)
+    assert.equal(mem.records.size, dry.records)
+    r.stop()
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a session\'s thread is the first record it writes, so a conversation cut short is a thread already', () => {
