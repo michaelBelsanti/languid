@@ -191,7 +191,17 @@ Write it with your own atproto session. An app that signs people in needs this p
 space:ai.languid.space.agent?collection=ai.languid.tool.approval&action=create
 ```
 
-> An app with this permission can approve anything your agent asks, including commands on your computers and Always allow. The limits on [apps that answer through Languid](#sign-people-in-with-oauth) don't apply to a record the app writes itself. Grant it only to apps you'd trust with your Inbox.
+> An app with this permission can approve anything your agent asks, including commands on your computers. The limits on [apps that answer through Languid](#sign-people-in-with-oauth) don't apply to a record the app writes itself. Grant it only to apps you'd trust with your Inbox.
+
+What happens to an answer written outside Languid:
+
+- **The record answers that one request.** A yes runs the action, and a no stops it.
+- **It never saves a rule.** `"always": true` in the record is ignored, so the next request like it asks you again. Save Always allow in the Inbox.
+- **It's marked.** The chat shows "answered outside Languid", with the app's name as the record gives it, and [Activity](/agent/activity) counts it on the run.
+- **A command on a computer notifies you.** When such a record approves a command, Languid tells you on your [notification channels](/settings/notifications).
+- **The sign-in page warns you.** When an app asks pds.languid.ai for this permission, its consent page says the app can approve anything your agent asks. On your own PDS, granting it stays your choice.
+
+Languid signs every answer it writes itself, so it can tell them apart. Apps should answer through `ai.languid.approval.answer` instead. No permission set Languid publishes includes this collection.
 
 ```http
 POST /xrpc/com.atproto.space.putRecord   (to your PDS, as you)

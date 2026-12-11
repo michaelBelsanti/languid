@@ -67,7 +67,8 @@
         "asked": { "type": "integer", "minimum": 0, "description": "Actions that asked the owner." },
         "approved": { "type": "integer", "minimum": 0, "description": "Asked actions that got a yes." },
         "denied": { "type": "integer", "minimum": 0, "description": "Asked actions that got a no." },
-        "auto": { "type": "integer", "minimum": 0, "description": "Actions that Auto let run." }
+        "auto": { "type": "integer", "minimum": 0, "description": "Actions that Auto let run." },
+        "outside": { "type": "integer", "minimum": 0, "description": "Answers an app or script wrote straight into the owner's account, outside Languid. They count in approved or denied too." }
       }
     },
     "event": {
@@ -76,7 +77,7 @@
       "properties": {
         "type": {
           "type": "string",
-          "knownValues": ["retry", "asked", "approved", "denied", "auto", "no_answer", "stopped"]
+          "knownValues": ["retry", "asked", "approved", "denied", "auto", "no_answer", "stopped", "outside"]
         },
         "at": { "type": "string", "format": "datetime" },
         "tool": { "type": "string", "description": "The tool an approval was about. Never its arguments." }

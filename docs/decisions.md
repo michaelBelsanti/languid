@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-12-11
+
+- **Approvals written outside Languid answer one request and never save a rule** (Cameron, 2026-12-11, decision card "Ignore their always, flag them", plus "never bundle it", "warn when it's granted" and "show it afterwards"). An app with a `space:` grant for `ai.languid.tool.approval` could write an approval straight into the owner's repo, and Languid acted on all of it, Always allow included, because "an approval record in the PDS is law" (2026-11-30). Legacy grants (`transition:generic`) and app passwords can't write into spaces at all (checked in PDS 0.6.0's code), so only an app the owner deliberately granted this can. The record still answers its one request, which keeps the 2026-11-30 rule for single actions. But a rule outlives the answer and widens what the agent may do from then on, so only Languid's own Inbox or `approval.answer` can save one. Languid signs its own answers to tell them apart, marks outside ones in the chat and Activity, notifies on approved computer commands, warns on pds.languid.ai's consent page, and never bundles the collection into a permission set for apps.
+
 ## 2026-12-09
 
 - **No Antigravity or Gemini CLI sign-in in Languid; Gemini comes in as a key or through `agy` on the owner's computer** (Cameron, 2026-12-09, asking to add Antigravity). Google's Antigravity terms (§6) ban using its OAuth tokens in third-party software, using it as a model proxy and pooling entitlements, and Google bans accounts for it, so Languid never handles a Google account sign-in. Owners connect a Gemini API key (AI Studio, pi's `google`) or a Vertex AI API key (pi's `google-vertex`) on Model connections (`src/google.ts`), sealed like the Claude key. To use an Antigravity plan, the agent runs Google's unmodified `agy -p` on a connected computer where the owner signed in, as with Claude Code ([docs/site/antigravity.md](site/antigravity.md)).

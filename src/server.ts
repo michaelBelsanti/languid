@@ -611,6 +611,9 @@ export const LEGACY_METHODS = {
 } as const
 
 /** Collections the owner writes into their own repo of an agent's space (ai.languid.space.putRecord): their word, not the agent's. */
+/** How a decision answered by a record written outside Languid begins: the chat shows it, Activity counts it. */
+export const OUTSIDE_ANSWER = 'answered outside Languid'
+
 export const OWNER_COLLECTIONS: readonly string[] = [NSID.toolApproval]
 
 /** Methods that make a credential that can outlive the key that asks: a named API key can't call them. */
@@ -3205,6 +3208,7 @@ export function createService(opts: ServeOptions) {
           signal?.removeEventListener('abort', withdraw)
           if (request) approvalWaiters.dropRun(request)
           tally.note(approved ? 'approved' : reason === 'no answer in time' || reason === SCRIPT_STOPPED ? 'no_answer' : 'denied', call.tool)
+          if (reason?.startsWith(OUTSIDE_ANSWER)) tally.note('outside', call.tool)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
           const outcome = approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === NOT_NOW ? NOT_NOW_ANSWER : false
           // Take a model stream again before going on (queued behind the owner's other runs).
@@ -3803,6 +3807,15 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * An answer an app or script wrote into the owner's repo, as the chat's decision line reads: `via` is what the
+   * record says, unchecked, so it's shown as the app's own word.
+   */
+  function outsideAnswer(approved: boolean, via: unknown): string {
+    const app = typeof via === 'string' && via.trim() ? ` (the app says it's ${via.trim().slice(0, 64)})` : ''
+    return `${OUTSIDE_ANSWER}${approved ? '' : ', denied'}${app}`
+  }
+
+  /**
    * An answer the owner wrote outside Languid (another app of theirs, their own script): wake whatever
    * waits on its request, as answerApproval does after writing one. A yes with `always` also saves the
    * rule the request offers, as Always allow does.
@@ -3811,9 +3824,17 @@ export function createService(opts: ServeOptions) {
     const req = h.approvalRequest(rec.rkey)
     if (!req || rec.value.request?.uri !== req.uri || answering.has(req.uri)) return
     const approved = rec.value.approved === true
-    const always = approved && rec.value.always === true
+    // An answer an app wrote straight into the repo answers this one request, and never saves an Always allow rule
+    // (Cameron, 2026-12-11: "Ignore their always, flag them"). One Languid wrote carries its proof.
+    const outside = h.answeredOutside(rec)
+    const always = approved && rec.value.always === true && !outside
     const by = { by: typeof rec.value.by === 'string' ? rec.value.by : h.approvers()[0] ?? '', via: typeof rec.value.via === 'string' ? rec.value.via : 'record' }
-    log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${req.uri} by a record written outside Languid (${by.via})`)
+    log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${req.uri} by a record written outside Languid (${by.via})${outside && rec.value.always ? '; its always was ignored' : ''}`)
+    const reason = outside ? outsideAnswer(approved, rec.value.via) : undefined
+    if (outside && approved && req.value.computer) {
+      const app = typeof rec.value.via === 'string' && rec.value.via ? ` (the app says it's ${rec.value.via.slice(0, 64)})` : ''
+      void notifyOwner(h.entry.name, 'An app approved a command', `An app${app} approved ${req.value.tool} on ${req.value.computer} by writing an approval into your account, outside Languid. If you didn't expect that, remove the app's access to your account.`).catch((e: unknown) => log(`${h.entry.name}: outside approval not notified: ${e instanceof Error ? e.message : String(e)}`))
+    }
     if (req.value.elicitation) return mcpTaskWatch.wake(h.entry.name)
     const service = always ? req.value.always?.service : undefined
     const xrpc = always ? req.value.always?.xrpc : undefined
@@ -3841,7 +3862,7 @@ export function createService(opts: ServeOptions) {
       await saveAlways(h, r, waiter.callId, by)
       return
     }
-    wake(approved)
+    wake(approved, reason)
   }
 
   /**

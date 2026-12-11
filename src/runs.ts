@@ -19,7 +19,7 @@ import { scrub } from './telemetry.ts'
 export type RunKind = 'chat' | 'helper' | 'machine' | 'wakeup'
 /** done: finished. error: failed. stopped: the owner stopped it. waiting: parked on the owner's answer. */
 export type RunOutcome = 'done' | 'error' | 'stopped' | 'waiting'
-export type RunEventType = 'retry' | 'asked' | 'approved' | 'denied' | 'auto' | 'no_answer' | 'stopped'
+export type RunEventType = 'retry' | 'asked' | 'approved' | 'denied' | 'auto' | 'no_answer' | 'stopped' | 'outside'
 
 /** At most this many events a run; the counts go on past it. */
 export const RUN_EVENTS = 50
@@ -66,7 +66,8 @@ export interface RunRecord {
   toolCalls: number
   /** Sends to people outside Languid (src/outbound-sends.ts): posts, channel messages, replies a chat app relays. */
   sends?: number
-  approvals: { asked: number; approved: number; denied: number; auto: number }
+  /** outside: answers an app or script wrote straight into the owner's repo (they count in approved or denied too). */
+  approvals: { asked: number; approved: number; denied: number; auto: number; outside?: number }
   events?: RunEventEntry[]
   createdAt: string
 }
@@ -94,7 +95,7 @@ export class RunTally {
   /** Tool calls by where they ran (meter.ts). */
   tools: Record<Placement, number> = { runner: 0, sandbox: 0, service: 0 }
   model?: string
-  approvals = { asked: 0, approved: 0, denied: 0, auto: 0 }
+  approvals: { asked: number; approved: number; denied: number; auto: number; outside?: number } = { asked: 0, approved: 0, denied: 0, auto: 0 }
   unanswered = 0
   events: RunEventEntry[] = []
 
@@ -119,6 +120,7 @@ export class RunTally {
 
   note(type: RunEventType, tool?: string, at = new Date()) {
     if (type === 'asked' || type === 'approved' || type === 'denied' || type === 'auto') this.approvals[type]++
+    if (type === 'outside') this.approvals.outside = (this.approvals.outside ?? 0) + 1
     if (type === 'no_answer') this.unanswered++
     if (this.events.length < RUN_EVENTS) this.events.push({ type, at: at.toISOString(), ...(tool ? { tool } : {}) })
   }

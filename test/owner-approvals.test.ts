@@ -132,6 +132,16 @@ test("only an approver's record answers: the owner's does, the agent's and a str
   const written = await h.writeApproval(four, answer(four, true), owner)
   assert.equal(parseSpaceUri(written.uri)?.authorDid, owner.did)
   assert.equal((await open()).approvalOf(four.rkey)?.value.approved, true)
+  // Languid signs what it writes; an app's record straight into the repo is outside Languid (it can't save Always allow).
+  assert.equal(h.answeredOutside(written), false, 'written by Languid')
+  assert.equal((await open()).answeredOutside((await open()).approvalOf(four.rkey)!), false, 'still Languid\'s once read back')
+  assert.equal(h.answeredOutside(h.approvalOf(two.rkey)!), true, "an app's record carries no proof")
+  const five = await ask()
+  const faked = { ...answer(five, true), always: true, serviceProof: 'not-the-service' }
+  await new SpaceRepo(owner, entry.space).put(NSID.toolApproval, five.rkey, faked)
+  await h.refreshApprovals()
+  assert.equal(h.approvalOf(five.rkey)?.value.approved, true, 'it still answers its one request')
+  assert.equal(h.answeredOutside(h.approvalOf(five.rkey)!), true, 'a made-up proof is no proof')
 
   // A record a listing says someone else wrote is never the approver's.
   const parts = parseSpaceUri(written.uri)!

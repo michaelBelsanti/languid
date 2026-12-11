@@ -84,3 +84,22 @@ html main main [data-slot=avatar] { width: 4rem; height: 4rem; }
 /* The sidebar marks where you are with its tint; a click leaves no ring. Keyboard focus is a thin ink line. */
 html [data-sidebar=menu-button]:focus, html [data-sidebar=menu-button]:focus-visible { box-shadow: none; }
 html [data-sidebar=menu-button]:focus-visible { outline: 1.5px solid var(--sidebar-ring); outline-offset: -1.5px; }
+
+/* The warning pds-approval-warning.mjs puts above the consent page when an app asks to write an agent's approvals. */
+html:root .languid-warn {
+  box-sizing: border-box;
+  max-width: 28rem;
+  margin: 1rem auto 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--destructive);
+  border-radius: 0.75rem;
+  color: var(--destructive);
+  background: var(--background);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+@media (max-width: 30rem) {
+  html:root .languid-warn { margin: 0.75rem 1rem 0; }
+}
+

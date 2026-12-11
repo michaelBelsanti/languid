@@ -82,3 +82,13 @@ test('every collection in src/records.ts has a record lexicon', () => {
   }
   assert.deepEqual(problems, [])
 })
+
+test('no permission set Languid publishes for apps lets them write approval answers (Cameron, 2026-12-11: never bundle it)', () => {
+  // Apps answer through ai.languid.approval.answer, which limits what an app may approve.
+  const bundled = [...docs.values()]
+    .filter((d) => (d.defs.main as { type?: string } | undefined)?.type === 'permission-set')
+    .filter((d) => JSON.stringify(d.defs.main).includes('ai.languid.tool.approval'))
+    .map((d) => d.id)
+  assert.deepEqual(bundled, [])
+})
+
