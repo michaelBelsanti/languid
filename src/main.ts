@@ -2194,8 +2194,10 @@ async function main() {
         }
         // Other hosts' sign-in servers (bsky.social) find the space types only through DNS; without the
         // TXT record every sign-in there ends with "Unable to retrieve space declarations".
+        // A self-hosted install isn't the authority: other PDSes use languid.ai's record, and its own PDS can use
+        // PDS_LEXICON_AUTHORITY_DID (docs/self-hosting.md). The check only misleads there (Andy's trial, 2026-12-03).
         const authority = spaceAgentLexicon().id.split('.').slice(0, -1).reverse().join('.')
-        import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
+        if (!process.env.LANGUID_SELFHOST) import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
           (rows) => rows.some((r) => r.join('') === `did=${state.owner!.did}`) || console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
           () => console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
         )

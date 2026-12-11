@@ -58,3 +58,19 @@ test('Read Bluesky reads only, and an owner’s broad deny of xrpc.call beats it
   assert.equal(decide(never, read('did:web:api.bsky.app')).effect, 'deny')
   assert.equal(never.rules.filter((r) => r.xrpc === 'app.bsky.*').length, 1)
 })
+
+test('the Web rows: Never takes web_search or web_fetch away, one without the other', async () => {
+  const { visible } = await import('../src/policy.ts')
+  const shape = { collection: false, repos: ['network' as const] }
+  const base = withBuiltins(DEFAULT_POLICY)
+  for (const id of ['web-search', 'web-fetch']) assert.equal(abilityChoice(base.rules, ability(id)), 'always', id)
+  assert.ok(visible(base, 'ai.languid.web.fetch', shape))
+  const off = withBuiltins({ rules: setAbility(base.rules, ability('web-fetch'), 'never') })
+  assert.equal(abilityChoice(off.rules, ability('web-fetch')), 'never')
+  assert.ok(!visible(off, 'ai.languid.web.fetch', shape))
+  assert.equal(decide(off, { method: 'ai.languid.web.fetch', repo: 'network', write: false }).effect, 'deny')
+  assert.ok(visible(off, 'ai.languid.web.search', shape))
+  assert.equal(decide(off, { method: 'ai.languid.web.search', repo: 'network', write: false }).effect, 'allow')
+  const ask = withBuiltins({ rules: setAbility(off.rules, ability('web-search'), 'ask') })
+  assert.equal(decide(ask, { method: 'ai.languid.web.search', repo: 'network', write: false }).effect, 'approve')
+})

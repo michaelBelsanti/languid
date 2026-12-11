@@ -35,6 +35,10 @@ export const ABILITIES: readonly Ability[] = [
   { id: 'bluesky-repost', group: 'Bluesky', label: 'Repost', rules: bskyWrite('app.bsky.feed.repost'), fallback: 'ask' },
   { id: 'bluesky-follow', group: 'Bluesky', label: 'Follow', rules: bskyWrite('app.bsky.graph.follow'), fallback: 'ask' },
   { id: 'bluesky-chat', group: 'Bluesky', label: 'Bluesky messages', rules: [{ method: XRPC_CALL_METHOD, xrpc: 'chat.bsky.*', service: CHAT }], fallback: 'ask' },
+  // The web tools (src/web-search.ts), one row each (Andy's self-host trial, 2026-12-03: no switch to keep an agent off the
+  // web). Never takes the tool away. Always still asks before a page that no search, listed site or owner gave it.
+  { id: 'web-search', group: 'Web', label: 'Search the web', rules: [{ method: 'ai.languid.web.search' }], fallback: 'always' },
+  { id: 'web-fetch', group: 'Web', label: 'Read web pages', rules: [{ method: 'ai.languid.web.fetch' }], fallback: 'always' },
 ]
 
 const KEYS = ['method', 'collection', 'rkey', 'repo', 'service', 'xrpc', 'public'] as const

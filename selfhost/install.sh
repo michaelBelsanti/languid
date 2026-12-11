@@ -10,6 +10,7 @@
 #   ./selfhost/install.sh --openai-url http://host.docker.internal:11434/v1 --openai-models qwen3:8b
 #   ./selfhost/install.sh --listen 0.0.0.0      take connections from other computers too (default 127.0.0.1)
 #   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here)
+#   ./selfhost/install.sh --plc http://127.0.0.1:2582   your PDS's own PLC directory (default https://plc.directory)
 #   ./selfhost/install.sh --image <ref>         run that image (pulled) instead
 #   ./selfhost/install.sh --build               always build from this checkout (remembered; --pull undoes it)
 #
@@ -21,7 +22,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing="" build=""
+pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing="" build="" plc=""
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$(basename "$0")"; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,6 +36,7 @@ while [ $# -gt 0 ]; do
     --agent) agent=${2:?}; shift ;;
     --host-network) host_network=1 ;;
     --listen) listen=${2:?}; shift ;;
+    --plc) plc=${2:?}; shift ;;
     --image) image=${2:?}; shift ;;
     --build) build=1 ;;
     --pull) build=0 ;;
@@ -158,6 +160,8 @@ if [ -n "$listen" ]; then remember LANGUID_LISTEN_HOST "$listen"
 elif [ -z "$(setting LANGUID_LISTEN_HOST)" ]; then remember LANGUID_LISTEN_HOST 127.0.0.1
 fi
 listen=$(setting LANGUID_LISTEN_HOST)
+# A PDS on a private PLC directory: Languid resolves DIDs there (sign-in fails on plc.directory otherwise).
+if [ -n "$plc" ]; then remember LANGUID_PLC "${plc%/}"; fi
 if [ -n "$image" ]; then remember LANGUID_IMAGE "$image"; else image=$(setting LANGUID_IMAGE); fi
 if [ -n "$build" ]; then remember LANGUID_BUILD "$build"; fi
 url=$(sed -n 's/^LANGUID_URL=//p' languid.env | tail -1)

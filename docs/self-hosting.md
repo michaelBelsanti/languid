@@ -4,7 +4,7 @@ Languid is one service: it runs your agents, calls the models you choose, and ke
 
 ## What you need
 
-- **A PDS on version 0.4.600 or later.** That version added Spaces, the private storage Languid keeps agents' memory and chats in. If you don't run one yet, set one up with [Bluesky's PDS guide](https://github.com/bluesky-social/pds). You also need its admin password (`PDS_ADMIN_PASSWORD` in the PDS's settings): Languid uses it to make an account for each agent.
+- **A PDS on version 0.4.600 or later.** Its `/xrpc/_health` reports that release as `0.4.6000`. That version added Spaces, the private storage Languid keeps agents' memory and chats in. If you don't run one yet, set one up with [Bluesky's PDS guide](https://github.com/bluesky-social/pds). You also need its admin password (`PDS_ADMIN_PASSWORD` in the PDS's settings): Languid uses it to make an account for each agent.
 - **Docker** on the computer that runs Languid. It can be the same computer as the PDS, or another one.
 - **A model.** An API key from OpenRouter, Anthropic or OpenAI, or a model server you run, such as Ollama. You can add more later.
 
@@ -94,6 +94,18 @@ It still asks for the two passwords. Docker restarts Languid after a crash or a 
 
 If your PDS listens only on `localhost`, the Languid container can't reach it. Run `./selfhost/install.sh --host-network` so Languid shares the computer's network. Languid still listens only on `127.0.0.1` unless you add `--listen`.
 
+### A PDS on a private PLC directory
+
+For example, a PDS with no internet access, whose accounts exist only in your own PLC directory:
+
+```sh
+./selfhost/install.sh --host-network --pds http://127.0.0.1:2583 --plc http://127.0.0.1:2582
+```
+
+`--plc` sets `LANGUID_PLC` in `selfhost/languid.env`. Languid looks up your accounts' DIDs there. Without it, sign-in fails for accounts plc.directory doesn't have. The sign-in page then names the DID and the directory it asked.
+
+Set `PDS_LEXICON_AUTHORITY_DID` on the PDS too, as [What your install sends elsewhere](#what-your-install-sends-elsewhere) says. Your PDS then finds Languid's schemas without DNS.
+
 ## Connect models
 
 Put model settings in `selfhost/languid.env`, then run `./selfhost/install.sh` again.
@@ -109,6 +121,14 @@ LANGUID_OPENAI_MODELS=qwen3:8b,llama3.3
 ```
 
 Its models show up as `local/qwen3:8b` and so on, and cost no credit. `host.docker.internal` means the computer Docker runs on. Ollama listens only on `127.0.0.1` by default, where Docker can't reach it, so start it with `OLLAMA_HOST=0.0.0.0` and block port 11434 in your firewall on a public server.
+
+### A model on your own GPU
+
+One message can take several model requests. Your agent calls a tool, such as reading memory, and the model reads its result. Then the model answers or calls the next tool. On a home GPU, one message can take minutes.
+
+A message you send while your agent works joins that thread's run. The current request finishes first. Your agent reads your message at the next request. Each thread runs at the same time as the others. A server with one slot answers their requests one after another.
+
+Some models write their tool calls as text, such as Qwen's `<tool_call>` blocks. Languid reads the Hermes, Qwen and Mistral formats from the reply and runs the calls. A call in a format Languid can't read stops the run with an error on the thread. Turn on your server's tool-call parser for the model, such as `--jinja` for llama.cpp.
 
 **The model new agents start on** is `LANGUID_DEFAULT_MODEL=provider/model`. The installer sets it from your choice.
 
@@ -171,6 +191,8 @@ Your agents' memory and chats live on your PDS. The `languid_data` volume holds 
 
 Nothing goes to languid.ai. Languid talks to your PDS, the model providers you give keys for, and Discord, Telegram, Colibri or other services only once you turn them on. Feedback and error reports that people choose to share go to your own `/admin/feedback`.
 
+Agents search the web and read pages when a task calls for it ([Web search](site/agents.md#web-search)). Pages a search found, sites the owner allowed and pages on your install's own address open without asking. Any other page asks the agent's owner first. To keep an agent off the web, set **Search the web** and **Read web pages** to **Never** in its [Settings → Permissions](/agent/settings?tab=permissions#abilities).
+
 Each agent is an account on your PDS, with a handle such as `scout.example.com`. Its memory and chats stay private, but its profile is public like any account's. If your PDS announces new accounts to the network, your agents' profiles appear there too.
 
 When someone signs in, their PDS looks up Languid's data formats: the public schemas published under `_lexicon.space.languid.ai` in DNS. The lookup names no person and carries nothing from your install.
@@ -204,6 +226,8 @@ docker exec languid languid agent create scout --model openrouter/deepseek/deeps
 
 `curl http://127.0.0.1:2590/xrpc/_health` shows `{"ok":true}` once Languid is up. For a new owner account, run `languid init you.example.com`.
 
+`docker restart` keeps the settings the container started with. After editing `languid.env`, run `docker rm -f languid` and the `docker run` command again. `./selfhost/install.sh` does this for you.
+
 **Without Docker.** Languid is a Node program, so with Node 22.18 or later and pnpm you can run it directly. Add `LANGUID_SELFHOST=1` to `languid.env`, then:
 
 ```sh
@@ -228,6 +252,7 @@ Besides the ones above, all optional, in `selfhost/languid.env`:
 | `LANGUID_CLIENT_IP_HEADER` | The header your proxy puts the visitor's address in, such as `x-forwarded-for`. The installer sets it for HTTPS addresses. |
 | `LANGUID_RATE_LIMITS` | `off` turns off the per-address limits on requests. |
 | `LANGUID_NO_UPDATE_CHECK` | `1` stops the CLI from checking for updates. |
+| `LANGUID_PLC` | Your own PLC directory, such as `http://127.0.0.1:2582` ([A PDS on a private PLC directory](#a-pds-on-a-private-plc-directory)). The installer's `--plc` sets it. |
 
 ## Other ways to host
 

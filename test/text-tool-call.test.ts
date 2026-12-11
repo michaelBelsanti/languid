@@ -61,3 +61,47 @@ test('thinking stays with the call', () => {
   const m = withTextToolCall(reply(SEEN, { content: [{ type: 'thinking', thinking: 'they asked' }, { type: 'text', text: SEEN }] as AssistantMessage['content'] }), TOOLS)
   assert.deepEqual(m.content.map((c) => c.type), ['thinking', 'toolCall'])
 })
+
+// Andy's self-host trial (2026-12-03): a Qwen model on a llama.cpp-style server wrote its <tool_call> block inline with
+// prose around it; the block was shown as the reply and no routine was made.
+const ROUTINE = ['routine', 'xrpc', 'web_fetch']
+
+test('inline <tool_call> blocks with prose around them become calls, and the prose stays', () => {
+  const text = 'Setting that up now.\n<tool_call>\n{"name": "routine", "arguments": {"every": "10m", "prompt": "check in"}}\n</tool_call>'
+  const m = withTextToolCall(reply(text), ROUTINE)
+  assert.equal(m.stopReason, 'toolUse')
+  assert.deepEqual(m.content.map((c) => c.type), ['text', 'toolCall'])
+  assert.equal((m.content[0] as { text: string }).text, 'Setting that up now.')
+  assert.deepEqual((m.content[1] as ToolCall).arguments, { every: '10m', prompt: 'check in' })
+  // Two calls in one reply, and a closing tag the server dropped.
+  const two = withTextToolCall(reply('<tool_call>{"name":"xrpc","arguments":{"a":1}}</tool_call>\n<tool_call>{"name":"web_fetch","arguments":{"url":"http://x"}}'), ROUTINE)
+  assert.deepEqual(two.content.map((c) => (c as ToolCall).name), ['xrpc', 'web_fetch'])
+})
+
+test('Qwen3-Coder <function=…> and Mistral [TOOL_CALLS] markup become calls', () => {
+  const coder = withTextToolCall(reply('<tool_call>\n<function=routine>\n<parameter=every>\n10m\n</parameter>\n<parameter=count>\n3\n</parameter>\n</function>\n</tool_call>'), ROUTINE)
+  assert.equal(coder.stopReason, 'toolUse')
+  assert.deepEqual((coder.content[0] as ToolCall).arguments, { every: '10m', count: 3 })
+  const bare = withTextToolCall(reply('<function=xrpc><parameter=nsid>a.b.c</parameter></function>'), ROUTINE)
+  assert.deepEqual(bare.content[0], { ...(bare.content[0] as ToolCall), name: 'xrpc', arguments: { nsid: 'a.b.c' } })
+  const array = withTextToolCall(reply('[TOOL_CALLS][{"name":"routine","arguments":{"every":"1h"}},{"name":"xrpc","arguments":{}}]'), ROUTINE)
+  assert.deepEqual(array.content.map((c) => (c as ToolCall).name), ['routine', 'xrpc'])
+  const args = withTextToolCall(reply('[TOOL_CALLS]routine[ARGS]{"every":"1h"}[TOOL_CALLS]xrpc[CALL_ID]abc123[ARGS]{}'), ROUTINE)
+  assert.deepEqual(args.content.map((c) => [(c as ToolCall).name, (c as ToolCall).arguments]), [['routine', { every: '1h' }], ['xrpc', {}]])
+})
+
+test('call markup that does not parse fails the reply with an error, never shows as text', () => {
+  for (const text of ['<tool_call>\n{"name": "routine", "arguments": {"every": </tool_call>', 'Sure.\n<tool_call>not json</tool_call>', '[TOOL_CALLS]{oops', '<function=routine><junk/></function>']) {
+    const m = withTextToolCall(reply(text, { content: [{ type: 'thinking', thinking: 'plan' }, { type: 'text', text }] as AssistantMessage['content'] }), ROUTINE)
+    assert.equal(m.stopReason, 'error', text)
+    assert.match(m.errorMessage!, /tool call as text that Languid couldn't read/)
+    assert.deepEqual(m.content, [{ type: 'thinking', thinking: 'plan' }, { type: 'text', text: '' }])
+  }
+})
+
+test('markup inside code is text: an agent explaining the format is left alone', () => {
+  for (const text of ['Hermes models write `<tool_call>` tags.', 'Like this:\n```\n<tool_call>{"name":"x"}\n```\nThat is all.']) {
+    const m = reply(text)
+    assert.equal(withTextToolCall(m, ROUTINE), m, text)
+  }
+})

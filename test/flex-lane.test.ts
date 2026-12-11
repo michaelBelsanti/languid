@@ -248,3 +248,33 @@ test("Sail on the owner's own key: its models in pi, flexible at Sail's flex pri
   const keys = new SailConnections({ check: async () => 'ok' })
   assert.equal(keys.provider, 'sail')
 })
+
+test("a saved Sail key lists Sail's models on the owner's own runtime, which has no models.json", async (t) => {
+  const { ModelRuntime } = await import('@earendil-works/pi-coding-agent')
+  const { SailConnections } = await import('../src/sail.ts')
+  const before = process.env.LANGUID_SECRET_KEY
+  process.env.LANGUID_SECRET_KEY = Buffer.alloc(32, 7).toString('base64')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-sail-key-'))
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+    if (before === undefined) delete process.env.LANGUID_SECRET_KEY
+    else process.env.LANGUID_SECRET_KEY = before
+  })
+  // As chatgpt.ts makes an owner's runtime: built-in providers only.
+  const owner = () => ModelRuntime.create({ modelsPath: null, refreshOnCreate: false, authPath: path.join(dir, 'auth.json') })
+  const keys = new SailConnections({ dir: (did) => path.join(dir, did), check: async () => 'ok' })
+  const first = await owner()
+  assert.equal((await first.getAvailable('sail')).length, 0)
+  await keys.save('alice', 'sk_' + 'a'.repeat(20), first)
+  const listed = await first.getAvailable('sail')
+  assert.ok(listed.some((m) => m.id === 'zai-org/GLM-5.3'), 'listed once the key is saved')
+  assert.equal(listed[0].api, 'openai-responses')
+  // After a restart: the stored key applied to a new runtime lists them too.
+  const again = await owner()
+  await keys.apply('alice', again)
+  assert.equal((await again.getAvailable('sail')).length, listed.length)
+  // Nobody else's runtime gets them.
+  const other = await owner()
+  await keys.apply('bob', other)
+  assert.equal((await other.getAvailable('sail')).length, 0)
+})
