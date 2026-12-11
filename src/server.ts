@@ -243,6 +243,8 @@ import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { serveStaticFile } from './routes/static-files.ts'
+import { avatarRoutes } from './routes/avatars.ts'
+import { Avatars } from './avatars.ts'
 import { docsRoutes } from './routes/docs.ts'
 import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
@@ -9539,10 +9541,8 @@ export function createService(opts: ServeOptions) {
         const state = reads.view()
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
-        const agents = names.map((name) => {
-          const avatar = avatarOf(state.agents[name].agent.did)
-          return { name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}), ...(avatar ? { avatar } : {}) }
-        })
+        // No pictures for agents: the header's switcher gives each an initial (Cameron, 2026-12-08).
+        const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}) }))
         const avatar = avatarOf(who.did)
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
@@ -15024,39 +15024,15 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Bluesky avatars for the sidebar (the owner's account row, the account menu's other signed-in accounts), by DID,
-   * from the public AppView's profile. A derived cache: nothing is stored, a restart refetches it. A page uses what's
-   * cached and never waits: a missing or stale entry is fetched in the background for the next page, at most once an
-   * hour per DID (a failure counts, so an unreachable AppView isn't asked on every page). Every page warms the other
-   * accounts too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the
-   * initial (Cameron, 2026-12-08: "they seem to disappear when I switch accounts").
+   * Profile pictures for the sidebar (the owner's account circle, the account menu's signed-in accounts), served from
+   * /avatar/<did> (src/avatars.ts, src/routes/avatars.ts): looked up on each account's PDS and kept on disk, so a deploy
+   * doesn't drop them to initials. A page never waits: it gets an address at once. Every page warms the other accounts
+   * too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the initial
+   * (Cameron, 2026-12-08: "they seem to disappear when I switch accounts").
    */
-  const avatarCache = new Map<string, { at: number; avatar?: string; pending?: Promise<void> }>()
-  function avatarOf(did: string | undefined): string | undefined {
-    // Not under `node --test`: tests don't reach Bluesky.
-    if (!did?.startsWith('did:') || process.env.NODE_TEST_CONTEXT) return undefined
-    const hit = avatarCache.get(did)
-    if (!hit || (!hit.pending && Date.now() - hit.at > 3_600_000)) {
-      if (avatarCache.size > 5000) avatarCache.clear()
-      const pending = fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
-        .then(async (r) => {
-          const avatar = r.ok ? ((await r.json()) as { avatar?: unknown }).avatar : hit?.avatar
-          avatarCache.set(did, { at: Date.now(), ...(typeof avatar === 'string' && avatar.startsWith('https://cdn.bsky.app/') ? { avatar } : {}) })
-        })
-        // Keep the last avatar we had; the hour's wait still applies.
-        .catch(() => {
-          avatarCache.set(did, { at: Date.now(), ...(hit?.avatar ? { avatar: hit.avatar } : {}) })
-        })
-      avatarCache.set(did, { at: Date.now(), ...(hit?.avatar ? { avatar: hit.avatar } : {}), pending })
-    }
-    return hit?.avatar
-  }
-  /** Fetches `did`'s avatar if it isn't cached, waiting at most `ms`: before a redirect to a page that shows it. */
-  async function avatarReady(did: string, ms: number): Promise<void> {
-    avatarOf(did)
-    const pending = avatarCache.get(did)?.pending
-    if (pending) await Promise.race([pending, new Promise((r) => setTimeout(r, ms).unref())])
-  }
+  const avatars = new Avatars({ dir: path.join(home(), 'cache', 'avatars'), localPds: () => reads.view().pds, log, background: !process.env.NODE_TEST_CONTEXT })
+  const avatarOf = (did: string | undefined) => avatars.src(did)
+  const avatarReady = (did: string, ms: number) => avatars.ready(did, ms)
 
   const typeaheadCache = new Map<string, { at: number; actors: TypeaheadActor[] }>()
   /**
@@ -16680,6 +16656,7 @@ export function createService(opts: ServeOptions) {
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
+    ...avatarRoutes(pageCtx, { avatars }),
     ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN, searchMiss: (q) => ops.event({ level: 'info', kind: 'docs-search', message: `no results: ${q}` }) }),
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),

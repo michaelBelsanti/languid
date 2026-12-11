@@ -1356,6 +1356,7 @@ const STYLE = [
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu :is(a,button):hover{background:var(--tint2)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct svg{margin-left:auto}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .name,body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
+  'body:is(.rt,.app) .rail-who .avatar{position:relative;overflow:hidden}body:is(.rt,.app) .rail-who .avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .state{flex:none;font-size:var(--t-xs);color:var(--fg)}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu form{margin:0}',
@@ -1513,7 +1514,7 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   // The chat runs Web Tiles in frames on the tile loader's own host (src/tiles.ts).
   const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'; frame-src https://load.webtil.es" : ''
   // The chat's and Home's composers preview pasted images from blob: URLs before they're sent.
-  // App pages (script true or 'only') show Bluesky avatars in the sidebar.
+  // App pages (script true or 'only') show profile pictures from /avatar/ ('self'); the chat's Bluesky embeds show CDN thumbnails.
   // data: carries the notice check and cross (NOTICE_CHECK, masks count as images): without it every notice lost its glyph.
   const images = script === true ? "'self' data: blob: https://cdn.bsky.app" : script === 'signin' || script === 'only' ? "'self' data: https://cdn.bsky.app" : "'self' data:"
   return {
@@ -2479,7 +2480,7 @@ export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : 
 /** What the rail shows: the signed-in owner, their agents, the page it's on, and what waits for them. */
 export interface RailView {
   handle: string
-  /** The owner's Bluesky avatar (a cdn.bsky.app URL), for the account circle. */
+  /** The owner's profile picture (this service's /avatar/<did> address, src/avatars.ts), for the account circle. */
   avatar?: string
   agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean; avatar?: string }[]
   path: string
@@ -2673,7 +2674,9 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
  */
 function accountMenu(handle: string, others: { did: string; handle: string; avatar?: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The page it's on, for Send feedback. */ path?: string } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}</span>`
-  const pic = (h: string, avatar?: string) => (avatar ? `<img class="avatar" src="${esc(avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(h))
+  // The picture sits over the initial: with none (the route answers a transparent image) or a failed load (alt="" shows
+  // nothing), the initial shows through, never a broken image.
+  const pic = (h: string, avatar?: string) => (avatar ? `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}<img src="${esc(avatar)}" alt="" width="30" height="30" decoding="async"></span>` : initial(h))
   const mine = pic(handle, more.avatar)
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
   const out = more.creditUsd !== undefined && more.creditUsd <= 0

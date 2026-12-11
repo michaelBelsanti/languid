@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 438, date: '2026-12-11', title: 'Profile pictures stay put', body: 'Your account circle and the accounts in its menu show your profile pictures again, read from each account’s own server and kept by Languid, so they no longer drop to initials after an update.', href: '/inbox' },
   { n: 437, date: '2026-12-11', title: 'Quick start says what an agent costs', body: 'Quick start now says what your first agent costs: an agent on your own account has no monthly fee, and an agent account is $10 a month. Its first task reads a web page and needs no computer. Approvals for apps lists what only you can approve in your Inbox, and Import says what a dry run sends and the limits on languid.ai.', href: '/docs/quickstart' },
   { n: 436, date: '2026-12-11', title: 'Where to talk to your agent, first', body: 'Settings → Apps now opens with the places you can talk to your agent from: Discord, Telegram, Claude and ChatGPT, Claude Code, and ACP apps such as Zed. Apps, Tools and Connect follow.', href: '/settings/apps' },
   { n: 435, date: '2026-12-11', title: 'The whole API in the method reference', body: 'Every method Languid answers and every record it writes now has a published schema, so the method reference lists all of them: agents, threads, memory files, computers, routines, connections, training and more.', href: '/docs/reference' },

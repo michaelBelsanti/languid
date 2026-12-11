@@ -581,10 +581,13 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.match(nav, /<span class="name">cameron\.stream<\/span>/)
   assert.doesNotMatch(nav, />You<|>cameron-stream</)
   assert.match(nav, /<span class="name">scout<\/span>/)
-  // The account circle shows the owner's Bluesky avatar when there is one.
-  const pic = 'https://cdn.bsky.app/img/avatar/plain/did:plc:x/abc@jpeg'
+  // The account circle shows the owner's profile picture (from this service's /avatar/ route) over their initial, so a
+  // missing or failed picture leaves the initial, never a broken image.
+  const pic = '/avatar/did:plc:abcdefghijklmnopqrstuvwx?v=bafkreiabc'
   const withPic = appRail({ handle: 'cameron.stream', avatar: pic, path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] })
-  assert.match(withPic, /<summary title="cameron\.stream" aria-label="Account: cameron\.stream" data-nav="account"><img class="avatar" src="https:\/\/cdn\.bsky\.app[^"]*"/)
+  assert.match(withPic, /<summary title="cameron\.stream" aria-label="Account: cameron\.stream" data-nav="account"><span class="avatar" aria-hidden="true">C<img src="\/avatar\/did:plc:abcdefghijklmnopqrstuvwx\?v=bafkreiabc" alt=""/)
+  // The header's agent switcher shows no pictures (Cameron, 2026-12-08).
+  assert.doesNotMatch(agentSwitch({ handle: 'cameron.stream', path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] }), /<img/)
   // No shell anywhere on the rail but the snail at its top.
   assert.doesNotMatch(appRail({ handle: 'cameron.stream', path: '/', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic, state: 'running' }] }), /class="shell/)
   // Approvals ask as the handle, and the tab shows the thread (or Languid), not the agent's name.
