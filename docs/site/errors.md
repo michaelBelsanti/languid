@@ -152,6 +152,7 @@ These come from [evals](evals.md), training and sleep passes.
 | `409 NotExamined` | A test set needs its practice set examined first. | Examine the practice set, then try again. |
 | `404 EpisodeNotFound` | No episode with that ID. | Check the ID. |
 | `404 DatasetNotFound` | That training run has no training data built. | Build the data first. |
+| `503 DatasetBuilding` | Languid is building the run's training data again from your agent's records (it keeps a copy only on its own disk, never in your PDS). | Try again in a minute; `languid train work` waits on its own. |
 | `404 PassNotFound` | No sleep pass with that ID. | Check the ID. |
 | `404 TrajectoryNotFound` | That result has no trajectory saved. | Nothing to do. |
 
