@@ -235,7 +235,7 @@ const SECTIONS: [string, string[]][] = [
 ]
 
 /** Commands handled under another command's help. */
-const HELP_ALIASES: Record<string, string> = { training: 'train', logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines', switch: 'account', use: 'account' }
+const HELP_ALIASES: Record<string, string> = { training: 'train', logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines', switch: 'account', use: 'account', examiner: 'eval' }
 
 /** Every word src/main.ts takes as a command, aliases included. */
 export const COMMAND_NAMES: ReadonlySet<string> = new Set([...Object.keys(COMMANDS), ...Object.keys(HELP_ALIASES)])
