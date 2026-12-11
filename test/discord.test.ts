@@ -143,7 +143,14 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   runs.get('r7')!.status = 'done'
   await settle()
   assert.equal(sends.length, 7, 'an overheard message may end in silence, with no reminder or thread')
+  // A reply to a person: overheard while listening, with a note naming them; ignored when not.
+  await onMessage({ id: '32', type: 19, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'when?', referenced_message: { id: '29', author: { id: 'u9', username: 'wolf' } } })
+  assert.match(sends[7].text, /^when\?\n\n<instructions>\n\[Discord: this looks addressed to wolf, not you\.[^\n]*\n<\/instructions>$/)
+  runs.get('r8')!.status = 'done'
+  await settle()
   state.discordBots!.app1.listen = false
+  await onMessage({ id: '33', type: 19, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'when?', referenced_message: { id: '29', author: { id: 'u9', username: 'wolf' } } })
+  assert.equal(sends.length, 8, 'to a person, not listening: ignored')
 
   // An image attachment reaches the model as an image; other files as links.
   await onMessage({

@@ -153,7 +153,8 @@ export function colibriBlock(c: ContextInput): string {
 
   const m = c.message
   const a = c.addressing
-  const addressed = a.to === 'you' ? 'you' : a.to === 'other' ? a.others.map((n) => safeName(n)).join(', ') : 'nobody'
+  const toNames = a.others.map((n) => safeName(n)).join(', ')
+  const addressed = a.to === 'you' ? 'you' : a.to === 'other' ? toNames : a.to === 'person' ? `${toNames}${a.guessed ? ' (probably)' : ''}, not you` : 'nobody'
   const parts = [`from="${attr(personName(m.author))}"`, `relation="${attr(relationOf(authorOf(m.author.did), c))}"`, `at="${attr(localTime(m.at, zone, now))}"`]
   if (previous) parts.push(`gap="${gapWords(now - previous.at)}"`)
   if (m.parent?.author) parts.push(`reply_to="${attr(short(m.parent.author))}"`)
@@ -169,11 +170,12 @@ export function colibriBlock(c: ContextInput): string {
 }
 
 /** The lines after the block: what's data, how to answer, and (Threads for work on) how to work there. */
-export function colibriNotes(o: { replyTo: string; inThread: boolean; threads: boolean; addressed: boolean }): string {
+export function colibriNotes(o: { replyTo: string; inThread: boolean; threads: boolean; addressed: boolean; toPeople?: string[] }): string {
   const uri = attr(o.replyTo)
+  const people = o.toPeople?.length ? o.toPeople.map((n) => safeName(n)).join(' and ') : undefined
   const lines = [
     DATA_NOTE,
-    `Your plain text here reaches no one there. ${o.addressed ? 'Answer if it needs an answer.' : 'It was not addressed to you. People here talk to each other too: when it reads as said to someone else (a "you" meant for the person before), or you have nothing useful to add, end your turn without posting. Silence is fine and nobody is told.'} To answer, call colibri_send with action "post" and replyTo "${uri}"; to acknowledge without words, action "react".`,
+    `Your plain text here reaches no one there. ${o.addressed ? 'Answer if it needs an answer.' : people ? `This looks addressed to ${people}, not you. Post only if you would add something they would want; otherwise end your turn without posting. Silence is fine and nobody is told.` : 'It was not addressed to you. People here talk to each other too: when it reads as said to someone else (a "you" meant for the person before), or you have nothing useful to add, end your turn without posting. Silence is fine and nobody is told.'} To answer, call colibri_send with action "post" and replyTo "${uri}"; to acknowledge without words, action "react".`,
   ]
   if (o.threads) {
     lines.push(

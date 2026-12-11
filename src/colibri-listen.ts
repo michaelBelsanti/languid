@@ -394,8 +394,8 @@ export async function colibriWake(
   if (h.kind === 'message') {
     const first = colibriAddressing(m, { did: w.did, names: w.names }, known)
     if (first.to === 'other') return { taken: false, why: `addressed to ${first.others.join(' and ')}` }
-    if (first.to === 'none' && known.has(m.author.did)) return { taken: false, why: 'an agent wrote it, not to this one' }
-    if (first.to === 'none' && !h.thread && level !== 'all') return { taken: false, why: 'not addressed to it' }
+    if (first.to !== 'you' && known.has(m.author.did)) return { taken: false, why: 'an agent wrote it, not to this one' }
+    if (first.to !== 'you' && !h.thread && level !== 'all') return { taken: false, why: 'not addressed to it' }
   }
 
   // What came before, oldest first: for the routing (sticky, the thread's owner) and the block.
@@ -417,8 +417,10 @@ export async function colibriWake(
   const isAgent = (did: string) => agents.has(did)
   const people = peopleOf([...history, m], w.did, isAgent, [{ did: w.owner.did, ...(w.owner.handle ? { handle: w.owner.handle } : {}), ...(w.owner.name ? { displayName: w.owner.name } : {}) }])
 
-  const addressing: Addressing = h.kind === 'message' ? colibriAddressing(m, { did: w.did, names: w.names }, agents, people) : { to: 'you', how: h.kind, others: [] }
+  let addressing: Addressing = h.kind === 'message' ? colibriAddressing(m, { did: w.did, names: w.names }, agents, people) : { to: 'you', how: h.kind, others: [] }
+  // An unaddressed "you" right after another person: shown as said to them.
   const follows = h.kind === 'message' && addressing.to === 'none' ? followsPerson(history, m, w.did, isAgent) : undefined
+  if (follows) addressing = { to: 'person', others: [people.get(follows)?.[0] ?? personName(history.find((x) => x.author.did === follows)?.author ?? { did: follows })], guessed: true }
   const owned = h.thread ? w.threads.owns(h.thread) : false
   // The thread's start is in `history` only when the thread is short.
   const whole = (thread?.messageCount ?? Infinity) <= HISTORY
@@ -429,7 +431,6 @@ export async function colibriWake(
     addressing,
     ...(owner ? { thread: owner } : {}),
     sticky: owner === 'me' || owner === 'other' ? 'none' : stickyOf(history, m.author.did, m.at, w.did, isAgent),
-    ...(follows ? { follows: people.get(follows)?.[0] ?? personName(history.find((x) => x.author.did === follows)?.author ?? { did: follows }) } : {}),
   })
   if (route.go === 'skip') return { taken: false, why: route.why }
   if (route.go === 'claim') {
@@ -480,7 +481,7 @@ export async function colibriWake(
     title: threadName ? `Colibri: ${threadName}` : `Colibri: #${channelName}${community ? ` in ${community}` : ''}`,
     placeWords,
     render: () => block,
-    instructions: colibriNotes({ replyTo: m.uri, inThread: !!h.thread, threads, addressed: addressed !== 'none' }),
+    instructions: colibriNotes({ replyTo: m.uri, inThread: !!h.thread, threads, addressed: addressed !== 'none', ...(addressing.to === 'person' ? { toPeople: addressing.others } : {}) }),
     silent: true,
     reminder: () => '',
     errorText: () => '',

@@ -869,7 +869,7 @@ export class DiscordBots {
       title,
       placeWords: !m.guild_id ? `Discord DM with ${dmWith ?? 'your owner'}` : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`,
       ...(context ? { context } : {}),
-      overheardNote: OVERHEARD_NOTE,
+      overheardNote: addressing.to === 'person' ? overheardFor(addressing.others) : OVERHEARD_NOTE,
       // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
       // message, with a languid thread of its own, as a project gives each task its own thread. The
       // channel keeps a list of them, and a line when each first finishes.
@@ -1009,6 +1009,11 @@ export { alwaysLabel }
 /** Added to a message the agent overheard, so it knows it may stay silent. */
 export const OVERHEARD_NOTE =
   "[Discord: this message was not addressed to you. Call send_message only if you have something useful to add; otherwise don't, and nothing is posted. People here talk to each other too: when it reads as said to someone else, stay silent.]"
+
+/** The note on an overheard message to someone else (a person mentioned or replied to). */
+export function overheardFor(people: string[]): string {
+  return `[Discord: this looks addressed to ${people.map((n) => safeName(n)).join(' and ')}, not you. Call send_message only if you would add something they would want; otherwise end your turn without it, and nothing is posted. Silence is fine and nobody is told.]`
+}
 
 /** The one reminder an agent gets when it ends a turn without answering a message addressed to it. */
 export function reminderText(about: string): string {

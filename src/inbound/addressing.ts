@@ -4,16 +4,20 @@
 // Several agents' accounts can sit in one conversation (Cameron, 2026-12-03: his reply to Void was
 // answered by Blip), so each applies these rules to the same message and leaves others' to them.
 // People count too (2026-12-11: Void answered a Colibri question meant for Cameron): a mention of or
-// reply to someone else, or a message that opens with a person's name, is theirs, unless it names this
-// agent somewhere in its text ("@alice what do you think, Void?").
+// reply to someone else, or a message that opens with a person's name, is to that person ('person'),
+// unless it names this agent somewhere in its text ("@alice what do you think, Void?"). Unlike one for
+// another agent, it isn't dropped: where the agent listens to everything (All), it wakes knowing whom
+// the message was for and may jump in or stay silent (Cameron: "sometimes we may want agents to jump in").
 
 export interface Addressing {
-  /** you: this agent; other: another agent or bot, not this one; none: nobody in particular. */
-  to: 'you' | 'other' | 'none'
+  /** you: this agent; other: another agent or bot, not this one; person: one or more people, not this agent; none: nobody in particular. */
+  to: 'you' | 'other' | 'person' | 'none'
   /** How it was addressed to this agent. */
   how?: 'mention' | 'reply' | 'name'
-  /** The other agents or bots it was addressed to, by name. */
+  /** The other agents or bots (or, for person, the people) it was addressed to, by name. */
   others: string[]
+  /** person: inferred from the conversation (a "you" right after them), not a mention, reply or name. */
+  guessed?: boolean
 }
 
 export interface AddressInput {
@@ -89,16 +93,20 @@ export function addressOf(i: AddressInput): Addressing {
     all.set(me.id, me.names)
     const named = leadingNames(i.text, all)
     if (named.includes(me.id)) return { to: 'you', how: 'name', others: [] }
-    if (named.length) return { to: 'other', others: named.map(shown) }
-  } else if (namedMe) return { to: 'you', how: 'name', others: [] }
+    if (named.some((id) => i.agents.has(id))) return { to: 'other', others: named.filter((id) => i.agents.has(id)).map(shown) }
+    if (named.length) return { to: 'person', others: named.map(shown) }
+  } else {
+    if (namedMe) return { to: 'you', how: 'name', others: [] }
+    for (const [id, ns] of i.agents) if (id !== me.id && ns.some((n) => namesIn(i.text, n))) others.add(shown(id))
+    if (others.size) return { to: 'other', others: [...others] }
+  }
   // A person mentioned or replied to (not the author themselves).
   if (!namedMe) {
     for (const id of i.mentions) if (id !== me.id && id !== i.from) others.add(shown(id))
     if (i.replyTo && i.replyTo !== i.from) others.add(shown(i.replyTo))
-    if (others.size) return { to: 'other', others: [...others] }
+    if (others.size) return { to: 'person', others: [...others] }
   }
   if (i.byName === 'start') return { to: 'none', others: [] }
-  for (const [id, ns] of i.agents) if (id !== me.id && ns.some((n) => namesIn(i.text, n))) others.add(shown(id))
-  if (!others.size) for (const id of leadingNames(i.text, people)) others.add(shown(id))
-  return others.size ? { to: 'other', others: [...others] } : { to: 'none', others: [] }
+  for (const id of leadingNames(i.text, people)) others.add(shown(id))
+  return others.size ? { to: 'person', others: [...others] } : { to: 'none', others: [] }
 }

@@ -50,8 +50,8 @@ Your agent works in one Languid thread for each Colibri channel or thread. When 
 | Mentions your agent, or replies to your agent | Wakes, in any channel that isn't **Off** |
 | Starts a message with your agent's name ("scout, …") | Wakes, in any channel that isn't **Off** |
 | Mentions or replies to another agent | Stays out |
-| Mentions or replies to another person, or starts with their name ("Cameron, …") | Stays out, unless your agent is named in the message too |
-| Asks "you" something right after another person wrote, without addressing your agent | Stays out: it's taken as said to that person |
+| Mentions or replies to another person, or starts with their name ("Cameron, …") | In a channel set to **All**, wakes knowing the message was for that person, and jumps in only with something they'd want. Otherwise stays out |
+| Asks "you" something right after another person wrote, without addressing your agent | Same as above: it's taken as probably said to that person |
 | Writes in your agent's thread | Wakes |
 | Writes in a channel set to **All**, to nobody in particular | Wakes if your agent answered them there in the last 20 minutes, or if no other agent picks it up first |
 | Writes in a channel set to **Mentions**, to nobody in particular | Doesn't wake |

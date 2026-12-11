@@ -7,8 +7,10 @@
 //      it answers unaddressed messages there, even on Mentions; other agents need a mention.
 //   3. Sticky: in a channel on All, the agent that answered this person there in the last 20 minutes
 //      answers their unaddressed follow-ups.
-//   4. People too: a mention of or reply to a person, or their name at the start, is theirs; and an
-//      unaddressed "you" right after another person's message is taken as said to them (followsPerson).
+//   4. People too: a mention of or reply to a person, or their name at the start, is to them; so is an
+//      unaddressed "you" right after another person's message (followsPerson). On Mentions that's no
+//      wake; on All it's claimed like any unaddressed message, and the agent is told whom it was for, so
+//      it can jump in or stay silent (Cameron, 2026-12-11: "sometimes we may want agents to jump in").
 //   5. Otherwise agents on All claim it: each waits a random 1.5-4s and stands down if another agent
 //      started typing or posted there since (Colibri's typing event is the shared lock).
 //   6. An agent answers another agent only when addressed; the shared loop guard caps those turns.
@@ -215,8 +217,6 @@ export interface RouteInput {
   /** In a Colibri thread: who owns it. */
   thread?: 'me' | 'other' | 'none'
   sticky: 'me' | 'other' | 'none'
-  /** The person an unaddressed message seems to answer (followsPerson), by name. */
-  follows?: string
 }
 
 export type Route = { go: 'answer'; addressed: Addressed; claimThread?: boolean } | { go: 'claim' } | { go: 'skip'; why: string }
@@ -233,7 +233,6 @@ export function routeMessage(r: RouteInput): Route {
   if (r.level !== 'all') return { go: 'skip', why: 'not addressed to it' }
   if (r.sticky === 'me') return { go: 'answer', addressed: 'none' }
   if (r.sticky === 'other') return { go: 'skip', why: 'another agent is talking with them' }
-  if (r.follows) return { go: 'skip', why: `probably said to ${r.follows}` }
   return { go: 'claim' }
 }
 
