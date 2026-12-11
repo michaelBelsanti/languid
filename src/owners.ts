@@ -124,6 +124,7 @@ export function budgetLeft(state: StateView, did: string): number | undefined {
   for (const c of Object.values(completions)) {
     if (c.owner === did && !c.billed && c.reservedUsd) reserved += c.reservedUsd
   }
+  for (const f of Object.values(state.flexSteps ?? {})) if (f.owner === did) reserved += f.reservedUsd
   return o.budgetUsd - ownerSpent(state, did) - reserved
 }
 
@@ -333,6 +334,8 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
             // An owner without a budget entry (the installation owner) isn't charged.
             charged: o ? charged : 0,
             ...(ownKey ? { ownKey: true } : {}),
+            // A flexible step's answer (src/flex-lane.ts): its usage and run say so.
+            ...(message?.languidFlex === true ? { flex: true } : {}),
           }, { tag })
         }
         if (hostStore() && usageBook()) applyUsage(undefined)

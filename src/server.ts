@@ -32,6 +32,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
+import { directLane } from './step.ts'
+import { flexLane, flexPrice, flexWaiting } from './flex-lane.ts'
 import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
@@ -51,7 +53,7 @@ import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, f
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
-import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
+import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_GIVE_UP_MS, FLEX_ORPHAN_MS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
@@ -140,7 +142,7 @@ import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEA
 import { aboutYouPage } from './about-you-page.ts'
 import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './about-page.ts'
-import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
+import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
@@ -1443,7 +1445,10 @@ export function createService(opts: ServeOptions) {
             // A Machine turned off starts none of the runs it had waiting (a failing one's retries included).
             const off = new Set(h.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled !== true).map((m) => m.uri))
             // The first one that can go: not running already, not waiting on the owner's answer, and its Machine on.
-            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !(p.value.kind === 'machine' && (parked(h, p.value.thread) || off.has(p.value.source.uri))))
+            // A run whose step waits at Sail (src/flex-lane.ts) goes on once the Sail reconciler marks it ready.
+            const view = reads.view()
+            const atSail = (thread: string) => flexWaiting(view, name, thread).some((f) => !f.ready)
+            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !atSail(p.value.thread) && !(p.value.kind === 'machine' && (parked(h, p.value.thread) || off.has(p.value.source.uri))))
             // Reserve only a real step, with no await between the check and the reservation.
             if (!w) return undefined
             // A Machine run is a run like any conversation's (launchMachine): it reserves its thread itself.
@@ -1810,6 +1815,36 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name, reads.view)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
+        // Background steps of an agent set to Flexible run on Sail's flex speed (src/flex-lane.ts); everything else direct.
+        const payer = entry.owner ?? installOwner(state)
+        const direct = directLane(models, MANAGED_MARKUP)
+        st.lanes = [
+          direct,
+          flexLane(
+            {
+              agent: entry.name,
+              owner: payer,
+              on: () => (canInfer() || !!opts.sail) && st.backgroundSpeed() === 'flex',
+              funded: (m) => !ownerFunded(payer, m),
+              sail: { submit: (body, speed, key) => sail.submit(body, speed, key), fetch: (id) => sail.fetch(id) },
+              peek: reads.view,
+              update: (fn) => {
+                const s = readState()
+                fn(s)
+                saveState(s)
+              },
+              // Billed as the step it is: a model that returns the answer, behind the same meter as every call.
+              bill: (model, message, options) => {
+                const answer = Promise.resolve(message)
+                const once = { streamSimple: () => ({ result: () => answer }) } as unknown as Models
+                return meteredModels(once, payer, readState, saveState, log, () => false, entry.name, reads.view).streamSimple(model, { messages: [] }, options as any).result()
+              },
+              log,
+            },
+            direct,
+            MANAGED_MARKUP,
+          ),
+        ]
         st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
         // Approvals are the owner's records, in their own repo of the space: read and written as them.
         st.approverActor = approverActor
@@ -8840,10 +8875,51 @@ export function createService(opts: ServeOptions) {
   let sailTimer: ReturnType<typeof setInterval> | undefined
   let creditEmailTimer: ReturnType<typeof setInterval> | undefined
   let sailReconciling: Promise<void> | undefined
+  /**
+   * Agents' flexible steps waiting at Sail (src/flex-lane.ts): one Sail finished (or gave up on, or that ran out of
+   * time) is marked ready, and the wakeup sweep runs its thread again, whose step then takes the answer. A ready step
+   * no run took in FLEX_ORPHAN_MS (the agent went back to Now, or was deleted) is billed as it stands and dropped.
+   */
+  const reconcileFlexSteps = async () => {
+    const mark = (key: string, change: (f: NonNullable<State['flexSteps']>[string]) => void) => {
+      const state = readState()
+      const f = state.flexSteps?.[key]
+      if (!f) return
+      change(f)
+      saveState(state)
+    }
+    const ready = (key: string) => mark(key, (f) => Object.assign(f, { ready: true, readyAt: new Date().toISOString() }))
+    for (const [key, f] of Object.entries(reads.view().flexSteps ?? {})) {
+      const age = Date.now() - Date.parse(f.at)
+      try {
+        if (f.ready) {
+          if (Date.now() - Date.parse(f.readyAt ?? f.at) < FLEX_ORPHAN_MS) continue
+          const j = await sail.fetch(f.sail).catch((e) => (e instanceof SailError && e.status === 404 ? undefined : Promise.reject(e)))
+          const u = j?.usage
+          const state = readState()
+          if (!state.flexSteps?.[key]) continue
+          delete state.flexSteps[key]
+          if (u && (j.status === 'completed' || j.status === 'incomplete')) {
+            chargeInference(state, f.owner, f.agent, f.model, 'flex', { inputTokens: Number(u.input_tokens) || 0, cachedTokens: Number(u.input_tokens_details?.cached_tokens) || 0, outputTokens: Number(u.output_tokens) || 0 }, new Date(), 'machine')
+          }
+          saveState(state)
+          log(`flex step ${key} dropped: finished at Sail and no run took it`)
+          continue
+        }
+        const j = await sail.fetch(f.sail)
+        const status = typeof j?.status === 'string' ? j.status : 'failed'
+        if ((status !== 'queued' && status !== 'in_progress') || age > FLEX_GIVE_UP_MS) ready(key)
+      } catch (e: any) {
+        if ((e instanceof SailError && e.status === 404) || age > FLEX_GIVE_UP_MS) ready(key)
+        else log(`flex step ${key}: asking Sail failed: ${e?.message ?? e}`)
+      }
+    }
+  }
   /** Poll Sail for unsettled deferred completions so billing never depends on clients calling getCompletion. */
   const reconcileCompletions = () => {
     if (sailReconciling) return sailReconciling
     sailReconciling = (async () => {
+      await reconcileFlexSteps()
       const hs = hostStore()
       const pending = Object.entries(hs?.allKv<SailCompletion>('completions') ?? reads.view().completions ?? {}).filter(([, c]) => !c.billed)
       if (!pending.length) return
@@ -13232,6 +13308,14 @@ export function createService(opts: ServeOptions) {
           noteRecentModel(who.did, value)
           return back({ text: `Saved. ${name} uses ${m.name} now.` }, 'model')
         }
+        if (action === 'background') {
+          const speed = form.get('backgroundSpeed')
+          if (speed !== 'now' && speed !== 'flex') return back({ text: 'Pick Now or Flexible.', error: true }, 'model')
+          if (speed === h.backgroundSpeed()) return back({ text: 'No change to background runs.' }, 'model')
+          await withLock(h.entry.name, () => h.updateConfig({ backgroundSpeed: speed === 'flex' ? 'flex' : undefined }))
+          log(`${who.handle} set ${name}'s background runs to ${speed} from settings`)
+          return back({ text: speed === 'flex' ? `Saved. ${name}'s routines run when compute is free.` : `Saved. ${name}'s routines run right away.` }, 'model')
+        }
         if (action === 'prompt') {
           const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
           if (!prompt.trim()) return back({ text: "The instructions can't be empty.", error: true }, 'instructions')
@@ -13801,6 +13885,14 @@ export function createService(opts: ServeOptions) {
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: h.config.reasoning ?? DEFAULT_REASONING,
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
+        ...(() => {
+          // Background runs: shown only for a model Sail runs at flex, on Languid's credit (src/flex-lane.ts).
+          const m = models.find((x) => x.provider === h.config.provider && x.id === h.config.model)
+          const flex = m && (canInfer() || opts.sail) && !ownerFunded(h.entry.owner, m) ? flexPrice(m, MANAGED_MARKUP) : undefined
+          if (!m || !flex || !m.cost) return {}
+          const k = 1 + MANAGED_MARKUP
+          return { background: { speed: h.backgroundSpeed(), now: { input: m.cost.input * k, output: m.cost.output * k }, flex: { input: flex.input, output: flex.output } } }
+        })(),
         recentModels: canonicalModelIds(reads.preferences(who.did)?.recentModels),
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,

@@ -187,6 +187,8 @@ export interface State {
   chatAdmissions?: Record<string, ChatAdmission>
   /** On the service host: balanced and flex inference calls on Sail (sail.ts) by id, without their content. */
   completions?: Record<string, import('./sail.ts').Completion>
+  /** Agents' flexible steps waiting at Sail (src/flex-lane.ts), by agent and thread (sail.ts flexKey). */
+  flexSteps?: Record<string, import('./sail.ts').FlexStep>
   /** On the service host: tasks still to finish or deliver. */
   tasks?: PendingTask[]
   /** On the service host: MCP calls parked on a server's task (src/mcp-tasks.ts), pointers only. */

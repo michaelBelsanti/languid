@@ -1941,7 +1941,7 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates' | 'backgroundSpeed'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
@@ -2374,6 +2374,11 @@ export class AgentStore {
   }
 
   /** Whether guests in chat apps get turn and spend caps: only what a config the service sealed says; off by default. */
+  /** How its routine runs and wakeups get inference: `flex` on Sail's flex compute, or `now`. */
+  backgroundSpeed(): 'now' | 'flex' {
+    return this.config.backgroundSpeed === 'flex' ? 'flex' : 'now'
+  }
+
   limitGuests(): boolean {
     return this.configTrusted ? this.config.limitGuests === true : false
   }

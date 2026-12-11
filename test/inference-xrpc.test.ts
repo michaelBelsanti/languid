@@ -159,8 +159,8 @@ test('parseResponse reads text and usage from a Sail Responses object', async ()
     usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 400 }, output_tokens: 100 },
   })
   assert.deepEqual(r, { status: 'completed', text: 'hi there', usage: { inputTokens: 1000, cachedTokens: 400, outputTokens: 100 } })
-  // GLM-5.3 Flash at flex: $0.05 in, $0.01 cached, $0.18 out per million.
-  assert.ok(Math.abs(sailCost('zai-org/GLM-5.3-Flash', 'flex', r.usage!) - (600 * 0.05 + 400 * 0.01 + 100 * 0.18) / 1e6) < 1e-15)
+  // GLM-5.3 Flash at flex: $0.07 in, $0.01 cached, $0.50 out per million.
+  assert.ok(Math.abs(sailCost('zai-org/GLM-5.3-Flash', 'flex', r.usage!) - (600 * 0.07 + 400 * 0.01 + 100 * 0.5) / 1e6) < 1e-15)
 })
 
 test('ai.languid.model.complete at balanced and flex runs on Sail', async (t) => {
@@ -242,7 +242,7 @@ test('ai.languid.model.complete at balanced and flex runs on Sail', async (t) =>
   status = 'completed'
   const done = await poll(id)
   assert.deepEqual([done.body.status, done.body.text], ['completed', 'slow answer'])
-  const flexCost = 2 * 0.05 + 0.18
+  const flexCost = 2 * 0.07 + 0.5
   assert.ok(Math.abs(done.body.chargedUsd - flexCost * 1.05) < 1e-12)
   assert.equal(done.body.chargedUsdMicros, Math.round(done.body.chargedUsd * 1_000_000))
   lex.assertValidXrpcOutput('ai.languid.model.getCompletion', done.body)
@@ -331,9 +331,9 @@ test('deferred Sail jobs reserve credit, cap pending queue, survive TTL while un
   }
 
   // With $0.01 budget, jobs reserving more than remaining credit are refused even while spentUsd is 0.
-  const first = await submit({ maxTokens: 30_000 }) // reserves ~0.0057
+  const first = await submit({ maxTokens: 10_000 }) // reserves ~0.0053
   assert.equal(first.status, 200, JSON.stringify(first.body))
-  const second = await submit({ maxTokens: 30_000 }) // would push reserved over $0.01
+  const second = await submit({ maxTokens: 10_000 }) // would push reserved over $0.01
   assert.deepEqual([second.status, second.body.error], [402, 'BudgetExhausted'])
   assert.equal(state.owners[me].spentUsd, 0)
 

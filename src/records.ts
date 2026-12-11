@@ -452,6 +452,8 @@ export interface AgentConfig {
   wakeOnJobEnd?: boolean
   /** Whether computer tools that change things ask first (`ask`, absent), run without asking (`allow`) or go to a classifier (`auto`): set in the chat's + menu and on the agent's Settings. */
   approval?: 'ask' | 'allow' | 'auto'
+  /** How its routine runs and wakeups get inference (src/flex-lane.ts): `flex` waits for Sail's flex compute, for less; absent, now. Chat always runs now. */
+  backgroundSpeed?: 'flex'
   /**
    * Sites web_fetch opens without asking (src/fetch-domains.ts): hosts, or "*.example.com" for subdomains. Only the
    * owner adds them (Settings, or "Always allow" on a fetch); counted only in a config the service sealed.

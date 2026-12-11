@@ -7,7 +7,8 @@
 import crypto from 'node:crypto'
 import type { State } from './state.ts'
 import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
-import { recordUsage } from './usage.ts'
+import { recordUsage, type UsageSource } from './usage.ts'
+import { HOUSE_UPSTREAMS } from './model-aliases.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
 
@@ -20,11 +21,13 @@ export type Speed = Exclude<(typeof SPEEDS)[number], 'asap'>
 /** Input, cached input and output, in US dollars per million tokens. */
 type Price = [input: number, cached: number, output: number]
 
-/** Sail's models and list prices by speed (docs.sailresearch.com/pricing, 2026-11-20). A model without a speed doesn't run at it. Sail's asap prices aren't listed: asap runs on Together. */
+/** Sail's models and list prices by speed (docs.sailresearch.com/pricing, 2026-11-20; GLM-5.3-Flash, Kimi-K3 and Inkling-2-Mini 2026-12-11). A model without a speed doesn't run at it. Sail's asap prices aren't listed: asap runs on Together. */
 export const SAIL_MODELS: Record<string, Partial<Record<Speed, Price>>> = {
   'moonshotai/Kimi-K3.1-Pro': { balanced: [1.2, 0.15, 8], flex: [0.7, 0.1, 6] },
+  'moonshotai/Kimi-K3': { balanced: [1.2, 0.15, 8], flex: [0.7, 0.1, 6] },
+  'thinkingmachines/Inkling-2-Mini': { balanced: [0.07, 0.01, 0.24], flex: [0.04, 0.007, 0.15] },
   'zai-org/GLM-5.3': { balanced: [0.5, 0.12, 2.5], flex: [0.4, 0.08, 1.8] },
-  'zai-org/GLM-5.3-Flash': { balanced: [0.08, 0.02, 0.28], flex: [0.05, 0.01, 0.18] },
+  'zai-org/GLM-5.3-Flash': { balanced: [0.08, 0.02, 0.5], flex: [0.07, 0.01, 0.5] },
   'deepseek-ai/DeepSeek-V4.1-Flash-1017': { balanced: [0.07, 0.005, 0.22], flex: [0.05, 0.004, 0.15] },
   'deepseek-ai/DeepSeek-V4-Pro-0813': { balanced: [0.74, 0.03, 2.22], flex: [0.46, 0.02, 1.39] },
   'deepseek-ai/DeepSeek-V4-Flash-0731': { balanced: [0.07, 0.02, 0.14], flex: [0.05, 0.01, 0.09] },
@@ -108,12 +111,12 @@ export function inferenceRefusal(state: StateView, did: string, additionalUsd = 
 }
 
 /** Charge `did` for a finished call and add it to their usage under `agent`. Returns what they were charged. */
-export function chargeInference(state: State, did: string, agent: string, model: string, speed: Speed, u: Usage, now = new Date()): number {
+export function chargeInference(state: State, did: string, agent: string, model: string, speed: Speed, u: Usage, now = new Date(), source: UsageSource = 'api'): number {
   const cost = sailCost(model, speed, u)
   const o = state.owners?.[did]
   const charged = o ? managedPrice(cost, o) : 0
   if (o) addOwnerSpend(did, charged, cost, (fn) => fn(state))
-  recordUsage(state, did, { at: now.toISOString(), agent, model: `sail/${model}`, input: u.inputTokens, output: u.outputTokens, cached: u.cachedTokens, cost, charged, source: 'api' })
+  recordUsage(state, did, { at: now.toISOString(), agent, model: `sail/${model}`, input: u.inputTokens, output: u.outputTokens, cached: u.cachedTokens, cost, charged, source, ...(source === 'api' ? {} : { flex: true as const }) })
   return charged
 }
 
@@ -211,4 +214,73 @@ export class Sail {
   async get(id: string): Promise<SailResult> {
     return parseResponse(await this.call(`/responses/${encodeURIComponent(id)}`, { method: 'GET' }))
   }
+
+  /**
+   * Start a background Responses call from a request body already built (src/flex-lane.ts: an agent's step, with its
+   * tools). The same `idempotencyKey` again returns the same call, so a retry after a restart doesn't start a second.
+   */
+  async submit(body: Record<string, unknown>, speed: Speed, idempotencyKey: string): Promise<{ id: string; status: string }> {
+    const j = await this.call('/responses', {
+      method: 'POST',
+      headers: { 'x-sail-completion-window': speed, 'idempotency-key': idempotencyKey },
+      body: JSON.stringify({ ...body, metadata: { completion_window: speed }, background: true, stream: false, store: true }),
+    })
+    if (typeof j?.id !== 'string') throw new SailError('Sail answered without a response id', 502)
+    return { id: j.id, status: typeof j.status === 'string' ? j.status : 'queued' }
+  }
+
+  /** A background call as Sail answers it: status, output items and usage. */
+  async fetch(id: string): Promise<any> {
+    return this.call(`/responses/${encodeURIComponent(id)}`, { method: 'GET' })
+  }
 }
+
+/** The lane id of flexible background steps (src/flex-lane.ts). */
+export const FLEX_LANE = 'sail-flex'
+
+/**
+ * Sail's id for a model an agent runs at flex, or undefined when Sail doesn't run it at flex. A house model
+ * (`languid/…`) goes by the open weights it serves (model-aliases.ts HOUSE_UPSTREAMS); a Together model by its own id,
+ * since Sail serves the same weights under the same ids (checked 2026-12-11: GLM-5.3, GLM-5.3-Flash, Kimi-K3.1-Pro and
+ * DeepSeek-V4-Pro-0813 are in both catalogs).
+ */
+export function flexModelId(model: { provider: string; id: string }): string | undefined {
+  const up = HOUSE_UPSTREAMS[`${model.provider}/${model.id}`]
+  const id = up ? up.id : model.provider === 'together' ? model.id : undefined
+  return id && SAIL_MODELS[id]?.flex ? id : undefined
+}
+
+/** Sail's flex list price for a model, per million tokens, or undefined. */
+export function flexListPrice(model: { provider: string; id: string }): { input: number; cacheRead: number; output: number } | undefined {
+  const id = flexModelId(model)
+  const p = id ? SAIL_MODELS[id].flex : undefined
+  return p ? { input: p[0], cacheRead: p[1], output: p[2] } : undefined
+}
+
+/**
+ * A flexible step waiting at Sail (src/flex-lane.ts), kept in state.json so a restart or deploy finds it: who it's
+ * for, which thread, and where to find it at Sail. Never its prompt or answer.
+ */
+export interface FlexStep {
+  owner: string
+  agent: string
+  thread: string
+  /** How many messages the step's context had: the same step asks again with the same count. */
+  step: number
+  model: string
+  sail: string
+  at: string
+  /** Credit held against the owner's budget until the answer is billed or dropped. */
+  reservedUsd: number
+  /** Sail has finished it (or given up): the wakeup sweep may run its thread again. */
+  ready?: boolean
+  readyAt?: string
+}
+
+/** The key of a flexible step in `state.flexSteps`: its agent, thread and how many messages its context had. */
+export const flexKey = (agent: string, thread: string, step: number) => `${agent}|${thread}|${step}`
+
+/** A flexible step with no answer by then is dropped and the step runs on the model's own provider. */
+export const FLEX_GIVE_UP_MS = 90 * 60_000
+/** A finished flexible step no run picked up in this long (the agent went back to Now, or was deleted) is billed and dropped. */
+export const FLEX_ORPHAN_MS = 30 * 60_000
