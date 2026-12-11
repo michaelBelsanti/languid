@@ -1,6 +1,6 @@
 // Settings → Apps: what an agent is connected to (Cameron, 2026-12-08: "apps is just MCP, we can do far better here";
-// direction A, "Three lists"). Apps are Atmosphere apps the agent uses as its own account, Tools are its MCP servers,
-// and the last list is where the owner talks to the agent from. Bluesky and Tangled open their own pages (src/bluesky-page.ts, src/tangled-page.ts).
+// direction A, "Three lists"). The first list is where the owner talks to the agent from (first since 2026-12-11: at the
+// bottom it was hard to find), then Apps, the Atmosphere apps the agent uses as its own account, and Tools, its MCP servers. Bluesky and Tangled open their own pages (src/bluesky-page.ts, src/tangled-page.ts).
 // Forms post to the agent's own settings handlers with `to`, which sends the owner back here.
 
 import type { Choice } from './abilities.ts'
@@ -215,5 +215,5 @@ export function appsHubPage(v: AppsView): Page {
     `<a href="/docs/mcp" target="_blank" rel="noopener">How it works</a>`,
   )
   // Connect for an agent on its owner's own account redirects to the app's sign-in page on another site: form-action must allow it.
-  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + toast(v.notice) + apps + tools + connect + from, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
+  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + toast(v.notice) + from + apps + tools + connect, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
 }

@@ -29,9 +29,10 @@ test('Apps lists apps, tools and where to talk from', () => {
   const html = String(p.body)
   // Connect may redirect to the app's own sign-in page (an owner's own account): the browser must let the form go there.
   assert.match(String(p.headers?.['content-security-policy']), /form-action 'self' https:;/)
-  // Three lists, in order.
+  // Where to talk from comes first, then Apps and Tools.
   const at = (s: string) => html.indexOf(s)
-  assert.ok(at('>Apps</h2>') < at('>Tools</h2>') && at('>Tools</h2>') < at('>Talk to Void from</h2>'))
+  assert.ok(at('>Talk to Void from</h2>') > 0)
+  assert.ok(at('>Talk to Void from</h2>') < at('>Apps</h2>') && at('>Apps</h2>') < at('>Tools</h2>'))
   // Bluesky opens its page for this agent, with what it does in a line.
   assert.match(html, /href="\/settings\/apps\/bluesky#agent-void"/)
   assert.match(html, /void\.comind\.network · Wakes on mentions and replies · Posts ask first/)
