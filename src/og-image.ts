@@ -9,7 +9,6 @@ import { SNAIL_MARK } from './web.ts'
 export interface CardPage {
   title: string
   section: string
-  description: string
   /** Shown at the foot, without the scheme: `languid.ai/docs/routines`. */
   address: string
 }
@@ -19,7 +18,6 @@ const H = 630
 // Paper and ink in dark mode (docs/design-system.md, TOKENS_DARK in web.ts): cards are dark (Cameron, 2026-11-30).
 const PAPER = '#131210'
 const INK = '#d3cec5'
-const INK2 = '#b5afa5'
 const MUTED = '#8a847b'
 const LINE = '#3a3631'
 
@@ -45,12 +43,35 @@ const snail = `data:image/svg+xml;base64,${Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="6.5 18.5 53.5 38.5" fill="none" stroke="${INK}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">${SNAIL_MARK}</svg>`,
 ).toString('base64')}`
 
-function card(p: CardPage): Node {
-  // A long title steps down so it still fits in two lines.
-  const titleSize = p.title.length > 22 ? 78 : 104
+const PAD_X = 80
+const TEXT_W = W - 2 * PAD_X
+const TITLE_LEADING = 1.08
+// Largest first: the card uses the biggest size at which the title fits in two lines between the margins.
+const TITLE_SIZES = [104, 96, 88, 80, 72, 64, 56]
+
+const titleStyle = (size: number) => ({
+  fontFamily: 'Comfortaa',
+  fontSize: size,
+  lineHeight: TITLE_LEADING,
+  letterSpacing: '-0.01em',
+  wordBreak: 'break-word',
+})
+
+/** The title's size: satori lays it out alone at each size, and the height it comes to says how many lines it took. */
+async function titleSize(title: string): Promise<number> {
+  for (const size of TITLE_SIZES) {
+    const svg = await satori(h('div', { display: 'flex', width: TEXT_W, ...titleStyle(size) }, title) as never, { width: TEXT_W, fonts: loadFonts() })
+    const height = Number(/height="([\d.]+)"/.exec(svg)?.[1])
+    if (height <= 2 * size * TITLE_LEADING + 2) return size
+  }
+  return TITLE_SIZES.at(-1)!
+}
+
+// The page's line isn't on the card: Bluesky and the rest show it under the card, so the title gets the room.
+function card(p: CardPage, size: number): Node {
   return h(
     'div',
-    { width: W, height: H, display: 'flex', flexDirection: 'column', gap: 36, padding: '64px 80px', background: PAPER, color: INK, fontFamily: 'Libre Franklin' },
+    { width: W, height: H, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', padding: `64px ${PAD_X}px 56px`, background: PAPER, color: INK, fontFamily: 'Libre Franklin' },
     // The lockup: snail at 0.75 of the type, half its height before the word.
     h(
       'div',
@@ -59,14 +80,14 @@ function card(p: CardPage): Node {
       h('span', {}, 'Languid'),
       h('span', { color: MUTED }, '/docs'),
     ),
+    // Section and title sit in the middle of the room between the lockup and the address.
     h(
       'div',
-      { display: 'flex', flexDirection: 'column', marginTop: 'auto', gap: 24 },
-      h('div', { fontSize: 24, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: MUTED }, p.section),
-      h('div', { fontFamily: 'Comfortaa', fontSize: titleSize, lineHeight: 1.08, letterSpacing: '-0.01em', textWrap: 'balance' }, p.title),
-      h('div', { fontSize: 34, lineHeight: 1.4, color: INK2, lineClamp: 2, display: 'block' }, p.description),
+      { display: 'flex', flexDirection: 'column', flexGrow: 1, justifyContent: 'center', width: TEXT_W, gap: 20 },
+      h('div', { display: 'flex', fontSize: 26, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: MUTED }, p.section),
+      h('div', { display: 'flex', width: TEXT_W, ...titleStyle(size) }, p.title),
     ),
-    h('div', { display: 'flex', marginTop: 20, paddingTop: 28, borderTop: `2px solid ${LINE}`, fontSize: 28, color: MUTED }, p.address),
+    h('div', { display: 'flex', paddingTop: 28, borderTop: `2px solid ${LINE}`, fontSize: 28, color: MUTED }, p.address),
   )
 }
 
@@ -77,7 +98,7 @@ export async function cardPng(p: CardPage): Promise<Buffer> {
   const key = JSON.stringify(p)
   const hit = cache.get(key)
   if (hit) return hit
-  const svg = await satori(card(p) as never, { width: W, height: H, fonts: loadFonts() })
+  const svg = await satori(card(p, await titleSize(p.title)) as never, { width: W, height: H, fonts: loadFonts() })
   const png = new Resvg(svg, { fitTo: { mode: 'width', value: W } }).render().asPng()
   cache.set(key, png)
   return png
