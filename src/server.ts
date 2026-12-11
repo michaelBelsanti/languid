@@ -14068,7 +14068,9 @@ export function createService(opts: ServeOptions) {
       return activityRequest(name, url, req, res, ip)
     }
     const threadsOfPath = /^\/agents\/([^/]+)\/threads$/.exec(url.pathname)
-    if (threadsOfPath && (req.method === 'GET' || req.method === 'HEAD')) {
+    // GET the list; a form POST is Restore on an archived row (the chat's JSON calls go on to chatRequest).
+    const threadsForm = req.method === 'POST' && /^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')
+    if (threadsOfPath && (req.method === 'GET' || req.method === 'HEAD' || threadsForm)) {
       let name = ''
       try {
         name = decodeURIComponent(threadsOfPath[1])

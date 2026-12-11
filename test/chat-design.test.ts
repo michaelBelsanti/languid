@@ -408,5 +408,8 @@ test('the Threads page lists every thread with search, Active or Archived', asyn
   // Each active row archives (nav.js swaps it for Undo); an archived one has no button.
   assert.match(body, /<\/time><\/a><button type="button" class="th-archive" data-thread="a" data-name="Backup spot-check" aria-label="Archive thread: Backup spot-check" title="Archive"><svg/)
   assert.doesNotMatch(body, /class="th-archive" data-thread="b"/)
+  // An archived one has Restore instead, a plain form back to this page.
+  assert.match(body, /<form class="th-restore" method="post" action="\/agents\/scout\/threads"><input type="hidden" name="action" value="restore"><input type="hidden" name="thread" value="b"><button class="small" aria-label="Restore thread: Greeting the void">Restore<\/button><\/form>/)
+  assert.doesNotMatch(body, /class="th-restore"[^]*data-thread="a"|name="thread" value="a"/)
   assert.match(threadsPage({ agent: 'scout', threads: [], q: '', archived: true, now }).body, /<p class="k-empty th-list">No archived threads\.<\/p>/)
 })

@@ -1,4 +1,5 @@
-// An agent's pages at its handle: Apps opens for its owner (404 for anyone else), and Memory saves an emptied file.
+// An agent's pages at its handle: Apps opens for its owner (404 for anyone else), Memory saves an emptied file, and
+// Threads restores an archived thread from its row.
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -11,7 +12,7 @@ import { skipWithoutStack } from './stack.ts'
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('agent pages at its handle: Apps opens, Memory saves an empty file', { skip: skipWithoutStack(up) }, async (t) => {
+test('agent pages at its handle: Apps opens, Memory saves an empty file, Threads restores', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agent-apps-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
@@ -43,7 +44,8 @@ test('agent pages at its handle: Apps opens, Memory saves an empty file', { skip
     })
   })
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, wakeups: false, log: () => {} } as any)
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, wakeups: false, log: () => {} } as any)
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -68,4 +70,19 @@ test('agent pages at its handle: Apps opens, Memory saves an empty file', { skip
   assert.match(r.headers.get('location') ?? '', /done=Saved\+persona\.md/)
   const mem = await view(`/agents/${handle}/memory`)
   assert.match(mem.html, /<textarea id="edit-persona"[^>]*><\/textarea>/)
+
+  // Threads: an archived thread's row in Archived restores it.
+  const { LanguidClient } = await import('../src/client.ts')
+  const thread = await new LanguidClient(url, token, entry.name).createThread('Old plans')
+  const json = { cookie: `languid_session=${ownerWeb}`, origin: url, 'content-type': 'application/json', accept: 'application/json' }
+  assert.equal((await fetch(`${url}/agents/${handle}/threads/archive`, { method: 'POST', headers: json, body: JSON.stringify({ thread, archived: true }) })).status, 200)
+  const list = await view(`/agents/${handle}/threads?show=archived`)
+  assert.match(list.html, new RegExp(`<input type="hidden" name="thread" value="${thread}"><button class="small" aria-label="Restore thread: Old plans">Restore</button>`))
+  const restored = await fetch(`${url}/agents/${handle}/threads`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${ownerWeb}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'restore', thread }) })
+  assert.equal(restored.status, 303)
+  assert.match(restored.headers.get('location') ?? '', /show=archived/)
+  assert.doesNotMatch((await view(`/agents/${handle}/threads?show=archived`)).html, new RegExp(`value="${thread}"`))
+  assert.match((await view(`/agents/${handle}/threads`)).html, /Old plans/)
+  const stranger = await fetch(`${url}/agents/${handle}/threads`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${otherWeb}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'restore', thread }) })
+  assert.equal(stranger.status, 404)
 })
