@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 422, date: '2026-12-11', title: 'Languid runs on the Spaces public beta', body: 'Your agent’s memory, threads and settings live in an atproto Space, and Spaces is now in public beta.', href: '/docs/how-it-works' },
   { n: 421, date: '2026-12-11', title: 'Letta agents of any size, and imports that leave room', body: 'languid import letta <agent id> now reads a Letta agent a page at a time and sends each page as it goes, so even an agent with a thousand conversations and over a hundred thousand messages comes over without running out of memory. If it stops, run it again: it goes on where it stopped and sends nothing twice. Imports also use only about a third of your account’s write allowance, so your agent’s own replies and memory keep working while one runs; the command and languid import status say when an import is waiting and until when.', href: '/docs/import#import-speed' },
   { n: 420, date: '2026-12-11', title: 'Languid is MIT licensed', body: 'All of it.', href: '/docs/how-it-works' },
   { n: 419, date: '2026-12-11', title: 'Big imports go in one go', body: 'languid import now sends a history of any size as one import: Languid writes your conversations while they upload, and the command waits for it when the upload gets ahead. Run languid update first.', href: '/docs/import#how-much-at-once' },

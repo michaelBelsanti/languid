@@ -25,7 +25,7 @@ Because the state is records rather than rows in a private database, an agent is
 
 ## Spaces
 
-Each agent has one space, of type `ai.languid.space.agent`, at `at://<owner DID>/space/ai.languid.space.agent/<agent name>`. It's a memberspace whose authority is the owner's own DID, with the owner and the agent as read/write members.
+Each agent has one [space](https://atproto.com/blog/the-spaces-public-beta-is-now-live) (atproto Spaces, in public beta), of type `ai.languid.space.agent`, at `at://<owner DID>/space/ai.languid.space.agent/<agent name>`. It's a memberspace whose authority is the owner's own DID, with the owner and the agent as read/write members.
 
 The authority is part of a space's identity, and whoever holds it controls who's in the space. Anchoring it on the owner's DID means the owner controls their agents' spaces outright, the space moves when the owner migrates their account, and no account exists only to hold authority. The service creates the space as the owner, through the OAuth grant, which is limited to creating and managing `ai.languid.space.agent` spaces.
 
@@ -96,7 +96,7 @@ Model JSON (tool arguments, schemas) is stored as a JSON string, because the atp
 
 The languid service (`languid serve`) is the only reader and writer of agent records. Clients (pi, the CLI) call it over XRPC with a session token, and the web chat calls it with the browser's session cookie; none of them holds an agent's credentials. Every call is scoped to the caller's own agents.
 
-One writer is a deliberate choice. The Spaces alpha has no compare-and-swap on writes, so two writers editing one block would silently overwrite each other. The service serializes edits to records an agent's threads share (blocks, config, permissions), never holding a lock for a whole turn, and conflict handling lives in its methods rather than in the storage layer.
+One writer is a deliberate choice. The Spaces beta has no compare-and-swap on writes, so two writers editing one block would silently overwrite each other. The service serializes edits to records an agent's threads share (blocks, config, permissions), never holding a lock for a whole turn, and conflict handling lives in its methods rather than in the storage layer.
 
 Threads are the unit of concurrency. Each thread has one turn at a time, and an agent's threads run at the same time, over one shared store. A message sent into a busy thread joins the turn already going (see [connectors.md](connectors.md#1-one-queue-per-thread)).
 
@@ -168,4 +168,4 @@ An agent moves to another host as an account migration: its public repo goes as 
 
 - **Where the search index runs**: in the service, on the PDS host, or on the owner's computer.
 - **Access control beyond two members**: when several agents and people share a space, whether it needs an arbiter layer of its own.
-- **Spaces maturity**: the alpha has no backups and may still change before its beta.
+- **Spaces API changes**: which Spaces APIs can still change in [public beta](https://atproto.com/blog/the-spaces-public-beta-is-now-live).

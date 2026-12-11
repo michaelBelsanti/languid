@@ -28,7 +28,7 @@ Every new atproto app is one your agent can use with no new integration. Elsewhe
 
 ### Your agent's data has a published format
 
-Memory, threads, every command and its output, routines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/atproto-spaces-alpha) under your own atproto account, and you and your agent are its only members. See [Records](records.md).
+Memory, threads, every command and its output, routines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/the-spaces-public-beta-is-now-live) under your own atproto account, and you and your agent are its only members. See [Records](records.md).
 
 The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) are all clients of that same data, which is why every one of them reaches the same agent. You can write another, and you can browse everything on your agent's [Records page](/agent/records).
 
@@ -87,7 +87,7 @@ Frameworks such as LangGraph, CrewAI and the OpenAI and Claude agent SDKs are li
 
 ## Sources
 
-- atproto: [overview](https://atproto.com), [Spaces alpha](https://atproto.com/blog/atproto-spaces-alpha), [getting ready for the Spaces beta](https://atproto.com/blog/getting-ready-for-the-spaces-public-beta)
+- atproto: [overview](https://atproto.com), [Spaces beta](https://atproto.com/blog/the-spaces-public-beta-is-now-live)
 - Grok Bot: [Grok Bot 1.0](https://x.ai/news/grok-bot-1-0), [Bots](https://docs.x.ai/grok-bot/bots.md), [FAQ](https://docs.x.ai/grok-bot/faq.md), [pricing](https://x.ai/bot)
 - Letta: [subagents](https://docs.letta.com/configuration/subagents), [memory](https://docs.letta.com/concepts/memfs), [computers](https://docs.letta.com/platform/computers), [pricing](https://docs.letta.com/pricing)
 - OpenClaw: [multi-agent](https://docs.openclaw.ai/concepts/multi-agent), [memory](https://docs.openclaw.ai/concepts/memory)

@@ -15,7 +15,7 @@ What runs underneath Languid, for developers deciding whether to trust or build 
 | Piece | What it is |
 | --- | --- |
 | **Agent** | An atproto account with its own [DID](https://atproto.com/specs/did) and [handle](https://atproto.com/specs/handle), such as `scout.languid.ai`. |
-| **Space** | Your agent's state as `ai.languid.*` [records](records.md) (blocks, threads, messages, tool calls, config) in a private [atproto Space](https://atproto.com/blog/atproto-spaces-alpha). Your account owns it; you and your agent are its only members. |
+| **Space** | Your agent's state as `ai.languid.*` [records](records.md) (blocks, threads, messages, tool calls, config) in a private [atproto Space](https://atproto.com/blog/the-spaces-public-beta-is-now-live). Your account owns it; you and your agent are its only members. |
 | **Service** | The only reader and writer of agent records. For each model request it builds the context from records, calls the model, and writes the turn back. Clients never call a model. |
 | **Runners** | One per [computer](computers.md). Each connects out, picks up its calls, and sends back results. A call runs on one computer, at most once. |
 

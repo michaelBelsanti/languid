@@ -9,7 +9,7 @@ Requires Node 22.18+, pnpm, and Docker. The package scripts work with `bun run`,
 ```sh
 git clone https://tangled.org/cameron.stream/languid languid && cd languid
 pnpm install
-./dev/stack up                       # Spaces-alpha PDS on :2583, private PLC on :2582 (a worktree gets its own ports)
+./dev/stack up                       # Spaces-beta PDS on :2583, private PLC on :2582 (a worktree gets its own ports)
 
 bun run init                         # owner account ($USER.<PDS handle domain>; or: bun run init alice.test)
 bun run agent create scout           # agent account, and its space under the owner's own DID
