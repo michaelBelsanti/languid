@@ -89,3 +89,48 @@ test('a continued correction says so, with the model', () => {
   assert.deepEqual([c.corrected.how, c.corrected.model], ['continued', 'custom-tk/m'])
   assert.equal(correctionFrom({ thread: 't', message: 'm', prompt: 'p', original: 'a', reply: 'b' }).corrected.how, 'rewritten')
 })
+
+test('Save correction: the page answers with Saved and what was written, a second save overwrites, a failure says why and keeps the edit', async () => {
+  const { correctRoutes } = await import('../src/routes/correct.ts')
+  const saves: { reply: string; rkey?: string }[] = []
+  const reported: string[] = []
+  let fail: Error | undefined
+  const pages: string[] = []
+  const ctx = {
+    signedInPage: () => ({ did: 'did:plc:o', handle: 'o.test' }),
+    readText: async (req: { body: string }) => req.body,
+    writePage: (_req: unknown, _res: unknown, p: { body: unknown }) => void pages.push(String(p.body)),
+    takeNotice: () => undefined,
+    log: () => undefined,
+    logins: { sameOrigin: () => true },
+  }
+  const [route] = correctRoutes(ctx as never, {
+    load: async () => ({ who: 'fern', message: 'm1', prompt: 'what now?', reply: 'Hey!! LOL', back: '/agents/fern?thread=t1' }),
+    save: async (_w, _a, _t, _m, edit) => {
+      if (fail) throw fail
+      saves.push({ reply: edit.reply, ...(edit.rkey ? { rkey: edit.rkey } : {}) })
+      return { rkey: edit.rkey ?? '3kabcdefghijk' }
+    },
+    report: (e, at) => void reported.push(`${at.method}: ${(e as Error).message}`),
+  })
+  const post = (body: Record<string, string>) => route.handle(new URL('https://x.test/correct'), { method: 'POST', headers: { origin: 'https://x.test' }, body: new URLSearchParams(body).toString() } as never, {} as never, '1.2.3.4')
+  await post({ agent: 'fern', thread: 't1', message: 'm1', reply: 'Hello.', action: 'save' })
+  assert.deepEqual(saves, [{ reply: 'Hello.' }])
+  assert.match(pages[0], /<textarea name="reply" required>Hello\.<\/textarea>/, 'the edit stays on the page')
+  assert.match(pages[0], /data-saved-form/)
+  assert.match(pages[0], /data-saved>.*Saved<\/button>/)
+  assert.match(pages[0], /Correction saved\./)
+  assert.match(pages[0], /name="saved" value="3kabcdefghijk"/)
+  assert.match(pages[0], />Back to chat<\/a>/)
+  await post({ agent: 'fern', thread: 't1', message: 'm1', reply: 'Hello again.', saved: '3kabcdefghijk', action: 'save' })
+  assert.deepEqual(saves[1], { reply: 'Hello again.', rkey: '3kabcdefghijk' }, 'a second save overwrites the first')
+  await post({ agent: 'fern', thread: 't1', message: 'm1', reply: 'x', saved: '../../evil', action: 'save' })
+  assert.equal(saves[2].rkey, undefined, 'only a TID goes back as the rkey')
+  fail = new Error('Sign in again at https://languid.ai/, then run this again.')
+  await post({ agent: 'fern', thread: 't1', message: 'm1', reply: 'My edit', action: 'save' })
+  const last = pages.at(-1)!
+  assert.match(last, /<p class="notice toast error" role="alert" data-toast>Sign in again/)
+  assert.match(last, /<textarea name="reply" required>My edit<\/textarea>/, 'a failure keeps what was written')
+  assert.match(last, />Save correction<\/button>/)
+  assert.deepEqual(reported, ['correct save: Sign in again at https://languid.ai/, then run this again.'])
+})

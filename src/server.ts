@@ -6241,7 +6241,7 @@ export function createService(opts: ServeOptions) {
     return { reply: `${start}${more}`, model: `${h.config.provider}/${h.config.model}` }
   }
   /** Save a correction in the agent's holdout space (private, like its episodes); back to the thread. */
-  const saveCorrection = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, change: { reply: string; reasoning?: string; note?: string; continuedBy?: string }) => {
+  const saveCorrection = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, change: { reply: string; reasoning?: string; note?: string; continuedBy?: string; rkey?: string }) => {
     const src = await correctionSource(who, agent, thread, message)
     if (!src) throw new Error('That reply is not one of your agent\'s.')
     const { correctionFrom, CORRECTION_NSID } = await import('./corrections.ts')
@@ -6249,9 +6249,11 @@ export function createService(opts: ServeOptions) {
     const name = agentNameOf(reads.view(), agent) ?? agent
     const { h, owner, evals } = await ownerEvals(name, { did: who.did, handle: who.handle, via: 'session' } as Caller)
     const space = await evals.openHoldout(owner, h.entry)
-    await holdoutWrite(owner.did, h, () => new SpaceRepo(owner, space, owner.did).put(CORRECTION_NSID, tid(), { $type: CORRECTION_NSID, ...c } as unknown as Record<string, unknown>))
-    log(`training: ${who.handle ?? who.did} corrected ${name}'s reply ${message}`)
-    return { path: agentBase(name), suffix: `&thread=${encodeURIComponent(thread)}` }
+    // A second save from the same page overwrites the first (correct.ts sends its rkey back), never adds another.
+    const rkey = change.rkey ?? tid()
+    await holdoutWrite(owner.did, h, () => new SpaceRepo(owner, space, owner.did).put(CORRECTION_NSID, rkey, { $type: CORRECTION_NSID, ...c } as unknown as Record<string, unknown>))
+    log(`training: ${who.handle ?? who.did} corrected ${name}'s reply ${message}${change.rkey ? ' (again)' : ''}`)
+    return { rkey }
   }
   const holdoutWrite = async <T>(ownerDid: string, h: Harness, fn: () => Promise<T>): Promise<T> => {
     scoreContexts.delete(h.entry.name)
@@ -13462,7 +13464,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...correctRoutes(pageCtx, { load: correctionSource, save: saveCorrection, continue: continueCorrection }),
+    ...correctRoutes(pageCtx, { load: correctionSource, save: saveCorrection, continue: continueCorrection, report: (e, at) => ops.event(errorEvent(e instanceof XrpcHttpError && e.status < 500 ? 'warn' : 'error', 'bug', e, at)) }),
     ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), scoreCurrent: async (who, key) => {
       // The cap is the estimate with room to spare, so a run the owner saw the price of finishes, and one far over it stops.
       const est = await estimateRun(who as Caller, key)

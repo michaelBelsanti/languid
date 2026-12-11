@@ -672,6 +672,17 @@ export const FORMS_JS = String.raw`(() => {
     e.preventDefault()
     autosave(form)
   })
+  // A form just saved (form[data-saved-form], Correct a reply): its button says Saved until the next edit, then Save correction again.
+  document.addEventListener('input', (e) => {
+    const form = e.target && e.target.form
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-saved-form')) return
+    form.removeAttribute('data-saved-form')
+    const b = form.querySelector('button[data-saved]')
+    if (!b) return
+    b.removeAttribute('data-saved')
+    b.classList.remove('saved')
+    b.textContent = 'Save correction'
+  })
   // An index of a page's groups (nav[data-spy], an agent's Settings): the group in view is marked, and a phone's menu names it
   // and closes on a pick. ?tab= (an old link to a tab) starts at that group.
   const spies = document.querySelectorAll('nav[data-spy]')
