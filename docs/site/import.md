@@ -26,8 +26,29 @@ The command uploads the files, then follows the import and prints what came over
 | `opencode` | A file from `opencode export <session>`, the storage folder or the database | `~/.local/share/opencode` |
 | `pi` | A sessions folder or one session file | `~/.pi/agent/sessions` |
 | `letta-code` | A conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` |
-| `letta` | A `messages.jsonl` or a list of messages as JSON | |
+| `letta` | A Letta agent's ID (`agent-…`) for the whole agent, its export folder, or a `messages.jsonl` | |
 | `atif` | An [ATIF trajectory](trajectories.md), or a file of them one per line | |
+
+## Import a Letta agent
+
+Give the agent's ID, with your Letta API key in `LETTA_API_KEY`, and the whole agent comes over: conversations, tool calls and their results, core memory and archival memory.
+
+```sh
+export LETTA_API_KEY=…
+languid import letta <letta agent id> --agent <name>
+```
+
+If you don't have an agent called `<name>`, Languid makes one; an agent that already has threads of its own can't take this import. The command saves the Letta agent to a folder, `letta-<letta agent id>`, then sends it. If it stops, run it again: it picks up where it stopped. `--restart` sends the folder again from the start. To send a folder you already have, give the folder instead of the ID. For a Letta server you run yourself, set `LETTA_BASE_URL` too.
+
+| From Letta | In Languid |
+|---|---|
+| The agent's history | One thread per day. Each Letta conversation gets threads of its own |
+| Each step: reasoning, reply and tool calls | One reply, with its tool calls and their results; replies sent with `send_message` show as text too |
+| Core memory blocks | [Memory files](agents.md#memory-files). The first 30 are pinned |
+| Archival memory | Archival passages, under `archive/` in your agent's memory |
+| The system prompt | A read-only block, `letta_system_prompt` |
+
+Tools, uploaded files and folders don't come over. Tool results Letta stored without their output keep what Letta still has, usually their status.
 
 ## Choose what to import
 

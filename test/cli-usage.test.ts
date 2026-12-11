@@ -24,15 +24,15 @@ function run(args: string[], env: Record<string, string> = {}) {
   }
 }
 
-test('usage lines up every description in one column, and wraps a syntax too long for it', () => {
-  const out = formatUsage(['languid a  first', 'languid bbbb [x]  second', '    more about it', `languid ${'c'.repeat(60)}  long one`, 'languid bare'])
+test('usage puts each command on its line and what it does under it, wrapped to the terminal', () => {
+  const out = formatUsage(['languid a  first', 'languid bbbb [x]  second', '    more about it', `languid ${'c'.repeat(60)}  a long description that has to wrap onto another line here`, 'languid bare'], 40)
   const lines = out.split('\n')
-  const column = lines[0].indexOf('first')
-  assert.equal(lines[1].indexOf('second'), column)
-  assert.equal(lines[2].indexOf('more'), column)
-  assert.match(lines[3], /^ {2}languid c+$/)
-  assert.equal(lines[4].indexOf('long one'), column)
-  assert.equal(lines[5], '  languid bare')
+  assert.deepEqual(lines.slice(0, 5), ['  languid a', '    first', '  languid bbbb [x]', '    second', '    more about it'])
+  // A word longer than the line goes on its own, further in.
+  assert.deepEqual([lines[5], lines[6]], ['  languid', `      ${'c'.repeat(60)}`])
+  assert.ok(lines.every((l) => l.length <= 40 || !l.trim().includes(' ')), out)
+  assert.ok(lines.slice(7, -1).every((l) => l.startsWith('    ') && l.length <= 40), out)
+  assert.equal(lines.at(-1), '  languid bare')
 })
 
 test('full usage lists every client command by section; admin only under admin --help', () => {
@@ -40,7 +40,7 @@ test('full usage lists every client command by section; admin only under admin -
   for (const [name, lines] of Object.entries(COMMANDS)) {
     const first = lines[0].split(/\s{2,}/)[0]
     if (name === 'admin') assert.doesNotMatch(usage, /languid admin/)
-    else assert.ok(usage.includes(first), `${name} missing from the usage`)
+    else assert.ok(usage.replace(/\s+/g, ' ').includes(first.replace(/\s+/g, ' ')), `${name} missing from the usage`)
   }
   for (const section of ['Start', 'Agents', 'Computers and tools', 'Problems and feedback', 'Run your own Languid']) assert.match(usage, new RegExp(`^${section}$`, 'm'))
   assert.doesNotMatch(usage, /atproto-native/)

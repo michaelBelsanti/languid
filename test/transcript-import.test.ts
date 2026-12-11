@@ -428,3 +428,14 @@ test('service: an import is a job that writes private history, a rerun writes no
   const again2 = await client.exportTrajectory(imported.rkey)
   assert.equal(again2.steps.at(-1)?.message, 'Thanks')
 })
+
+test('threads page: imported threads carry their tool, and a filter picks one tool', async () => {
+  const { threadsPage } = await import('../src/threads-page.ts')
+  const p = threadsPage({ agent: 'demo', q: '', archived: false, source: 'claude-code', sources: [{ id: 'claude-code', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }], threads: [{ rkey: 'r1', name: 'Fix the tests', updatedAt: T(1), source: 'Claude Code' }] })
+  const html = String((p as { body?: unknown }).body ?? JSON.stringify(p))
+  assert.match(html, /<span class="k-tag">Claude Code<\/span>/)
+  assert.match(html, /aria-label="From"/)
+  assert.match(html, /href="[^"]*source=codex"[^>]*>Codex</)
+  assert.match(html, /source=claude-code"[^>]*aria-current="true">Claude Code</)
+  assert.match(html, /name="source" value="claude-code"/)
+})

@@ -320,7 +320,7 @@ export const isSource = (s: string | undefined): s is TranscriptSource => !!s &&
  * Upload every transcript as one job and queue it. Files bigger than a piece go in several items; items go in calls
  * of at most CALL_BYTES. Returns the job's id and how many transcripts went.
  */
-export async function uploadTranscripts(client: ImportClient, source: TranscriptSource, list: AsyncIterable<LocalTranscript>, opts: { dryRun?: boolean; print?: (line: string) => void } = {}): Promise<{ job: string; transcripts: number; bytes: number }> {
+export async function uploadTranscripts(client: ImportClient, source: TranscriptSource, list: AsyncIterable<LocalTranscript>, opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number) => void } = {}): Promise<{ job: string; transcripts: number; bytes: number }> {
   let job: string | undefined
   let chunk = 0
   let items: { transcript: string; file: string; text: string }[] = []
@@ -348,7 +348,7 @@ export async function uploadTranscripts(client: ImportClient, source: Transcript
         size += n
       }
     }
-    opts.print?.(`uploading: ${transcripts.toLocaleString('en-US')} transcripts, ${sizeText(bytes)}`)
+    opts.progress?.(transcripts, bytes)
   }
   if (!transcripts) throw new Error('nothing to import there')
   await send(true)
@@ -365,11 +365,19 @@ export function statusLine(j: ImportStatus): string {
   return `${j.status}: ${n('transcripts')} transcripts, ${n('sessions')} conversations, ${n('messages')} messages, ${n('calls')} tool calls${j.dryRun ? '' : `; ${n('written')} saved, ${n('unchanged')} already there`}${j.errors.length ? `; ${j.errors.length} couldn't be read` : ''}`
 }
 
+/** Count the transcripts a listing has (reading each file's list, not its contents; a ChatGPT export is read through once). */
+export async function countTranscripts(list: AsyncIterable<LocalTranscript>): Promise<number> {
+  let n = 0
+  for await (const _ of list) n++
+  return n
+}
+
 /** Follow a job until it ends, printing its progress when it changes. */
-export async function waitForImport(client: ImportClient, job: string, print: (line: string) => void): Promise<ImportStatus> {
+export async function waitForImport(client: ImportClient, job: string, print: (line: string) => void, each?: (j: ImportStatus) => void): Promise<ImportStatus> {
   let last = ''
   for (;;) {
     const j = await retrying(() => client.getImport(job))
+    each?.(j)
     const line = statusLine(j)
     if (line !== last) print(line)
     last = line

@@ -1,4 +1,4 @@
-// A Letta agent as Languid records (docs/site/import-letta.md). Pure: the caller reads a Letta export
+// A Letta agent as Languid records (docs/site/import.md). Pure: the caller reads a Letta export
 // (a folder of agent.json, blocks.json, conversations.json, messages.jsonl, passages.jsonl, as
 // `languid import letta` reads it) and uploads what this yields with ai.languid.agent.importRecords.
 //

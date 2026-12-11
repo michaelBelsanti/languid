@@ -1,7 +1,7 @@
 // Export a Letta agent through its API into a folder `languid agent import` reads (letta-export/1:
 // agent.json, blocks.json, conversations.json, messages.jsonl, passages.jsonl, manifest.json).
 //
-// Letta's API needs care (docs/site/import-letta.md):
+// Letta's API needs care (docs/site/import.md):
 // - Cursors are inclusive: `after=<id>` returns that row again. A listing ends when a page brings
 //   nothing new, never when the cursor stops moving.
 // - A malformed stored tool call or return fails every page holding it with 400 "Invalid tool call:"

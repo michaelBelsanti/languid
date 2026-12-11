@@ -42,6 +42,7 @@ import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { createImportRunner } from './import-run.ts'
+import { sourceName } from './import/types.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
@@ -7797,7 +7798,7 @@ export function createService(opts: ServeOptions) {
       meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
       return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
     }
-    sleepProgress(pass, `Looking for moments you pushed back, asked again or stopped ${h.entry.agent.handle ?? name}, in ${turns.length} repl${turns.length === 1 ? 'y' : 'ies'}`)
+    sleepProgress(pass, `Looking for moments you pushed back, asked again or stopped it, in ${turns.length} repl${turns.length === 1 ? 'y' : 'ies'}`)
     // Jev decides which moments were bad or good; Inkling only writes (the lesson, checks, rewrites, practice).
     const decideBy: import('./sleep.ts').Decide | undefined = decider ? (questions, step) => decider.askAll(questions, step) : undefined
     const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, ...(decideBy ? { decide: decideBy } : {}), sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
@@ -13376,7 +13377,12 @@ export function createService(opts: ServeOptions) {
       : archived
         ? h.threadList({ archived: true }).filter((t) => t.archived)
         : h.threadList()
-    return writePage(req, res, threadsPage({ agent: name, threads, q, archived }))
+    // Imported threads carry their tool (src/import/): a tag on each, and a filter when there are any.
+    const from = new Map(h.threads.flatMap((t) => (t.value.imported?.source ? [[t.rkey, t.value.imported.source] as const] : [])))
+    const ids = [...new Set(from.values())].sort()
+    const source = url.searchParams.get('source') ?? ''
+    const shown = threads.filter((t) => !source || from.get(t.rkey) === source).map((t) => (from.has(t.rkey) ? { ...t, source: sourceName(from.get(t.rkey)!) } : t))
+    return writePage(req, res, threadsPage({ agent: name, threads: shown, q, archived, ...((ids as string[]).includes(source) ? { source } : {}), sources: ids.map((id) => ({ id, name: sourceName(id) })) }))
   }
 
   /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */

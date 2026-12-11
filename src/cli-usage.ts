@@ -79,8 +79,6 @@ export const COMMANDS: Record<string, string[]> = {
     'languid agent app-password list <handle>  app passwords that sign in as the agent',
     'languid agent app-password create|revoke <handle> <name>  make one, or stop one working',
     'languid agent export <handle> [--format atif]  every conversation as an ATIF trajectory, one JSON per line',
-    'languid agent import <name> --letta <agent id> [folder]  bring in a Letta agent: exports it with LETTA_API_KEY into folder, then imports; makes the agent if needed',
-    'languid agent import <name> <folder> [--restart]  import a Letta export folder; a stopped import resumes',
   ],
   run: [
     'languid run <handle> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
@@ -92,9 +90,10 @@ export const COMMANDS: Record<string, string[]> = {
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   import: [
-    'languid import <source> [path] --agent <handle> [--since date] [--project text] [--dry-run] [--no-wait]',
-    '    bring conversations from another tool into the agent\'s history; sources: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif',
-    '    without a path, claude-code, codex, opencode, pi and letta-code read the tool\'s usual folder; running it again updates what it brought in before',
+    'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait]',
+    '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, letta, letta-code or atif',
+    '    no path: read the tool\'s usual folder; again: adds only what\'s new',
+    'languid import letta <letta agent id | folder> --agent <name> [--restart]  a whole Letta agent, memory and archive too (LETTA_API_KEY)',
     'languid import status [job]  how an import is going, or your latest imports',
   ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
@@ -251,8 +250,6 @@ export function helpTopic(name: string | undefined): string | undefined {
   return HELP_ALIASES[name]
 }
 
-const MAX_SYNTAX = 46
-
 type Line = { syntax?: string; desc?: string; more?: string }
 
 function parseLine(l: string): Line {
@@ -261,22 +258,39 @@ function parseLine(l: string): Line {
   return m ? { syntax: m[1], desc: m[2] } : { syntax: l }
 }
 
-/** The description column: the longest syntax that fits beside a description. */
-function syntaxWidth(lines: string[]): number {
-  const fits = lines.map(parseLine).filter((r) => r.syntax !== undefined && r.desc !== undefined && r.syntax.length <= MAX_SYNTAX)
-  return Math.max(0, ...fits.map((r) => r.syntax!.length))
+/** The width usage wraps to: the terminal's, at most 100 so lines stay readable; 80 when it isn't a terminal. */
+export const usageColumns = () => Math.min(100, Math.max(40, process.stdout.isTTY && process.stdout.columns ? process.stdout.columns : 80))
+
+/** Words of `text` in lines of at most `width` after `indent`; a word longer than a line gets one to itself. */
+export function wrap(text: string, indent: string, width: number, first = indent): string[] {
+  const out: string[] = []
+  let line = first
+  let empty = true
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (!empty && line.length + 1 + word.length > width) {
+      out.push(line)
+      line = indent
+      empty = true
+    }
+    line += `${empty ? '' : ' '}${word}`
+    empty = false
+  }
+  out.push(line)
+  return out
 }
 
-/** Usage lines with every description starting in one column; a syntax too long for it gets its description on the next line. */
-export function formatUsage(lines: string[], width = syntaxWidth(lines)): string {
-  const indent = '  '
-  const pad = ' '.repeat(width + 2)
+/**
+ * Usage lines for a terminal of any width (Cameron, 2026-12-11, on a narrow terminal: "make this more legible"): each
+ * command on its own line (a long one goes on indented further), and what it does under it, both wrapped to the width.
+ */
+export function formatUsage(lines: string[], columns = usageColumns()): string {
   const out: string[] = []
   for (const r of lines.map(parseLine)) {
-    if (r.more !== undefined) out.push(`${indent}${pad}${r.more}`)
-    else if (r.desc === undefined) out.push(`${indent}${r.syntax}`)
-    else if (r.syntax!.length <= width) out.push(`${indent}${r.syntax!.padEnd(width + 2)}${r.desc}`)
-    else out.push(`${indent}${r.syntax}`, `${indent}${pad}${r.desc}`)
+    if (r.more !== undefined) out.push(...wrap(r.more, '    ', columns))
+    else {
+      out.push(...wrap(r.syntax!, '      ', columns, '  '))
+      if (r.desc !== undefined) out.push(...wrap(r.desc, '    ', columns))
+    }
   }
   return out.join('\n')
 }
@@ -295,9 +309,7 @@ function banner(): string {
 
 /** Every client command, by section, with a banner on a terminal. */
 export function fullUsage(): string {
-  // One description column across every section.
-  const width = syntaxWidth(SECTIONS.flatMap(([, names]) => names.flatMap((n) => COMMANDS[n])))
-  const sections = SECTIONS.map(([title, names]) => `${c.bold(title)}\n${formatUsage(names.flatMap((n) => COMMANDS[n]), width)}`)
+  const sections = SECTIONS.map(([title, names]) => `${c.bold(title)}\n${formatUsage(names.flatMap((n) => COMMANDS[n]))}`)
   return `${banner()}Languid runs AI agents for you. Run languid on its own to sign in and start talking to your agent.\n\n` +
     `${sections.join('\n\n')}\n\n${c.dim('languid help <command> shows one command; docs: https://languid.ai/docs/commands')}\n`
 }

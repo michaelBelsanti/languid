@@ -8,9 +8,12 @@ import { agentBase, ago, esc, ICON_ARCHIVE, page, type Page } from './web.ts'
 export interface ThreadsView {
   agent: string
   /** The rows to show. */
-  threads: { rkey: string; name: string; updatedAt: string; archived?: boolean; excerpt?: string }[]
+  threads: { rkey: string; name: string; updatedAt: string; archived?: boolean; excerpt?: string; source?: string }[]
   q: string
   archived: boolean
+  /** Imported threads only from this tool (src/import/), and the tools the agent has threads from. */
+  source?: string
+  sources?: { id: string; name: string }[]
   now?: number
 }
 
@@ -45,17 +48,18 @@ export function threadsPage(v: ThreadsView): Page {
   const base = agentBase(v.agent)
   const at = `${base}/threads`
   const now = v.now ?? Date.now()
-  const show = (archived: boolean) => {
+  const show = (archived: boolean, source = v.source) => {
     const q = new URLSearchParams()
     if (v.q) q.set('q', v.q)
     if (archived) q.set('show', 'archived')
+    if (source) q.set('source', source)
     const s = q.toString()
     return s ? `${at}?${s}` : at
   }
   const row = (t: ThreadsView['threads'][number]) =>
     `<li><a class="k-row" href="${base}?thread=${encodeURIComponent(t.rkey)}"><span class="k-main"><span class="k-title">${marked(t.name, v.q)}</span>` +
     (t.excerpt ? `<span class="k-sub">${marked(t.excerpt, v.q)}</span>` : '') +
-    `</span>${t.archived && !v.archived ? '<span class="k-tag">Archived</span>' : ''}<time class="k-meta" datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>` +
+    `</span>${t.source ? `<span class="k-tag">${esc(t.source)}</span>` : ''}${t.archived && !v.archived ? '<span class="k-tag">Archived</span>' : ''}<time class="k-meta" datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>` +
     // Archive, with Undo in its place after (nav.js); not on a thread that's archived already.
     (t.archived ? '' : `<button type="button" class="th-archive" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`) +
     `</li>`
@@ -68,8 +72,13 @@ export function threadsPage(v: ThreadsView): Page {
       `<h1>Threads</h1>` +
       `<div class="th-bar"><form method="get" action="${at}" role="search">` +
       (v.archived ? '<input type="hidden" name="show" value="archived">' : '') +
+      (v.source ? `<input type="hidden" name="source" value="${esc(v.source)}">` : '') +
       `<input type="search" name="q" value="${esc(v.q)}" placeholder="Search threads" aria-label="Search threads" autocomplete="off" enterkeyhint="search"></form>` +
-      `<nav class="th-show" aria-label="Show"><a href="${esc(show(false))}"${v.archived ? '' : ' aria-current="true"'}>Active</a><a href="${esc(show(true))}"${v.archived ? ' aria-current="true"' : ''}>Archived</a></nav></div>` +
+      `<nav class="th-show" aria-label="Show"><a href="${esc(show(false))}"${v.archived ? '' : ' aria-current="true"'}>Active</a><a href="${esc(show(true))}"${v.archived ? ' aria-current="true"' : ''}>Archived</a></nav>` +
+      (v.sources?.length
+        ? `<nav class="th-show" aria-label="From">${[{ id: '', name: 'All' }, ...v.sources].map((x) => `<a href="${esc(show(v.archived, x.id))}"${(v.source ?? '') === x.id ? ' aria-current="true"' : ''}>${esc(x.name)}</a>`).join('')}</nav>`
+        : '') +
+      `</div>` +
       (v.threads.length ? `<ul class="k-list th-list">${v.threads.map(row).join('')}</ul>` : `<p class="k-empty th-list">${none}</p>`),
     { path: at, app: true },
   )

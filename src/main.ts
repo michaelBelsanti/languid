@@ -310,13 +310,25 @@ async function askShare(agent: string): Promise<true | string> {
 
 /** An agent name: known locally, or (when a service is up) left for the service to check. */
 async function agentName(state: ReturnType<typeof loadState>, name: string | undefined, cmd: string, remote: boolean) {
-  if (remote && name) return name
+  // A handle (it has a dot) is the agent with that handle; a bare name goes to the service as it is.
+  if (remote && name && !name.replace(/^@/, '').includes('.')) return name
+  if (remote && name) {
+    const agents = await fetchOwnerAgentHandles(state)
+    const hit = withHandle(agents, name)
+    if (!hit) throw new UsageError(`you have no agent with the handle ${name.replace(/^@/, '')}${yourHandles(agents)}`, cmd)
+    return hit.name
+  }
   if (remote && !state.owner) {
     // Signed in from another computer: the agents are the service's, not this computer's state.
-    const known = await fetchOwnerAgents(state)
-    throw new UsageError(`missing <handle> argument (${known.length ? `your agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'})`, cmd)
+    throw new UsageError(`missing <handle> argument${yourHandles(await fetchOwnerAgentHandles(state))}`, cmd)
   }
   return requireAgent(state, name, cmd).name
+}
+
+/** The owner's agent `arg` names, by handle or name (a leading @ is fine), if any: for a positional that may be a path instead. */
+async function ownerAgentNamed(state: ReturnType<typeof loadState>, arg: string): Promise<string | undefined> {
+  const agents = await fetchOwnerAgentHandles(state)
+  return (withHandle(agents, arg) ?? agents.find((a) => a.name.toLowerCase() === arg.replace(/^@/, '').toLowerCase()))?.name
 }
 
 /** `languid groups`, `languid groups join <handle>`, `languid groups leave <handle>`: the agent's Atmosphere groups (src/routes/groups.ts). */
@@ -1590,6 +1602,37 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
   console.log(saved.defaultPolicy ? `${name}: scripts use the default rules (yours matched them)` : `${name}: saved ${saved.policy.rules.length} script rules`)
 }
 
+/**
+ * A whole Letta agent (src/letta-export.ts, src/letta-import-cli.ts): exported through Letta's API when given its ID,
+ * or read from an export folder, then written into the agent, made first if it doesn't exist (docs/site/import.md).
+ */
+async function importLettaAgent(state: ReturnType<typeof loadState>, name: string, o: { lettaId?: string; folder?: string; restart?: boolean }) {
+  const { lettaId, folder } = o
+  if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', 'import')
+  const dir = folder ?? `letta-${lettaId}`
+  if (lettaId) {
+    // Export from Letta first. The key comes from the environment only, so it stays out of shell history.
+    const key = process.env.LETTA_API_KEY
+    if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'import')
+    const { exportLetta, lettaApi, LETTA_URL } = await import('./letta-export.ts')
+    const m = await exportLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, dir, progress())
+    console.log(`exported ${m.messages.toLocaleString('en-US')} messages, ${m.passages.toLocaleString('en-US')} passages and ${m.blocks} blocks to ${dir}${m.damaged_tool_returns ? ` (${m.damaged_tool_returns} tool results Letta stored without output)` : ''}`)
+  }
+  const known = await fetchOwnerAgents(state)
+  if (!known.includes(name)) {
+    const made = await makeAgent(state, name)
+    console.log(`made ${made.handle}`)
+  }
+  const { importLetta } = await import('./letta-import-cli.ts')
+  const { written, stats } = await importLetta(dir, clientFromState(state, name), progress(), { agentName: name, restart: o.restart === true })
+  const n = (x: number) => x.toLocaleString('en-US')
+  console.log(`${name}: done, ${n(written)} saved: ${n(stats.threads)} threads, ${n(stats.messages)} messages, ${n(stats.calls)} tool calls with ${n(stats.results)} results${stats.damagedResults ? ` (${n(stats.damagedResults)} stored damaged in Letta)` : ''}, ${n(stats.blocks)} memory blocks, ${n(stats.passages)} archival passages`)
+  const left = [...Object.entries(stats.skipped).map(([k, v]) => `${n(v)} ${k.replace(/_/g, ' ')}`), ...(stats.orphanResults ? [`${n(stats.orphanResults)} tool results with no call`] : [])]
+  if (left.length) console.log(c.dim(`left out: ${left.join(', ')}`))
+  const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
+  if (web) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${name}`)
+}
+
 function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['getPermissions']>>) {
   const mode = { ask: c.dim('ask first'), allow: c.yellow('always allow'), deny: c.red('never') }
   console.log(c.bold(`${name}: what runs without asking`))
@@ -1908,34 +1951,12 @@ async function main() {
         return
       }
       if (rest[0] === 'import') {
-        // A Letta agent's export (docs/letta-import.md) into a Languid agent, made first if it doesn't exist.
+        // The older form of languid import letta: still works, and says the new one.
         const [, name, folder] = rest
         const lettaId = typeof values.letta === 'string' ? values.letta : undefined
-        if (!name || (!folder && !lettaId)) throw new UsageError('use agent import <name> <letta-export folder> [--restart], or agent import <name> --letta <letta agent id> [folder]', 'agent')
-        if (!(await serviceUp(state))) throw new UsageError('agent import needs a running languid service', 'agent')
-        const dir = folder ?? `letta-${lettaId}`
-        if (lettaId) {
-          // Export from Letta first. The key comes from the environment only, so it stays out of shell history.
-          const key = process.env.LETTA_API_KEY
-          if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'agent')
-          const { exportLetta, lettaApi, LETTA_URL } = await import('./letta-export.ts')
-          const m = await exportLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, dir, progress())
-          console.log(`exported ${m.messages.toLocaleString('en-US')} messages, ${m.passages.toLocaleString('en-US')} passages and ${m.blocks} blocks to ${dir}${m.damaged_tool_returns ? ` (${m.damaged_tool_returns} tool results Letta stored without output)` : ''}`)
-        }
-        const known = await fetchOwnerAgents(state)
-        if (!known.includes(name)) {
-          const made = await makeAgent(state, name)
-          console.log(`made ${made.handle}`)
-        }
-        const { importLetta } = await import('./letta-import-cli.ts')
-        const { written, stats } = await importLetta(dir, clientFromState(state, name), progress(), { agentName: name, restart: values.restart === true })
-        const n = (x: number) => x.toLocaleString('en-US')
-        console.log(`${name}: done, ${n(written)} saved: ${n(stats.threads)} threads, ${n(stats.messages)} messages, ${n(stats.calls)} tool calls with ${n(stats.results)} results${stats.damagedResults ? ` (${n(stats.damagedResults)} stored damaged in Letta)` : ''}, ${n(stats.blocks)} memory blocks, ${n(stats.passages)} archival passages`)
-        const left = [...Object.entries(stats.skipped).map(([k, v]) => `${n(v)} ${k.replace(/_/g, ' ')}`), ...(stats.orphanResults ? [`${n(stats.orphanResults)} tool results with no call`] : [])]
-        if (left.length) console.log(c.dim(`left out: ${left.join(', ')}`))
-        const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
-        if (web) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${name}`)
-        return
+        if (!name || (!folder && !lettaId)) throw new UsageError('use import letta <letta agent id | export folder> --agent <name>', 'import')
+        console.log(c.dim(`this is now: languid import letta ${lettaId ?? folder} --agent ${name}`))
+        return importLettaAgent(state, name, { ...(lettaId ? { lettaId } : {}), ...(folder ? { folder } : {}), restart: values.restart === true })
       }
       if (rest[0] === 'export') {
         // JSONL, one trajectory per conversation; tasks are embedded in the conversation that started them.
@@ -2930,8 +2951,16 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { isSource, localTranscripts, sizeText, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
-      const [source, where] = rest
+      const { countTranscripts, isSource, localTranscripts, sizeText, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
+      const [source] = rest
+      // languid import <source> [path] [handle], or --agent <handle>: a positional that is one of your agents (and no
+      // file or folder) is the agent.
+      let where: string | undefined = rest[1]
+      let agentArg = values.agent ?? rest[2]
+      if (!agentArg && where && source !== 'status' && !fs.existsSync(where) && (await ownerAgentNamed(state, where))) {
+        agentArg = where
+        where = undefined
+      }
       if (source === 'status') {
         const client = clientFromState(state, values.agent ?? '')
         if (where) return console.log(statusLine(await client.getImport(where)))
@@ -2941,7 +2970,11 @@ async function main() {
         return
       }
       if (!isSource(source)) throw new UsageError('use import <chatgpt|claude-code|codex|opencode|pi|letta|letta-code|atif> [path] --agent <handle>', cmd)
-      const agent = await agentName(state, values.agent, cmd, true)
+      const agent = await agentName(state, agentArg, cmd, true)
+      // A whole Letta agent: by its ID through Letta's API, or an export folder it made (memory and archive too).
+      if (source === 'letta' && where && (/^agent-[0-9a-f-]+$/.test(where) || fs.existsSync(path.join(where, 'manifest.json')))) {
+        return importLettaAgent(state, agent, { ...(/^agent-/.test(where) && !fs.existsSync(where) ? { lettaId: where } : { folder: where }), restart: values.restart === true })
+      }
       let since: number | undefined
       if (values.since !== undefined) {
         since = Date.parse(values.since)
@@ -2950,17 +2983,30 @@ async function main() {
       const client = clientFromState(state, agent)
       const filters = { ...(since !== undefined ? { since } : {}), ...(values.project ? { project: values.project } : {}) }
       const p = progress()
-      p.step(`finding ${source} transcripts`)
-      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { dryRun: values['dry-run'], print: p.step })
-      p.line(`uploaded ${up.transcripts.toLocaleString('en-US')} transcript${up.transcripts === 1 ? '' : 's'} (${sizeText(up.bytes)}); ${values['dry-run'] ? 'counting them (dry run, nothing is saved)' : `importing them into ${agent}`}: job ${c.cyan(up.job)}`)
+      const { sourceName } = await import('./import/types.ts')
+      const tool = sourceName(source)
+      const handle = (await fetchOwnerAgentHandles(state)).find((a) => a.name === agent)?.handle ?? agent
+      p.step(`finding ${tool} conversations`)
+      const total = await countTranscripts(localTranscripts(source, where, filters))
+      if (!total) throw new UsageError(`no ${tool} conversations there${filters.since !== undefined || filters.project ? ' that match' : ''}`, cmd)
+      const n = (x: number) => x.toLocaleString('en-US')
+      p.line(`${values['dry-run'] ? 'Checking' : 'Importing'} ${n(total)} ${tool} conversation${total === 1 ? '' : 's'} into ${handle}'s private history${values['dry-run'] ? ' (dry run: nothing is saved)' : ''}`)
+      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { dryRun: values['dry-run'], progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`) })
+      p.line(`uploaded ${n(up.transcripts)} conversations (${sizeText(up.bytes)}); job ${c.cyan(up.job)}`)
       if (values['no-wait']) return console.log(c.dim(`follow it with: languid import status ${up.job}`))
-      const j = await waitForImport(client, up.job, (l) => p.step(l))
-      p.line(statusLine(j))
+      const j = await waitForImport(client, up.job, () => undefined, (st) => p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}: ${n(st.counts.transcripts ?? 0)} of ${n(up.transcripts)} conversations read, ${n(st.counts.messages ?? 0)} messages, ${n(st.counts.calls ?? 0)} tool calls`))
+      p.done()
+      if (j.status === 'failed') throw new Error(`import failed: ${j.error ?? 'unknown error'}`)
+      const k = j.counts
+      console.log(j.dryRun
+        ? `${handle} would get ${n(k.sessions ?? 0)} conversations: ${n(k.messages ?? 0)} messages, ${n(k.calls ?? 0)} tool calls`
+        : `${handle} has ${n(k.sessions ?? 0)} ${tool} conversations: ${n(k.messages ?? 0)} messages, ${n(k.calls ?? 0)} tool calls; ${n(k.written ?? 0)} records saved, ${n(k.unchanged ?? 0)} already there`)
+      if (j.errors.length) console.log(`${n(j.errors.length)} couldn't be read:`)
       for (const e of j.errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
       const skipped = Object.entries(j.skipped)
-      if (skipped.length) console.log(c.dim(`left out: ${skipped.map(([k, n]) => `${n} ${k}`).join(', ')}`))
-      if (j.status === 'failed') throw new Error(`import failed: ${j.error ?? 'unknown error'}`)
-      if (!j.dryRun) console.log(c.dim(`see them with: languid thread list ${agent}`))
+      if (skipped.length) console.log(c.dim(`left out: ${skipped.map(([key, v]) => `${n(v)} ${key}`).join(', ')}`))
+      const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
+      if (!j.dryRun && web) console.log(`see them: ${web}/agents/${encodeURIComponent(handle)}/threads?source=${source}`)
       return
     }
 

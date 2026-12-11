@@ -5,6 +5,9 @@
 /** The tools a transcript can come from. `letta` and `letta-code` read the same formats (src/import/letta.ts). */
 export const TRANSCRIPT_SOURCES = ['chatgpt', 'claude-code', 'codex', 'opencode', 'pi', 'letta', 'letta-code', 'atif'] as const
 export type TranscriptSource = (typeof TRANSCRIPT_SOURCES)[number]
+/** Each source as people know it: the tag imported threads carry. */
+export const SOURCE_NAMES: Record<TranscriptSource, string> = { chatgpt: 'ChatGPT', 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'pi', letta: 'Letta', 'letta-code': 'Letta Code', atif: 'ATIF' }
+export const sourceName = (s: string) => (Object.hasOwn(SOURCE_NAMES, s) ? SOURCE_NAMES[s as TranscriptSource] : s)
 export const isTranscriptSource = (s: unknown): s is TranscriptSource => typeof s === 'string' && (TRANSCRIPT_SOURCES as readonly string[]).includes(s)
 
 /** One uploaded file: its path as the owner's computer named it (a hint only), and its text. */

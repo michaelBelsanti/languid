@@ -41,7 +41,6 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'evals', title: 'Evals', section: 'Your agent', file: 'docs/site/evals.md', description: 'Save what good looks like from a conversation, and check your agent against it before you change anything.' },
   { slug: 'notifications', title: 'Notifications', section: 'Your agent', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a routine.' },
   { slug: 'import', title: 'Import conversations', section: 'Your agent', file: 'docs/site/import.md', description: 'Bring your conversations from ChatGPT, Claude Code, Codex, OpenCode, pi and other agent tools into your agent\'s history.' },
-  { slug: 'import-letta', title: 'Bring an agent from Letta', section: 'Your agent', file: 'docs/site/import-letta.md', description: 'Move a Letta agent to Languid with one command: conversations, tool calls and results, core memory and archival memory.' },
   { slug: 'computers', title: 'Computers', section: 'Computers and tools', file: 'docs/site/computers.md', description: 'Let your agents read files and run commands on your computers, and choose what they may do without asking.' },
   { slug: 'claude-code', title: 'Claude Code', section: 'Computers and tools', file: 'docs/site/claude-code.md', description: 'Let your agent run Claude Code on your computers, on your own Claude plan.' },
   { slug: 'antigravity', title: 'Antigravity', section: 'Computers and tools', file: 'docs/site/antigravity.md', description: 'Let your agent run Google\'s Antigravity CLI on your computers, on your own Google account.' },
@@ -92,8 +91,8 @@ const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
 const mdHref = (p: DocPage) => `/docs/${p.slug || 'index'}.md`
 
 /** The page at a path under /docs (`/docs`, `/docs/computers`), and whether it asks for the Markdown. */
-/** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04; analytics-examples became analytics/examples on 2026-12-09; Standards became Evals on 2026-12-10). /docs/<old> redirects, its .md and card too. */
-export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wakeups: 'routines', editors: 'acp', 'analytics-examples': 'analytics/examples', standards: 'evals' }
+/** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04; analytics-examples became analytics/examples on 2026-12-09; Standards became Evals on 2026-12-10; import-letta joined import on 2026-12-11). /docs/<old> redirects, its .md and card too. */
+export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wakeups: 'routines', editors: 'acp', 'analytics-examples': 'analytics/examples', standards: 'evals', 'import-letta': 'import' }
 
 /** Where an old docs address now lives (`/docs/machines` → `/docs/routines`), keeping .md, .png and the rest. */
 export function docRedirect(pathname: string): string | undefined {

@@ -61,10 +61,11 @@ test('a signed-in computer reads blocks, threads and agents from the service', a
   assert.deepEqual(agents[0], { name: 'scout', handle: 'scout.test', did: 'did:plc:scout', model: 'languid/inkling-2-small', computers: ['laptop'] })
   assert.equal(agents.length, 2)
 
-  // No agent named: the hint lists the service's agents, not "no agents yet".
+  // No agent named: the hint lists the service's agents by handle, not "no agents yet".
   const missing = await run('thread', 'list')
   assert.equal(missing.status, 2)
-  assert.match(missing.stderr, /your agents: scout, blip/)
+  assert.match(missing.stderr, /yours: scout\.test/)
+  assert.doesNotMatch(missing.stderr, /no agents yet/)
   // Commands that read the PDS directly say where they run.
   const records = await run('records', 'scout')
   assert.equal(records.status, 2)

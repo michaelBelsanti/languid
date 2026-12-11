@@ -18,7 +18,7 @@ test('the snail appears exactly once on a docs page', () => {
 
 test('the foot links the previous and next pages within the active tab', () => {
   const computers = page('computers')
-  assert.match(computers, /<a class="prev" href="\/docs\/import-letta" rel="prev">Bring an agent from Letta<\/a>/)
+  assert.match(computers, /<a class="prev" href="\/docs\/import" rel="prev">Import conversations<\/a>/)
   assert.match(computers, /<a class="next" href="\/docs\/claude-code" rel="next">Next: Claude Code<\/a>/)
   const first = page('')
   assert.doesNotMatch(first, /rel="prev"/)

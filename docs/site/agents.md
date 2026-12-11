@@ -205,7 +205,7 @@ A new agent starts with these files:
 - **Frontmatter:** the lines at the top of each file hold its description, whether it's pinned, who it's about, and any keys your agent adds. Files in one folder with the same keys work as a table.
 - **History:** each change keeps the text before it, the last 50 per file, so a change can be undone.
 - **Search:** your agent finds words in any file with `memory_search`, and lists a folder's files by their frontmatter with `memory_query`.
-- **Archive:** memory brought from [Letta](import-letta.md) sits under `archive/`, by month, read only. Search reaches it.
+- **Archive:** memory brought from [Letta](import.md#import-a-letta-agent) sits under `archive/`, by month, read only. Search reaches it.
 
 What you wrote in [About you](/profile), or your answers in Getting to know you before you write there, starts `owner.md` for every agent you have. When you save About you, it changes there too; your agent's own notes after it stay.
 
