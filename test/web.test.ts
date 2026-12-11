@@ -275,7 +275,9 @@ test('landing page and web sign-in', async (t) => {
   assert.equal((await fetch(`${url}/oauth/callback?state=${a.st}&code=x`, { redirect: 'manual', headers: { cookie: a.flowCookie } })).status, 400)
   const started = await startWeb(bob.handle)
   const st = new URL(started.headers.get('location')!).searchParams.get('state')!
-  assert.equal((await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual' })).status, 400)
+  // Without the flow cookie it loads itself once more from this origin, then gives up.
+  assert.match(await (await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual' })).text(), /languid_retry=1/)
+  assert.equal((await fetch(`${url}/oauth/callback?state=${st}&code=x&languid_retry=1`, { redirect: 'manual' })).status, 400)
   assert.equal((await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: 'languid_login=someone-else' } })).status, 400)
 
   // Someone not invited sees why, gets no session, and nothing is kept.
@@ -296,7 +298,7 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(cancelled.headers.get('location'), '/?signin=cancelled')
   assert.match(await (await fetch(`${url}/?signin=cancelled`)).text(), /<p class="notice" role="status">Sign-in cancelled\.<\/p>/)
   // Any other failure coming back shows on the landing page.
-  const stale = await fetch(`${url}/oauth/callback?state=nope&code=x`, { redirect: 'manual' })
+  const stale = await fetch(`${url}/oauth/callback?state=nope&code=x&languid_retry=1`, { redirect: 'manual' })
   assert.equal(stale.status, 400)
   assert.match(await stale.text(), /class="hero"[\s\S]*timed out or was started in another browser/)
 
