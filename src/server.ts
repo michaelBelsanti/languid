@@ -7635,7 +7635,7 @@ export function createService(opts: ServeOptions) {
       meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
       return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
     }
-    sleepProgress(pass, `Looking for moments you pushed back, asked again or stopped it, in ${turns.length} repl${turns.length === 1 ? 'y' : 'ies'}`)
+    sleepProgress(pass, `Looking for moments you pushed back, asked again or stopped ${h.entry.agent.handle ?? name}, in ${turns.length} repl${turns.length === 1 ? 'y' : 'ies'}`)
     // Jev decides which moments were bad or good; Inkling only writes (the lesson, checks, rewrites, practice).
     const decideBy: import('./sleep.ts').Decide | undefined = decider ? (questions, step) => decider.askAll(questions, step) : undefined
     const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, ...(decideBy ? { decide: decideBy } : {}), sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
