@@ -152,7 +152,9 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(parseSpaceUri(answer1.uri)?.authorDid, state.owner!.did)
   assert.equal(parseSpaceUri(answer1.uri)?.collection, NSID.toolApproval)
   const { serviceProof, ...ownerAnswer } = answer1.value
-  assert.equal(serviceProof, undefined, 'no proof: who wrote it is what counts')
+  // Who wrote it is what makes it count; Languid also signs its own, so an app's record can be told apart (2026-12-11).
+  assert.ok(serviceProof, "Languid's own answer carries its proof")
+  assert.equal(h1.answeredOutside(answer1), false)
   assert.deepEqual({ ...ownerAnswer, $type: undefined, createdAt: '' }, { $type: undefined, request: { uri: req1.uri, cid: req1.cid }, call: req1.value.call, approved: true, by: state.owner!.did, via: 'test-app', createdAt: '' })
 
   // A denial is a record too, and the agent hears the owner said no.
@@ -336,10 +338,20 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     const ask4 = askedIn(await until(fourth.run, (st) => !!askedIn(st)))
     const req4 = (await fresh()).approvalRequest(ask4!.request.split('/').pop()!)!
     // Straight to the PDS, as the owner's own app would: no Languid method involved.
-    await new SpaceRepo(owner, entry.space).put(NSID.toolApproval, req4.rkey, { request: { uri: req4.uri, cid: req4.cid }, call: req4.value.call, approved: true, by: owner.did, via: 'my-app', createdAt: new Date().toISOString() })
+    // It asks for Always allow too, which a record written outside Languid can't save (Cameron, 2026-12-11).
+    await new SpaceRepo(owner, entry.space).put(NSID.toolApproval, req4.rkey, { request: { uri: req4.uri, cid: req4.cid }, call: req4.value.call, approved: true, always: true, by: owner.did, via: 'my-app', createdAt: new Date().toISOString() })
     const done4 = await until(fourth.run, (st) => st.status !== 'running')
     assert.equal(done4.status, 'done', done4.error)
     assert.ok(fs.existsSync(outside), 'the call the outside record approved ran')
+    const decided = done4.events.find((e: { type: string }) => e.type === 'decision') as { approved: boolean; reason?: string }
+    assert.equal(decided.approved, true)
+    assert.match(decided.reason ?? '', /^answered outside Languid \(the app says it's my-app\)$/, 'the chat says who answered, as the app reported it')
+    // No rule was saved: the same command asks again.
+    const again = path.join(dir, 'outside-again')
+    faux.setResponses([touch(again, 'Make one more file'), fauxAssistantMessage([fauxText('Asked.')])])
+    const sixth = await client.run('make one more', { computer: 'box', approval: 'ask' })
+    assert.ok(askedIn(await until(sixth.run, (st) => !!askedIn(st) || st.status !== 'running')), 'an outside always saved no rule')
+    await client.stopRun(sixth.run)
 
     // ai.languid.space.putRecord publishes the same record for a client that holds only a Languid key.
     const viaPut = path.join(dir, 'via-put')

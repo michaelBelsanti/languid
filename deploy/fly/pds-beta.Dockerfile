@@ -19,6 +19,9 @@ RUN node /app/pds-theme.mjs
 # PDS's own reset email goes to <handle>@languid.invalid. Fails the build if the provider's code moved.
 COPY deploy/fly/pds-forgot-link.mjs /app/pds-forgot-link.mjs
 RUN node /app/pds-forgot-link.mjs
+# A warning on the consent page when an app asks to write an agent's approval answers (pds-approval-warning.mjs).
+COPY deploy/fly/pds-approval-warning.mjs /app/pds-approval-warning.mjs
+RUN node /app/pds-approval-warning.mjs
 # Refuse to start the beta on alpha data unless the move says so (it would half-migrate silently);
 # with PDS_DROP_ALPHA_SPACES=1, drop the alpha's spaces tables first (once).
 ENTRYPOINT ["/bin/sh", "-c", "mkdir -p /pds/blocks && node /app/pds-drop-alpha-spaces.mjs /pds && exec dumb-init -- \"$@\"", "--"]

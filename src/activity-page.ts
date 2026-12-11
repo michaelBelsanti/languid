@@ -156,6 +156,7 @@ export function activityPage(v: ActivityView): Page {
     const a = r.approvals
     if (a?.asked) meta.push(`Asked you ${times(a.asked)}`)
     if (a?.auto) meta.push(`Auto approved ${a.auto}`)
+    if (a?.outside) meta.push(`Answered outside Languid ${times(a.outside)}`)
     return (
       `<li><div class="run-head"><span class="what">${what}</span>` +
       (status ? `<span class="tag${r.status === 'error' ? ' bad' : ''}">${status}</span>` : '') +

@@ -3327,10 +3327,20 @@ export class AgentStore {
   async writeApproval(request: Rec<ApprovalRequest>, value: ToolApproval, as: Actor): Promise<Rec<ToolApproval>> {
     if (!this.approvers().includes(as.did)) throw new Error("only the agent's owner answers its approval requests")
     if (this.approvalOf(request.rkey)) throw new Error('that request was already answered')
+    // Signed with the service's proof, so an answer Languid wrote can be told from one an app wrote straight into the repo.
+    if (this.chatProof) value = this.attest(NSID.toolApproval, request.rkey, value)
     const { uri, cid } = await new SpaceRepo(as, this.entry.space).put(NSID.toolApproval, request.rkey, { ...value } as Record<string, unknown>)
     const rec = { uri, cid, collection: NSID.toolApproval, rkey: request.rkey, value }
     this.approverAnswers.set(request.rkey, rec)
     return rec
+  }
+
+  /**
+   * An answer written straight into the owner's repo by something other than Languid (another app, a script): it carries
+   * no valid service proof. It still answers its one request, but can't save an Always allow rule (Cameron, 2026-12-11).
+   */
+  answeredOutside(rec: Rec<ToolApproval>): boolean {
+    return !!this.chatProof && !this.authenticChatRecord(rec)
   }
 
   /** Every approver's answer this store knows of. */

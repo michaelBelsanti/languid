@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 453, date: '2026-12-11', title: 'Approvals from other apps are marked', body: 'An approval an app writes straight into your account still answers that one request, but it can no longer save an Always allow rule. The chat marks it as answered outside Languid, Activity counts it, and you get a notification when one approves a command on your computer. The pds.languid.ai sign-in page warns when an app asks for that permission.', href: '/docs/approvals#answer-by-writing-a-record' },
   { n: 452, date: '2026-12-11', title: 'Supporter plans are $5, $10 and $20', body: 'The $100 and $200 supporter plans are gone. The $5, $10 and $20 plans are unchanged: half of each comes back as model credit every month.', href: '/plans' },
   { n: 451, date: '2026-12-11', title: 'Keep an agent off the web', body: 'Search the web and Read web pages are now rows under What your agent can do. Set either to Never and your agent no longer has that tool. Ask sends every search or page to your Inbox first.', href: '/docs/agents#web-search' },
   { n: 450, date: '2026-12-11', title: 'Tool calls written as text run', body: 'Models on your own server that write their tool calls as text, such as Qwen\'s <tool_call> blocks or Mistral\'s [TOOL_CALLS], now run those calls. A call Languid can\'t read ends the run with an error on the thread.', href: '/docs/self-host#a-model-on-your-own-gpu' },
