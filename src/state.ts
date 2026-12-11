@@ -233,6 +233,8 @@ export interface State {
    */
   /** `client`: the scopes the client metadata listed at the last start; `clientAt`: when a deploy added each new one (src/scopes.ts stampClientScopes). */
   oauthScopes?: { client?: string[]; clientAt?: Record<string, string>; declared?: Record<string, string>; allowed?: Record<string, string[]>; resume?: Record<string, { agent: string; scopes: string[]; thread?: string; space?: string; what: string }[]> }
+  /** On the service host: routines failing, or turned off, because their model's sign-in is gone (src/routine-pause.ts), by agent name. */
+  routinePauses?: Record<string, import('./routine-pause.ts').RoutinePauses>
   /** Eval trials' scratch spaces whose delete failed, by their authority's DID: deleted at its next eval (src/evals.ts removeLeftoverTrials). */
   leftoverTrials?: Record<string, string[]>
   /** Agents whose earlier trial scratch spaces were cleaned up once (server.ts cleanupTrialSpaces), and when. */

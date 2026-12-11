@@ -10,6 +10,7 @@ import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_INBOX, lowerFirst, mcpSub, page, scopeQuestionHtml, toast, xrpcQuestionHtml, type Page } from './web.ts'
 import { REQUEST_SCOPES } from './scope-change.ts'
+import type { RoutinePauseCard } from './routine-pause.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
 import { MESSAGE_METHOD } from './messaging.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
@@ -279,6 +280,23 @@ function pairingCards(list: PairingRow[]): string {
   )
 }
 
+/** A card per agent and provider whose routines were turned off because the model's sign-in is gone: Reconnect goes to Model connections. */
+function pauseCards(list: RoutinePauseCard[]): string {
+  if (!list.length) return ''
+  return (
+    `<ul class="inbox">` +
+    list
+      .map(
+        (p) =>
+          `<li><div class="approval paused"><p class="need">${ICON_INBOX}Routines</p>` +
+          `<p class="q">${esc(p.agentName)}’s routines are paused</p>` +
+          `<div class="buttons"><a class="yes k-btn" href="/settings/models">Reconnect ${esc(p.connection)}</a></div></div></li>`,
+      )
+      .join('') +
+    `</ul>`
+  )
+}
+
 /** A card per agent with replies to review in Training: how many, and Review. */
 function reviewCards(list: { agent: string; label: string; count: number }[]): string {
   if (!list.length) return ''
@@ -289,9 +307,10 @@ function reviewCards(list: { agent: string; label: string; count: number }[]): s
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
+  const paused = v.paused ?? []
   const pairs = v.pairings ?? []
   const reviews = v.reviews ?? []
   return page(
@@ -305,9 +324,10 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
         : toast(v.notice)) +
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
+      pauseCards(paused) +
       pairingCards(pairs) +
       reviewCards(reviews) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || paused.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )

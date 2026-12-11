@@ -37,6 +37,7 @@ export class ChatGPTConnections {
   /** Owners whose ChatGPT sign-in OpenAI refused and couldn't be renewed: they must connect again. */
   private expired = new Set<string>()
   private stores = new Map<string, CredentialStore>()
+  private listeners: ((did: string, provider: Subscription) => void)[] = []
   private factory: (did: string) => Promise<ModelRuntime>
   private storeFor: (did: string) => CredentialStore
   constructor(
@@ -76,6 +77,11 @@ export class ChatGPTConnections {
       return c.access === refused && c.expires > 0 ? { ...c, expires: 0 } : undefined
     })
     return found
+  }
+
+  /** Call `fn` each time an owner finishes connecting a subscription. */
+  onConnected(fn: (did: string, provider: Subscription) => void) {
+    this.listeners.push(fn)
   }
 
   /** Remember that the owner's login can't be renewed, until they connect again. */
@@ -144,6 +150,7 @@ export class ChatGPTConnections {
       flow.view = { status: 'connected' }
       this.expired.delete(key)
       this.stored.get(did)?.add(provider)
+      for (const fn of this.listeners) fn(did, provider)
     }, () => {
       // Provider errors can contain token responses. Never expose or log them.
       flow.view = { status: 'error' }

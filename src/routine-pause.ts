@@ -1,0 +1,128 @@
+// Routines turned off because their model's sign-in is gone (2026-12-10: finch and kremlin failed every wakeup with
+// "no credentials for openai-codex" for days, and each one was logged). A routine whose run fails on its model's
+// sign-in PAUSE_AFTER times in a row is turned off (its record's `enabled`), and the owner's Inbox shows one card
+// per agent and provider until it works again: the owner reconnects (the sign-in changes), a run on that provider
+// succeeds, or the owner turns the routine back on. Only routines turned off here are turned back on.
+// The counts and the list live in the host's state (State.routinePauses), so a restart keeps them.
+
+import { createHash } from 'node:crypto'
+import { displayNameOf, type State } from './state.ts'
+
+/** Model sign-in failures in a row before a routine is turned off. */
+export const PAUSE_AFTER = 3
+
+/** A routine turned off here: the provider whose sign-in failed, when, and that sign-in's fingerprint then (absent: none). */
+export interface PausedRoutine {
+  provider: string
+  at: string
+  auth?: string
+}
+
+/** One agent's routines failing on, or turned off for, a model sign-in. */
+export interface RoutinePauses {
+  /** Sign-in failures in a row, by routine record key. */
+  failures?: Record<string, number>
+  /** Routines turned off here, by record key. */
+  paused?: Record<string, PausedRoutine>
+}
+
+/** One Inbox card: an agent's routines turned off for one provider. */
+export interface RoutinePauseCard {
+  agent: string
+  agentName: string
+  provider: string
+  /** The connection the owner reconnects, as Model connections names it. */
+  connection: string
+  routines: number
+}
+
+/**
+ * A sign-in's fingerprint (a hash of what the provider is called with), to tell a new sign-in from the one that failed.
+ * Undefined when there is none.
+ */
+export function authFingerprint(auth: unknown): string | undefined {
+  if (!auth || typeof auth !== 'object') return undefined
+  const what = (auth as { auth?: unknown }).auth ?? auth
+  return createHash('sha256').update(JSON.stringify(what) ?? '').digest('hex').slice(0, 16)
+}
+
+const CONNECTIONS: Record<string, string> = {
+  'openai-codex': 'ChatGPT',
+  xai: 'Grok',
+  openrouter: 'OpenRouter',
+  anthropic: 'Claude',
+  openai: 'OpenAI',
+  google: 'Gemini',
+}
+
+/** The name Model connections gives a provider's connection. */
+export function connectionName(provider: string): string {
+  if (provider.startsWith('custom-')) return 'your model server'
+  return CONNECTIONS[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1)
+}
+
+const tidy = (s: State, agent: string) => {
+  const p = s.routinePauses?.[agent]
+  if (!p) return
+  if (p.failures && !Object.keys(p.failures).length) delete p.failures
+  if (p.paused && !Object.keys(p.paused).length) delete p.paused
+  if (!p.failures && !p.paused) delete s.routinePauses![agent]
+  if (s.routinePauses && !Object.keys(s.routinePauses).length) delete s.routinePauses
+}
+
+/** Count one more sign-in failure of a routine. Returns how many in a row. */
+export function countFailure(s: State, agent: string, rkey: string): number {
+  const p = ((s.routinePauses ??= {})[agent] ??= {})
+  const n = (p.failures?.[rkey] ?? 0) + 1
+  ;(p.failures ??= {})[rkey] = n
+  return n
+}
+
+/** Remember that a routine was turned off here. */
+export function markPaused(s: State, agent: string, rkey: string, pause: PausedRoutine) {
+  const p = ((s.routinePauses ??= {})[agent] ??= {})
+  ;(p.paused ??= {})[rkey] = pause
+  if (p.failures) delete p.failures[rkey]
+  tidy(s, agent)
+}
+
+/** A routine's run worked: its count starts over. */
+export function clearFailures(s: State, agent: string, rkey: string) {
+  const p = s.routinePauses?.[agent]
+  if (!p?.failures) return
+  delete p.failures[rkey]
+  tidy(s, agent)
+}
+
+/** Forget a routine: the owner turned it on or deleted it, the owner turned it on or deleted it, or it was turned back on here. */
+export function clearRoutine(s: State, agent: string, rkey: string) {
+  const p = s.routinePauses?.[agent]
+  if (!p) return
+  if (p.failures) delete p.failures[rkey]
+  if (p.paused) delete p.paused[rkey]
+  tidy(s, agent)
+}
+
+/** The routines of `agent` turned off here, with their pause, for one provider or all. */
+export function pausedRoutines(s: Pick<State, 'routinePauses'>, agent: string, provider?: string): [string, PausedRoutine][] {
+  return Object.entries(s.routinePauses?.[agent]?.paused ?? {}).filter(([, p]) => !provider || p.provider === provider)
+}
+
+/** Whether a routine has a failure or a pause to clear, so callers can skip writing state. */
+export function tracked(s: Pick<State, 'routinePauses'>, agent: string, rkey: string): boolean {
+  const p = s.routinePauses?.[agent]
+  return !!(p?.failures?.[rkey] || p?.paused?.[rkey])
+}
+
+/** The owner's Inbox cards: one per agent and provider with routines turned off here. */
+export function pauseCards(s: Pick<State, 'routinePauses'> & { agents: { readonly [name: string]: Parameters<typeof displayNameOf>[0] & { owner: string } } }, owner: string): RoutinePauseCard[] {
+  const out: RoutinePauseCard[] = []
+  for (const [agent, p] of Object.entries(s.routinePauses ?? {})) {
+    const entry = Object.hasOwn(s.agents, agent) ? s.agents[agent] : undefined
+    if (!entry || entry.owner !== owner) continue
+    const by = new Map<string, number>()
+    for (const r of Object.values(p.paused ?? {})) by.set(r.provider, (by.get(r.provider) ?? 0) + 1)
+    for (const [provider, routines] of by) out.push({ agent, agentName: displayNameOf(entry), provider, connection: connectionName(provider), routines })
+  }
+  return out
+}

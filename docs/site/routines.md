@@ -72,6 +72,12 @@ When several runs of one routine wait on the same request, your [Inbox](/inbox) 
 
 A run can fail, for example when the model's provider is out of credit. Your agent's routines then wait 1 minute before trying again, and each failure in a row doubles the wait, up to 1 hour. The wait ends when a run finishes, or when you answer a question in your [Inbox](/inbox). Each failed run shows its error on [Activity](/agent/activity).
 
+## When a model connection stops working
+
+If a routine fails 3 times in a row because the model's sign-in is gone, such as a disconnected ChatGPT plan or a revoked key, Languid turns the routine off. Your [Inbox](/inbox) shows one card for each agent and connection, with a button to reconnect on [Model connections](/settings/models).
+
+Languid turns those routines back on once you reconnect, or once any run on that model works again. A routine you turned off yourself stays off. Turning a paused routine back on yourself works too.
+
 ## What a routine costs
 
 A routine uses your agent's model unless you pick another. [Credit](/settings/credits) covers [Inkling 2 Small](models.md#models-languid-hosts); other models need [your own account](models.md#bring-your-own-account). Each run and its cost show on [Activity](/agent/activity), and [Usage](models.md#what-spent-your-credit) breaks spending down by routine.

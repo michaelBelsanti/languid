@@ -32,7 +32,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
-import { describeRunError, type RunErrorView } from './run-error.ts'
+import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
+import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, tracked } from './routine-pause.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
@@ -1220,6 +1221,82 @@ export function createService(opts: ServeOptions) {
     wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
     return failures
   }
+  // Routines whose model's sign-in is gone (src/routine-pause.ts): turned off after PAUSE_AFTER failures in a row, with
+  // one Inbox card per agent and provider, and turned back on once the sign-in changes or a run on that provider works.
+  const editPauses = (fn: (st: State) => void) => updateState(readState(), fn)
+  /** When each agent's paused routines' sign-ins were last looked at, by agent name. */
+  const pauseChecked = new Map<string, number>()
+  const PAUSE_CHECK_MS = 5 * 60_000
+  /** The owner's sign-in for a provider now; undefined when there is none (or reading it failed, logged). */
+  const signInOf = (h: Harness, provider: string) =>
+    h.models.getAuth(provider).catch((e: unknown) => {
+      log(`${h.entry.name}: reading the ${provider} sign-in failed: ${e instanceof Error ? e.message : String(e)}`)
+      return undefined
+    })
+  /** A routine run failed (or couldn't start): count it when the model's sign-in is why, and turn the routine off at PAUSE_AFTER. */
+  async function routineRunFailed(h: Harness, rkey: string, provider: string, error: unknown) {
+    if (!isModelSignInError(error instanceof Error ? error.message : String(error))) return
+    const name = h.entry.name
+    let n = 0
+    editPauses((st) => void (n = countFailure(st, name, rkey)))
+    if (n < PAUSE_AFTER) return
+    const m = h.recordsOf<Machine>(NSID.machine).find((x) => x.rkey === rkey)
+    // Turned off or deleted meanwhile: the owner's choice stands.
+    if (!m || m.value.enabled !== true) return editPauses((st) => clearRoutine(st, name, rkey))
+    const auth = authFingerprint(await signInOf(h, provider))
+    editPauses((st) => markPaused(st, name, rkey, { provider, at: new Date().toISOString(), ...(auth ? { auth } : {}) }))
+    try {
+      await updateMachine(h, rkey, { enabled: false }, h.entry.owner, undefined, { pausing: true })
+    } catch (e) {
+      editPauses((st) => clearRoutine(st, name, rkey))
+      log(`${name}: routine ${rkey} not paused: ${e instanceof Error ? e.message : String(e)}`)
+      return
+    }
+    log(`${name}: routine ${rkey} paused after ${n} ${provider} sign-in failures in a row`)
+    ops.event({ level: 'info', kind: 'model-auth', message: `routine paused: ${provider} sign-in failed ${n} times in a row`, subject: name })
+  }
+  /** Turn back on the routines of `h` turned off for `provider`'s sign-in, and drop their card. */
+  async function resumeRoutines(h: Harness, provider: string, why: string) {
+    const name = h.entry.name
+    const list = pausedRoutines(reads.view(), name, provider)
+    for (const [rkey] of list) {
+      const m = h.recordsOf<Machine>(NSID.machine).find((x) => x.rkey === rkey)
+      try {
+        // Turning it on clears it (updateMachine); gone, or on already, it's only forgotten.
+        if (m && m.value.enabled !== true) await updateMachine(h, rkey, { enabled: true }, h.entry.owner)
+        else editPauses((st) => clearRoutine(st, name, rkey))
+      } catch (e) {
+        log(`${name}: routine ${rkey} not turned back on: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    if (list.length) log(`${name}: ${list.length} routine(s) turned back on (${provider}: ${why})`)
+  }
+  /** A run of `name` on `provider` worked: its routine's count starts over, and routines paused for that provider go on. */
+  function runWorked(name: string, provider: string, rkey?: string) {
+    if (!reads.view().routinePauses?.[name]) return
+    if (rkey && reads.view().routinePauses?.[name]?.failures?.[rkey]) editPauses((st) => clearFailures(st, name, rkey))
+    if (!pausedRoutines(reads.view(), name, provider).length) return
+    void store(name, null).then((h) => resumeRoutines(h, provider, 'a run worked')).catch((e: unknown) => log(`${name}: resuming routines failed: ${e instanceof Error ? e.message : String(e)}`))
+  }
+  /** Whether the sign-ins `name`'s routines were paused for have changed (the owner connected again): if so, turn them back on. */
+  async function checkPausedRoutines(name: string, force = false) {
+    const paused = pausedRoutines(reads.view(), name)
+    if (!paused.length) return
+    if (!force && Date.now() - (pauseChecked.get(name) ?? 0) < PAUSE_CHECK_MS) return
+    pauseChecked.set(name, Date.now())
+    const h = await store(name, null)
+    for (const provider of new Set(paused.map(([, p]) => p.provider))) {
+      const auth = await signInOf(h, provider)
+      const now = authFingerprint(auth)
+      if (now && paused.some(([, p]) => p.provider === provider && p.auth !== now)) await resumeRoutines(h, provider, 'signed in again')
+    }
+  }
+  // Connecting ChatGPT or Grok again looks at the owner's paused routines at once, not at the next check.
+  chatgpt.onConnected?.((did) => {
+    for (const [name, a] of Object.entries(reads.view().agents)) {
+      if (a.owner === did && pausedRoutines(reads.view(), name).length) void checkPausedRoutines(name, true).catch((e: unknown) => log(`${name}: checking paused routines failed: ${e instanceof Error ? e.message : String(e)}`))
+    }
+  })
   // One bounded item per agent per sweep. The wakeup's thread is the claim: it can't have another
   // run while this one goes, and the agent's other threads carry on. The agent lock covers only the
   // scan (it writes wakeup records), not the model call. A crash loses the claim; only tool-free
@@ -1271,6 +1348,8 @@ export function createService(opts: ServeOptions) {
       }
       for (const name of Object.keys(reads.view().agents)) {
         if (wakeupAbort.signal.aborted) return
+        // Routines paused for a model's sign-in go on once the owner has signed in again.
+        await checkPausedRoutines(name).catch((e: unknown) => log(`${name}: checking paused routines failed: ${e instanceof Error ? e.message : String(e)}`))
         // An agent not in memory is loaded only when the index says it may have something to start
         // (src/work-index.ts sweepDue): unfinished work, a Machine coming due, or no verdict yet. Idle
         // summaries are for threads still in the provider's cache, so only for agents already loaded.
@@ -1318,6 +1397,15 @@ export function createService(opts: ServeOptions) {
               const failures = backOffWakeups(name)
               log(`wakeup for ${name} remains pending: ${e instanceof Error ? e.message : String(e)}`)
               if (failures === 1) reportError(name, 'wakeup', e)
+              // No sign-in for its model (the owner disconnected it): counts toward turning the routine off.
+              const rkey = w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1)
+              let provider: string | undefined
+              try {
+                provider = h.model(w.value.thread).provider
+              } catch (err) {
+                log(`wakeup for ${name}: no model to name: ${err instanceof Error ? err.message : String(err)}`)
+              }
+              if (provider) await routineRunFailed(h, rkey, provider, e).catch((err: unknown) => log(`${name}: counting a routine's sign-in failure failed: ${err instanceof Error ? err.message : String(err)}`))
             }
             continue
           }
@@ -3074,7 +3162,11 @@ export function createService(opts: ServeOptions) {
             if (o.machine) wakeupRetry.delete(name)
             return true
           })
-          if (finished) break
+          if (finished) {
+            // The model answered: routines paused for its sign-in go on, and this routine's count starts over.
+            runWorked(name, model.provider, o.machine?.key)
+            break
+          }
         }
       } catch (e: any) {
         await withLock(name, async () => {
@@ -3097,6 +3189,8 @@ export function createService(opts: ServeOptions) {
           // and report only the first failure of a streak.
           const failures = o.machine ? backOffWakeups(name) : 1
           if (failures === 1) reportError(name, 'run', e, { method: 'ai.languid.agent.run', provider: model.provider, model: model.id })
+          // The model refused its sign-in: counts toward turning the routine off.
+          if (o.machine) await routineRunFailed(h, o.machine.key, model.provider, e).catch((err: unknown) => log(`${name}: counting a routine's sign-in failure failed: ${err instanceof Error ? err.message : String(err)}`))
           funnelStep('first-chat-failed', caller.did, { detail: `run: ${failureText(e)}`, when: (mine) => mine.some((m) => m.step === 'first-chat' && Date.now() - Date.parse(m.createdAt) < FIRST_CHAT_WINDOW_MS) })
         }
       } finally {
@@ -13250,7 +13344,7 @@ export function createService(opts: ServeOptions) {
   function machineNotFound(code: string) {
     return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such routine')
   }
-  async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound') {
+  async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model)
     return withLock(h.entry.name, async () => {
@@ -13264,6 +13358,8 @@ export function createService(opts: ServeOptions) {
       const record = { ...m, ...ref, value: sealed }
       h.remember([record])
       syncHook(h.entry.name, rkey, value.trigger)
+      // Turned on or off (by its owner, or on by resumeRoutines): a pause for its model's sign-in, and its count, are over.
+      if (typeof input?.enabled === 'boolean' && !o.pausing && tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
       return { machine: record }
     })
   }
@@ -13277,6 +13373,7 @@ export function createService(opts: ServeOptions) {
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
       syncHook(h.entry.name, rkey, undefined)
+      if (tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
       return {}
     })
   }
@@ -16520,6 +16617,7 @@ export function createService(opts: ServeOptions) {
       undoInstructions,
       signInAfter,
       pendingSignIns,
+      routinePauses: (did) => pauseCards(reads.view(), did),
       pairings: (did) => [...discord.pairingRequests(did), ...telegram.pairingRequests(did)],
       answerPairing: (did, app, bot, code, approve) => (app === 'discord' ? discord.answerPairing(did, bot, code, approve) : app === 'telegram' ? telegram.answerPairing(did, bot, code, approve) : Promise.resolve(false)),
     }),

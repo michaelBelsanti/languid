@@ -43,11 +43,23 @@ export function describeRunError(raw: string | undefined | null): RunErrorView {
   if (/^(?:stopped|aborted|model aborted\b.*)$|\bAbortError\b|aborted by (?:the )?user|request was aborted|\bcancel+ed\b/i.test(m)) return view('stopped', 'Stopped')
   if (/\brestart(?:ed|ing)?\b|redeploy|shutting down|SIGTERM|draining/i.test(m)) return view('restart', 'Interrupted by a restart')
   if (/BudgetExhausted|FamiliarPaused|\bcredit\b|insufficient (?:funds|balance|credits?)|payment required|\b402\b|billing|quota/i.test(m)) return view('credit', 'Out of credit', { tone: 'action', link: { href: '/billing', text: 'Add credit' } })
-  if (/\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|api[ _-]?key|authenticat|sign-?in|OAuth|(?:token|session) (?:has )?expired|expired (?:token|session)|permission denied/i.test(m)) return view('signin', 'Model sign-in failed', { tone: 'action', link: { href: '/settings/models', text: 'Model connections' } })
+  if (/no credentials for|\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|api[ _-]?key|authenticat|sign-?in|OAuth|(?:token|session) (?:has )?expired|expired (?:token|session)|permission denied/i.test(m)) return view('signin', 'Model sign-in failed', { tone: 'action', link: { href: '/settings/models', text: 'Model connections' } })
   if (/rate.?limit|too many requests|\b429\b/i.test(m)) return view('rate', 'Rate limited')
   if (isConnectionError(m)) return view('connection', 'Connection dropped')
   if (/timed? ?out|timeout|deadline exceeded/i.test(m)) return view('timeout', 'Timed out')
   if (/overload|\b5\d\d\b|server error|internal error|bad gateway|service unavailable|temporarily unavailable|try again later/i.test(m)) return view('provider', 'Model provider unavailable')
   if (/prompt is too long|input is too long|context_length_exceeded|maximum context length|context.?(?:length|window) exceeded|too many (?:input |prompt )?tokens/i.test(m)) return view('too-long', 'Too long for the model')
   return view('failed', 'Reply failed')
+}
+
+/**
+ * Whether a run failed because its model's sign-in is gone: no credentials for the provider (the owner disconnected it),
+ * or the model refused them (a revoked or expired login, a bad key). Errors from anything else a run calls (the PDS, a
+ * tool) don't count: only the model's.
+ */
+export function isModelSignInError(message: string | undefined | null): boolean {
+  const m = String(message ?? '').trim()
+  if (/no credentials for|no api key for provider/i.test(m)) return true
+  // A provider's 403 for spent credit is about money, not the sign-in.
+  return describeRunError(m).kind === 'signin' && /^model error:|sign-in has expired/i.test(m) && !/credits?\b|quota|billing|balance|payment/i.test(m)
 }
