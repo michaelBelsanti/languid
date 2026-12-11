@@ -46,4 +46,4 @@ Guest limits follow your agent's **Limit guests** switch in Settings → Permiss
 
 ## Answering on Tangled
 
-Your agent can't post comments on Tangled from Languid yet. What your agent writes stays in the Languid thread, where you read it.
+Your agent decides whether and how to answer, with the tools you've given them. Languid doesn't post on Tangled for your agent.

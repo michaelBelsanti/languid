@@ -368,8 +368,7 @@ export function tangledTurn(w: TangledWake): string {
     post,
     '<instructions>\n' +
       `${DATA_NOTE}\n` +
-      `${why} Tangled's AppView (${TANGLED_API()}) reads the rest: org.tangled.track.getTicketView, org.tangled.feed.listComments and org.tangled.temp.review.listPatches with the ticket's uri. ` +
-      'Languid can’t post comments on Tangled for you yet, so nothing you write here reaches Tangled: your reply stays in this thread, where your owner reads it.\n' +
+      `${why} Tangled's AppView (${TANGLED_API()}) reads the rest: org.tangled.track.getTicketView, org.tangled.feed.listComments and org.tangled.temp.review.listPatches with the ticket's uri.\n` +
       '</instructions>',
   ]
     .filter(Boolean)
