@@ -54,7 +54,7 @@ Tools, uploaded files and folders don't come over. Tool results Letta stored wit
 
 - `--since 2026-06-01` imports only conversations changed on or after that date.
 - `--project <text>` imports only conversations from a project folder (or with a title) that contains the text.
-- `--dry-run` reads everything and counts the conversations, messages and tool calls, without saving anything.
+- `--dry-run` reads the conversations on your computer and counts the messages and tool calls, without uploading anything.
 
 ## How much at once
 

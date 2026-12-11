@@ -465,3 +465,40 @@ test('threads page: imported threads carry their tool, and a filter picks one to
   assert.match(html, /source=claude-code"[^>]*aria-current="true">Claude Code</)
   assert.match(html, /name="source" value="claude-code"/)
 })
+
+test('a dry run reads on this computer with the service\'s adapters and uploads nothing', async (t) => {
+  const http = await import('node:http')
+  const { spawn } = await import('node:child_process')
+  const seen: string[] = []
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://x')
+    seen.push(url.pathname)
+    const json = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    if (url.pathname === '/xrpc/_health') return json({ version: 'test' })
+    if (url.pathname === '/xrpc/ai.languid.session.get') return json({ agents: ['scout'], agentHandles: { scout: 'scout.test' } })
+    res.writeHead(404).end()
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-dry-'))
+  const dir = path.join(home, 'sessions')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'rollout-1.jsonl'), codex)
+  t.after(() => {
+    server.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const port = (server.address() as net.AddressInfo).port
+  const cli = path.resolve(import.meta.dirname, '../src/cli.ts')
+  // Run apart (the stub answers from this process meanwhile).
+  const r = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+    const child = spawn(process.execPath, ['--no-warnings', cli, 'import', 'codex', dir, 'scout.test', '--dry-run'], { env: { ...process.env, LANGUID_HOME: home, LANGUID_SERVER: `http://127.0.0.1:${port}`, LANGUID_SERVER_TOKEN: 'tok' } })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (d) => (stdout += d))
+    child.stderr.on('data', (d) => (stderr += d))
+    child.on('close', (status) => resolve({ status, stdout, stderr }))
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /scout\.test would get 1 conversations: 4 messages, 2 tool calls/)
+  assert.ok(!seen.some((p) => p.includes('importTranscripts') || p.includes('getImport')), seen.join(' '))
+})

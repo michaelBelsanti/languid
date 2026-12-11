@@ -2951,7 +2951,7 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { countTranscripts, isSource, localTranscripts, sizeText, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
+      const { countTranscripts, dryRunTranscripts, isSource, localTranscripts, sizeText, statusLine, uploadTranscripts, waitForImport } = await import('./import-cli.ts')
       const [source] = rest
       // languid import <source> [path] [handle], or --agent <handle>: a positional that is one of your agents (and no
       // file or folder) is the agent.
@@ -2988,10 +2988,22 @@ async function main() {
       const handle = (await fetchOwnerAgentHandles(state)).find((a) => a.name === agent)?.handle ?? agent
       p.step(`finding ${tool} conversations`)
       const total = await countTranscripts(localTranscripts(source, where, filters))
-      if (!total) throw new UsageError(`no ${tool} conversations there${filters.since !== undefined || filters.project ? ' that match' : ''}`, cmd)
+      if (!total) throw new Error(`no ${tool} conversations there${filters.since !== undefined || filters.project ? ' that match' : ''}`)
       const n = (x: number) => x.toLocaleString('en-US')
-      p.line(`${values['dry-run'] ? 'Checking' : 'Importing'} ${n(total)} ${tool} conversation${total === 1 ? '' : 's'} into ${handle}'s private history${values['dry-run'] ? ' (dry run: nothing is saved)' : ''}`)
-      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { dryRun: values['dry-run'], progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`) })
+      if (values['dry-run']) {
+        // Read here with the service's own adapters: a dry run uploads nothing.
+        p.line(`Checking ${n(total)} ${tool} conversation${total === 1 ? '' : 's'} on this computer (dry run: nothing is uploaded)`)
+        const d = await dryRunTranscripts(source, localTranscripts(source, where, filters), (r) => p.step(`reading: ${n(r.transcripts)} of ${n(total)} (${sizeText(r.bytes)})`))
+        p.done()
+        console.log(`${handle} would get ${n(d.sessions)} conversations: ${n(d.messages)} messages, ${n(d.calls)} tool calls (${sizeText(d.bytes)} to upload)`)
+        if (d.errors.length) console.log(`${n(d.errors.length)} couldn't be read:`)
+        for (const e of d.errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
+        const left = Object.entries(d.skipped)
+        if (left.length) console.log(c.dim(`left out: ${left.map(([key, v]) => `${n(v)} ${key}`).join(', ')}`))
+        return
+      }
+      p.line(`Importing ${n(total)} ${tool} conversation${total === 1 ? '' : 's'} into ${handle}'s private history`)
+      const up = await uploadTranscripts(client, source, localTranscripts(source, where, filters), { progress: (k, bytes) => p.step(`uploading: ${n(k)} of ${n(total)} conversations (${sizeText(bytes)})`) })
       p.line(`uploaded ${n(up.transcripts)} conversations (${sizeText(up.bytes)}); job ${c.cyan(up.job)}`)
       if (values['no-wait']) return console.log(c.dim(`follow it with: languid import status ${up.job}`))
       const j = await waitForImport(client, up.job, () => undefined, (st) => p.step(`${st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid'}: ${n(st.counts.transcripts ?? 0)} of ${n(up.transcripts)} conversations read, ${n(st.counts.messages ?? 0)} messages, ${n(st.counts.calls ?? 0)} tool calls`))

@@ -365,6 +365,46 @@ export function statusLine(j: ImportStatus): string {
   return `${j.status}: ${n('transcripts')} transcripts, ${n('sessions')} conversations, ${n('messages')} messages, ${n('calls')} tool calls${j.dryRun ? '' : `; ${n('written')} saved, ${n('unchanged')} already there`}${j.errors.length ? `; ${j.errors.length} couldn't be read` : ''}`
 }
 
+/** What an import would bring, read on this computer with the same adapters the service uses: nothing is uploaded. */
+export interface DryRun {
+  transcripts: number
+  bytes: number
+  sessions: number
+  messages: number
+  calls: number
+  skipped: Record<string, number>
+  errors: { transcript: string; error: string }[]
+}
+
+export async function dryRunTranscripts(source: TranscriptSource, list: AsyncIterable<LocalTranscript>, progress?: (r: DryRun) => void): Promise<DryRun> {
+  const { parseTranscript } = await import('./import/index.ts')
+  const { sessionWrites } = await import('./import/write.ts')
+  const r: DryRun = { transcripts: 0, bytes: 0, sessions: 0, messages: 0, calls: 0, skipped: {}, errors: [] }
+  for await (const t of list) {
+    r.transcripts++
+    const files = []
+    for (const f of t.files) {
+      const text = await readAll(f.read())
+      r.bytes += text.length
+      files.push({ name: f.name, text })
+    }
+    try {
+      const parsed = parseTranscript(source, { name: t.name, files })
+      for (const [k, n] of Object.entries(parsed.skipped)) r.skipped[k] = (r.skipped[k] ?? 0) + n
+      for (const s of parsed.sessions) {
+        const w = sessionWrites(s, { source, owner: '', agent: '', job: 'dry-run', importedAt: '' })
+        r.sessions++
+        r.messages += w.counts.messages
+        r.calls += w.counts.calls
+      }
+    } catch (e) {
+      r.errors.push({ transcript: t.name, error: e instanceof Error ? e.message : String(e) })
+    }
+    progress?.(r)
+  }
+  return r
+}
+
 /** Count the transcripts a listing has (reading each file's list, not its contents; a ChatGPT export is read through once). */
 export async function countTranscripts(list: AsyncIterable<LocalTranscript>): Promise<number> {
   let n = 0
