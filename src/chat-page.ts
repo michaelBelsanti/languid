@@ -785,7 +785,7 @@ function modelRowHtml(m: MenuModel, current: string, favorites: ReadonlySet<stri
  * of each connection show before Show all: every one when there are few; none of Languid's own catalog
  * when Languid's picks lead the menu; otherwise the first few.
  */
-function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels'>) {
+function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'recentModels'>) {
   const current = v.model
   const options: MenuModel[] = v.models.some((m) => menuValue(m) === current)
     ? v.models
@@ -794,16 +794,20 @@ function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels'>) 
   const few = options.length <= 8
   const house = (v.houseModels ?? []).filter((x) => byValue.has(x))
   const cap = (connection: string, n: number) => (few ? n : connection === 'languid' && house.length ? 0 : CONNECTION_SHOWN)
-  // A connection's models, less Languid's picks: those are listed once, up top.
-  const picked = new Set(house)
+  // Recent choices up top, after Languid's picks (the current model among them).
+  const recent = (v.recentModels ?? []).filter((x) => byValue.has(x))
+  if (!recent.includes(current) && byValue.has(current)) recent.unshift(current)
+  const recentTop = recent.filter((x) => !house.includes(x)).slice(0, RECENT_SHOWN)
+  // A connection's models, less Languid's picks and the recent ones: each model is listed once.
+  const picked = new Set([...house, ...recentTop])
   const inConnection = (connection: string) => options.filter((m) => (m.connection ?? 'languid') === connection && !picked.has(menuValue(m)))
-  return { options, byValue, few, house, cap, inConnection }
+  return { options, byValue, few, house, recentTop, cap, inConnection }
 }
 /**
  * The rows behind each connection's Show all, by connection id. The chat page leaves them out (Languid's
  * catalog alone runs to hundreds) and chat.js fetches them when the menu first opens.
  */
-export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'speed'>): Record<string, string> {
+export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'recentModels' | 'speed'>): Record<string, string> {
   const { cap, inConnection } = modelMenuModels(v)
   const favorites = new Set(v.favoriteModels ?? [])
   const out: Record<string, string> = {}
@@ -828,7 +832,7 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   // is a search away, or a "Show all" under its group. The page script saves a choice (setupModelMenu).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
-  const { options, byValue, few, house, cap, inConnection } = modelMenuModels(v)
+  const { options, byValue, few, house, recentTop, cap, inConnection } = modelMenuModels(v)
   const valueOf = menuValue
   const currentName = byValue.get(current)?.name ?? current
   // Fast or Slow (src/speed.ts): a row above Reasoning when any model here can run slow.
@@ -846,11 +850,7 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   const group = (label: string, rows: string, attrs: string, more = '') =>
     `<div role="group" aria-label="${esc(label)}" ${attrs}${rows || more ? '' : ' hidden'}><div class="menu-label">${esc(label)}</div>${rows}${more}</div>`
   // Up top, each model once: Languid's picks, then recent and favorites that aren't among them.
-  const upTop = new Set(house)
-  const recent = (v.recentModels ?? []).filter((x) => byValue.has(x))
-  if (!recent.includes(current) && byValue.has(current)) recent.unshift(current)
-  const recentTop = recent.filter((x) => !upTop.has(x)).slice(0, RECENT_SHOWN)
-  for (const x of recentTop) upTop.add(x)
+  const upTop = new Set([...house, ...recentTop])
   const favoriteRows = options.filter((m) => favorites.has(valueOf(m)) && !upTop.has(valueOf(m))).map((m) => modelRow(m)).join('')
   // Languid's Slow picks list under Slow only, at their slow price, whoever's key runs them.
   const slowPicks = new Set(v.slowPicks ?? [])

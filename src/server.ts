@@ -10935,6 +10935,7 @@ export function createService(opts: ServeOptions) {
             model: asked.includes('/') ? asked : `${h.config.provider}/${h.config.model}`,
             models: available.map(pickerModel(caller.did)),
             favoriteModels: canonicalModelIds(prefs?.favoriteModels),
+            recentModels: canonicalModelIds(prefs?.recentModels),
             houseModels: [...houseModels(), ...slowHouseModels()],
           }),
         })

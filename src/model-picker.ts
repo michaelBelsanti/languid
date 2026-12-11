@@ -90,7 +90,23 @@ export const MODEL_PICKER_JS = String.raw`
       if (search && !globalThis.matchMedia?.('(pointer:coarse)').matches) search.focus()
       else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
     }
-    pill.addEventListener('click', () => (list.hidden ? open() : close(true)))
+    // The chip toggles its menu. A tap on it while the menu is open first moves focus out of the menu, which closes it
+    // (focusout below), so whether it was open is read at pointerdown: the tap then leaves it closed, not reopened.
+    let openAtPress = false
+    pill.addEventListener('pointerdown', () => { openAtPress = !list.hidden })
+    pill.addEventListener('click', () => {
+      const wasOpen = openAtPress || !list.hidden
+      openAtPress = false
+      if (wasOpen) close(true)
+      else open()
+    })
+    // Escape closes it wherever the focus is (the chip, say), not only inside the menu.
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !list.hidden) {
+        ev.preventDefault()
+        close(true)
+      }
+    })
     // Safari (and some Chromium builds) don't focus a button on click: pressing one sends focus to
     // the body, the focusout below closes the menu, and the click lands on nothing. Keep focus put.
     list.addEventListener('mousedown', (ev) => {

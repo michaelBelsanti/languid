@@ -1160,6 +1160,11 @@ const STYLE = [
   ':is(form.composer,form.ask) #model-menu:not([hidden]){display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}',
   ':is(form.composer,form.ask) #model-menu>.menu-list{flex:1 1 auto;min-height:0;overflow-y:auto;margin-top:.35rem;padding-top:.15rem;border-top:1px solid var(--hair)}',
   ':is(form.composer,form.ask) #model-menu .model-row .opt-note{min-width:6.75rem;text-align:right}',
+  // The header's parts keep their own height: only the list grows and scrolls (iOS Safari stretched the search box).
+  ':is(form.composer,form.ask) #model-menu>:not(.menu-list){flex:none}',
+  ':is(form.composer,form.ask) #model-menu .menu-search{height:44px;min-height:0;max-height:44px;padding:0 .75rem;font-size:16px;line-height:1.25;-webkit-appearance:none;appearance:none;flex:none}',
+  // On a phone each row's label sits above a full-width control, its options sharing the width.
+  '@media (max-width:47.99rem){:is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning){flex-wrap:wrap;row-gap:.35rem;padding-block:.3rem}:is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning)>:first-child{flex:1 1 100%}:is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning)>.k-seg{display:flex;width:100%;margin-left:0}:is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning)>.k-seg>*{flex:1 1 0}}',
   ':is(form.composer,form.ask) .menu-reasoning[hidden]{display:none}',
   ':is(form.composer,form.ask) .k-seg>[hidden]{display:none!important}',
   ':is(form.composer,form.ask) .menu-speed .lab{display:flex;flex-direction:column;gap:1px;min-width:0}',
