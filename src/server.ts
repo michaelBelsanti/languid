@@ -3380,7 +3380,7 @@ export function createService(opts: ServeOptions) {
       if (left.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
       turn.hooks = {}
     }
-    log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval}${o.machine ? `, Machine ${o.machine.key}` : ''})`)
+    log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source === 'configured API key' ? 'configured model endpoint' : auth.source}, writes: ${approval}${o.machine ? `, Machine ${o.machine.key}` : ''})`)
     withRunTally(tally, () => void (async () => {
       try {
         let resume = !!o.resume

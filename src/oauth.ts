@@ -190,6 +190,8 @@ export interface OAuthProtocol {
   authorize(input: string, state: string, scope?: string, opts?: { prompt?: 'create' }): Promise<URL>
   /** The DID a handle names, or null when it names no account. Optional: without it, sign-in goes straight to the PDS. */
   resolve?(handle: string): Promise<string | null>
+  /** The PLC directory's host when it has no record of this did:plc (a DID made on a private PLC); undefined otherwise. */
+  missingDid?(did: string): Promise<string | undefined>
   /** Who signed in. `scope` is what their PDS granted, and `pds` its URL, when the protocol knows them (a fake may not). */
   callback(params: URLSearchParams): Promise<{ did: string; state: string | null; scope?: string; pds?: string; handle?: string }>
   /** Make calls as a signed-in owner on their PDS, within the scope they granted. Fails with LoginError 401 when their sign-in has lapsed. */
@@ -228,6 +230,10 @@ export interface SpaceGrant {
 
 /** What a sign-in form shows for a handle that names no account. */
 export const handleNotFound = (handle: string) => `We couldn't find ${handle}. Check the spelling, including the part after the dot.`
+
+/** What a sign-in form shows for a handle whose DID the PLC directory doesn't know: a PDS on a private PLC (Andy's self-host trial, 2026-12-03). */
+export const didNotFound = (handle: string, did: string, plcHost: string) =>
+  `${handle} resolves to ${did}, but ${plcHost} has no record of it. A PDS on a private PLC directory needs LANGUID_PLC set to that directory's address.`
 
 /**
  * The origin atproto OAuth can use for a service URL, or why it can't. Authorization servers fetch
@@ -474,6 +480,12 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       if (!r.ok) throw new Error(`resolveHandle: HTTP ${r.status}`)
       const did = ((await r.json()) as { did?: unknown }).did
       return typeof did === 'string' ? did : null
+    },
+    async missingDid(did) {
+      if (!/^did:plc:[a-z2-7]{24}$/.test(did)) return undefined
+      const plc = opts.plc ?? 'https://plc.directory'
+      const r = await fetch(`${plc}/${did}`, { signal: AbortSignal.timeout(5000) })
+      return r.status === 404 ? new URL(plc).host : undefined
     },
     async callback(params) {
       const { session, state } = await client.callback(params)
@@ -947,6 +959,12 @@ export class Logins {
     } catch (e: any) {
       const reason = `could not start sign-in for ${h}: ${e?.message ?? e}`
       this.emit({ type: 'failed', kind: 'web', handle: h, reason })
+      // The handle resolved, but its DID didn't: say which directory doesn't know it, not that the handle is misspelled.
+      const plcHost = resolved?.startsWith('did:plc:') ? await this.protocol.missingDid?.(resolved).catch((x: unknown) => {
+            console.warn(`sign-in: PLC lookup for ${resolved} failed: ${x instanceof Error ? x.message : x}`)
+            return undefined
+          }) : undefined
+      if (plcHost) throw new LoginError(400, didNotFound(h, resolved!, plcHost), 'not-found')
       if (/resolve/i.test(String(e?.message ?? e))) throw new LoginError(400, handleNotFound(h), 'not-found')
       throw new LoginError(400, `We couldn't open the sign-in page for ${h}. Try again in a minute.`)
     }
