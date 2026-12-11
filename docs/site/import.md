@@ -56,6 +56,10 @@ Tools, uploaded files and folders don't come over. Tool results Letta stored wit
 - `--project <text>` imports only conversations from a project folder (or with a title) that contains the text.
 - `--dry-run` reads everything and counts the conversations, messages and tool calls, without saving anything.
 
+## How much at once
+
+Languid keeps your uploaded files until the import has read them, up to 128 MB for your account at a time. A larger history goes in parts: pick some of it with `--since` or `--project`, and run the next part when the first is done. If an import is over the limit, or the service has no room for more right now, the command says so and nothing from that import is kept. An upload you started and stopped is removed after an hour.
+
 ## Run an import again
 
 Running the same import again updates the conversations it brought in before and adds the new ones. A conversation that grew since then gets its new messages; nothing is saved twice.

@@ -18,8 +18,10 @@ export const JOB_MAX_BYTES = 1024 * 1024 * 1024
 export const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024
 /** Items (file pieces) in one upload call. */
 export const UPLOAD_MAX_ITEMS = 500
-/** An upload nobody finished is dropped after this long. */
-export const STALE_UPLOAD_MS = 24 * 3600_000
+/** An upload with no call for this long was given up (the CLI calls every few seconds): it is dropped. */
+export const STALE_UPLOAD_MS = 3600_000
+/** How often the service drops given-up uploads and old jobs, besides at boot and before each new import. */
+export const SWEEP_MS = 15 * 60_000
 /** Finished jobs are kept this long, for getImport. */
 export const KEEP_MS = 7 * 24 * 3600_000
 /** A job a restart started this many times is failed instead. */
@@ -116,10 +118,10 @@ export function listImportJobs(): ImportJob[] {
   return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
-/** Keep an upload call's items as the job's chunk number `n`. */
-export function addChunk(job: ImportJob, items: UploadItem[], n: number): void {
+/** Keep an upload call's items (or their JSON, as measured for the quotas) as the job's chunk number `n`. */
+export function addChunk(job: ImportJob, items: UploadItem[] | string, n: number): void {
   fs.mkdirSync(dirOf(job.id), { recursive: true, mode: 0o700 })
-  writeFileAtomic(chunkFile(job.id, n), JSON.stringify(items))
+  writeFileAtomic(chunkFile(job.id, n), typeof items === 'string' ? items : JSON.stringify(items))
 }
 
 export function readChunk(id: string, n: number): UploadItem[] {
@@ -140,16 +142,97 @@ export function removeImportJob(id: string): void {
 }
 
 /**
- * What a boot does with each job: a running one goes back to the queue (under MAX_RESTARTS), an upload left too
- * long and a finished job past KEEP_MS go. Returns the jobs to run, oldest first.
+ * What imports may keep on the service's volume, in bytes as written to disk (the host's volume is 1 GB on
+ * languid.ai, shared with everything else the service keeps). Each is set in MB by its env var:
+ * - request: one upload call's body, counted while it streams in (LANGUID_IMPORT_REQUEST_MB, 16; the CLI sends 10).
+ * - owner: an account's uploaded files waiting to be read, all its imports together (LANGUID_IMPORT_OWNER_MB, 128).
+ * - total: every account's together (LANGUID_IMPORT_TOTAL_MB, 256).
+ * - minFree: room an upload must leave free on the volume (LANGUID_IMPORT_MIN_FREE_MB, 128; 0 turns it off).
  */
-export function afterRestart(now = Date.now()): ImportJob[] {
-  const run: ImportJob[] = []
+export function importLimits() {
+  const mb = (name: string, fallback: number, zero = false) => {
+    const raw = process.env[name]
+    const v = raw === undefined || raw === '' ? Number.NaN : Number(raw)
+    return Math.floor((Number.isFinite(v) && (v > 0 || (zero && v === 0)) ? v : fallback) * 1024 * 1024)
+  }
+  return { request: mb('LANGUID_IMPORT_REQUEST_MB', 16), owner: mb('LANGUID_IMPORT_OWNER_MB', 128), total: mb('LANGUID_IMPORT_TOTAL_MB', 256), minFree: mb('LANGUID_IMPORT_MIN_FREE_MB', 128, true) }
+}
+
+/** A size in MB for a message, without a trailing .0. */
+export const mbText = (bytes: number) => `${Number((bytes / 1024 / 1024).toFixed(1))} MB`
+
+/**
+ * The uploaded files on disk now, in all and by owner: the sizes of the chunk files themselves (and of any a write
+ * is making), so it is right after a restart and counts what JSON adds to the text.
+ */
+export function stagedBytes(): { total: number; byOwner: Map<string, number> } {
+  const byOwner = new Map<string, number>()
+  let total = 0
+  let names: string[]
+  try {
+    names = fs.readdirSync(root())
+  } catch {
+    return { total, byOwner }
+  }
+  for (const n of names) {
+    let files: string[]
+    try {
+      files = fs.readdirSync(path.join(root(), n))
+    } catch {
+      continue
+    }
+    let bytes = 0
+    for (const f of files) {
+      if (!f.startsWith('chunk-')) continue
+      try {
+        bytes += fs.statSync(path.join(root(), n, f)).size
+      } catch {
+        // Removed meanwhile: it holds no room.
+      }
+    }
+    if (!bytes) continue
+    total += bytes
+    const owner = loadImportJob(n)?.owner ?? ''
+    byOwner.set(owner, (byOwner.get(owner) ?? 0) + bytes)
+  }
+  return { total, byOwner }
+}
+
+/** Free bytes on the volume that holds the jobs (Infinity when it can't be told). */
+export function freeBytes(): number {
+  for (const dir of [root(), home()]) {
+    try {
+      const s = fs.statfsSync(dir)
+      return s.bavail * s.bsize
+    } catch {
+      // Not made yet: try the service's home.
+    }
+  }
+  return Number.POSITIVE_INFINITY
+}
+
+/** Drop uploads nobody finished (STALE_UPLOAD_MS) and finished jobs past KEEP_MS. Returns how many went. */
+export function sweepImports(now = Date.now()): number {
+  let n = 0
   for (const j of listImportJobs()) {
     const age = now - Date.parse(j.updatedAt)
-    if ((j.status === 'done' || j.status === 'failed') && age > KEEP_MS) removeImportJob(j.id)
-    else if (j.status === 'uploading' && age > STALE_UPLOAD_MS) removeImportJob(j.id)
-    else if (j.status === 'running' || j.status === 'queued') {
+    if (((j.status === 'done' || j.status === 'failed') && age > KEEP_MS) || (j.status === 'uploading' && age > STALE_UPLOAD_MS)) {
+      removeImportJob(j.id)
+      n++
+    }
+  }
+  return n
+}
+
+/**
+ * What a boot does with each job: a running one goes back to the queue (under MAX_RESTARTS), an upload left too
+ * long and a finished job past KEEP_MS go (sweepImports). Returns the jobs to run, oldest first.
+ */
+export function afterRestart(now = Date.now()): ImportJob[] {
+  sweepImports(now)
+  const run: ImportJob[] = []
+  for (const j of listImportJobs()) {
+    if (j.status === 'running' || j.status === 'queued') {
       if (j.status === 'running' && (j.restarts ?? 0) >= MAX_RESTARTS) {
         Object.assign(j, { status: 'failed', error: `stopped by ${MAX_RESTARTS} restarts in a row: run it again`, endedAt: new Date(now).toISOString() })
         saveImportJob(j)

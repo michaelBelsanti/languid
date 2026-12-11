@@ -11,7 +11,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { parseTranscript } from './import/index.ts'
 import { isTranscriptSource, TranscriptError, type ImportedSession } from './import/types.ts'
 import { sessionWrites, type Write } from './import/write.ts'
-import { addChunk, afterRestart, checkItems, dropChunks, ERRORS_MAX, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, newImportJob, saveImportJob, TRANSCRIPT_MAX_BYTES, transcriptsFrom, type ImportJob } from './import-jobs.ts'
+import { addChunk, afterRestart, checkItems, dropChunks, ERRORS_MAX, freeBytes, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, type ImportJob } from './import-jobs.ts'
 import { canonical } from './trace.ts'
 import type { ImportOrigin, Thread, ToolCall } from './records.ts'
 
@@ -182,11 +182,42 @@ export function createImportRunner(host: ImportHost) {
     })
   }
 
-  /** On boot: jobs a restart stopped go on from their cursors. */
+  /** Drop uploads nobody finished and old jobs (sweepImports). */
+  function sweep() {
+    const n = sweepImports()
+    if (n) host.log(`imports: removed ${n} given-up upload(s) and old job(s)`)
+  }
+
+  let sweeping: ReturnType<typeof setInterval> | undefined
+  /** On boot: jobs a restart stopped go on from their cursors, and given-up uploads are swept from then on. */
   function resume() {
     const jobs = afterRestart()
     for (const j of jobs) host.log(`import ${j.id}: going on after a restart (${j.restarts ?? 0} so far)`)
     if (jobs.length) kick()
+    sweeping ??= setInterval(sweep, SWEEP_MS)
+    sweeping.unref()
+  }
+
+  /** Stop the periodic sweep (a service closing). */
+  function stop() {
+    if (sweeping) clearInterval(sweeping)
+    sweeping = undefined
+  }
+
+  /**
+   * Why `bytes` more of `owner`'s upload may not be kept, from what is on disk now (importLimits): the owner's
+   * uploads waiting to be read, everyone's, and the volume's free room. Undefined when there's room.
+   */
+  function roomFor(owner: string, bytes: number): XrpcHttpError | undefined {
+    const lim = importLimits()
+    const staged = stagedBytes()
+    if ((staged.byOwner.get(owner) ?? 0) + bytes > lim.owner) {
+      return new XrpcHttpError(413, 'ImportTooLarge', `That import is too big: the service keeps at most ${mbText(lim.owner)} of your uploads at a time until they're read. Import less at once (--since or --project), or let an import you have going finish first.`)
+    }
+    if (staged.total + bytes > lim.total || freeBytes() - bytes < lim.minFree) {
+      return new XrpcHttpError(413, 'ImportSpaceFull', 'The service has no room for more imports right now. Try again later.')
+    }
+    return undefined
   }
 
   /**
@@ -198,8 +229,11 @@ export function createImportRunner(host: ImportHost) {
     if (input?.job === undefined) {
       if (!isTranscriptSource(input?.source)) throw invalid('source must be one of: chatgpt, claude-code, codex, opencode, pi, letta, letta-code, atif')
       const h = await host.store(input?.agent, caller.did)
+      sweep()
       const active = listImportJobs().filter((j) => j.owner === caller.did && (j.status === 'uploading' || j.status === 'queued' || j.status === 'running'))
       if (active.length >= ACTIVE_PER_OWNER) throw new XrpcHttpError(429, 'TooManyImports', `${active.length} imports are going already; wait for one to finish (languid import status ${active[0].id})`)
+      const full = roomFor(caller.did, 0)
+      if (full) throw full
       job = newImportJob({ id: tid(), owner: caller.did, agent: h.entry.name, source: input.source, ...(input?.dryRun === true ? { dryRun: true } : {}) })
       saveImportJob(job)
     } else {
@@ -220,7 +254,19 @@ export function createImportRunner(host: ImportHost) {
       if (n === job.chunks) {
         const bytes = items.reduce((a, x) => a + x.text.length, 0)
         if (job.bytes + bytes > JOB_MAX_BYTES) throw new XrpcHttpError(413, 'ImportTooLarge', `an import takes at most ${JOB_MAX_BYTES / 1024 / 1024} MB: split it`)
-        addChunk(job, items, n)
+        // Measured as it will sit on disk, and checked and written with nothing in between (both synchronous), so
+        // calls at once can't each find the same room.
+        const data = JSON.stringify(items)
+        const full = roomFor(caller.did, Buffer.byteLength(data))
+        if (full) {
+          // What it uploaded so far goes too: a part of an import is no use, and it would hold the room.
+          Object.assign(job, { status: 'failed', error: full.message, endedAt: new Date().toISOString() })
+          saveImportJob(job)
+          dropChunks(job.id)
+          host.log(`import ${job.id}: refused: ${full.message}`)
+          throw full
+        }
+        addChunk(job, data, n)
         job.chunks++
         job.bytes += bytes
         saveImportJob(job)
@@ -245,5 +291,5 @@ export function createImportRunner(host: ImportHost) {
     return { imports: listImportJobs().filter((j) => j.owner === caller.did).slice(-20).reverse().map(shownJob) }
   }
 
-  return { kick, resume, importTranscripts, getImport }
+  return { kick, resume, stop, sweep, importTranscripts, getImport }
 }

@@ -385,6 +385,32 @@ test('service: an import is a job that writes private history, a rerun writes no
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const client = new LanguidClient(url, token, entry.name)
+
+  // An upload call over the cap is refused with 413 before it is read whole, and nothing is kept: by its stated
+  // length, and counted as it streams in when it states none.
+  process.env.LANGUID_IMPORT_REQUEST_MB = String(64 / 1024)
+  try {
+    const endpoint = `${url}/xrpc/ai.languid.agent.importTranscripts`
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+    const body = JSON.stringify({ agent: entry.name, source: 'codex', items: [{ transcript: 't', file: 'f', text: 'x'.repeat(200 * 1024) }], chunk: 0 })
+    const stated = await fetch(endpoint, { method: 'POST', headers, body })
+    assert.equal(stated.status, 413)
+    assert.equal(((await stated.json()) as { message: string }).message, 'That import is too big: the limit is 0.1 MB a request.')
+    const enc = new TextEncoder().encode(body)
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < enc.length; i += 16 * 1024) c.enqueue(enc.slice(i, i + 16 * 1024))
+        c.close()
+      },
+    })
+    const streamed = await fetch(endpoint, { method: 'POST', headers, body: stream, duplex: 'half' } as RequestInit)
+    assert.equal(streamed.status, 413)
+    assert.match(((await streamed.json()) as { message: string }).message, /That import is too big/)
+    assert.equal(fs.existsSync(path.join(process.env.LANGUID_HOME!, 'import-jobs')) ? fs.readdirSync(path.join(process.env.LANGUID_HOME!, 'import-jobs')).length : 0, 0, 'nothing staged')
+  } finally {
+    delete process.env.LANGUID_IMPORT_REQUEST_MB
+  }
+
   const mine = await client.createThread('mine')
   const before = (await client.listThreads()).length
   const list = async function* (): AsyncGenerator<LocalTranscript> {

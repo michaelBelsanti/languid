@@ -43,6 +43,7 @@ import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/x
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { createImportRunner } from './import-run.ts'
 import { sourceName } from './import/types.ts'
+import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
@@ -297,9 +298,9 @@ const MAX_BODY = { register: 16 * 1024, runner: 16 * 1024 * 1024, owner: 16 * 10
 /** A short single line from a computer's own description of itself: no control characters, at most `max` chars. */
 const oneLine = (s: string, max: number) => s.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, max)
 
-/** Read a request body, refusing anything over `max` bytes before buffering it. */
-async function readText(req: http.IncomingMessage, max: number): Promise<string> {
-  const tooLarge = () => new XrpcHttpError(413, 'PayloadTooLarge', `request body is over ${max} bytes`)
+/** Read a request body, refusing anything over `max` bytes before buffering it (with `tooBig` as the message, if given). */
+async function readText(req: http.IncomingMessage, max: number, tooBig?: string): Promise<string> {
+  const tooLarge = () => new XrpcHttpError(413, 'PayloadTooLarge', tooBig ?? `request body is over ${max} bytes`)
   if (Number(req.headers['content-length'] ?? 0) > max) throw tooLarge()
   const chunks: Buffer[] = []
   let size = 0
@@ -332,8 +333,8 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown, extra
 
 const withRetry = (p: Page, retry: number): Page => ({ ...p, headers: { ...p.headers, 'retry-after': String(retry) } })
 
-async function readJson(req: http.IncomingMessage, max: number): Promise<any> {
-  const body = await readText(req, max)
+async function readJson(req: http.IncomingMessage, max: number, tooBig?: string): Promise<any> {
+  const body = await readText(req, max, tooBig)
   try {
     return body ? JSON.parse(body) : {}
   } catch {
@@ -17055,7 +17056,10 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'GET' && Object.hasOwn(queries, nsid)) {
         result = await queries[nsid]((input = Object.fromEntries(url.searchParams)), caller)
       } else if (req.method === 'POST' && Object.hasOwn(procedures, nsid)) {
-        result = await procedures[nsid]((input = await readJson(req, MAX_BODY.owner)), caller)
+        // A transcript upload has its own cap (src/import-jobs.ts importLimits), counted as the body streams in.
+        const importCap = nsid === 'ai.languid.agent.importTranscripts' ? importLimits().request : undefined
+        input = importCap ? await readJson(req, importCap, `That import is too big: the limit is ${mbText(importCap)} a request.`) : await readJson(req, MAX_BODY.owner)
+        result = await procedures[nsid](input, caller)
       } else {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })
       }
@@ -17297,6 +17301,7 @@ export function createService(opts: ServeOptions) {
       if (approvalTimer) clearInterval(approvalTimer)
       if (sailTimer) clearInterval(sailTimer)
       if (creditEmailTimer) clearInterval(creditEmailTimer)
+      imports.stop()
       wakeupAbort.abort()
       // A script waiting on the owner holds a worker thread; its question outlives the process.
       for (const h of loadedStores.values()) abandonScripts(h)
