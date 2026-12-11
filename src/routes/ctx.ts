@@ -45,6 +45,28 @@ export interface PageCtx {
   handleOf: (agent: string) => string
 }
 
+/** Narrow an unknown thrown value to its `.message` or `String(e)`. */
+export const errMsg = (e: unknown): string => {
+  if (e instanceof Error) return e.message
+  if (e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message !== undefined) return String((e as { message?: unknown }).message)
+  return String(e)
+}
+
+/** Narrow an unknown thrown value's `.stack ?? e` for server logs. */
+export const errStack = (e: unknown): unknown => (e instanceof Error ? (e.stack ?? e.message) : (e && typeof e === 'object' && 'stack' in e ? (e as { stack?: unknown }).stack ?? e : e))
+
+/** Read a numeric status/retry field from an unknown thrown object. */
+export const errNum = (e: unknown, key: 'status' | 'retryAfter'): number | undefined => {
+  const v = e && typeof e === 'object' ? (e as Record<string, unknown>)[key] : undefined
+  return typeof v === 'number' ? v : undefined
+}
+
+/** Read a string code/error field from an unknown thrown object. */
+export const errStr = (e: unknown, key: 'code' | 'error'): string | undefined => {
+  const v = e && typeof e === 'object' ? (e as Record<string, unknown>)[key] : undefined
+  return typeof v === 'string' ? v : undefined
+}
+
 /**
  * One route: the requests it serves, and its handler. The dispatcher tries these in order before its
  * if-chain; a request no route matches (a path, or a method on it, that isn't the route's) goes on to it.

@@ -84,7 +84,7 @@ export interface FeedbackSink {
   /** The maintainer's replies to the agent's feedback it hasn't seen yet, as notes; marked delivered as they're taken. */
   replies?(agent: string): Promise<string[]>
   /** Issues in the ops space (src/ops-issues.ts issueAction), as text: only on the maintainer's own agents. */
-  issues?(input: any): Promise<string>
+  issues?(input: Record<string, unknown>): Promise<string>
   /** The owner's product analytics (src/analytics-projects.ts analyticsReport), read-only: offered while the owner has a project. */
   analytics?: { available(): boolean; report(input: Record<string, unknown>): Promise<string> }
 }

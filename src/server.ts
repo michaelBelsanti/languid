@@ -19,6 +19,11 @@
 import { setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
 import { correctRoutes } from './routes/correct.ts'
+import { agentPagesHandlers } from './routes/agent-pages.ts'
+import { onboardingHandlers } from './routes/onboarding.ts'
+import { registerEvalsSleepXrpc, type PendingEval, type PendingFix } from './xrpc/evals-sleep.ts'
+import { agentSettingsHandlers, atprotoConnected } from './routes/agent-settings.ts'
+import { mcpFileTools, MCP_PATHS, mcpOauthHandlers } from './routes/mcp-oauth.ts'
 import { configureToolSchemaReport } from './strict-tools.ts'
 import { JUDGE_INPUT as JUDGE_INPUT_NOW } from './episode-checks.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
@@ -30,14 +35,13 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
 import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
-import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
+import { idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
-import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
+import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
@@ -45,10 +49,8 @@ import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } fr
 import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
 import { STRIP_RULES } from './import/strip.ts'
 import { importBudget } from './import-budget.ts'
-import { sourceName } from './import/types.ts'
 import { importLimits, mbText } from './import-jobs.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
-import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
@@ -57,41 +59,35 @@ import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, isTuned, localCustomCalls, tunedFor } from './custom-endpoints.ts'
-import { KEY_CONNECTIONS, type KeyConnection, type KeyStatus, keyPage, modelsPage } from './models-page.ts'
-import { addServerPage, editServerPage } from './own-server-section.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepHostStateOutOfState, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
-import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
+import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
-import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
-import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
+import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
+import { ABILITIES, abilityChoice, } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, FILES_SPACE_SCOPE, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, extraScope, FILES_SPACE_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
-import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
-import { correctionPrompt, memoryPage } from './memory-page.ts'
-import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
-import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
+import { SETTINGS_LIMITS, } from './agent-settings.ts'
+import { validZone, } from './schedules-page.ts'
 import { homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
-import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
-import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
-import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
-import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
+import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
+import { atprotoSigningKey, resolveRepo, verifiedHandle, } from './atproto/identity.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { TileReader } from './tiles.ts'
 import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost, type SocialApp } from './bsky-listen.ts'
-import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
+import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
-import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
+import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, parsePolicy, serviceRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { sendPdsBypass } from './pds-bypass.ts'
 import { DiscordBots } from './discord/bots.ts'
@@ -111,13 +107,13 @@ import { OpsMessages } from './messages.ts'
 import { SystemNote } from './system-note.ts'
 import { groupApprovals, type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
-import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
+import { guardedMcpFetch } from './mcp-net.ts'
 import { appsHubPage } from './apps-page.ts'
-import { clientMatches, CONNECT_APPS, ConnectError, connectApp, connectAppFor, consent, CookieJar, openAuthorize, pdsFetch, PendingConnects, submitHandle } from './mcp-connect.ts'
-import { authWords, connection, CONNECTIONS, DELVE_APPVIEW, type ConnectionEntry } from './connections.ts'
+import { CONNECT_APPS, PendingConnects, } from './mcp-connect.ts'
+import { authWords, CONNECTIONS, DELVE_APPVIEW, } from './connections.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
-import { defaultMode, isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
-import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
+import { isMcpName, modeOf, type McpServerSetting } from './mcp-config.ts'
+import type { McpFetch, } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
 import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
@@ -129,18 +125,16 @@ import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
-import { AUTO_MODEL, autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
-import { decisionJudge, decisionName, decisionUsable, isDecisionModel, judgeByDecision } from './decision-judge.ts'
-import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
+import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
+import { isDecisionModel, } from './decision-judge.ts'
+import { chargeSearch, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providersFor, SearchError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { servicesSummary } from './services-summary.ts'
-import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, startEmailLink, validEmail, type ChannelDeps } from './notify.ts'
-import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
-import { SEARCH_ACTIONS } from './search-settings.ts'
+import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
+import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
-import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
-import { aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './about-page.ts'
-import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
+import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
+import { type AboutState, } from './about-page.ts'
+import { addOwnerSpend, budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
@@ -148,34 +142,13 @@ import { createGroups } from './groups-service.ts'
 import { GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, agentCollectionScope, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
-  ACCESS_TTL_MS,
-  answerRpc,
-  headerMismatch,
-  httpStatusFor,
-  INSTRUCTIONS,
-  FILES_INSTRUCTIONS,
-  FILES_SCOPE,
-  scopesOf,
   mcpTaskId,
   mcpTaskRef,
   type McpTasks,
   AuthCodes,
-  authorizationServerMetadata,
-  authRedirect,
   int,
-  MAX_MCP_CLIENTS,
   MCP_SCOPE,
-  mcpConsentPage,
-  mcpErrorPage,
-  mcpSignInPage,
-  MCP_JS,
-  MCP_JS_PATH,
   McpToolError,
-  OAuthError,
-  parseAuthRequest,
-  protectedResourceMetadata,
-  REFRESH_TTL_MS,
-  registerClient,
   str,
   type McpTool,
 } from './mcp.ts'
@@ -187,28 +160,26 @@ import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { FileIndex, PassageIndexer } from './file-index.ts'
-import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
-import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
+import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
 import type { ElicitAction } from './mcp-elicit.ts'
 import { tid } from './atproto/tid.ts'
-import { CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
+import { CLIENT_ERRORS_PATH, } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
-import { failedSignups, firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
+import { failedSignups, firstSessionOf, Funnel, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, type Kind, OpsLog, type OpsEvent, opsLogText, opsSince, OpsSpace, reportEvent, RETENTION_DAYS } from './ops.ts'
 import { checkQuery, durationHours, ERROR_STATUS_COLLECTION, ERROR_STATUSES, errorDetailText, errorListText, getError, listErrors, type ErrorQuery, type ErrorStatusRecord } from './error-stream.ts'
 import { Analytics } from './analytics/index.ts'
-import { threadsPage } from './threads-page.ts'
-import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, NAV_ITEMS } from './analytics-events.ts'
+import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, } from './analytics-events.ts'
 import { analyticsRoutes } from './routes/analytics.ts'
 import { productAnalyticsRoutes } from './routes/product-analytics.ts'
 import { analyticsReport, Projects } from './analytics-projects.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
-import type { Where as FileWhere } from './file-index.ts'
 
 /** A file method's work, with the store's refusals (a missing file, a taken path, a limit) as InvalidRequest. */
 async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -219,7 +190,7 @@ async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
     throw invalid(e instanceof Error ? e.message : String(e))
   }
 }
-import type { PageCtx, Route } from './routes/ctx.ts'
+import { errMsg, errNum, errStack, errStr, type PageCtx, type Route } from './routes/ctx.ts'
 import type { ApprovalAnswerInput, ApprovalListParams, GetCompletionParams, VoiceTranscribeInput, WebFetchParams, WebSearchParams } from './lexicon-input.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { adminEmailRoutes } from './routes/admin-email.ts'
@@ -255,20 +226,19 @@ import { blueskyRoutes } from './routes/bluesky.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
-import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
+import { parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, changeColibriSettings, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readLevel, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, spaceSettings, type AppViewCall, type ColibriAgent } from './colibri.ts'
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
-import { colibriSettingsPage, colibriSpacePage, colibriSpacePath, type ColibriPageView } from './colibri-page.ts'
 import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra, stampClientScopes } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { StepContext } from './trace.ts'
 import type { AgentActivity } from './signups.ts'
-import { accessCard, describeRequest, describeScope, needsSignIn, permissionLabels, onlySpaces, readsAsGrants, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
+import { accessCard, describeRequest, needsSignIn, permissionLabels, onlySpaces, readsAsGrants, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { ownerNames } from './space-read.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
@@ -281,14 +251,11 @@ import { scrubText, type ToolLoop, toolLoopNote } from './tool-failures.ts'
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
-/** Where OpenRouter's sign-in sends the owner back, with a code. */
-const OPENROUTER_CALLBACK = '/settings/models/openrouter'
 /** Where the welcome page's Credit step goes back to once credit or a model is in place (creditReturn). */
 const CREDIT_RETURN_COOKIE = 'languid_return'
-const OPENROUTER_STATE_COOKIE = 'languid_openrouter_state'
 
 /** One suggestion for the sign-in field. */
-type TypeaheadActor = { did: string; handle: string; displayName?: string; avatar?: string }
+export type TypeaheadActor = { did: string; handle: string; displayName?: string; avatar?: string }
 
 export { XrpcHttpError }
 
@@ -341,17 +308,17 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown, extra
 
 const withRetry = (p: Page, retry: number): Page => ({ ...p, headers: { ...p.headers, 'retry-after': String(retry) } })
 
-async function readJson(req: http.IncomingMessage, max: number, tooBig?: string): Promise<any> {
+async function readJson<T = Record<string, unknown>>(req: http.IncomingMessage, max: number, tooBig?: string): Promise<T> {
   const body = await readText(req, max, tooBig)
   try {
-    return body ? JSON.parse(body) : {}
+    return (body ? JSON.parse(body) : {}) as T
   } catch {
     throw invalid('body must be JSON')
   }
 }
 
 /** Who is calling: an owner DID, from a login session or the installation's token. */
-interface Caller {
+export interface Caller {
   did: string
   /** app: an app calling through the owner's PDS with a service token (service-auth.ts); it can call only APP_METHODS. */
   via: 'session' | 'token' | 'app'
@@ -367,7 +334,8 @@ interface Caller {
 const browserSessionRequired = (what: string) =>
   new XrpcHttpError(403, 'BrowserSessionRequired', `an API key can't ${what}; sign in on the web, or use languid login, to do this`)
 
-type Handler = (input: any, caller: Caller) => Promise<unknown>
+type Handler = (input: Record<string, unknown>, caller: Caller) => Promise<unknown>
+const xrpc = <T>(fn: (input: T, caller: Caller) => Promise<unknown>): Handler => (input, caller) => fn(input as T, caller)
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
 /** How long a one-time sign-in link works (`languid admin sign-in-link`). */
@@ -391,8 +359,6 @@ export function lanOrigin(env: NodeJS.ProcessEnv = process.env): string | undefi
 }
 /** How often an owner's lastSeenAt is written, at most. */
 const LAST_SEEN_EVERY_MS = 5 * 60_000
-/** Browser error reports kept per session per minute, at most. */
-const CLIENT_ERRORS_PER_MINUTE = 10
 /** A run failing this soon after an owner's first message counts as their first chat failing. */
 const FIRST_CHAT_WINDOW_MS = 30 * 60_000
 /** How many other accounts a browser keeps signed in beside the one in use. */
@@ -521,7 +487,7 @@ interface Queued {
   from: Sender
 }
 
-interface Run {
+export interface Run {
   id: string
   agent: string
   owner: string
@@ -675,7 +641,7 @@ export function createService(opts: ServeOptions) {
   /** An agent's Permissions mode: the owner's choice, else Auto while they have credit and Ask first without (approvals.ts). */
   const permissionsOf = (h: { config: { approval?: string }; entry: { owner: string } }) => approvalOf(h.config.approval, !autoRefusal(reads.view(), h.entry.owner))
   const recoverySecret = chatProofSecret(opts.token)
-  const log = opts.log ?? (() => {})
+  const log = opts.log ?? (() => { /* unlogged */ })
   /** Agents whose bot self-label was checked this process. */
   const botLabelled = new Set<string>()
   /** Agents in Atmosphere groups (src/groups-service.ts): off unless LANGUID_GROUPS=1 on a Spaces beta PDS (groupsEnabled). */
@@ -885,7 +851,7 @@ export function createService(opts: ServeOptions) {
     opsMessages
       .dismissAll(to, undefined, (m) => m.title === STALL_TITLE && m.to === to)
       .then((n) => n && log(`archived ${n} old stall notes`))
-      .catch((e) => log(`old stall notes not archived: ${e?.message ?? e}`))
+      .catch((e) => log(`old stall notes not archived: ${errMsg(e)}`))
   }, 30_000).unref?.()
   // A run stopped by a repeating tool failure: a note in the installation owner's Inbox, at most hourly. It carries
   // the error and arguments only when the agent is the installation owner's own; anyone else's are scrubbed.
@@ -898,7 +864,7 @@ export function createService(opts: ServeOptions) {
     const ownerDid = entry.owner ?? to
     const owner = state.owners?.[ownerDid]?.handle ?? (ownerDid === state.owner?.did ? state.owner.handle : ownerDid)
     const note = toolLoopNote({ ...e, agent: entry.name, owner, own: ownerDid === to, model: `${e.provider ?? '?'}/${e.model ?? '?'}`, origin: serviceOrigin(), agentPath: agentBase(entry.name) })
-    void opsMessages.send({ ...note, to }).catch((err) => log(`tool loop alert not sent: ${err?.message ?? err}`))
+    void opsMessages.send({ ...note, to }).catch((err) => log(`tool loop alert not sent: ${errMsg(err)}`))
   }
   const feedbackTriage = new FeedbackTriageJournal(() => opsSpace.open())
   // An approval waits for the owner in the Inbox until they answer, however long that takes (Cameron,
@@ -988,11 +954,11 @@ export function createService(opts: ServeOptions) {
       get(target, prop) {
         const v = Reflect.get(target, prop, target)
         if (prop !== 'getAvailable' || typeof v !== 'function') return v
-        return async (...args: any[]) => {
-          const list = await v.apply(target, args)
+        return async (...args: unknown[]) => {
+          const list = await (v as (...a: unknown[]) => Promise<Model<Api>[]>).apply(target, args)
           // Languid's keys serve only Languid's picks, for everyone; the rest need the owner's own connection.
           // Newest first everywhere models are listed: reverse natural order, each provider together.
-          return naturalDesc(list.filter((m: any) => ownerFunded(did, m) || onLanguidKeys(m)))
+          return naturalDesc(list.filter((m) => ownerFunded(did, m) || onLanguidKeys(m)))
         }
       },
     }), did)
@@ -1037,8 +1003,8 @@ export function createService(opts: ServeOptions) {
       if (entry.self) continue
       try {
         if (await (await telemetryOf(name)).follow(reads.pds())) log(`${name}'s shared error reports and feedback now go to ${TELEMETRY_RECIPIENT()}`)
-      } catch (e: any) {
-        log(`${name}'s error reports couldn't move to ${TELEMETRY_RECIPIENT()}: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`${name}'s error reports couldn't move to ${TELEMETRY_RECIPIENT()}: ${errMsg(e)}`)
       }
     }
   }
@@ -1132,8 +1098,8 @@ export function createService(opts: ServeOptions) {
       return
     }
     // Inkling 2 Small when the owner can run it; otherwise the agent's own model.
-    const make = (input: any) => createMachine(h, input, owner.did).catch(() => createMachine(h, { ...input, model: undefined }, owner.did))
-    for (const w of wanted) await make(w).catch((e: any) => log(`ops agent: routine "${w.name}" not made: ${e?.message ?? e}`))
+    const make = (input: Record<string, unknown>) => createMachine(h, input, owner.did).catch(() => createMachine(h, { ...input, model: undefined }, owner.did))
+    for (const w of wanted) await make(w).catch((e: unknown) => log(`ops agent: routine "${w.name}" not made: ${errMsg(e)}`))
     log('ops agent: made Triage (off) and Error triage (on)')
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
@@ -1211,8 +1177,8 @@ export function createService(opts: ServeOptions) {
       const rkey = await (await telemetryOf(agent)).record(report)
       if (rkey) log(`error report ${rkey} for ${agent} (${report.source})`)
       return rkey
-    } catch (e: any) {
-      log(`error report for ${agent} not written: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`error report for ${agent} not written: ${errMsg(e)}`)
       return undefined
     }
   }
@@ -1408,8 +1374,8 @@ export function createService(opts: ServeOptions) {
           // The work index keeps only current agents' spaces: deleted or moved ones go.
           const live = new Set(Object.values(reads.view().agents).map((a) => a.space))
           for (const space of workIndex.spaces()) if (!live.has(space)) workIndex.purge(space)
-        } catch (e: any) {
-          log(`purging deleted agents failed: ${e?.message ?? e}`)
+        } catch (e: unknown) {
+          log(`purging deleted agents failed: ${errMsg(e)}`)
           ops.event(errorEvent('warn', 'purge', e, { message: 'purging deleted agents failed' }))
         }
       }
@@ -1476,10 +1442,10 @@ export function createService(opts: ServeOptions) {
             }
             continue
           }
-          const failed = (e: any) => {
+          const failed = (e: unknown) => {
             const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
             wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
-            log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
+            log(`wakeup for ${name} remains pending: ${errMsg(e)}`)
             if (failures === 1) reportError(name, 'wakeup', e)
           }
           // An old schedule's wakeup (not yet a Machine): one tool-free reply (performWakeup).
@@ -1521,11 +1487,11 @@ export function createService(opts: ServeOptions) {
             runs.remove(id)
             runs.release(name, w.value.thread)
           }
-        } catch (e: any) {
+        } catch (e: unknown) {
           if (e instanceof XrpcError && (e.error === 'SpaceDeleted' || e.error === 'SpaceNotFound')) workIndex.purge(reads.agent(name)?.space ?? '')
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
           wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
-          log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
+          log(`wakeup for ${name} remains pending: ${errMsg(e)}`)
           if (failures === 1) reportError(name, 'wakeup', e)
         }
       }
@@ -1566,7 +1532,7 @@ export function createService(opts: ServeOptions) {
           const thread = t.rkey
           // Stubbed: quiet past any provider cache, so not worth summarizing now.
           if (h.isStubbed(thread)) continue
-          let model: Model<any>
+          let model: Model<import('@earendil-works/pi-ai').Api>
           try {
             model = h.model(thread)
           } catch {
@@ -1599,8 +1565,8 @@ export function createService(opts: ServeOptions) {
         }
         return undefined
       })
-    } catch (e: any) {
-      log(`idle compaction scan for ${name} failed: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`idle compaction scan for ${name} failed: ${errMsg(e)}`)
       return
     }
     if (!found) return
@@ -1612,23 +1578,23 @@ export function createService(opts: ServeOptions) {
       // Turned off, no credit or no credentials: skip quietly; the next turn compacts at the threshold as usual.
       if (reads.preferences(owner)?.idleSummaries === false) return
       if (budgetRefusal(reads.view(), owner, model, ownerFunded(owner, model)) || pausedRefusal(h.entry)) return
-      const auth = await h.models.getAuth(model.provider as any).catch((e) => {
+      const auth = await h.models.getAuth(model.provider).catch((e) => {
         ops.event(errorEvent('warn', 'compaction', e, { subject: h.entry.name, method: 'idleCompaction' }))
         return undefined
       })
       if (!auth) return
-      const end = limiter ? limiter.startStream(owner) : () => {}
+      const end = limiter ? limiter.startStream(owner) : () => { /* unlimited */ }
       // Busy right now: try again next sweep.
       if (!end) return void idleTried.delete(runKey(name, thread))
       try {
         const r = await withSource('idle', () => h.compact(thread, { trigger: 'idle', signal: wakeupAbort.signal }))
         idleRetry.delete(name)
         log(r.compacted ? `idle compaction of ${name}'s thread ${thread}: ${r.tokensBefore} -> ${r.tokensAfter} tokens (${r.via})` : `idle compaction of ${name}'s thread ${thread} skipped: ${r.reason}`)
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (e instanceof BudgetError || wakeupAbort.signal.aborted) return
         const failures = (idleRetry.get(name)?.failures ?? 0) + 1
         idleRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
-        log(`idle compaction of ${name}'s thread ${thread} failed: ${e?.message ?? e}`)
+        log(`idle compaction of ${name}'s thread ${thread} failed: ${errMsg(e)}`)
         if (failures === 1) ops.event(errorEvent('warn', 'compaction', e, { subject: name, message: 'idle compaction failed' }))
       } finally {
         end()
@@ -1671,7 +1637,7 @@ export function createService(opts: ServeOptions) {
       return fn()
     }
     const next = prev.then(run, run)
-    const settled = next.catch(() => {})
+    const settled = next.then(() => { /* settled */ }, () => { /* caller receives error */ })
     locks.set(agent, settled)
     void settled.finally(() => {
       if (locks.get(agent) === settled) locks.delete(agent)
@@ -1685,8 +1651,6 @@ export function createService(opts: ServeOptions) {
   const executingCalls = new Set<string>()
   /** The owner of things recorded before sign-in existed. */
   const installOwner = (state: StateView) => state.owner?.did ?? ''
-  /** The handle a browser just signed up as, so a spent sign-up link sends it back to signing in. */
-  const SIGNED_UP_COOKIE = 'languid_signed_up'
   setAgentHandles((name) => reads.agent(name)?.agent.handle)
   const agentsOf = (state: StateView, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
   // Training runs (src/training.ts): spaces under the training account, signed in once and kept for 30 minutes.
@@ -1905,11 +1869,11 @@ export function createService(opts: ServeOptions) {
         st.scopeHost = {
           check: async (input) => {
             const change = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
-            for (const r of change.requests) if (r.kind === 'mcp-server') checkNewMcpServer(st, r.url)
+            for (const r of change.requests) if (r.kind === 'mcp-server') checkNewMcpServerRef(st, r.url)
             return change
           },
           addMcp: async (_agent, url, name) => {
-            const r = await addMcpServer(st, entry.owner ?? reads.installOwner(), url, name)
+            const r = await addMcpServerRef(st, entry.owner ?? reads.installOwner(), url, name)
             if (!r.slug || !r.note) throw new Error(r.text)
             return { slug: r.slug, note: r.note }
           },
@@ -1975,7 +1939,7 @@ export function createService(opts: ServeOptions) {
               report: (input) => analyticsReport(projects, entry.owner ?? reads.installOwner() ?? '', input),
             },
             // The maintainer's own agents read what everyone shared.
-            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, issues: async (input: any) => issueAction(await opsSpace.open(), entry.agent.did, input), triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
+            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, issues: async (input: Record<string, unknown>) => issueAction(await opsSpace.open(), entry.agent.did, input), triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
           }
         }
         st.agents = agentLink()
@@ -1995,7 +1959,7 @@ export function createService(opts: ServeOptions) {
           models,
           background: (task) =>
             void task()
-              .catch((e) => log(`eval run for ${agent} failed: ${e?.message ?? e}`))
+              .catch((e) => log(`eval run for ${agent} failed: ${errMsg(e)}`))
               .finally(() => invalidateWatch(agent, NSID.evalRun)),
           availableModels: async () => (await (await ownerModels(evalOwner())).getAvailable()).map((m) => `${m.provider}/${m.id}`),
           runEvidence: runEvidenceFor,
@@ -2075,7 +2039,7 @@ export function createService(opts: ServeOptions) {
         // Routines that inherited from other Machines get what they inherited written into them, once (src/machines.ts).
         await flattenInherited(st)
           .then((names) => names.length && log(`${agent}: flattened inherited routines: ${names.join(', ')}`))
-          .catch((e: any) => log(`${agent}: flattening inherited routines failed: ${e?.message ?? e}`))
+          .catch((e: unknown) => log(`${agent}: flattening inherited routines failed: ${errMsg(e)}`))
         // Threads quiet for a while keep only stubs from the start (a deploy loads every record once).
         stubIdleThreads(st)
         st.onHydrated = (e) => {
@@ -2083,7 +2047,7 @@ export function createService(opts: ServeOptions) {
           if (e.ms >= 5000) health.request('hydrate', e.ms)
         }
         // Older threads from before auto-titling worked get names once, a little after the load.
-        if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
+        if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: unknown) => log(`title backfill ${agent} failed: ${errMsg(e)}`)), 15_000).unref()
         saveAgentSummary(agent, { sleepEnabled: !!st.config.evals?.sleep })
         const origUpdateConfig = st.updateConfig.bind(st)
         st.updateConfig = async (patch) => {
@@ -2183,8 +2147,8 @@ export function createService(opts: ServeOptions) {
     if (computer === undefined || computer === '') return undefined
     try {
       return s.requireComputer(String(computer))
-    } catch (e: any) {
-      throw new XrpcHttpError(400, 'UnknownComputer', e.message)
+    } catch (e: unknown) {
+      throw new XrpcHttpError(400, 'UnknownComputer', errMsg(e))
     }
   }
   /** A client's session: its computer, and its working directory there (only meaningful with a computer). */
@@ -2513,8 +2477,8 @@ export function createService(opts: ServeOptions) {
   }
   /** A failure's reason for the funnel: its error code and message, scrubbed and short. */
   const failureText = (e: unknown) => {
-    const err = e as any
-    const message = String(err?.message ?? err ?? 'failed')
+    const message = e === undefined || e === null ? 'failed' : errMsg(e)
+    const err = e
     return scrub(err instanceof XrpcHttpError ? `${err.error}: ${message}` : message, 300)
   }
   /** Only until the owner has reached `step`: failures on the way to it. */
@@ -2559,8 +2523,8 @@ export function createService(opts: ServeOptions) {
     try {
       if (!reads.view().owners?.[did]) return
       setOwnerLastSeen(did, new Date(t).toISOString(), editState)
-    } catch (e: any) {
-      log(`last seen for ${did} not saved: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`last seen for ${did} not saved: ${errMsg(e)}`)
     }
   }
   /** An invited owner by handle (as typed at sign-in) or DID. */
@@ -2592,7 +2556,7 @@ export function createService(opts: ServeOptions) {
     })
     const granted = (
       await protocol?.granted?.(entry.owner).catch((e) => {
-        log(`trial cleanup: ${name}: couldn't read the owner's sign-in: ${e?.message ?? e}`)
+        log(`trial cleanup: ${name}: couldn't read the owner's sign-in: ${errMsg(e)}`)
         return undefined
       })
     )?.scope
@@ -2715,11 +2679,11 @@ export function createService(opts: ServeOptions) {
 
     let model
     try {
-      model = picked ? h.models.getModel(picked.provider as any, picked.id) ?? h.model(th) : h.model(th)
-    } catch (e: any) {
-      throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+      model = picked ? h.models.getModel(picked.provider, picked.id) ?? h.model(th) : h.model(th)
+    } catch (e: unknown) {
+      throw new XrpcHttpError(400, 'ModelUnavailable', errMsg(e))
     }
-    const auth = await h.models.getAuth(model.provider as any).catch((e) => {
+    const auth = await h.models.getAuth(model.provider).catch((e) => {
       log(`${h.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
       return undefined
     })
@@ -2755,7 +2719,7 @@ export function createService(opts: ServeOptions) {
 
         // Reserve before writing. An existing run cannot give up the thread mid-acceptance:
         // the final check and intent retirement also hold this lock.
-        const end = input.stream ?? (active ? undefined : limiter ? limiter.startStream(caller.did) : () => {})
+        const end = input.stream ?? (active ? undefined : limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ })
         if (end === false) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
         try {
           th ??= (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey
@@ -2806,7 +2770,7 @@ export function createService(opts: ServeOptions) {
         const rec = await withLock(name, () => h.exclusive(() => h.autoTitleThread(th, title)))
         if (rec) log(`auto-titled ${name}/${th}`)
       })
-      .catch((e: any) => log(`auto-titling ${name}/${th} failed: ${e?.message ?? e}`))
+      .catch((e: unknown) => log(`auto-titling ${name}/${th} failed: ${errMsg(e)}`))
   }
 
   /**
@@ -2990,7 +2954,7 @@ export function createService(opts: ServeOptions) {
   }
 
   function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
-    void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
+    void h.writeRun(rec).catch((e: unknown) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${errMsg(e)}`))
     meterRunEnd(h, rec, tally)
     queueGrade(h, rec)
     // A run that says a lot outside Languid may be looping: visible in the ops log, never stopped for it.
@@ -3057,8 +3021,8 @@ export function createService(opts: ServeOptions) {
         } else {
           charged = editState((state) => chargeCheck(state, owner, name, v.usage!).charged)
         }
-      } catch (e: any) {
-        log(`${label}: auto check not billed: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`${label}: auto check not billed: ${errMsg(e)}`)
       }
     }
     ops.event({ level: v.reason === 'error' ? 'warn' : 'info', kind: 'auto_approval', subject: h.entry.agent.did, message: autoOpsMessage(call.tool, v, charged) })
@@ -3208,8 +3172,8 @@ export function createService(opts: ServeOptions) {
         tally.note('asked', call.tool)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
         void (prior && h.requestOpen(prior) ? Promise.resolve(prior) : writeRequest(h, call, always, expires, o.machine?.record))
-          .catch((e: any) => {
-            log(`run ${run.id}: approval request for ${call.callId} not written: ${e?.message ?? e}`)
+          .catch((e: unknown) => {
+            log(`run ${run.id}: approval request for ${call.callId} not written: ${errMsg(e)}`)
             return undefined
           })
           .then((rec) => {
@@ -3262,12 +3226,12 @@ export function createService(opts: ServeOptions) {
       },
       // Only the web chat offers 👍/👎; other clients see the events they always have.
       onAssistantSaved: (rkey: string, hasText: boolean) => via === 'web' && hasText && push({ type: 'saved', message: rkey }),
-      onToolCall: (call: any) => {
+      onToolCall: (call: { assignedComputer?: string; callId: string; tool: string; argumentsJson: string }) => {
         tally.tool(call.assignedComputer)
         tally.sends += sendsOf(call.tool, call.argumentsJson)
         push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer })
       },
-      onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
+      onToolResult: (r: { callId: string; tool: string; output: string; isError?: boolean }) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: Boolean(r.isError) }),
       onRetry: (attempt: number, error: string, waitMs: number) => {
         tally.note('retry')
         log(`run ${run.id}: model call failed (${error}); try ${attempt + 1} in ${Math.round(waitMs / 1000)}s`)
@@ -3332,11 +3296,11 @@ export function createService(opts: ServeOptions) {
           let answered: boolean
           try {
             answered = await turn.run({ ...runSession, durableChat: o.durable, approval }, { resume, machine })
-          } catch (e: any) {
+          } catch (e: unknown) {
             // A connection dropped outside the model call (the PDS, a deploy restarting something it
             // called): everything up to the last saved step is kept, so wait and pick up from there.
             // Model calls retry on their own in the turn (RETRY_WAITS_MS); those arrive here as "model error: …".
-            const msg = String(e?.message ?? e)
+            const msg = String(errMsg(e))
             if (stopped || threadState.stopping || /^model (?:error|aborted):/.test(msg) || !isConnectionError(msg) || dropped >= RUN_RETRY_WAITS_MS.length || !(h.pending(th) || h.canContinue(th))) throw e
             const wait = RUN_RETRY_WAITS_MS[dropped++]
             tally.note('retry')
@@ -3365,15 +3329,15 @@ export function createService(opts: ServeOptions) {
             break
           }
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         await withLock(name, async () => {
           // A terminal run error is visible to the caller. A shutdown is not a terminal outcome.
-          if (o.durable && !threadState.stopping) await h.retireChatIntent(th).catch((err) => log(`run ${run.id}: could not retire chat intent: ${err?.message ?? err}`))
+          if (o.durable && !threadState.stopping) await h.retireChatIntent(th).catch((err) => log(`run ${run.id}: could not retire chat intent: ${errMsg(err)}`))
           releaseThread()
           run.status = stopped ? 'done' : 'error'
         })
         if (!stopped) {
-          const raw = e?.message ?? String(e)
+          const raw = errMsg(e)
           // Plain words for the person; the raw error stays in the log line and the run record.
           const shown = describeRunError(raw)
           run.error = shown.label
@@ -3554,8 +3518,8 @@ export function createService(opts: ServeOptions) {
             }
           }
           undiscovered.delete(name)
-        } catch (e: any) {
-          log(`${name}: listing chat intents after restart failed: ${e?.message ?? e}`)
+        } catch (e: unknown) {
+          log(`${name}: listing chat intents after restart failed: ${errMsg(e)}`)
         }
       }
       for (const [name, h] of affected) {
@@ -3566,8 +3530,8 @@ export function createService(opts: ServeOptions) {
           continue
         }
         // Do not wait on one owner's stream limit before trying another thread/owner.
-        for (const intent of intents) void recoverChat(h, intent).catch((e: any) => {
-          log(`${name}/${intent.rkey}: chat recovery deferred: ${e?.message ?? e}`)
+        for (const intent of intents) void recoverChat(h, intent).catch((e: unknown) => {
+          log(`${name}/${intent.rkey}: chat recovery deferred: ${errMsg(e)}`)
         })
       }
       if (!threadState.stopping && (undiscovered.size || affected.size)) chatRecoveryTimer = setTimeout(() => void sweep(), 30_000).unref()
@@ -3584,8 +3548,8 @@ export function createService(opts: ServeOptions) {
       const agent = key.slice(0, slash)
       const thread = key.slice(slash + 1)
       if (!reads.agent(agent) || runs.busy(agent, thread) || pickingUp.has(key)) continue
-      const h = await store(agent, null).catch((e: any) => {
-        log(`crash queue flush ${key}: loading agent failed: ${e?.message ?? e}`)
+      const h = await store(agent, null).catch((e: unknown) => {
+        log(`crash queue flush ${key}: loading agent failed: ${errMsg(e)}`)
         return undefined
       })
       if (!h || threadState.stopping || runs.busy(agent, thread) || pickingUp.has(key)) continue
@@ -3600,8 +3564,8 @@ export function createService(opts: ServeOptions) {
             wrote++
           }
         })
-      } catch (e: any) {
-        log(`crash queue flush ${key} failed: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`crash queue flush ${key} failed: ${errMsg(e)}`)
         for (const m of items.slice(wrote)) queues.add(key, m)
         continue
       }
@@ -3616,9 +3580,9 @@ export function createService(opts: ServeOptions) {
         launchRun(h, caller, thread, { model, auth, approval: 'deny', via: lastFrom?.via ?? 'web', runSession, release: end, durable: true })
         release = undefined
         log(`flushed ${wrote} crash-queued message(s) on ${agent}/${thread}`)
-      } catch (e: any) {
+      } catch (e: unknown) {
         release?.()
-        log(`starting run for crash-queued messages on ${agent}/${thread} failed: ${e?.message ?? e}`)
+        log(`starting run for crash-queued messages on ${agent}/${thread} failed: ${errMsg(e)}`)
       }
     }
   }
@@ -3671,10 +3635,10 @@ export function createService(opts: ServeOptions) {
     let model
     try {
       model = h.model(th)
-    } catch (e: any) {
-      throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+    } catch (e: unknown) {
+      throw new XrpcHttpError(400, 'ModelUnavailable', errMsg(e))
     }
-    const auth = await h.models.getAuth(model.provider as any).catch((e) => {
+    const auth = await h.models.getAuth(model.provider).catch((e) => {
       log(`${h.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
       return undefined
     })
@@ -3683,7 +3647,7 @@ export function createService(opts: ServeOptions) {
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const paused = pausedRefusal(h.entry)
     if (paused) throw new XrpcHttpError(402, 'FamiliarPaused', paused)
-    const end = limiter ? limiter.startStream(caller.did) : () => {}
+    const end = limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ }
     if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
     return { model, auth, end }
   }
@@ -3718,7 +3682,7 @@ export function createService(opts: ServeOptions) {
     let intention: unknown
     try {
       intention = JSON.parse(call.argumentsJson)?.call_intention
-    } catch {}
+    } catch { /* ignored */ }
     const value: ApprovalRequest = {
       thread: rec.value.thread,
       call: { uri: rec.uri, cid: rec.cid },
@@ -4071,13 +4035,13 @@ export function createService(opts: ServeOptions) {
     try {
       edits = machineEdits(raw)
       fields = JSON.parse(asked.arguments)?.fields
-    } catch (e: any) {
-      throw invalid(sentence(e?.message ?? 'those changes are not valid'))
+    } catch (e: unknown) {
+      throw invalid(sentence((e ? errMsg(e) : 'those changes are not valid')))
     }
     try {
       validateMachine({ name: fields?.name, goal: fields?.goal, trigger: fields?.trigger, ...edits }, owner)
-    } catch (e: any) {
-      throw invalid(sentence(e.message))
+    } catch (e: unknown) {
+      throw invalid(sentence(errMsg(e)))
     }
     return edits
   }
@@ -4086,8 +4050,8 @@ export function createService(opts: ServeOptions) {
   function releaseChatApproval(h: Harness, thread: string, call: string): boolean {
     try {
       return h.chatApprovalReleased?.(thread, call, 'release') === true
-    } catch (e: any) {
-      log(`${h.entry.name}/${thread}: approval dispatch could not be saved: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`${h.entry.name}/${thread}: approval dispatch could not be saved: ${errMsg(e)}`)
       return false
     }
   }
@@ -4251,7 +4215,7 @@ export function createService(opts: ServeOptions) {
             let args: unknown = {}
             try {
               args = JSON.parse(call.value.argumentsJson)
-            } catch {}
+            } catch { /* ignored */ }
             // The owner said yes to this call: an MCP tool that asks runs once (store.ts runMcpTool).
             if (isMcpName(call.value.tool)) {
               await h.prepareMcp()
@@ -4261,8 +4225,8 @@ export function createService(opts: ServeOptions) {
             output = r.text
             content = r.content?.length ? r.content as ToolResultMessage['content'] : undefined
             isError = r.isError
-          } catch (e: any) {
-            output = e?.message ?? String(e)
+          } catch (e: unknown) {
+            output = errMsg(e)
           }
         }
         push({ type: 'tool_result', id: callId, tool: call.value.tool, output, isError })
@@ -4288,9 +4252,9 @@ export function createService(opts: ServeOptions) {
       runs.dropControls(run.id)
       launchRun(h, caller, th, { model, auth, approval: intent ? (h.recoveredChatApproval(th) ?? 'deny') : 'ask', via: intent?.from.via ?? 'web', runSession, release: end, resume: true, run, durable: !!intent })
       launched = true
-    } catch (e: any) {
+    } catch (e: unknown) {
       run.status = 'error'
-      run.rawError = e?.message ?? String(e)
+      run.rawError = errMsg(e)
       const shown = describeRunError(run.rawError)
       run.error = shown.label
       run.errorTone = shown.tone
@@ -4410,7 +4374,7 @@ export function createService(opts: ServeOptions) {
     }
     if (asked.always.mcp) {
       // Always for this one MCP tool, saved in the agent's signed record. The call runs either way: the owner said yes.
-      const saved = await (h.mcp?.allowAlways(asked.tool) ?? Promise.resolve(false)).catch((e: any) => (log(`${h.entry.name}: MCP mode not saved: ${e?.message ?? e}`), false))
+      const saved = await (h.mcp?.allowAlways(asked.tool) ?? Promise.resolve(false)).catch((e: unknown) => (log(`${h.entry.name}: MCP mode not saved: ${errMsg(e)}`), false))
       waiting?.get(id)?.(true, saved ? `from now on, ${asked.tool} runs without asking` : undefined)
       return { tool: asked.tool, mcp: true }
     }
@@ -4430,11 +4394,11 @@ export function createService(opts: ServeOptions) {
           const target = parseServiceTarget(parsed?.service)
           const xrpc = typeof parsed?.nsid === 'string' ? parsed.nsid : undefined
           allowedNow = decide(policy, { method: XRPC_CALL_METHOD, repo: 'network', service: target.canonical, xrpc, write: parsed?.method === 'POST' || parsed?.body !== undefined }).effect === 'allow'
-        } catch {}
+        } catch { /* ignored */ }
         if (!allowedNow) continue
         const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
         if (req && h.requestOpen(req) && !answering.has(req.uri)) {
-          await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
+          await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: unknown) => log(`approval for ${req.uri} not written: ${errMsg(err)}`))
         }
         waiting.get(e.id)?.(true, reason)
       }
@@ -4451,7 +4415,7 @@ export function createService(opts: ServeOptions) {
       // The rule answers this one too: record that, as the owner's yes.
       const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
       if (req && h.requestOpen(req) && !answering.has(req.uri)) {
-        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: unknown) => log(`approval for ${req.uri} not written: ${errMsg(err)}`))
       }
       waiting.get(e.id)?.(true, reason)
     }
@@ -4506,9 +4470,9 @@ export function createService(opts: ServeOptions) {
       return { runs, ...(all.length > n ? { cursor: runs.at(-1)!.rkey } : {}) }
     },
     // Not ai.languid.machine.list: that's the old name of ai.languid.computer.list (LEGACY_METHODS).
-    'ai.languid.machine.listMachines': async ({ agent }, caller) => listWakeups(agent, caller.did),
-    'ai.languid.routines.list': async ({ agent }, caller) => listWakeups(agent, caller.did),
-    'ai.languid.wakeups.list': async ({ agent }, caller) => listWakeups(agent, caller.did),
+    'ai.languid.machine.listMachines': async ({ agent }, caller) => listWakeups(typeof agent === 'string' ? agent : '', caller.did),
+    'ai.languid.routines.list': async ({ agent }, caller) => listWakeups(typeof agent === 'string' ? agent : '', caller.did),
+    'ai.languid.wakeups.list': async ({ agent }, caller) => listWakeups(typeof agent === 'string' ? agent : '', caller.did),
     'ai.languid.agent.describe': async ({ agent }, caller) => {
       const s = await store(agent, caller.did)
       await refreshRunners(s)
@@ -4552,7 +4516,7 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, caller.did)
       if (typeof text !== 'string') throw invalid('text is required (a string)')
       return fileCall(async () => {
-        const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(path, text, { by: caller.did, via: 'api' })))
+        const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(String(path ?? ''), text, { by: caller.did, via: 'api' })))
         return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
       })
     },
@@ -4568,16 +4532,16 @@ export function createService(opts: ServeOptions) {
     },
     'ai.languid.file.move': async ({ agent, from, to }, caller) => {
       const s = await store(agent, caller.did)
-      return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from, to, { by: caller.did, via: 'api' }))) }))
+      return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from as string, to as string, { by: caller.did, via: 'api' }))) }))
     },
     'ai.languid.file.delete': async ({ agent, path }, caller) => {
       const s = await store(agent, caller.did)
-      return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path, { by: caller.did, via: 'api' }))) }))
+      return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path as string, { by: caller.did, via: 'api' }))) }))
     },
     'ai.languid.file.search': async ({ agent, query, path, limit }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(() => {
-        const r = s.searchMemory(query, { path, limit: typeof limit === 'number' ? limit : undefined })
+        const r = s.searchMemory(query as string, { path: typeof path === 'string' ? path : undefined, limit: typeof limit === 'number' ? limit : undefined })
         return { hits: r.hits.map((h) => ({ ...h, path: shown(h.path) })), indexing: r.indexing }
       })
     },
@@ -4589,13 +4553,13 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, caller.did)
       return fileCall(() => {
         const key = typeof sort === 'string' ? sort : undefined
-        const r = s.queryMemory(path, { ...(where !== undefined ? { where } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof limit === 'number' ? { limit } : {}), ...(typeof cursor === 'string' ? { cursor } : {}) })
+        const r = s.queryMemory(path as string, { ...(where !== undefined ? { where: where as NonNullable<Parameters<Store['queryMemory']>[1]>['where'] } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof limit === 'number' ? { limit } : {}), ...(typeof cursor === 'string' ? { cursor } : {}) })
         return { files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { cursor: r.cursor } : {}) }
       })
     },
     'ai.languid.file.listRevisions': async ({ agent, path }, caller) => {
       const s = await store(agent, caller.did)
-      return fileCall(async () => ({ revisions: (await s.listRevisions(path)).map((r) => ({ ...r, path: shown(r.path) })) }))
+      return fileCall(async () => ({ revisions: (await s.listRevisions(path as string)).map((r) => ({ ...r, path: shown(r.path) })) }))
     },
     'ai.languid.file.restoreRevision': async ({ agent, rkey }, caller) => {
       const s = await store(agent, caller.did)
@@ -4645,7 +4609,7 @@ export function createService(opts: ServeOptions) {
       if (typeof thread !== 'string' || !h.threads.some((t) => t.rkey === thread)) throw new XrpcHttpError(404, 'ThreadNotFound', 'no such thread')
       const pending = allTasks().filter((t) => t.agent === agent && t.parent === thread).length
       const last = runs.list().findLast((r) => r.agent === agent && r.thread === thread)?.id ?? ''
-      return { pending, run: runs.activeFor(agent, thread)?.id ?? '', last }
+      return { pending, run: runs.activeFor(String(agent ?? ''), typeof thread === 'string' ? thread : '')?.id ?? '', last }
     },
     // Models this service can call (it has credentials for their provider). Clients offer these
     // for an agent's model; calls themselves go through ai.languid.model.stream.
@@ -4710,7 +4674,7 @@ export function createService(opts: ServeOptions) {
     // Status and events of a service-side run, from event `since` on.
     'ai.languid.agent.getRun': async ({ run, since }, caller) => runStatus(ownRun(run, caller), since),
     // Calls waiting for the owner's yes: open requests something still waits on, newest first.
-    'ai.languid.approval.list': async ({ agent, thread }: ApprovalListParams, caller) => {
+    'ai.languid.approval.list': xrpc(async ({ agent, thread }: ApprovalListParams, caller) => {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
       // Who asks, as the web's cards say it: the handle for the owner's own account, else its name.
@@ -4737,7 +4701,7 @@ export function createService(opts: ServeOptions) {
           ...(approvalWaiters.run(r.uri) ? { run: approvalWaiters.run(r.uri)!.run } : {}),
         }))
       return { approvals }
-    },
+    }),
     // The full transcript for the next model request: system message (prompt, blocks, tools), then the thread.
     'ai.languid.agent.getContext': async ({ agent, thread, ...session }, caller) => {
       const s = await store(agent, caller.did)
@@ -4893,7 +4857,7 @@ export function createService(opts: ServeOptions) {
         input = await readJson(req, 2048)
       }
       let agent = ''
-      try { agent = decodeURIComponent(segment) } catch {}
+      try { agent = decodeURIComponent(segment) } catch { /* ignored */ }
       send(200, await agentAppPasswordOperation(agent, { did: who.did, via: 'session' }, operation, input?.name))
     } catch (e) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
@@ -4917,7 +4881,7 @@ export function createService(opts: ServeOptions) {
     const refusal = transcribeRefusal(reads.view(), caller.did)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const { text, seconds, model, cost } = await (opts.transcribe ?? transcribe)(bytes, type).catch((e) => {
-      log(`transcribe for ${caller.handle ?? caller.did} failed: ${e?.message ?? e}`)
+      log(`transcribe for ${caller.handle ?? caller.did} failed: ${errMsg(e)}`)
       throw new XrpcHttpError(502, 'TranscriptionFailed', "couldn't turn that recording into text; try again")
     })
     const billed = Number.isFinite(seconds) ? seconds : Math.min(MAX_SECONDS, Math.max(1, Number(heard) || 1))
@@ -4966,9 +4930,9 @@ export function createService(opts: ServeOptions) {
     const own = ownSearchKey(reads.view(), owner, provider.id)
     const refusal = own ? undefined : searchRefusal(reads.view(), owner)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: any) => {
-      if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
-      log(`search for ${agent} on ${provider.backing ? `languid (${provider.backing})` : provider.id}${own ? ' (own key)' : ''} failed: ${e?.message ?? e}`)
+    const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: unknown) => {
+      if (e instanceof SearchError && e.status === 400) throw invalid(errMsg(e))
+      log(`search for ${agent} on ${provider.backing ? `languid (${provider.backing})` : provider.id}${own ? ' (own key)' : ''} failed: ${errMsg(e)}`)
       throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} didn't accept your own key; check it under Web search on Model connections (/settings/models)` : 'the search failed; try again')
     })
     const state = readState()
@@ -4992,19 +4956,19 @@ export function createService(opts: ServeOptions) {
     }
     try {
       return await (opts.webFetch ?? webFetch)(url, maxChars, signal)
-    } catch (e: any) {
-      if (e instanceof FetchError) throw invalid(e.message)
-      throw new XrpcHttpError(502, 'FetchFailed', `couldn't read that page: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      if (e instanceof FetchError) throw invalid(errMsg(e))
+      throw new XrpcHttpError(502, 'FetchFailed', `couldn't read that page: ${errMsg(e)}`)
     }
   }
   // `query` is q's older name, still read for clients that send it.
-  queries['ai.languid.web.search'] = async ({ q, query, count, agent }: WebSearchParams & { query?: unknown }, caller) => {
+  queries['ai.languid.web.search'] = xrpc(async ({ q, query, count, agent }: WebSearchParams & { query?: unknown }, caller) => {
     const name = agent ? ownAgent(agent, caller) : '(api)'
     const text = typeof (q ?? query) === 'string' ? String(q ?? query) : ''
     if (!text.trim()) throw invalid('q is required')
     return searchFor(caller.did, name, text, Number(count) || 8, undefined, true)
-  }
-  queries['ai.languid.web.fetch'] = async ({ url, maxChars }: WebFetchParams) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS)
+  })
+  queries['ai.languid.web.fetch'] = xrpc(async ({ url, maxChars }: WebFetchParams) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS))
   queries['ai.languid.web.listProviders'] = async (_input, caller) => {
     const state = reads.view()
     const chosen = searchProviderFor(state, caller.did)
@@ -5300,8 +5264,8 @@ export function createService(opts: ServeOptions) {
           reports: (await t.list(n)).map((r) => ({ ...r.value, rkey: r.rkey })),
           feedback: await t.feedbackItems(n),
         })
-      } catch (e: any) {
-        log(`shared reports: ${name}'s unreadable: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`shared reports: ${name}'s unreadable: ${errMsg(e)}`)
       }
     }
     return agents
@@ -5313,7 +5277,7 @@ export function createService(opts: ServeOptions) {
    */
   queries['ai.languid.telemetry.feedbackInbox'] = async ({ kind, limit, status, open, format }, caller) => {
     requireInstallOwner(caller)
-    try { triageFilter(status) } catch (e: any) { throw invalid(e.message) }
+    try { triageFilter(status) } catch (e: unknown) { throw invalid(errMsg(e)) }
     const o = { kind: typeof kind === 'string' && kind ? kind : undefined, open: open === true || open === 'true', limit: Number(limit) || undefined, status: typeof status === 'string' ? status : undefined }
     if (format === 'json') return { items: await feedbackItems({ ...o, limit: o.limit ?? 100 }) }
     return { text: await feedbackInboxText(o) }
@@ -5381,8 +5345,8 @@ export function createService(opts: ServeOptions) {
       try {
         if (share) await feedbackDestination()
         sharing = await (await telemetryOf(name)).setSharing(share, caller.did, reads.pds())
-      } catch (e: any) {
-        if (e instanceof TelemetryError) throw invalid(e.message)
+      } catch (e: unknown) {
+        if (e instanceof TelemetryError) throw invalid(errMsg(e))
         throw e
       }
       log(`${caller.handle} ${share ? 'shares' : 'stopped sharing'} ${name}'s error reports${share ? ` with ${sharing.recipientHandle ?? sharing.recipient}` : ''}`)
@@ -5394,8 +5358,8 @@ export function createService(opts: ServeOptions) {
       if (opts.telemetry === false) throw invalid('feedback is off on this service')
       try {
         return await submitFeedback(name, kind, text, { ...(typeof provider === 'string' ? { provider } : {}), ...(typeof model === 'string' ? { model } : {}) }, caller.via)
-      } catch (e: any) {
-        if (e instanceof TelemetryError) throw invalid(e.message)
+      } catch (e: unknown) {
+        if (e instanceof TelemetryError) throw invalid(errMsg(e))
         throw e
       }
     },
@@ -5414,8 +5378,8 @@ export function createService(opts: ServeOptions) {
       try {
         reply = replyRecord({ feedback: rkey, status, text, version })
         replyKey = await t.recordReply(reply)
-      } catch (e: any) {
-        if (e instanceof TelemetryError) throw invalid(e.message)
+      } catch (e: unknown) {
+        if (e instanceof TelemetryError) throw invalid(errMsg(e))
         throw e
       }
       log(`maintainer replied to ${agent}'s feedback ${rkey}: ${reply.status}`)
@@ -5457,8 +5421,9 @@ export function createService(opts: ServeOptions) {
         if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw invalid(`rules.${field} must be a list of strings`)
         return v
       }
-      const allow = list(rules.allow, 'allow')
-      const deny = list(rules.deny, 'deny')
+      const rulesObj = rules as Record<string, unknown>
+      const allow = list(rulesObj.allow, 'allow')
+      const deny = list(rulesObj.deny, 'deny')
       for (const t of [...allow, ...deny]) if (!(RULE_TOOLS as readonly string[]).includes(t)) throw invalid(`rules only cover ${RULE_TOOLS.join(', ')}, not ${t}`)
       if (allow.some((t) => deny.includes(t))) throw invalid('a tool can be allowed or denied, not both')
       let next: ComputerRules
@@ -5466,11 +5431,11 @@ export function createService(opts: ServeOptions) {
         next = {
           allow: [...new Set(allow)],
           deny: [...new Set(deny)],
-          allowCommands: parseCommands(list(rules.allowCommands, 'allowCommands').join('\n'), 'commands that run without asking'),
-          denyCommands: parseCommands(list(rules.denyCommands, 'denyCommands').join('\n'), 'commands it may never run'),
+          allowCommands: parseCommands(list(rulesObj.allowCommands, 'allowCommands').join('\n'), 'commands that run without asking'),
+          denyCommands: parseCommands(list(rulesObj.denyCommands, 'denyCommands').join('\n'), 'commands it may never run'),
         }
-      } catch (e: any) {
-        throw invalid(e.message)
+      } catch (e: unknown) {
+        throw invalid(errMsg(e))
       }
       const s = await store(agent, caller.did)
       await refreshRunners(s)
@@ -5495,8 +5460,8 @@ export function createService(opts: ServeOptions) {
       if (policy !== null) {
         try {
           next = parsePolicy(policy)
-        } catch (e: any) {
-          throw invalid(e.message)
+        } catch (e: unknown) {
+          throw invalid(errMsg(e))
         }
         if (next.rules.length > SETTINGS_LIMITS.policyRules) throw invalid(`at most ${SETTINGS_LIMITS.policyRules} rules`)
         if (JSON.stringify(next) === JSON.stringify(parsePolicy(DEFAULT_POLICY))) next = undefined
@@ -5509,14 +5474,17 @@ export function createService(opts: ServeOptions) {
     'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, unlimited, model, uses }, caller) => {
       requireInstallOwner(caller)
       const budget = budgetOrUnlimited(budgetUsd, unlimited)
-      if (uses !== undefined && (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES)) throw invalid(`uses must be a whole number from 1 to ${MAX_INVITE_USES}`)
+      if (uses !== undefined && (typeof uses !== 'number' || !Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES)) throw invalid(`uses must be a whole number from 1 to ${MAX_INVITE_USES}`)
+      const typedUses = typeof uses === 'number' ? uses : undefined
       const days = ttlDays === undefined ? 7 : Number(ttlDays)
       if (!Number.isFinite(days) || days <= 0 || days > 90) throw invalid('ttlDays must be between 0 and 90')
-      if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
-      if (model && !(await getModels()).getModel(model.provider as any, model.model)) throw invalid(`unknown model ${model.provider}/${model.model}`)
+      const modelObj = model && typeof model === 'object' ? (model as Record<string, unknown>) : undefined
+      if (model !== undefined && (typeof modelObj?.provider !== 'string' || typeof modelObj?.model !== 'string')) throw invalid('model must be { provider, model }')
+      const validModel = typeof modelObj?.provider === 'string' && typeof modelObj?.model === 'string' ? { provider: modelObj.provider, model: modelObj.model } : undefined
+      if (validModel && !(await getModels()).getModel(validModel.provider, validModel.model)) throw invalid(`unknown model ${validModel.provider}/${validModel.model}`)
       const state = readState()
-      const named = model && canonicalModelRef(model.provider, model.model)
-      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: budget, model: named && { provider: named.provider, model: named.id }, uses })
+      const named = validModel && canonicalModelRef(validModel.provider, validModel.model)
+      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: budget, model: named && { provider: named.provider, model: named.id }, uses: typedUses })
       saveState(state)
       log(`owner invite made (expires ${invite.expiresAt}${invite.budgetUsd !== undefined ? `, budget $${invite.budgetUsd}` : ''})`)
       const base = 'origin' in where ? where.origin : opts.url
@@ -5570,8 +5538,10 @@ export function createService(opts: ServeOptions) {
     // Create an agent for the caller: its account on this PDS, its space under the caller's own DID.
     'ai.languid.agent.create': async ({ name, model }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
-      if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
-      return makeAgent(caller, name, model, { skipRateLimit: true })
+      const modelObj = model && typeof model === 'object' ? (model as Record<string, unknown>) : undefined
+      if (model !== undefined && (typeof modelObj?.provider !== 'string' || typeof modelObj?.model !== 'string')) throw invalid('model must be { provider, model }')
+      const typedModel = typeof modelObj?.provider === 'string' && typeof modelObj?.model === 'string' ? { provider: modelObj.provider, model: modelObj.model } : undefined
+      return makeAgent(caller, name, typedModel, { skipRateLimit: true })
     },
     // Machines (docs/routines.md), for the owner. Agents have their own script methods of the same names (src/methods.ts), which ask the owner first.
     // ai.languid.routines.* are the names now (ai.languid.wakeups.* the same); without permissions a new routine may do what the agent may.
@@ -5636,19 +5606,20 @@ export function createService(opts: ServeOptions) {
       busyThread(s, th)
       await s.prepareThread(th)
       if (!message || typeof message !== 'object') throw invalid('message is required')
+      const msg = message as Record<string, unknown>
       const sender = senderOf(caller, via)
       const recorded = await withLock(s.entry.name, async () => {
         busyThread(s, th)
-        if (message.role === 'user') {
-          if (typeof message.content !== 'string' && !Array.isArray(message.content)) throw invalid('message.content must be a string or list')
-          if (Array.isArray(message.content)) {
-            validateImages(message.content.filter((c: any) => c?.type === 'image'))
+        if (msg.role === 'user') {
+          if (typeof msg.content !== 'string' && !Array.isArray(msg.content)) throw invalid('message.content must be a string or list')
+          if (Array.isArray(msg.content)) {
+            validateImages((msg.content as unknown[]).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && (c as { type?: unknown }).type === 'image'))
           }
           if (!(clientMessageId && s.findClientMessage(sender.did, clientMessageId))) await s.persistUser(th, message as UserMessage, sender, clientMessageId)
-        } else if (message.role === 'toolResult') {
+        } else if (msg.role === 'toolResult') {
           const r = message as ToolResultMessage
           if (!s.results.some((x) => x.value.thread === th && x.value.callId === r.toolCallId)) await s.persistToolResult(th, r)
-        } else if (message.role === 'assistant') {
+        } else if (msg.role === 'assistant') {
           await refreshRunners(s)
           const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
           if (!recordedReply(s, th, message as AssistantMessage)) {
@@ -5673,11 +5644,11 @@ export function createService(opts: ServeOptions) {
               }
             }),
           }
-        } else throw invalid(`unsupported message role ${message.role}`)
+        } else throw invalid(`unsupported message role ${String(msg.role)}`)
         return {}
       })
       // The client's turn goes on until a reply that asks for no tools (ClientTurns).
-      clientTurns.note(runKey(s.entry.name, th), message.role !== 'assistant' || (message as AssistantMessage).stopReason === 'toolUse')
+      clientTurns.note(runKey(s.entry.name, th), msg.role !== 'assistant' || (message as AssistantMessage).stopReason === 'toolUse')
       if (!('calls' in recorded) || !recorded.calls) return recorded
       // Auto and Allow all apply to computer tools (bash, edit, write) and asking MCP calls, as in a
       // run. Sharing feedback is always the owner's own yes, and Auto never approves MCP calls
@@ -5725,8 +5696,8 @@ export function createService(opts: ServeOptions) {
         try {
           const r = await s.executeTool(tool, callId, recordedArgs, undefined, undefined, null)
           return { output: r.text, isError: r.isError, computer: r.computer, machine: r.computer, content: r.content, details: r.details }
-        } catch (e: any) {
-          return { output: e.message, isError: true }
+        } catch (e: unknown) {
+          return { output: errMsg(e), isError: true }
         } finally {
           setTimeout(() => executingCalls.delete(call.uri), 60_000).unref?.()
         }
@@ -5742,7 +5713,7 @@ export function createService(opts: ServeOptions) {
     // change things do: "ask" waits for ai.languid.approval.answer, "allow" runs them, "deny" (the
     // default) refuses them. Older clients pass approveWrites: true for "allow"; `approval` wins.
     'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, approval, computer, cwd, via, clientMessageId, images }, caller) => {
-      if (approval !== undefined && !APPROVAL_MODES.includes(approval)) throw invalid('approval must be "ask", "allow", "auto" or "deny"')
+      if (approval !== undefined && (typeof approval !== 'string' || !(APPROVAL_MODES as readonly string[]).includes(approval))) throw invalid('approval must be "ask", "allow", "auto" or "deny"')
       // An app signed in with OAuth may start runs, but only its owner can let computer tools run unasked.
       if (caller.via === 'app' && (approval === 'allow' || approval === 'auto' || approveWrites === true)) {
         throw new XrpcHttpError(403, 'OwnerSessionRequired', 'apps can start runs with approval "ask" or "deny" only')
@@ -5752,8 +5723,8 @@ export function createService(opts: ServeOptions) {
       // has to know it or can quietly force Ask (Cameron, 2026-12-10: "This should be managed by the server").
       // approveWrites (the CLI's --yes) and an explicit approval still win; an app's run never goes past Ask.
       const saved = approval === undefined && approveWrites === undefined && typeof agent === 'string' ? permissionsOf(await store(agent, caller.did)) : undefined
-      const mode = approval ?? (approveWrites === true ? 'allow' : approveWrites === false ? 'deny' : caller.via === 'app' && saved !== 'ask' ? 'ask' : (saved ?? 'deny'))
-      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images }, mode)
+      const mode = (approval as ApprovalMode | undefined) ?? (approveWrites === true ? 'allow' : approveWrites === false ? 'deny' : caller.via === 'app' && saved !== 'ask' ? 'ask' : (saved ?? 'deny'))
+      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images: images as { data: string; mimeType: string }[] | undefined }, mode)
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
     // wakes the run. 409 NotWaiting when it was answered, expired, or nothing waits on it.
@@ -5765,7 +5736,7 @@ export function createService(opts: ServeOptions) {
       log(`${r.agent}: run ${r.id} stopped via xrpc`)
       return { stopped: true }
     },
-    'ai.languid.approval.answer': async ({ agent, request, approved, always, via }: ApprovalAnswerInput, caller) => {
+    'ai.languid.approval.answer': xrpc(async ({ agent, request, approved, always, via }: ApprovalAnswerInput, caller) => {
       const h = await store(agent, caller.did)
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
       if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
@@ -5774,11 +5745,11 @@ export function createService(opts: ServeOptions) {
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
       log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)
       return out.rule ? { rule: out.rule } : {}
-    },
+    }),
     // Publish a record as the owner, into their own repo of the agent's space: what any app of theirs
     // could write to their PDS itself. Only collections whose records are the owner's word (OWNER_COLLECTIONS):
     // a tool.approval answers the request under the same record key and wakes what waits on it.
-    'ai.languid.space.putRecord': async ({ agent, collection, rkey, record }: { agent?: unknown; collection?: unknown; rkey?: unknown; record?: unknown }, caller) => {
+    'ai.languid.space.putRecord': xrpc(async ({ agent, collection, rkey, record }: { agent?: unknown; collection?: unknown; rkey?: unknown; record?: unknown }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof collection !== 'string' || !OWNER_COLLECTIONS.includes(collection)) throw invalid(`collection must be one of: ${OWNER_COLLECTIONS.join(', ')}`)
       if (typeof rkey !== 'string' || !/^[A-Za-z0-9._:~-]{1,512}$/.test(rkey)) throw invalid('rkey is the record key: for a tool.approval, the request\'s')
@@ -5803,7 +5774,7 @@ export function createService(opts: ServeOptions) {
       await deliverRecorded(h, rec)
       log(`${h.entry.name}: ${value.approved ? 'approved' : 'denied'} ${req.uri} by putRecord via ${via}`)
       return { uri: rec.uri, cid: rec.cid }
-    },
+    }),
     // Bring another system's agent in (src/letta-import.ts, `languid import letta`): the owner sends records
     // in batches and the service writes them as the agent. Only an agent with no threads of its own (every
     // thread imported), only the collections an import makes, each record marked `imported`. Authors are
@@ -5815,7 +5786,7 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.cancelImport': async (input, caller) => imports.cancelImport(input, caller),
     // How much of a dry run's conversations the agent has already (`languid import --dry-run`): reads only.
     'ai.languid.agent.checkImport': async (input, caller) => imports.checkImport(input, caller),
-    'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
+    'ai.languid.agent.importRecords': xrpc(async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
       const h = await store(agent, caller.did)
       const own = h.threads.filter((t) => !t.value.imported)
       if (own.length) throw new XrpcHttpError(409, 'NotEmpty', `${h.entry.name} already has ${own.length} thread${own.length === 1 ? '' : 's'} of its own; import into a new agent`)
@@ -5825,7 +5796,7 @@ export function createService(opts: ServeOptions) {
       try {
         clean = list.map((w, i) => cleanImportWrite(w, i, { owner: caller.did, agent: h.entry.agent.did }))
       } catch (e) {
-        if (e instanceof ImportInputError) throw invalid(e.message)
+        if (e instanceof ImportInputError) throw invalid(errMsg(e))
         throw e
       }
       // Within the account's import budget (src/import-budget.ts): a self agent writes on the owner's own PDS, paced;
@@ -5839,7 +5810,7 @@ export function createService(opts: ServeOptions) {
         log(`${h.entry.name}: import finished by ${caller.did}`)
       }
       return out
-    },
+    }),
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
     'ai.languid.computer.invite': async ({ agents, ttlMinutes, uses, labels }, caller) => {
@@ -5847,15 +5818,15 @@ export function createService(opts: ServeOptions) {
       let more: { reusable?: boolean; uses?: number; labels?: Labels }
       try {
         more = { ...(uses !== undefined && uses !== 1 ? { reusable: true, uses: parseUses(uses) } : {}), labels: parseLabels(labels) }
-      } catch (e: any) {
-        throw invalid(e.message)
+      } catch (e: unknown) {
+        throw invalid(errMsg(e))
       }
       const inv = inviteComputer(caller.did, names, ttlMinutes === undefined ? 15 : Number(ttlMinutes), more)
       // The service's own address, for the join command: the caller may reach it under a local one.
       return { ...inv, ...(process.env.LANGUID_COMPUTERS_URL ? { url: computersOrigin() } : opts.url ? { url: opts.url } : {}) }
     },
     // Stop one of the owner's join codes working, by the id ai.languid.computer.tokens lists.
-    'ai.languid.computer.revokeToken': async ({ id }, caller) => revokeJoinToken(caller.did, id),
+    'ai.languid.computer.revokeToken': async ({ id }, caller) => revokeJoinToken(caller.did, typeof id === 'string' ? id : ''),
     // Grant existing agents access without re-registering the runner or rotating its token.
     'ai.languid.computer.attach': async ({ name, agents }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
@@ -5885,10 +5856,10 @@ export function createService(opts: ServeOptions) {
       let model
       try {
         model = s.model()
-      } catch (e: any) {
-        throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+      } catch (e: unknown) {
+        throw new XrpcHttpError(400, 'ModelUnavailable', errMsg(e))
       }
-      if (!(await s.models.getAuth(model.provider as any).catch((e) => {
+      if (!(await s.models.getAuth(model.provider).catch((e) => {
         log(`${s.entry.name}: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
         return undefined
       }))) {
@@ -5937,16 +5908,17 @@ export function createService(opts: ServeOptions) {
   procedures['ai.languid.ops.updateError'] = async ({ signature, status, note }, caller) => {
     requireInstallOwner(caller)
     if (typeof signature !== 'string' || !/^[0-9a-f]{12}$/.test(signature)) throw invalid('signature must be the 12 hex characters listErrors gives')
-    if (!(ERROR_STATUSES as readonly string[]).includes(status)) throw invalid(`status must be one of ${ERROR_STATUSES.join(', ')}`)
+    if (typeof status !== 'string' || !(ERROR_STATUSES as readonly string[]).includes(status)) throw invalid(`status must be one of ${ERROR_STATUSES.join(', ')}`)
+    const typedStatus = status as (typeof ERROR_STATUSES)[number]
     if (note !== undefined && (typeof note !== 'string' || note.length > 1000)) throw invalid('note must be text of at most 1000 characters')
     const repo = await opsSpace.open()
-    if (status === 'open') {
+    if (typedStatus === 'open') {
       await repo.delete(ERROR_STATUS_COLLECTION, signature).catch((e: unknown) => {
         if (!(e instanceof XrpcError && /NotFound/.test(e.error ?? ''))) throw e
       })
-      return { signature, status }
+      return { signature, status: typedStatus }
     }
-    const rec: ErrorStatusRecord = { status, updatedAt: new Date().toISOString(), ...(note ? { note: scrub(note, 1000) } : {}), ...(languidVersion() ? { version: languidVersion() } : {}) }
+    const rec: ErrorStatusRecord = { status: typedStatus, updatedAt: new Date().toISOString(), ...(note ? { note: scrub(note, 1000) } : {}), ...(languidVersion() ? { version: languidVersion() } : {}) }
     await repo.put(ERROR_STATUS_COLLECTION, signature, { ...rec })
     return { signature, ...rec }
   }
@@ -5975,213 +5947,42 @@ export function createService(opts: ServeOptions) {
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
   /** Owner-only eval endpoints read and write as the owner, and the agent's own repo as the agent. */
-  type EvalAuthor = 'owner' | 'agent' | 'holdout'
-  const evalAuthor = (v: unknown, fallback: EvalAuthor): EvalAuthor => (v === 'owner' || v === 'agent' || v === 'holdout' ? v : fallback)
-  type PendingEval = {
-    runKey: string
-    agent: string
-    owner: string
-    cases: { rkey: string; by: import('./evals.ts').CaseAuthor }[]
-    trials: number
-    model?: string
-    judge?: string
-    gate?: boolean
-    restarts?: number
-  }
-  type PendingFix = {
-    key: string
-    name: string
-    ownerDid: string
-    sources: string[]
-    maxUsd: number
-    revert?: boolean
-    restarts?: number
-  }
-  /** Start a standalone eval run in the background, persisted in hostStore() for restart recovery. */
-  function startDurableEval(
-    h: Harness,
-    ownerDid: string,
-    owner: Actor,
-    evals: typeof import('./evals.ts'),
-    list: import('./evals.ts').CaseRef[],
-    opts: { trials: number; model?: string; judge?: string; gate?: boolean; resumeRunKey?: string; restarts?: number },
-  ): Promise<string> {
-    let started!: (uri: string) => void
-    let failed!: (e: unknown) => void
-    const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-    let runKey = opts.resumeRunKey
-    void withSource('eval', () =>
-      evals.evalAgent(
-        readState(),
-        h.entry,
-        list,
-        { authority: owner, agent: h.session, writer: owner },
-        {
-          models: h.models,
-          trials: opts.trials,
-          ...(opts.model ? { model: opts.model } : {}),
-          ...(opts.judge ? { judge: opts.judge } : {}),
-          ...(opts.gate ? { gate: true } : {}),
-          ...(opts.resumeRunKey ? { resumeRunKey: opts.resumeRunKey } : {}),
-          resumable: true,
-          signal: wakeupAbort.signal,
-          onStart: (runUri) => {
-            runKey = runUri.split('/').pop()!
-            hostStore()?.setKv('pendingEvals', runKey, {
-              runKey,
-              agent: h.entry.name,
-              owner: ownerDid,
-              cases: list.map((c) => ({ rkey: c.rkey, by: c.author })),
-              trials: opts.trials,
-              ...(opts.model ? { model: opts.model } : {}),
-              ...(opts.judge ? { judge: opts.judge } : {}),
-              ...(opts.gate ? { gate: true } : {}),
-              restarts: opts.restarts ?? 0,
-            } satisfies PendingEval)
-            started(runUri)
-          },
-        },
-      ),
-    )
-      .catch((e) => {
-        failed(e)
-        log(`eval run for ${h.entry.name} failed: ${e?.message ?? e}`)
-      })
-      .finally(() => {
-        if (!threadState.stopping && runKey) hostStore()?.deleteKv('pendingEvals', runKey)
-        invalidateWatch(h.entry.name, NSID.evalRun)
-      })
-    return uri
-  }
-
-  async function ownerEvals(agent: unknown, caller: Caller) {
-    // The agent by its name or its handle (languid train and eval take either).
-    const h = await store(typeof agent === 'string' ? (agentNameOf(reads.view(), agent) ?? agent) : agent, caller.did)
-    const owner = await ownerActor(caller.did)
-    const evals = await import('./evals.ts')
-    const readers = { owner, agent: h.session }
-    /** Cases by key, all from one place; a missing one is a 404, not a failure. */
-    const cases = async (keys: string[], by: EvalAuthor) => {
-      try {
-        return await evals.agentCases(readers, h.entry, { only: keys, holdout: by === 'holdout', authors: [by] })
-      } catch (e) {
-        const message = e instanceof Error ? e.message : ''
-        if (/^no case /.test(message)) throw new XrpcHttpError(404, 'CaseNotFound', message)
-        throw e
-      }
-    }
-    /** Start a run in the background; answers with its URI once the run record exists. */
-    const startRun = (list: import('./evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string }) =>
-      startDurableEval(h, h.entry.owner, owner, evals, list, opts)
-    return { h, owner, evals, readers, cases, startRun }
-  }
-
-  // The examiner (src/examiner.ts): one of the owner's saved cases (a 👎 and its note, held out by
-  // default) becomes criteria that discriminate and practice cases in the agent's repo; with
-  // `baseline`, a run of the agent on them starts in the background. `split: test` instead writes a
-  // fresh held-out test set into the holdout space, holding the checks its practice set already has
-  // and told not to repeat its messages. Owner only.
-  procedures['ai.languid.eval.examine'] = async (input, caller) => {
-    const key = typeof input?.case === 'string' ? input.case : ''
-    if (!key) throw invalid('case is required')
-    // Async first (Cameron, 2026-12-10): with `async: true` (the CLI from 1.16.4) it answers at once with a job id, followed
-    // with ai.languid.train.getJob, and a restart runs it again; one per case at a time.
-    if (input?.async === true && typeof input?.__job !== 'string') {
-      const { h, cases } = await ownerEvals(input?.agent, caller)
-      // A case that isn't there is a 404 now, not a job that fails.
-      await cases([key], evalAuthor(input?.by, 'holdout'))
-      return { job: startTrainJob('examine', h.entry.name, caller.did, (id) => procedures['ai.languid.eval.examine']({ ...input, __job: id }, caller), { ...input, agent: h.entry.name, key: `examine:${key}` }) }
-    }
-    const by = evalAuthor(input?.by, 'holdout')
-    const split = input?.split === 'test' ? 'test' : 'practice'
-    const practice = input?.practice === undefined ? 20 : Number(input.practice)
-    const baseline = input?.baseline === undefined ? 0 : Number(input.baseline)
-    if (!Number.isInteger(practice) || practice < 0 || practice > 50) throw invalid('practice must be 0 to 50')
-    if (!Number.isInteger(baseline) || baseline < 0 || baseline > 5) throw invalid('baseline must be 0 to 5 trials')
-    const { h, owner, evals, cases, startRun } = await ownerEvals(input?.agent, caller)
-    const examiner = await import('./examiner.ts')
-    const [source] = await cases([key], by)
-    // The examiner's model writes criteria and rewrites replies: the agent's judge when that's a language model, else the agent's own.
-    const judgeSpec = evals.judgeFor(peekState(), h.config)
-    const spec = judgeSpec && !isDecisionModel(judgeSpec) ? judgeSpec : `${h.config.provider}/${h.config.model}`
-    const { provider, model: id } = evals.splitModel(spec)
-    const model = h.models.getModel(provider as never, id)
-    if (!model) throw invalid(`this service can't call ${spec}`)
-    const call = async (system: string, user: string) => {
-      const res = await h.models.streamSimple(model, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 16_000 } as never).result()
-      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`${spec} failed: ${res.errorMessage ?? res.stopReason}`)
-      return res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('')
-    }
-    const judge: import('./examiner.ts').Judge = async (rubric, prompt, reply) => {
-      try {
-        const v = examiner.jsonIn(await call('You grade one reply of an AI agent against a rubric. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\n[user]: ${prompt}\n\n[assistant]: ${reply}`)) as { score?: unknown }
-        return typeof v.score === 'number' ? v.score >= 0.5 : undefined
-      } catch {
-        return undefined
-      }
-    }
-    // The owner's own recent messages, to model practice messages on: never anyone else's (Discord, say).
-    const recent = [...h.threads].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).slice(0, 30).map((t) => t.rkey)
-    for (const t of recent) await h.hydrateTail(t).catch((e) => log(`${h.entry.name}: hydrateTail(${t}) failed: ${e instanceof Error ? e.message : e}`))
-    const inRecent = new Set(recent)
-    const samples = h.messages
-      .filter((m) => inRecent.has(m.value.thread) && m.value.role === 'user' && m.value.author === h.entry.owner && !m.value.wakeup)
-      .map((m) => (m.value.parts ?? []).filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n').trim())
-      .filter((t) => t.length >= 8 && t.length <= 1500)
-      .slice(-60)
-    const agentRepo = new SpaceRepo(h.session, h.entry.space)
-    if (split === 'test') {
-      const set = (await agentRepo.list<import('./evals.ts').EvalCase & { tags?: string[] }>(NSID.evalCase)).filter((c) => examiner.isPracticeFor(key, c.value) && c.rkey.startsWith('practice-'))
-      const checks = set[0]?.value.steps[0]?.checks ?? []
-      if (!checks.length) throw new XrpcHttpError(409, 'NotExamined', `examine ${key} first: a test set holds the checks of its practice set`)
-      const tests = await withSource('eval', () => examiner.practiceCases(examiner.sourceOf(key, source.value), checks, { practice, samples, avoid: set.map((c) => c.value.steps[0]?.turns?.[0] ?? ''), split, ask: call }))
-      const holdout = new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner)
-      for (const t of tests) {
-        evals.checkCase(t.value, `test case ${t.rkey}`)
-        await holdout.put(NSID.evalCase, t.rkey, t.value)
-      }
-      log(`${caller.handle ?? caller.did} wrote ${tests.length} held-out test cases for ${h.entry.name}'s case ${key}`)
-      return { source: { case: key, by, note: source.value.description ?? '' }, model: spec, criteria: [], rewrite: '', practice: tests.map((t) => ({ rkey: t.rkey, message: t.value.steps[0].turns?.[0] ?? '' })) }
-    }
-    const done = await withSource('eval', () => examiner.examine(key, source.value, { practice, samples, ask: call, judge }))
-    for (const p of done.practice) {
-      evals.checkCase(p.value, `practice case ${p.rkey}`)
-      await agentRepo.put(NSID.evalCase, p.rkey, p.value)
-    }
-    // Examining a case again replaces its practice set.
-    const keys = new Set(done.practice.map((p) => p.rkey))
-    for (const old of await agentRepo.list<{ tags?: string[] }>(NSID.evalCase)) if (examiner.isPracticeFor(key, old.value) && old.rkey.startsWith('practice-') && !keys.has(old.rkey)) await agentRepo.delete(NSID.evalCase, old.rkey)
-    invalidateWatch(h.entry.name, NSID.evalCase)
-    log(`${caller.handle ?? caller.did} examined ${h.entry.name}'s case ${key}: ${done.kept.length} of ${done.tested.length} criteria kept, ${done.practice.length} practice cases`)
-    const run = baseline && done.practice.length ? await startRun(await cases([...keys], 'agent'), { trials: baseline }) : undefined
-    return {
-      source: { case: key, by, note: done.source.note },
-      model: spec,
-      criteria: done.tested.map((t) => ({ ...t.criterion, kept: t.kept, why: t.why, ...(t.kept ? { check: examiner.toCheck(t.criterion).grader } : {}) })),
-      rewrite: done.fixed,
-      practice: done.practice.map((p) => ({ rkey: p.rkey, message: p.value.steps[0].turns?.[0] ?? '' })),
-      ...(run ? { run } : {}),
-    }
-  }
-
-  // Write cases into the agent's repo (`by: agent`, the default: what it may learn from), the owner's own in the agent's
-  // space (`by: owner`, languid eval add from any signed-in computer) or the holdout. Owner only.
-  procedures['ai.languid.eval.putCases'] = async (input, caller) => {
-    const list = Array.isArray(input?.cases) ? (input.cases as { rkey?: unknown; value?: unknown }[]) : []
-    if (!list.length || list.length > 200) throw invalid('cases must hold 1 to 200 cases')
-    const by = evalAuthor(input?.by, 'agent')
-    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
-    for (const c of list) {
-      if (typeof c?.rkey !== 'string' || !/^[A-Za-z0-9._:~-]{1,512}$/.test(c.rkey)) throw invalid(`bad rkey ${String(c?.rkey)}`)
-      evals.checkCase({ $type: NSID.evalCase, ...(c.value as object) }, `case ${c.rkey}`)
-    }
-    const repo =
-      by === 'holdout' ? new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner) : by === 'owner' ? new SpaceRepo(owner, h.entry.space, h.entry.owner) : new SpaceRepo(h.session, h.entry.space)
-    for (const c of list) await repo.put(NSID.evalCase, c.rkey as string, { $type: NSID.evalCase, ...(c.value as object) })
-    invalidateWatch(h.entry.name, NSID.evalCase)
-    log(`${caller.handle ?? caller.did} wrote ${list.length} ${by === 'holdout' ? 'held-out ' : ''}cases for ${h.entry.name}`)
-    return { written: list.length }
-  }
+  const {
+    startDurableEval,
+    ownerEvals,
+    undoInstructions,
+    markFix,
+    answerFix,
+    startDurableFix,
+    fixFailures,
+    askedSleep,
+    sleepFailures,
+    sleepRunning,
+    sleepFailedFor,
+    sleepNightly,
+  } = registerEvalsSleepXrpc({
+    procedures,
+    queries,
+    reads,
+    readState,
+    peekState,
+    editTrainingState,
+    log,
+    store,
+    ownerActor,
+    agentNameOf,
+    agentSummary,
+    ops,
+    invalidateWatch,
+    withLock,
+    jobFailed,
+    startTrainJob: (kind, agent, owner, run, input) => startTrainJob(kind, agent, owner, run, input),
+    canTrain,
+    holdoutWrite: (...args) => holdoutWrite(...args),
+    writeAnswer,
+    wakeupAbort,
+    stopping: () => threadState.stopping,
+  })
 
   // Run cases by key (all from one place) on scratch copies of the agent, optionally on another model. Owner only.
   // Training (src/training.ts): the worker on the owner's computer claims queued runs and reports on them.
@@ -6598,7 +6399,7 @@ export function createService(opts: ServeOptions) {
   const startEvalJob = (job: import('./eval-jobs.ts').EvalJob, resumed = false) => {
     evaluating.add(job.key)
     void withSource('eval', () => runEvalJob(job, resumed))
-      .catch((e) => log(`training: evaluation ${job.id} stopped: ${e?.message ?? e}; it resumes at the next start`))
+      .catch((e) => log(`training: evaluation ${job.id} stopped: ${errMsg(e)}; it resumes at the next start`))
       .finally(async () => {
         evaluating.delete(job.key)
         // The next job waiting on this run (checkpoints that came while it ran), if any.
@@ -6996,7 +6797,7 @@ export function createService(opts: ServeOptions) {
     // The agent may be gone (deleted, moved): the page shows no gates rather than failing.
     if (!agentsOf(reads.view(), did).includes(view.run.agent)) return { gates: {}, currentName: undefined }
     const h = loadedStores.get(view.run.agent)
-    if (!h) void store(view.run.agent, did).catch((e) => log(`training: loading ${view.run.agent}: ${e?.message ?? e}`))
+    if (!h) void store(view.run.agent, did).catch((e) => log(`training: loading ${view.run.agent}: ${errMsg(e)}`))
     const model = h ? agentModelOf(h) : undefined
     const gates: Record<number, import('./training.ts').GateState> = {}
     // Scores still 'running' with no evaluation going here were cut short (a restart): failed, not Evaluating.
@@ -7210,7 +7011,7 @@ export function createService(opts: ServeOptions) {
     void withSource('eval', () => evals.evalAgent(readState(), h.entry, list, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: k, model, sink: repo, onStart: started }))
       .catch((e) => {
         failed(e)
-        log(`rollouts for training run ${view.key} failed: ${e?.message ?? e}`)
+        log(`rollouts for training run ${view.key} failed: ${errMsg(e)}`)
       })
     return { run: await uri }
   }
@@ -7435,7 +7236,7 @@ export function createService(opts: ServeOptions) {
       const agent = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : ''
       if (!agent) throw invalid('name a run, or an agent for its newest run')
       key = (await training.list(caller.did)).find((r) => r.run.agent === agent)?.key ?? ''
-      if (!key) throw new XrpcHttpError(404, 'RunNotFound', `${input.agent} has no training runs`)
+      if (!key) throw new XrpcHttpError(404, 'RunNotFound', `${input?.agent} has no training runs`)
     }
     const view = await training.get(caller.did, key)
     if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
@@ -8074,725 +7875,17 @@ export function createService(opts: ServeOptions) {
     return { examples: await training.dataset(caller.did, key) }
   }
 
-  procedures['ai.languid.eval.runCases'] = async (input, caller) => {
-    const keys = Array.isArray(input?.cases) ? (input.cases as unknown[]).filter((k): k is string => typeof k === 'string') : []
-    if (!keys.length || keys.length > 200) throw invalid('cases must name 1 to 200 cases')
-    const trials = input?.trials === undefined ? 1 : Number(input.trials)
-    if (!Number.isInteger(trials) || trials < 1 || trials > 8) throw invalid('trials must be 1 to 8')
-    const { cases, startRun } = await ownerEvals(input?.agent, caller)
-    const model = typeof input?.model === 'string' && input.model ? input.model : undefined
-    const judge = typeof input?.judge === 'string' && input.judge ? input.judge : undefined
-    return { run: await startRun(await cases(keys, evalAuthor(input?.by, 'agent')), { trials, model, judge }) }
-  }
-
-  // An eval run's results, trial by trial, without transcripts: for `languid eval examine --wait`. Held-out
-  // results (in the holdout space) are included: this is the owner. Owner only.
-  // An agent's eval results between two times, each with what its trial tried to send (a post's collection, text and
-  // reply target, read from its trajectory): to see what a trial did outside, if anything. Reads only; owner only;
-  // works while trials are paused.
-  queries['ai.languid.eval.listResults'] = async (input, caller) => {
-    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
-    const since = typeof input?.since === 'string' ? input.since : '1970-01-01'
-    const until = typeof input?.until === 'string' ? input.until : '9999'
-    const which = input?.space === 'holdout' ? ['holdout'] : input?.space === 'main' ? ['main'] : ['main', 'holdout']
-    const { tidAt } = await import('./grading.ts')
-    const from = tidAt(Date.parse(since) || 0)
-    const repos: { space: string; repo: SpaceRepo; actor: import('./atproto/space.ts').Actor; did: string }[] = []
-    if (which.includes('main')) {
-      repos.push({ space: h.entry.space, repo: new SpaceRepo(owner, h.entry.space, h.entry.owner), actor: owner, did: h.entry.owner })
-      // An agent on its owner's own account has one repo there, not two.
-      if (h.entry.agent.did !== h.entry.owner) repos.push({ space: h.entry.space, repo: new SpaceRepo(h.session, h.entry.space, h.entry.agent.did), actor: h.session, did: h.entry.agent.did })
-    }
-    if (which.includes('holdout')) repos.push({ space: evals.holdoutSpace(h.entry), repo: new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), actor: owner, did: h.entry.owner })
-    const runs = new Map<string, Record<string, unknown> | null>()
-    const out: Record<string, unknown>[] = []
-    const unread: { space: string; repo: string; reason: string }[] = []
-    const { sendsOf, replyTargetOfCall } = await import('./outbound-sends.ts')
-    const { postTextIn } = await import('./episode-checks.ts')
-    for (const r of repos) {
-      const list = await r.repo.listFrom<{ createdAt?: string; run?: string; trial?: number; case?: { uri?: string }; worker?: string; status?: string; passed?: boolean; trajectory?: { ref?: string | { $link?: string } } }>(NSID.evalResult, from).catch((e: unknown) => {
-        if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
-        // A space this sign-in can't read, or a PDS that failed: say which, and list the rest (it was a bare 500).
-        const why = e instanceof XrpcError && e.status === 403 ? 'the sign-in doesn\'t allow reading it: the owner signs in to Languid again' : e instanceof Error ? e.message : String(e)
-        unread.push({ space: r.space, repo: r.did, reason: why.slice(0, 300) })
-        log(`eval results for ${h.entry.name}: ${r.space} (${r.did}) not read: ${why}`)
-        return []
-      })
-      for (const rec of list) {
-        const v = rec.value
-        const at = String(v.createdAt ?? '')
-        if (at < since || at > until) continue
-        if (out.length >= 300) break
-        const runUri = String(v.run ?? '')
-        if (runUri && !runs.has(runUri)) runs.set(runUri, (await evals.findRun({ owner, agent: h.session }, h.entry, runUri).catch((e: unknown) => void log(`listResults: run ${runUri}: ${e instanceof Error ? e.message : e}`)))?.value ?? null)
-        const run = runs.get(runUri)
-        // What it tried to send, from its trajectory: every tool call that sends.
-        const sends: Record<string, unknown>[] = []
-        const cid = typeof v.trajectory?.ref === 'string' ? v.trajectory.ref : v.trajectory?.ref?.$link
-        if (cid) {
-          const traj = (await r.actor.call('com.atproto.space.getBlob', { params: { space: r.space, repo: r.did, cid } }).catch((e: unknown) => void log(`listResults: trajectory ${cid}: ${e instanceof Error ? e.message : e}`))) as import('./atif.ts').AtifTrajectory | undefined
-          for (const st of traj?.steps ?? []) {
-            for (const c of st.tool_calls ?? []) {
-              if (sendsOf(c.function_name, c.arguments) === 0) continue
-              const code = typeof c.arguments?.code === 'string' ? c.arguments.code : ''
-              const target = replyTargetOfCall(c.function_name, c.arguments)
-              sends.push({
-                tool: c.function_name,
-                at: st.timestamp,
-                ...(code ? { collection: /app\.bsky\.feed\.post/.test(code) ? 'app.bsky.feed.post' : undefined, text: postTextIn(code) } : { text: typeof c.arguments?.text === 'string' ? c.arguments.text : undefined }),
-                ...(target ? { reply: target } : {}),
-              })
-            }
-          }
-        }
-        out.push({
-          uri: rec.uri,
-          createdAt: at,
-          run: runUri,
-          trial: v.trial,
-          case: v.case?.uri,
-          model: (run as { target?: { model?: string } } | null)?.target?.model,
-          ranOn: v.worker ? 'worker' : 'host',
-          status: v.status,
-          passed: v.passed,
-          sends,
-        })
-      }
-    }
-    out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
-    return { results: out, ...(unread.length ? { unread } : {}) }
-  }
-  queries['ai.languid.eval.getRunResults'] = async (input, caller) => {
-    const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
-    const run = typeof input?.run === 'string' ? await evals.findRun(readers, h.entry, input.run) : undefined
-    if (!run) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
-    const repos = [new SpaceRepo(run.by === 'owner' ? owner : h.session, h.entry.space, run.by === 'owner' ? h.entry.owner : h.entry.agent.did), new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner)]
-    const results: Record<string, unknown>[] = []
-    for (const repo of repos) {
-      // A run's results are written after it, so their TIDs sort at or after its rkey.
-      const list = await repo.listFrom<Record<string, unknown>>(NSID.evalResult, run.uri.split('/').pop()!).catch((e) => {
-        if (e?.error === 'SpaceNotFound') return []
-        throw e
-      })
-      for (const r of list) {
-        if (r.value.run !== run.uri) continue
-        const { transcript: _t, trajectory, ...v } = r.value
-        results.push({ uri: r.uri, ...v, hasTrajectory: !!trajectory })
-      }
-    }
-    return { run: run.value, results }
-  }
-
-  // The sleep-time pass (src/sleep.ts) over one agent's last `hours` of conversations, within `maxUsd`
-  // of model spend: findings, rubric items, and the practice, test and regression cases it adds, all
-  // tagged sleep:<pass> and recorded in an ai.languid.eval.sleep record in the owner's repo.
-  // An owner's sleep pass, asked for now: kept in a file until it ends, so a restart makes it again with the same key
-  // (its record is put under that key: made again, it replaces, never doubles). Nightly passes catch up by themselves.
-  const SLEEPS_FILE = path.join(home(), 'pending-sleeps.json')
-  type PendingSleep = { name: string; owner: string; hours: number; maxUsd: number; pass: string; restarts?: number }
-  const pendingSleeps = (): PendingSleep[] => {
-    const hs = hostStore()
-    if (hs) return Object.values(hs.allKv<PendingSleep>('pendingSleeps'))
-    try {
-      const v = JSON.parse(fs.readFileSync(SLEEPS_FILE, 'utf8'))
-      return Array.isArray(v) ? v : []
-    } catch {
-      return []
-    }
-  }
-  const keepSleeps = (list: PendingSleep[]) => {
-    const hs = hostStore()
-    if (hs) {
-      hs.replaceKvNamespace('pendingSleeps', Object.fromEntries(list.map((p) => [p.pass, p])))
-      return
-    }
-    void writeFileAtomicQuiet(SLEEPS_FILE, JSON.stringify(list))
-  }
-  const askedSleep = (p: PendingSleep) => {
-    keepSleeps([...pendingSleeps().filter((x) => x.pass !== p.pass), p])
-    return sleepAgent(p.name, p.owner, { hours: p.hours, maxUsd: p.maxUsd, pass: p.pass }).finally(() => keepSleeps(pendingSleeps().filter((x) => x.pass !== p.pass)))
-  }
-  setTimeout(() => {
-    for (const p of pendingSleeps()) {
-      if ((p.restarts ?? 0) >= 10) {
-        log(`sleep pass ${p.pass} for ${p.name} stopped by 10 restarts in a row; dropped`)
-        keepSleeps(pendingSleeps().filter((x) => x.pass !== p.pass))
-        continue
-      }
-      log(`sleep pass ${p.pass} for ${p.name}: making it again after a restart`)
-      void askedSleep({ ...p, restarts: (p.restarts ?? 0) + 1 }).catch((e) => {
-        sleepFailures.set(p.pass, e instanceof Error ? e.message : String(e))
-        log(`sleep pass ${p.pass} for ${p.name} failed: ${e instanceof Error ? e.message : e}`)
-        jobFailed('examiner pass', p.name, e)
-      })
-    }
-  }, 30_000).unref()
-  async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }): Promise<Awaited<ReturnType<typeof sleepAgentNow>>> {
-    // The sleep-time pass replays steps and runs cases: an eval run (src/eval-guard.ts).
-    return withEvalRun({ kind: 'sleep', agent: name }, () => sleepAgentNow(name, ownerDid, opts))
-  }
-  async function sleepAgentNow(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }) {
-    const h = await store(name, ownerDid)
-    const owner = await ownerActor(ownerDid)
-    const evals = await import('./evals.ts')
-    const sleep = await import('./sleep.ts')
-    const examiner = await import('./examiner.ts')
-    const readers = { owner, agent: h.session }
-    const since = new Date(Date.now() - opts.hours * 3600_000).toISOString()
-    const pass = opts.pass ?? tid()
-    const inkling = h.models.getModel(UPSTREAM_INKLING.provider as never, UPSTREAM_INKLING.id)
-    if (!inkling) throw new Error("this service can't call Inkling")
-    const call = async (model: Parameters<typeof h.models.streamSimple>[0], system: string, user: string) => {
-      const res = await h.models.streamSimple(model, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 16_000 } as never).result()
-      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`model call failed: ${res.errorMessage ?? res.stopReason}`)
-      const cost = (res.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0
-      return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost }
-    }
-    // One budget for the whole pass: the examiner, the judge and step replays share it.
-    const meter: import('./sleep.ts').Meter = { spent: 0 }
-    const ask = sleep.budgeted((system, user) => call(inkling, system, user), opts.maxUsd, meter)
-    // The agent's judge, else the installation's, else Auto's classifier when the owner can use it; none skips judging.
-    const judgeSpec = evals.judgeFor(peekState(), h.config) ?? (decisionUsable(peekState(), h.entry.owner) ? AUTO_MODEL : undefined)
-    const decider = isDecisionModel(judgeSpec) ? (decisionUsable(peekState(), h.entry.owner) ? decisionJudge(h.entry.owner, h.entry.name) : undefined) : undefined
-    const judgeModel = judgeSpec && !isDecisionModel(judgeSpec) ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined
-    const judgeAsk = judgeModel ? sleep.budgeted((system, user) => call(judgeModel, system, user), opts.maxUsd, meter) : undefined
-    // The judge sees the whole step: the agent's instructions (clipped), earlier turns, its tool calls and results, then the reply.
-    const instructions = (h.config.systemPrompt ?? '').slice(0, 1500)
-    const stepOf = (prompt: string, reply: string, context?: string) => [instructions ? `The agent's instructions (start):\n${instructions}` : '', context ?? '', `[owner]: ${prompt}`, `[agent's reply]: ${reply}`].filter(Boolean).join('\n\n')
-    const decide: import('./examiner.ts').Judge | undefined = decider && (async (rubric, prompt, reply, context) => {
-      const v = await judgeByDecision(decider, rubric, stepOf(prompt, reply, context))
-      return v.verdict === 'unscored' ? undefined : v.verdict === 'pass'
-    })
-    const judge: import('./examiner.ts').Judge | undefined = decide ?? (judgeAsk && (async (rubric, prompt, reply, context) => {
-      try {
-        const v = examiner.jsonIn(await judgeAsk('You grade one step of an AI agent against a rubric: its final reply, and what it did to get there. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\nStep:\n${stepOf(prompt, reply, context)}`)) as { score?: unknown }
-        return typeof v.score === 'number' ? v.score >= 0.5 : undefined
-      } catch (e) {
-        if (e instanceof sleep.OverBudget) throw e
-        return undefined
-      }
-    }))
-    // The window's threads, read in full.
-    const threads = [...new Set(h.messages.filter((m) => m.value.createdAt >= since).map((m) => m.value.thread))]
-    const days = Math.round(opts.hours / 24)
-    sleepProgress(pass, `Reading ${threads.length} conversation${threads.length === 1 ? '' : 's'} from the last ${days >= 1 ? `${days} day${days === 1 ? '' : 's'}` : `${opts.hours} hours`}`)
-    for (const t of threads) await h.hydrate(t).catch((e) => log(`${h.entry.name}: sleep hydrate(${t}) failed: ${e instanceof Error ? e.message : e}`))
-    const inWindow = new Set(threads)
-    const text = (parts: { type: string; text?: string }[] | undefined) => (parts ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
-    const messages = h.messages
-      .filter((m) => inWindow.has(m.value.thread) && m.value.createdAt >= since)
-      .map((m) => ({ rkey: m.rkey, uri: m.uri, thread: m.value.thread, role: m.value.role, author: m.value.author, text: text(m.value.parts), model: m.value.provider && m.value.model ? `${m.value.provider}/${m.value.model}` : undefined, stopReason: m.value.stopReason, wakeup: !!m.value.wakeup }))
-    // A denied call marks the turn whose reply follows it.
-    const turns = sleep.turnsOf(messages as never, [h.entry.owner, ...h.members()])
-    const deniedMessages = h.recordsOf<{ approved?: boolean; call?: { uri?: string } }>(NSID.toolApproval)
-      .filter((a) => a.value.approved === false)
-      .map((a) => h.calls.find((c) => c.uri === a.value.call?.uri)?.value)
-      .filter((c): c is NonNullable<typeof c> => !!c && inWindow.has(c.thread))
-    const denied = new Set(deniedMessages.map((c) => turns.filter((t) => t.thread === c.thread && t.reply.rkey >= c.message).sort((a, b) => (a.reply.rkey < b.reply.rkey ? -1 : 1))[0]?.reply.rkey).filter((r): r is string => !!r))
-    // The owner's 👍/👎 since then: findings already, in the owner's words.
-    const all = await evals.agentCases(readers, h.entry, { holdout: true })
-    const feedback = all
-      .filter((c) => (c.author === 'owner' || c.author === 'holdout') && (c.value as { origin?: { verdict?: string } }).origin && ((c.value as { createdAt?: string }).createdAt ?? '') >= since)
-      .flatMap((c) => {
-        try {
-          const src = examiner.sourceOf(c.rkey, c.value as never)
-          const origin = (c.value as unknown as { origin: { verdict: string; message?: { uri?: string } } }).origin
-          const signal = origin.verdict === 'good' ? 'thumbs_up' : 'thumbs_down'
-          const rkey = origin.message?.uri?.split('/').pop() ?? c.rkey
-          return [{ id: `${signal}:${rkey}`, signal, kind: signal === 'thumbs_up' ? 'positive' : 'negative', note: src.note, turn: { thread: '', prompt: { rkey: '', text: src.prompt }, reply: { rkey, uri: origin.message?.uri, text: src.reply } } } as import('./sleep.ts').Finding]
-        } catch {
-          return []
-        }
-      })
-    const existing = all.map((c) => [c.value.name, c.value.description].filter(Boolean).join(': '))
-    const samples = turns.map((t) => t.prompt.text).filter((t) => t.length >= 8 && t.length <= 1500).slice(-60)
-    const results = new Map(h.results.filter((r) => inWindow.has(r.value.thread)).map((r) => [r.value.callId, r.value]))
-    const calls = h.calls
-      .filter((c) => inWindow.has(c.value.thread))
-      .map((c) => ({ thread: c.value.thread, message: c.value.message, tool: c.value.tool, args: c.value.argumentsJson, output: results.get(c.value.callId)?.output, isError: results.get(c.value.callId)?.isError }))
-    // Step replay: the agent answers the owner's message again in a scratch copy (an eval trial: approvals are
-    // denied, computers aren't copied, the space is deleted after), with the lesson added to its instructions.
-    // At most three a pass; each is charged to the pass's budget at the agent's model's price.
-    const { appendLines } = await import('./fix.ts')
-    let replays = 0
-    const replay: import('./sleep.ts').Replay = async (prompt, lesson) => {
-      if (meter.spent >= opts.maxUsd) throw new sleep.OverBudget(`stopped at the $${opts.maxUsd.toFixed(2)} budget`)
-      if (++replays > 3) return undefined
-      // On an in-memory copy like every trial (evals.ts memoryTrial): nothing it does reaches the agent's real repo.
-      const own = `${h.config.provider}/${h.config.model}`
-      const out = await evals.memoryTrial({
-        state: h.state,
-        entry: h.entry,
-        key: `replay-${pass}-${replays}`,
-        listed: await evals.forkedOf(h.session, h.entry),
-        changes: { systemPrompt: appendLines(h.config.systemPrompt ?? '', [lesson]) },
-        c: { name: 'Step replay', steps: [{ turns: [prompt.slice(0, 4000)] }], limits: { seconds: 180, toolCalls: 15 } } as never,
-        models: h.models,
-        model: own,
-        ownModel: own,
-        untrustedScripts: true,
-        overrideModel: false,
-        agent: h.session,
-        slowDown: () => undefined,
-      })
-      const price = (h.models.getModel(h.config.provider as never, h.config.model) as { cost?: { input?: number; output?: number } } | undefined)?.cost
-      meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
-      return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
-    }
-    sleepProgress(pass, `Looking for moments you pushed back, asked again or stopped it, in ${turns.length} repl${turns.length === 1 ? 'y' : 'ies'}`)
-    // Jev decides which moments were bad or good; Inkling only writes (the lesson, checks, rewrites, practice).
-    const decideBy: import('./sleep.ts').Decide | undefined = decider ? (questions, step) => decider.askAll(questions, step) : undefined
-    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, ...(decideBy ? { decide: decideBy } : {}), sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
-    // In one transaction per repo (a pass writes dozens of cases: one write each hit the PDS's rate limit, 2026-12-11).
-    // A case already there (a pass made again) is updated, a new one created.
-    const save = async (repo: SpaceRepo, list: { rkey: string; value: Record<string, unknown> }[]) => {
-      if (!list.length) return
-      const there = new Set((await repo.list(NSID.evalCase).catch((e: unknown) => (log(`sleep pass ${pass} for ${name}: cases not listed: ${e instanceof Error ? e.message : e}`), []))).map((r) => r.rkey))
-      await repo.applyWritesChunked(list.map((c) => (evals.checkCase(c.value, `case ${c.rkey}`), { op: there.has(c.rkey) ? ('update' as const) : ('create' as const), collection: NSID.evalCase, rkey: c.rkey, value: { $type: NSID.evalCase, ...c.value } })))
-    }
-    sleepProgress(pass, `Saving ${done.practice.length + done.regressions.length + done.tests.length} cases`)
-    await save(new SpaceRepo(h.session, h.entry.space), [...done.practice, ...done.regressions])
-    if (done.tests.length) await save(new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner), done.tests)
-    invalidateWatch(h.entry.name, NSID.evalCase)
-    // Training cases from what it found (src/feedback-cases.ts; Cameron, 2026-12-11: every night, cases built from the
-    // conversations of owners who opted in, so a fine-tune has enough data): each kept item's moment is held out as the
-    // owner's correction, its checks validated on the moment and a fixed reply, and its practice trained on. The owner's
-    // own 👎 made theirs already. At most three a pass, within its budget.
-    const training: string[] = []
-    if (done.validated.some((v) => v.kept) && !done.stopped && canTrain(ownerDid)) {
-      const [fc, te] = await Promise.all([import('./feedback-cases.ts'), import('./train-eval.ts')])
-      const space = await evals.openHoldout(owner, h.entry)
-      const have = new Set((await te.loadEpisodes(owner, space).catch((e: unknown) => void log(`sleep pass ${pass} for ${name}: episodes not read: ${e instanceof Error ? e.message : e}`)))?.records.map((r) => r.rkey) ?? [])
-      const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
-      const epJudge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
-      const seen = new Set<string>()
-      for (const v of done.validated.filter((x) => x.kept)) {
-        const f = done.findings.find((x) => x.id === v.item.findings[0])
-        if (!f?.turn.thread || !f.turn.reply.uri || seen.has(f.turn.reply.rkey) || have.has(fc.setKey(f.turn.reply.rkey))) continue
-        if (training.length >= 3 || meter.spent >= opts.maxUsd) break
-        seen.add(f.turn.reply.rkey)
-        try {
-          const t = await h.exportTrajectory(f.turn.thread)
-          const src = { case: `sleep-${pass}-${v.item.criterion.id}`.slice(0, 200), uri: f.turn.reply.uri, thread: f.turn.thread, message: f.turn.reply.rkey, note: v.item.criterion.description, pass }
-          const built = await fc.buildCase(t, src, { ask, ...(epJudge ? { judge: epJudge } : {}), spent: () => meter.spent, samples })
-          if (!built.case.criteria.length) continue
-          await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, fc.setKey(f.turn.reply.rkey), built.set, { source: 'feedback', label: built.case.note.slice(0, 200) }))
-          training.push(fc.setKey(f.turn.reply.rkey))
-        } catch (e) {
-          if (e instanceof sleep.OverBudget) break
-          log(`sleep pass ${pass} for ${name}: no training case from ${f.turn.reply.rkey}: ${e instanceof Error ? e.message : e}`)
-        }
-      }
-      if (training.length) {
-        editTrainingState((st) => void ((st.trainingFeedback ??= {})[h.entry.name] = new Date().toISOString()))
-        try {
-          startTrainJob('checks', h.entry.name, ownerDid, (jid) => procedures['ai.languid.train.validateChecks']({ agent: h.entry.name, __job: jid }, { did: ownerDid, via: 'session', handle: reads.view().owners?.[ownerDid]?.handle } as Caller), { agent: h.entry.name })
-        } catch (e) {
-          log(`sleep pass ${pass} for ${name}: validation not started: ${e instanceof Error ? e.message : e}`)
-        }
-      }
-    }
-    const spent = meter.spent
-    const record = {
-      $type: sleep.SLEEP_NSID,
-      since,
-      model: INKLING,
-      costUsdMicros: Math.round(spent * 1e6),
-      turns: done.turns,
-      signals: Object.fromEntries(['correction', 'reask', 'stopped', 'denied', 'thumbs_down', 'praise', 'acted_on', 'thumbs_up'].map((k) => [k, { candidates: done.candidates.filter((c) => c.signal === k).length, confirmed: done.findings.filter((f) => f.signal === k).length }])),
-      findings: done.findings.slice(0, 200).map((f) => ({ signal: f.signal, kind: f.kind, note: f.note, ...(f.turn.reply.uri ? { message: f.turn.reply.uri } : {}) })),
-      items: done.validated.map((v) => ({ id: v.item.criterion.id, description: v.item.criterion.description, kind: v.item.criterion.kind, kept: v.kept, why: v.why, findings: v.item.findings, ...(v.kept && v.via ? { via: v.via } : {}) })),
-      added: { practice: done.practice.map((c) => c.rkey), tests: done.tests.map((c) => c.rkey), regressions: done.regressions.map((c) => c.rkey), ...(training.length ? { training } : {}) },
-      ...(done.stopped ? { stopped: done.stopped } : {}),
-      createdAt: new Date().toISOString(),
-    }
-    // An agent on the owner's own account: its sign-in has no scope for this record, so the service keeps it.
-    await new SpaceRepo(owner, h.entry.space).put(sleep.SLEEP_NSID, pass, record).catch((e: unknown) => {
-      if (!(e instanceof XrpcError && e.status === 403)) throw e
-      log(`sleep pass ${pass} for ${name}: record kept on the service (${e.message.slice(0, 120)})`)
-      const hs = hostStore()
-      if (hs) {
-        const mine = { ...(hs.getKv<Record<string, Record<string, unknown>>>('sleepPasses', name) ?? {}) }
-        mine[pass] = record as unknown as Record<string, unknown>
-        for (const old of Object.keys(mine).sort().slice(0, Math.max(0, Object.keys(mine).length - 20))) delete mine[old]
-        hs.setKv('sleepPasses', name, mine)
-        return
-      }
-      editTrainingState((st) => {
-        const mine = ((st.sleepPasses ??= {})[name] ??= {})
-        mine[pass] = record as unknown as Record<string, unknown>
-        for (const old of Object.keys(mine).sort().slice(0, Math.max(0, Object.keys(mine).length - 20))) delete mine[old]
-      })
-    })
-    sleepProgress(pass, `Found ${done.findings.length} moment${done.findings.length === 1 ? '' : 's'}; kept ${done.validated.filter((v) => v.kept).length} of ${done.validated.length} checks; made ${training.length} training case${training.length === 1 ? '' : 's'}`)
-    log(`sleep pass ${pass} for ${name}: ${done.findings.length} findings, ${done.validated.filter((v) => v.kept).length}/${done.validated.length} items kept, ${done.practice.length + done.tests.length + done.regressions.length} cases, $${spent.toFixed(3)}`)
-    // Checks it kept go on to the cheapest fix: an instruction edit, tested before it's proposed.
-    const sources = done.validated.filter((v) => v.kept).map((v) => `sleep-${pass}-${v.item.criterion.id}`.slice(0, 200))
-    if (sources.length && done.tests.length) {
-      void startDurableFix({ key: tid(), name, ownerDid, sources, maxUsd: opts.maxUsd * 4 }).catch((e) => log(`fix after sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`))
-    }
-    return { pass, ...record }
-  }
-
-  // ---- Instructions: every change keeps the text before it, so one click undoes it ----
-
-  const INSTRUCTIONS_NSID = 'ai.languid.agent.instructions'
-  /** Change an agent's instructions, keeping the previous text in an ai.languid.agent.instructions record (the owner's repo). */
-  async function setInstructions(h: Harness, ownerDid: string, text: string, o: { via: string; fix?: string }) {
-    const before = h.config.systemPrompt ?? ''
-    if (!text.trim()) throw invalid("the instructions can't be empty")
-    if (text.length > SETTINGS_LIMITS.systemPrompt) throw invalid(`the instructions are over ${SETTINGS_LIMITS.systemPrompt.toLocaleString('en-US')} characters`)
-    if (text === before) return { version: undefined, instructions: before }
-    const version = tid()
-    await new SpaceRepo(await ownerActor(ownerDid), h.entry.space).put(INSTRUCTIONS_NSID, version, { $type: INSTRUCTIONS_NSID, text, previous: before, by: ownerDid, via: o.via, ...(o.fix ? { fix: o.fix } : {}), createdAt: new Date().toISOString() })
-    await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: text }))
-    return { version, instructions: text }
-  }
-  /** Undo the latest change that's still in place: back to the text before it. */
-  async function undoInstructions(h: Harness, ownerDid: string) {
-    const owner = await ownerActor(ownerDid)
-    const repo = new SpaceRepo(owner, h.entry.space)
-    const list = (await repo.list<{ text: string; previous: string; fix?: string; undoneAt?: string }>(INSTRUCTIONS_NSID).catch(() => [])).sort((a, b) => (a.rkey < b.rkey ? 1 : -1))
-    const last = list.find((r) => !r.value.undoneAt)
-    if (!last) throw new XrpcHttpError(409, 'NothingToUndo', 'no change to the instructions to undo')
-    if (last.value.text !== (h.config.systemPrompt ?? '')) throw new XrpcHttpError(409, 'Changed', 'the instructions changed since; edit them instead')
-    await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: last.value.previous }))
-    await repo.put(INSTRUCTIONS_NSID, last.rkey, { $type: INSTRUCTIONS_NSID, ...last.value, undoneAt: new Date().toISOString() })
-    if (last.value.fix) await markFix(owner, h, last.value.fix, { status: 'reverted' })
-    return { instructions: last.value.previous, undone: last.rkey }
-  }
-
-  // Read or change an agent's instructions: set, append lines, or undo the last change. Owner only.
-  procedures['ai.languid.agent.instructions'] = async (input, caller) => {
-    const h = await store(input?.agent, caller.did)
-    if (input?.undo === true) return undoInstructions(h, caller.did)
-    if (typeof input?.set === 'string') return setInstructions(h, caller.did, input.set.replace(/\r\n/g, '\n'), { via: 'api' })
-    if (typeof input?.append === 'string' && input.append.trim()) {
-      const { appendLines } = await import('./fix.ts')
-      return setInstructions(h, caller.did, appendLines(h.config.systemPrompt ?? '', input.append.split('\n').map((l: string) => l.trim()).filter(Boolean)), { via: 'api' })
-    }
-    return { instructions: h.config.systemPrompt ?? '' }
-  }
-
-  // ---- Fixes (src/fix.ts): an instruction edit for some checks, tested against the current instructions ----
-
-  const FIX_NSID = 'ai.languid.eval.fix'
-  async function markFix(owner: Actor, h: Harness, key: string, patch: Record<string, unknown>) {
-    const repo = new SpaceRepo(owner, h.entry.space)
-    const rec = await repo.get<Record<string, unknown>>(FIX_NSID, key)
-    if (rec) await repo.put(FIX_NSID, key, { ...rec.value, ...patch })
-  }
-  /** Fixes that failed since the service started, by key, for getFix. */
-  const fixFailures = new Map<string, string>()
-
-  /**
-   * Draft an instruction edit for the checks of `sources`, run the agent as it is and with the edit on
-   * those sources' held-out test cases and the regression suite, and propose it in the Inbox if it wins.
-   * `revert`: the applied fix for these sources is tested for taking out instead (after it regressed).
-   */
-  async function fixAgent(name: string, ownerDid: string, opts: { sources: string[]; maxUsd: number; key?: string; revert?: boolean }) {
-    const key = opts.key ?? tid()
-    const h = await store(name, ownerDid)
-    const owner = await ownerActor(ownerDid)
-    const evals = await import('./evals.ts')
-    const fix = await import('./fix.ts')
-    const sleep = await import('./sleep.ts')
-    const home = new SpaceRepo(owner, h.entry.space)
-    const agentRepo = new SpaceRepo(h.session, h.entry.space)
-    const fixes = await home.list<import('./fix.ts').Fix>(FIX_NSID).catch(() => [])
-    const applied = opts.revert ? fixes.filter((f) => f.value.status === 'applied' && f.value.kind === 'append' && f.value.sources.some((s) => opts.sources.includes(s))).at(-1) : undefined
-    if (opts.revert && !applied) throw invalid('no applied fix for those cases to take out')
-    const standing = opts.revert ? undefined : fix.standing(fixes, opts.sources)
-    if (standing) return { fix: standing.rkey, status: standing.value.status, why: 'already proposed or applied' }
-    const before = h.config.systemPrompt ?? ''
-    // The checks: those the sources' practice cases hold. The held-out tests: the sources' test split.
-    const agentCases = await agentRepo.list<import('./evals.ts').EvalCase & { tags?: string[] }>(NSID.evalCase)
-    const checks = new Map<string, { id: string; description: string }>()
-    for (const c of agentCases) if (opts.sources.some((src) => c.rkey.startsWith(`practice-${src}-`))) for (const k of c.value.steps[0]?.checks ?? []) checks.set(k.id, { id: k.id, description: k.description ?? k.id })
-    // Up to 20 held-out tests, shared evenly between the sources.
-    const allHeld = await evals.agentCases({ owner, agent: h.session }, h.entry, { holdout: true, authors: ['holdout'] })
-    const each = Math.ceil(20 / opts.sources.length)
-    const held = opts.sources.flatMap((src) => allHeld.filter((c) => c.rkey.startsWith(`test-${src}-`)).slice(0, each))
-    if (!held.length) throw invalid(`no held-out test cases for ${opts.sources.join(', ')}: examine them with split test first`)
-    if (!checks.size && !opts.revert) throw invalid(`no checks for ${opts.sources.join(', ')}: examine them first`)
-    // The regression suite: the repo's `basics` eval cases (copied into the agent's repo once) and the regression cases the sleep
-    // pass wrote. The other families (fixture tools, channels, long threads) are for comparing models, not for every fix.
-    const suiteDir = path.join(import.meta.dirname, '..', 'evals', 'cases')
-    if (fs.existsSync(suiteDir)) {
-      const have = new Set(agentCases.map((c) => c.rkey))
-      for (const f of evals.readCaseFiles([suiteDir]).filter((x) => ((x.value as { tags?: string[] }).tags ?? []).includes('basics'))) if (!have.has(`suite-${f.rkey}`)) await agentRepo.put(NSID.evalCase, `suite-${f.rkey}`, { ...f.value, tags: [...new Set([...((f.value as { tags?: string[] }).tags ?? []), 'regression', 'suite'])] })
-    }
-    const regression = (await evals.agentCases({ owner, agent: h.session }, h.entry, { authors: ['agent'] })).filter((c) => ((c.value as { tags?: string[] }).tags ?? []).includes('regression')).slice(0, 24)
-    // The edit: drafted by Inkling (within the budget), or for a revert, the applied fix's lines taken out.
-    const inkling = h.models.getModel(UPSTREAM_INKLING.provider as never, UPSTREAM_INKLING.id)
-    if (!inkling) throw new Error("this service can't call Inkling")
-    const ask = sleep.budgeted(async (system, user) => {
-      const res = await h.models.streamSimple(inkling, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 16_000 } as never).result()
-      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`model call failed: ${res.errorMessage ?? res.stopReason}`)
-      return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost: (res.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0 }
-    }, opts.maxUsd)
-    const lines = opts.revert ? applied!.value.lines : await fix.draftLines(ask, before, [...checks.values()])
-    const after = opts.revert ? fix.removeLines(before, lines) : fix.appendLines(before, lines)
-    const record: import('./fix.ts').Fix & { $type: string; [k: string]: unknown } = { $type: FIX_NSID, sources: opts.sources, checks: [...checks.values()], kind: opts.revert ? 'revert' : 'append', lines, before, after, status: 'testing', createdAt: new Date().toISOString() }
-    await home.put(FIX_NSID, key, { ...record })
-    if (!lines.length || after === before) {
-      await home.put(FIX_NSID, key, { ...record, status: 'rejected', why: 'no lines to add' })
-      return { fix: key, status: 'rejected', why: 'no lines to add' }
-    }
-    // Both arms, one trial per case, side by side. A trial costs about a cent; the budget caps how many run.
-    const perArm = held.length + regression.length
-    const estimate = 2 * perArm * 0.012
-    if (estimate > opts.maxUsd) throw invalid(`testing it would cost about $${estimate.toFixed(2)}, over the $${opts.maxUsd.toFixed(2)} budget`)
-    const cases = [...held, ...regression]
-    const run = (changes?: import('./evals.ts').ForkChanges) => withSource('eval', () => evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, ...(changes ? { changes } : {}) }))
-    const [base, cand] = await Promise.all([run(), run({ systemPrompt: after })])
-    invalidateWatch(h.entry.name, NSID.evalRun)
-    const heldUris = new Set(held.map((c) => c.uri))
-    const tally = (r: { results: { value: { case: { uri: string }; passed: boolean; status: string } }[] }) => fix.tally(r.results.map((x) => x.value), heldUris)
-    const beforeArm = tally(base)
-    const afterArm = tally(cand)
-    const v = fix.verdict(beforeArm, afterArm)
-    const price = (inkling as { cost?: { input?: number; output?: number } }).cost
-    const usage = [...base.results, ...cand.results].reduce((n, r) => n + ((r.value as { usage?: { inputTokens?: number } }).usage?.inputTokens ?? 0) * (price?.input ?? 0.3) + ((r.value as { usage?: { outputTokens?: number } }).usage?.outputTokens ?? 0) * (price?.output ?? 1), 0) / 1e6
-    const scored = { ...record, baselineRun: base.uri, candidateRun: cand.uri, scores: { before: beforeArm, after: afterArm, marginPermille: Math.round(v.margin * 1000) }, why: v.why, costUsdMicros: Math.round((usage + ask.spent()) * 1e6) }
-    if (!v.propose) {
-      await home.put(FIX_NSID, key, { ...scored, status: 'rejected' })
-      log(`fix ${key} for ${name}: not proposed (${v.why})`)
-      return { fix: key, status: 'rejected', why: v.why }
-    }
-    // The proposal: the Inbox's Proposed change card, its evidence the candidate run, answered by the owner.
-    const runRec = await evals.findRun({ owner, agent: h.session }, h.entry, cand.uri)
-    const evidence = evals.evalRunEvidence(runRec!, `${h.config.provider}/${h.config.model}`, h.configRecord()?.cid)
-    const fixRec = await home.get(FIX_NSID, key)
-    const shown = opts.revert ? undefined : fix.example(base.results.map((r) => r.value as never), cand.results.map((r) => r.value as never), heldUris)
-    const summary = opts.revert ? `Take out ${lines.length} line${lines.length === 1 ? '' : 's'}` : `Add ${lines.length} line${lines.length === 1 ? '' : 's'}`
-    const request = await h.writeApprovalRequest({
-      thread: '',
-      call: { uri: fixRec!.uri, cid: fixRec!.cid },
-      tool: 'ai.languid.eval.proposeChange',
-      arguments: JSON.stringify({ kind: 'eval-change', run: evidence.runKey, summary, evidence, fix: { key, kind: record.kind, lines, scores: scored.scores, checks: record.checks, sources: opts.sources, ...(shown ? { example: shown } : {}) } }),
-      intention: summary,
-      fix: { uri: fixRec!.uri, cid: fixRec!.cid },
-      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-      createdAt: new Date().toISOString(),
-    })
-    await home.put(FIX_NSID, key, { ...scored, status: 'proposed', request: request.uri })
-    log(`fix ${key} for ${name}: proposed (${v.why})`)
-    return { fix: key, status: 'proposed', why: v.why }
-  }
-
-  /** The owner's answer to a fix's proposal: apply it (keeping the old instructions for Undo), or mark it declined. */
-  async function answerFix(h: Harness, req: NonNullable<ReturnType<Harness['approvalRequest']>>, approved: boolean, by: string, via: string): Promise<{ rule?: undefined; instructions?: boolean }> {
-    const owner = await ownerActor(by)
-    const key = req.value.fix!.uri.slice(req.value.fix!.uri.lastIndexOf('/') + 1)
-    const rec = await new SpaceRepo(owner, h.entry.space).get<import('./fix.ts').Fix>(FIX_NSID, key)
-    if (!rec) throw notWaiting('that fix is gone')
-    await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by, via, createdAt: now() })
-    if (!approved) {
-      await markFix(owner, h, key, { status: 'declined' })
-      return {}
-    }
-    // The fix applies to the instructions as they are now: its lines go in (or out) of today's text.
-    const { appendLines, removeLines } = await import('./fix.ts')
-    const current = h.config.systemPrompt ?? ''
-    const next = rec.value.kind === 'revert' ? removeLines(current, rec.value.lines) : appendLines(current, rec.value.lines)
-    const { version } = await setInstructions(h, by, next, { via, fix: rec.uri })
-    await markFix(owner, h, key, { status: 'applied', ...(version ? { version } : {}) })
-    if (rec.value.kind === 'revert') for (const f of await new SpaceRepo(owner, h.entry.space).list<import('./fix.ts').Fix>(FIX_NSID)) if (f.value.status === 'applied' && f.value.kind === 'append' && f.value.sources.some((s) => rec.value.sources.includes(s))) await markFix(owner, h, f.rkey, { status: 'reverted' })
-    log(`${by} applied fix ${key} to ${h.entry.name}'s instructions`)
-    return { instructions: true }
-  }
-
-  /** Persist and run `fixAgent` so a restart resumes an unfinished fix cleanly. */
-  function startDurableFix(p: PendingFix) {
-    hostStore()?.setKv('pendingFixes', p.key, p)
-    return fixAgent(p.name, p.ownerDid, { sources: p.sources, maxUsd: p.maxUsd, key: p.key, revert: p.revert }).finally(() => {
-      if (!threadState.stopping) hostStore()?.deleteKv('pendingFixes', p.key)
-    })
-  }
-
-  // Try the cheapest fix for some cases' checks now (in the background), or take out an applied one. Owner only.
-  procedures['ai.languid.eval.fix'] = async (input, caller) => {
-    const h = await store(input?.agent, caller.did)
-    const sources = Array.isArray(input?.cases) ? (input.cases as unknown[]).filter((k): k is string => typeof k === 'string' && !!k).slice(0, 10) : []
-    if (!sources.length) throw invalid('cases names the cases whose checks to fix')
-    const maxUsd = input?.maxUsd === undefined ? 2 : Number(input.maxUsd)
-    if (!(maxUsd > 0 && maxUsd <= 10)) throw invalid('maxUsd must be above 0 and at most 10')
-    const key = tid()
-    void startDurableFix({ key, name: h.entry.name, ownerDid: caller.did, sources, maxUsd, ...(input?.revert === true ? { revert: true } : {}) }).catch(async (e) => {
-      const why = e instanceof Error ? e.message : String(e)
-      fixFailures.set(key, why)
-      log(`fix ${key} for ${h.entry.name} failed: ${why}`)
-      await markFix(await ownerActor(caller.did), h, key, { status: 'failed', why: why.slice(0, 500) }).catch((e) => ops.event(errorEvent('warn', 'bug', e, { subject: h.entry.name, method: 'markFix' })))
-    })
-    return { fix: key, running: true }
-  }
-
-  // A fix's record (running until it's scored), or every fix, newest first. Owner only.
-  queries['ai.languid.eval.getFix'] = async (input, caller) => {
-    const h = await store(input?.agent, caller.did)
-    const home = new SpaceRepo(await ownerActor(caller.did), h.entry.space)
-    if (typeof input?.fix === 'string' && input.fix) {
-      const failed = fixFailures.get(input.fix)
-      if (failed) return { fix: input.fix, error: failed }
-      const rec = await home.get<Record<string, unknown>>(FIX_NSID, input.fix)
-      if (!rec) return { fix: input.fix, running: true }
-      const { before: _b, after: _a, ...rest } = rec.value
-      return { fix: input.fix, ...rest, ...(rec.value.status === 'testing' ? { running: true } : {}) }
-    }
-    const list = await home.list<Record<string, unknown>>(FIX_NSID).catch(() => [])
-    return { fixes: list.sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ fix: r.rkey, sources: r.value.sources, status: r.value.status, lines: r.value.lines, why: r.value.why, scores: r.value.scores })) }
-  }
-
-  /** Undo a sleep pass: delete every case it added (tagged sleep:<pass>), here and in the holdout, and mark its record. */
-  async function undoSleep(name: string, ownerDid: string, pass: string) {
-    const h = await store(name, ownerDid)
-    const owner = await ownerActor(ownerDid)
-    const evals = await import('./evals.ts')
-    const sleep = await import('./sleep.ts')
-    const home = new SpaceRepo(owner, h.entry.space)
-    // A pass cut short (a restart) may have written cases but no record: its cases go all the same.
-    const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, pass)
-    let removed = 0
-    for (const repo of [new SpaceRepo(h.session, h.entry.space), new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner)]) {
-      const list = await repo.list<{ tags?: string[] }>(NSID.evalCase).catch(() => [])
-      for (const c of list) if ((c.value.tags ?? []).includes(`sleep:${pass}`)) (await repo.delete(NSID.evalCase, c.rkey), removed++)
-    }
-    // Its training cases (episode sets in the holdout), by the keys its record lists.
-    const training = ((rec?.value.added as { training?: unknown } | undefined)?.training ?? []) as unknown[]
-    const holdout = new SpaceRepo(owner, evals.holdoutSpace(h.entry), owner.did)
-    for (const k of training.filter((x): x is string => typeof x === 'string' && x.startsWith('feedback-'))) {
-      await holdout.delete(NSID.trainEpisodes, k).then(() => removed++, (e: unknown) => {
-        if (!(e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound'))) throw e
-      })
-    }
-    if (!rec && !removed) throw new XrpcHttpError(404, 'PassNotFound', `no sleep pass ${pass}`)
-    if (rec) await home.put(sleep.SLEEP_NSID, pass, { ...rec.value, undoneAt: new Date().toISOString() })
-    invalidateWatch(h.entry.name, NSID.evalCase)
-    return { pass, removed }
-  }
-
-  // Run the sleep-time pass now, undo one, or turn the nightly pass on or off. Owner only.
-  procedures['ai.languid.eval.sleep'] = async (input, caller) => {
-    const h = await store(input?.agent, caller.did)
-    if (typeof input?.undo === 'string' && input.undo) return undoSleep(h.entry.name, caller.did, input.undo)
-    if (typeof input?.nightly === 'boolean') {
-      const { sleep: _s, ...rest } = h.config.evals ?? {}
-      await withLock(h.entry.name, () => h.updateConfig({ evals: input.nightly ? { ...rest, sleep: true } : Object.keys(rest).length ? rest : undefined }))
-      return { nightly: input.nightly }
-    }
-    const hours = input?.hours === undefined ? 24 : Number(input.hours)
-    const maxUsd = input?.maxUsd === undefined ? 0.5 : Number(input.maxUsd)
-    if (!(hours > 0 && hours <= 24 * 90)) throw invalid('--since is at most 90 days')
-    if (!(maxUsd > 0 && maxUsd <= 5)) throw invalid('maxUsd must be above 0 and at most 5')
-    // A pass takes minutes: it goes on in the background, and getSleep reads its record when it's done.
-    const pass = tid()
-    void askedSleep({ name: h.entry.name, owner: caller.did, hours, maxUsd, pass }).catch((e) => {
-      sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
-      log(`sleep pass ${pass} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
-      jobFailed('examiner pass', h.entry.name, e)
-    })
-    return { pass, running: true, maxUsd, handle: h.entry.agent.handle ?? h.entry.name }
-  }
-
-  /** What a running pass is doing, by key, for getSleep: the CLI prints each new line. */
-  const sleepProgressOf = new Map<string, string>()
-  function sleepProgress(pass: string, line: string) {
-    sleepProgressOf.set(pass, line)
-    for (const old of [...sleepProgressOf.keys()].slice(0, Math.max(0, sleepProgressOf.size - 50))) sleepProgressOf.delete(old)
-  }
-  /** Passes that failed since the service started, by key, for getSleep. */
-  const sleepFailures = new Map<string, string>()
-  /** Passes started from the Evals page and still going, by agent. */
-  const sleepRunning = new Map<string, string>()
-  /** Why the latest pass started from the Evals page failed, by agent, until another starts. */
-  const sleepFailedFor = new Map<string, string>()
-
-  // A sleep-time pass's record (or every pass, newest first, without `pass`). Owner only.
-  queries['ai.languid.eval.getSleep'] = async (input, caller) => {
-    const h = await store(input?.agent, caller.did)
-    const owner = await ownerActor(caller.did)
-    const sleep = await import('./sleep.ts')
-    const home = new SpaceRepo(owner, h.entry.space)
-    if (typeof input?.pass === 'string' && input.pass) {
-      const failed = sleepFailures.get(input.pass)
-      if (failed) return { pass: input.pass, error: failed }
-      const kept = (hostStore()?.getKv<Record<string, Record<string, unknown>>>('sleepPasses', h.entry.name) ?? reads.view().sleepPasses?.[h.entry.name])?.[input.pass]
-      if (kept) return { pass: input.pass, ...kept }
-      const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, input.pass).catch((e: unknown) => {
-        if (e instanceof XrpcError && e.status === 403) return null
-        throw e
-      })
-      const progress = sleepProgressOf.get(input.pass)
-      return rec ? { pass: input.pass, ...rec.value } : { pass: input.pass, running: true, ...(progress ? { progress } : {}) }
-    }
-    const list = await home.list<Record<string, unknown>>(sleep.SLEEP_NSID).catch((e: unknown) => (log(`sleep passes for ${h.entry.name} not listed: ${e instanceof Error ? e.message : e}`), []))
-    const kept = Object.entries(hostStore()?.getKv<Record<string, Record<string, unknown>>>('sleepPasses', h.entry.name) ?? reads.view().sleepPasses?.[h.entry.name] ?? {}).map(([rkey, value]) => ({ rkey, value }))
-    return { passes: [...list, ...kept].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ pass: r.rkey, ...r.value })) }
-  }
-
-  // Nightly, around 02:00 Pacific (10:00 UTC): the sleep-time pass for every agent whose owner turned it on, once a day.
-  const sleptOn = new Map<string, string>()
-  let sleeping = false
-  async function sleepNightly() {
-    const day = new Date().toISOString().slice(0, 10)
-    // In the 10:00 UTC hour (checking every agent's config loads it: not all day). A restart within the hour still makes
-    // the day's pass; one already made today is found by its record, below.
-    if (sleeping || new Date().getUTCHours() !== 10) return
-    sleeping = true
-    try {
-      const sleep = await import('./sleep.ts')
-      for (const [name, entry] of Object.entries(reads.view().agents)) {
-        if (sleptOn.get(name) === day || !entry.owner) continue
-        if (agentSummary(name)?.sleepEnabled === false) continue
-        sleptOn.set(name, day)
-        try {
-          const h = await store(name, entry.owner)
-          if (!h.config.evals?.sleep) continue
-          // After a restart, a pass already made today isn't made again.
-          const kept = Object.values(hostStore()?.getKv<Record<string, Record<string, unknown>>>('sleepPasses', name) ?? reads.view().sleepPasses?.[name] ?? {}).map((r) => ({ value: r as { createdAt?: string } }))
-          const latest = [...(await new SpaceRepo(await ownerActor(entry.owner), h.entry.space).list<{ createdAt?: string }>(sleep.SLEEP_NSID).catch(() => [])), ...kept].map((r) => r.value.createdAt ?? '').sort().at(-1)
-          if (latest?.startsWith(day)) continue
-          await sleepAgent(name, entry.owner, { hours: 24, maxUsd: 0.5 })
-        } catch (e) {
-          log(`sleep pass for ${name} failed: ${e instanceof Error ? e.message : e}`)
-          jobFailed('nightly examiner pass', name, e)
-        }
-      }
-    } finally {
-      sleeping = false
-    }
-  }
-
-  // One eval result's ATIF trajectory (its blob), for training data. Owner only.
-  queries['ai.languid.eval.getResultTrajectory'] = async (input, caller) => {
-    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
-    const uri = typeof input?.result === 'string' ? input.result : ''
-    const p = parseSpaceUri(uri)
-    const sameSpace = (s: string) => {
-      const q = parseSpaceUri(s)
-      return !!q && !!p && q.spaceDid === p.spaceDid && q.spaceType === p.spaceType && q.skey === p.skey
-    }
-    const space = [h.entry.space, evals.holdoutSpace(h.entry)].find(sameSpace)
-    if (!p || !space || p.collection !== NSID.evalResult || !p.rkey || !p.authorDid) throw invalid('result must be an eval result URI in this agent’s space or its holdout')
-    const actor = p.authorDid === h.entry.agent.did ? h.session : owner
-    const rec = await new SpaceRepo(actor, space, p.authorDid).get<{ trajectory?: { ref?: { $link?: string } | string } }>(NSID.evalResult, p.rkey)
-    const ref = rec?.value.trajectory?.ref
-    const cid = typeof ref === 'string' ? ref : ref?.$link
-    if (!cid) throw new XrpcHttpError(404, 'TrajectoryNotFound', 'that result has no trajectory')
-    return { trajectory: await actor.call('com.atproto.space.getBlob', { params: { space, repo: p.authorDid, cid } }) }
-  }
 
   // Inference for outside clients, billed at the provider's list price plus 5%. asap runs on Together
   // through the service's own models and answers in the call; balanced and flex run on Sail Research
   // in the background (sail.ts) and return an id to poll with ai.languid.model.getCompletion.
   const sail = opts.sail ?? new Sail()
-  const sailFailed = (e: any): never => {
+  const sailFailed = (e: unknown): never => {
     if (e instanceof XrpcHttpError) throw e
     if (e instanceof SailError && e.status === 501) throw new XrpcHttpError(501, 'NotConfigured', e.message)
     if (e instanceof SailError && (e.status === 429 || e.status === 503)) throw new XrpcHttpError(503, 'ProviderBusy', 'the model is busy; try again shortly, or use a slower speed')
-    if (e instanceof SailError && e.status >= 400 && e.status < 500) throw invalid(e.message)
-    log(`inference failed: ${e?.message ?? e}`)
+    if (e instanceof SailError && e.status >= 400 && e.status < 500) throw invalid(errMsg(e))
+    log(`inference failed: ${errMsg(e)}`)
     throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
   }
   /** Bill a finished Sail call once, and answer with what the client sees. */
@@ -8852,7 +7945,7 @@ export function createService(opts: ServeOptions) {
         try {
           const r = await sail.get(job.sail)
           sailFinished(id, job, r)
-        } catch (e: any) {
+        } catch (e: unknown) {
           if (e instanceof SailError && e.status === 404) {
             if (hs) {
               const stored = hs.getKv<SailCompletion>('completions', id)
@@ -8884,7 +7977,7 @@ export function createService(opts: ServeOptions) {
               })
             }
           } else {
-            log(`sail reconcile ${id} failed: ${e?.message ?? e}`)
+            log(`sail reconcile ${id} failed: ${errMsg(e)}`)
           }
         }
       }
@@ -8932,7 +8025,7 @@ export function createService(opts: ServeOptions) {
     try {
       await keyById[id].save(caller.did, input.key, await chatgpt.runtime(caller.did))
     } catch (e) {
-      if (e instanceof KeyError) throw invalid(e.message)
+      if (e instanceof KeyError) throw invalid(errMsg(e))
       throw e
     }
     return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
@@ -8973,7 +8066,7 @@ export function createService(opts: ServeOptions) {
       log(`${caller.handle ?? caller.did} ${existing ? 'changed' : 'added'} their own model server ${saved.provider} (${saved.models.length} models)`)
       return { server: serverView(saved) }
     } catch (e) {
-      if (e instanceof EndpointError) throw invalid(e.message)
+      if (e instanceof EndpointError) throw invalid(errMsg(e))
       throw e
     }
   }
@@ -8988,11 +8081,13 @@ export function createService(opts: ServeOptions) {
     const agent = ownAgent(input?.agent, caller)
     const { system, messages, maxTokens } = input ?? {}
     const speed = input?.speed ?? 'asap'
-    if (!SPEEDS.includes(speed)) throw invalid('speed is asap, balanced or flex')
+    if (typeof speed !== 'string' || !(SPEEDS as readonly string[]).includes(speed)) throw invalid('speed is asap, balanced or flex')
     if (system !== undefined && typeof system !== 'string') throw invalid('system is text')
     if (!Array.isArray(messages) || !messages.length || messages.length > 1000) throw invalid('messages is a list of 1 to 1000 {role, content}')
     for (const m of messages) if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') throw invalid('each message is {role: "user" or "assistant", content: text}')
-    if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000)) throw invalid('maxTokens is a whole number of tokens')
+    const typedMessages = messages as { role: 'user' | 'assistant'; content: string }[]
+    if (maxTokens !== undefined && (typeof maxTokens !== 'number' || !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000)) throw invalid('maxTokens is a whole number of tokens')
+    const typedMaxTokens = typeof maxTokens === 'number' ? maxTokens : undefined
     if (speed !== 'asap') {
       const model = typeof input?.model === 'string' ? input.model.trim().replace(/^sail\//, '') : undefined
       const sailModels = Object.keys(SAIL_MODELS).filter((m) => SAIL_MODELS[m][speed as SailSpeed])
@@ -9002,12 +8097,12 @@ export function createService(opts: ServeOptions) {
       if (pendingCompletions(current, caller.did).length >= MAX_PENDING_COMPLETIONS) {
         throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many deferred model calls waiting; wait for one to finish')
       }
-      const effectiveMaxTokens = maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
-      const reservedUsd = estimateReservationUsd(model, speed as SailSpeed, { system, messages, maxTokens: effectiveMaxTokens })
+      const effectiveMaxTokens = typedMaxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
+      const reservedUsd = estimateReservationUsd(model, speed as SailSpeed, { system, messages: typedMessages, maxTokens: effectiveMaxTokens })
       const refusal = inferenceRefusal(current, caller.did, reservedUsd)
       if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
       const job = { owner: caller.did, agent, model, speed: speed as SailSpeed }
-      const r = await sail.create({ ...job, system, maxTokens: effectiveMaxTokens, messages: messages.map((m: any) => ({ role: m.role, content: m.content })) }).catch(sailFailed)
+      const r = await sail.create({ ...job, system, maxTokens: effectiveMaxTokens, messages: typedMessages }).catch(sailFailed)
       const id = newCompletionId()
       const hs = hostStore()
       const completion: SailCompletion = { ...job, sail: r.id, at: new Date().toISOString(), reservedUsd }
@@ -9042,13 +8137,13 @@ export function createService(opts: ServeOptions) {
     if (left <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
     // No more output than the credit left can pay for, so one call can't run far past it.
     const perToken = managedPrice((model.cost?.output ?? 0) / 1_000_000)
-    let outTokens: number | undefined = maxTokens
+    let outTokens: number | undefined = typedMaxTokens
     if (Number.isFinite(left) && perToken > 0) {
       const affordable = Math.max(1, Math.floor(left / perToken))
       if (affordable < (outTokens ?? model.maxTokens ?? Infinity)) outTokens = affordable
     }
     // Holds one of the owner's model streams while it runs, like a chat turn.
-    const end = limiter ? limiter.startStream(caller.did) : () => {}
+    const end = limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ }
     if (!end) throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many model calls at once; try again shortly')
     let r: AssistantMessage
     try {
@@ -9056,13 +8151,13 @@ export function createService(opts: ServeOptions) {
       const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
       const ctx = {
         ...(system ? { systemPrompt: system } : {}),
-        messages: messages.map((m: any) =>
+        messages: (messages as { role: string; content: unknown }[]).map((m) =>
           m.role === 'user'
             ? { role: 'user' as const, content: m.content, timestamp: now }
             : ({ role: 'assistant', content: [{ type: 'text', text: m.content }], api: model.api, provider: model.provider, model: model.id, usage: zero, stopReason: 'stop', timestamp: now } as AssistantMessage),
         ),
       }
-      r = await models.streamSimple(model, ctx as any, { ...(outTokens ? { maxTokens: outTokens } : {}), signal: AbortSignal.timeout(15 * 60_000) }).result()
+      r = await models.streamSimple(model, ctx as import('@earendil-works/pi-ai').TranscriptContext, { ...(outTokens ? { maxTokens: outTokens } : {}), signal: AbortSignal.timeout(15 * 60_000) }).result()
     } finally {
       end()
     }
@@ -9090,7 +8185,7 @@ export function createService(opts: ServeOptions) {
     }
     log(`ai.languid.model.complete ${agent} ${name} ${r.stopReason}`)
     return {
-      text: r.content.filter((c) => c.type === 'text').map((c: any) => c.text).join(''),
+      text: r.content.filter((c): c is { type: 'text'; text: string } => c.type === 'text').map((c) => c.text).join(''),
       model: name,
       speed: 'asap',
       stopReason: r.stopReason,
@@ -9100,7 +8195,7 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  queries['ai.languid.model.getCompletion'] = async ({ id }: GetCompletionParams, caller) => {
+  queries['ai.languid.model.getCompletion'] = xrpc(async ({ id }: GetCompletionParams, caller) => {
     const completions = hostStore()?.allKv<SailCompletion>('completions') ?? reads.view().completions ?? {}
     const job = typeof id === 'string' && Object.hasOwn(completions, id) ? completions[id] : undefined
     if (!job || typeof id !== 'string' || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
@@ -9109,7 +8204,7 @@ export function createService(opts: ServeOptions) {
       return sailFailed(e)
     })
     return sailFinished(id, job, r)
-  }
+  })
 
   // The computer methods' old names, still answered for runners and CLIs installed before the
   // rename (Nov 15). Drop them once those have updated.
@@ -9147,7 +8242,7 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, owner)
       await withLock(s.entry.name, async () => {
         const had = await s.repo.get(NSID.computer, name)
-        if (!had || !s.controlTrusted({ ...had, collection: NSID.computer, rkey: name } as any)) {
+        if (!had || !s.controlTrusted({ ...had, collection: NSID.computer, rkey: name } as unknown as Parameters<typeof s.controlTrusted>[0])) {
           await s.putComputer(name, { ...node! })
           attachedTo++
         }
@@ -9271,7 +8366,7 @@ export function createService(opts: ServeOptions) {
    * Register a computer that ran `languid computer join`. The one-time invite code proves the owner sent
    * it. Returns a runner token: the computer keeps it, this service keeps only its hash.
    */
-  async function registerComputer(input: any) {
+  async function registerComputer(input: Record<string, unknown>) {
     const { code, name: wanted, hostname, os: osName, capabilities } = input ?? {}
     const state = readState()
     // Invites are kept by the code's hash; ones made before that are kept by the code itself.
@@ -9351,11 +8446,11 @@ export function createService(opts: ServeOptions) {
     }
     const retry = limit('runner', key)
     if (retry) return tooMany(res, retry)
-    let input: any
+    let input: Record<string, unknown>
     try {
       input = await readJson(req, RUNNER_BODY[nsid] ?? MAX_BODY.runner)
-    } catch (e: any) {
-      return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
+    } catch (e: unknown) {
+      return send(errNum(e, 'status') ?? 400, { error: errStr(e, 'error') ?? 'InvalidRequest', message: errMsg(e) })
     }
     if (!input || typeof input !== 'object' || Array.isArray(input)) return send(400, { error: 'InvalidRequest', message: 'expected a JSON object' })
     if (nsid === 'ai.languid.runner.poll') {
@@ -9376,7 +8471,7 @@ export function createService(opts: ServeOptions) {
       ops.event(ev)
       return send(200, {})
     }
-    const ok = hub.result(key, String(input.id ?? ''), input)
+    const ok = hub.result(key, String(input.id ?? ''), input as unknown as Parameters<typeof hub.result>[2])
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
   }
 
@@ -9444,7 +8539,8 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A runner's background job ended. Only the agent whose call started it, on that computer, takes the report. */
-  async function jobDone(key: string, report: any): Promise<[number, unknown]> {
+  async function jobDone(key: string, rawReport: Record<string, unknown> | undefined): Promise<[number, unknown]> {
+    const report = rawReport as Parameters<Store['finishJob']>[1] | undefined
     const notFound: [number, unknown] = [404, { error: 'JobNotFound', message: 'no such background job' }]
     const agent = report?.origin?.agent
     if (typeof report?.id !== 'string' || typeof agent !== 'string') return notFound
@@ -9462,7 +8558,7 @@ export function createService(opts: ServeOptions) {
     if (caller.via !== 'session' && caller.via !== 'token') throw new XrpcHttpError(403, 'OwnerSessionRequired', 'sign in with languid login')
     const abort = new AbortController()
     res.once('close', () => abort.abort())
-    const { agent, callId, ref: recorded } = await readJson(req, 16 * 1024) ?? {}
+    const { agent, callId, ref: recorded } = (await readJson<{ agent?: unknown; callId?: unknown; ref?: { uri?: unknown; cid?: unknown } }>(req, 16 * 1024)) ?? {}
     if (typeof callId !== 'string') throw invalid('callId is required')
     const h = await store(agent, caller.did)
     const call = h.getCall(callId)
@@ -9487,8 +8583,8 @@ export function createService(opts: ServeOptions) {
       if (signal.aborted || !current()) return 'the execution stopped'
       const expires = approvalExpiry()
       const always = alwaysRuleFor(tool, argumentsJson)
-      const rec = await writeCallRequest(h, call, { tool, argumentsJson }, always, expires, n).catch((e: any) => {
-        log(`${h.entry.name}: could not write tool approval request: ${e?.message ?? e}`)
+      const rec = await writeCallRequest(h, call, { tool, argumentsJson }, always, expires, n).catch((e: unknown) => {
+        log(`${h.entry.name}: could not write tool approval request: ${errMsg(e)}`)
         return undefined
       })
       if (!rec) return 'the approval request could not be saved'
@@ -9522,8 +8618,8 @@ export function createService(opts: ServeOptions) {
       // apply, and any write takes its own lock only after the owner answers.
       const r = await h.executeTool(call.value.tool, callId, JSON.parse(call.value.argumentsJson), abort.signal, undefined, approve)
       push({ type: 'result', result: { output: r.text, isError: r.isError, content: r.content, details: r.details, computer: r.computer } })
-    } catch (e: any) {
-      push({ type: 'result', result: { output: e?.message ?? String(e), isError: true } })
+    } catch (e: unknown) {
+      push({ type: 'result', result: { output: errMsg(e), isError: true } })
     } finally {
       abort.abort()
       clearInterval(heartbeat)
@@ -9540,11 +8636,11 @@ export function createService(opts: ServeOptions) {
    * response doesn't resend the whole message for every token.
    */
   async function streamModel(req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, caller: Caller) {
-    let input: any
+    let input: Record<string, unknown>
     try {
       input = await readJson(req, MAX_BODY.owner)
-    } catch (e: any) {
-      return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
+    } catch (e: unknown) {
+      return send(errNum(e, 'status') ?? 400, { error: errStr(e, 'error') ?? 'InvalidRequest', message: errMsg(e) })
     }
     const abort = new AbortController()
     res.on('close', () => abort.abort())
@@ -9564,11 +8660,11 @@ export function createService(opts: ServeOptions) {
       clientTurns.touch(runKey(s.entry.name, thread))
       try {
         model = s.model()
-      } catch (e: any) {
-        throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+      } catch (e: unknown) {
+        throw new XrpcHttpError(400, 'ModelUnavailable', errMsg(e))
       }
       const provider = model.provider
-      const auth = await s.models.getAuth(provider as any).catch((e) => {
+      const auth = await s.models.getAuth(provider).catch((e) => {
         log(`${s.entry.name}: stream getAuth(${provider}) failed: ${e instanceof Error ? e.message : e}`)
         return undefined
       })
@@ -9577,8 +8673,8 @@ export function createService(opts: ServeOptions) {
       try {
         const c = await withSource('compaction', () => s.compactIfNeeded(thread, abort.signal))
         if (c?.compacted) log(`compacted ${s.entry.name} thread ${thread}: ~${c.tokensBefore} -> ~${c.tokensAfter} tokens`)
-      } catch (e: any) {
-        log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`compaction of ${s.entry.name} thread ${thread} failed: ${errMsg(e)}`)
       }
       // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
       const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log', 'product_analytics', ...DESKTOP_TOOLS])
@@ -9600,7 +8696,7 @@ export function createService(opts: ServeOptions) {
         tools = offered.filter((t) => !POST_1_1_0_TOOLS.has(t.name))
       }
       const notices = await s.turnNotices(thread)
-      await s.restorePrompt(thread).catch((e) => log(`restoring the prompt of ${thread} failed: ${e?.message ?? e}`))
+      await s.restorePrompt(thread).catch((e) => log(`restoring the prompt of ${thread} failed: ${errMsg(e)}`))
       const session = { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) }
       const compiled = s.compileRequest(thread, tools, session)
       messages = compiled.messages
@@ -9621,28 +8717,28 @@ export function createService(opts: ServeOptions) {
       })
       heldThread = thread
       const [m, msgs] = [model, messages]
-      stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as any, {
+      stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as unknown as import('@earendil-works/pi-ai').TranscriptContext, {
         signal: abort.signal,
         reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
         identity: input.identity,
         ...s.cacheSession(thread, m),
         // A client's turn (pi in a terminal) steps here instead of through advance(): a step all the same (meter.ts).
         [STEP_OPTION]: true,
-      } as any))
-    } catch (e: any) {
+      } as import('@earendil-works/pi-ai').SimpleStreamOptions))
+    } catch (e: unknown) {
       if (e instanceof BudgetError) return send(402, { error: 'BudgetExhausted', message: e.message })
       if (e instanceof FairUseError) return send(429, { error: 'FairUseLimit', message: e.message })
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
-      log(`ai.languid.model.stream failed: ${e?.stack ?? e}`)
+      log(`ai.languid.model.stream failed: ${errStack(e)}`)
       reportError(input?.agent, 'service', e, { method: 'ai.languid.model.stream' })
-      return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+      return send(500, { error: 'InternalServerError', message: errMsg(e) })
     }
     const started = Date.now()
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
     let stop = ''
     for await (const event of stream) {
       if (res.destroyed) break
-      const out: any = { ...event }
+      const out: Record<string, unknown> = { ...event }
       if (event.type === 'text_delta' || event.type === 'thinking_delta') delete out.partial
       if (event.type === 'done' || event.type === 'error') stop = event.type === 'done' ? event.reason : `${event.reason}: ${event.error.errorMessage ?? ''}`
       // Held before the client hears the reply is done, so its record finds the context (store.takeStepContext).
@@ -9889,7 +8985,7 @@ export function createService(opts: ServeOptions) {
   }
   const sandboxUsable = (state: StateView, did: string) => isActive(state.billing?.[did]?.sandbox) && sandboxHours(state.billing?.[did]) < INCLUDED_HOURS
   if (sandboxes) {
-    if (sandboxes instanceof ModalSandboxes) sandboxes.prewarm().catch(() => {})
+    if (sandboxes instanceof ModalSandboxes) void sandboxes.prewarm().catch((e: unknown) => log(`sandbox prewarm failed: ${errMsg(e)}`))
     hub.waker = {
       can: (key) => {
         const state = peekState()
@@ -9970,8 +9066,8 @@ export function createService(opts: ServeOptions) {
             after.billing![did].volumeDeletedAt = new Date().toISOString()
             saveState(after)
             log(`deleted the sandbox volume of ${did}`)
-          } catch (e: any) {
-            log(`deleting the sandbox volume of ${did} failed: ${e?.message ?? e}`)
+          } catch (e: unknown) {
+            log(`deleting the sandbox volume of ${did} failed: ${errMsg(e)}`)
           }
         }
       }, 3600_000)
@@ -10040,7 +9136,7 @@ export function createService(opts: ServeOptions) {
         // The rail shows one agent: the one whose page this is, else the last one opened (a cookie), else the first.
         const m = /^\/agents\/([^/]+)/.exec(path)
         let here: string | undefined
-        try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch {}
+        try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch { /* ignored */ }
         const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
         const agent = here && names.includes(here) ? here : currentAgent(names, req.headers.cookie)
         if (agent && agent !== remembered) {
@@ -10282,12 +9378,12 @@ export function createService(opts: ServeOptions) {
       if (found?.where === 'public') {
         await moveOwnerProfile(owner, found).then(
           (moved) => log(`owner profile of ${did}: ${moved ? 'copied into their space' : "this sign-in can't write their space"}${DELETE_PUBLIC_PROFILES ? '; public copy deleted' : ''}`),
-          (e) => log(`owner profile of ${did}: couldn't move it into their space: ${e?.message ?? e}`),
+          (e) => log(`owner profile of ${did}: couldn't move it into their space: ${errMsg(e)}`),
         )
       }
       return found?.profile ?? null
-    } catch (e: any) {
-      log(`owner profile of ${did} unreadable: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`owner profile of ${did} unreadable: ${errMsg(e)}`)
       ownerProfileRetry.set(did, Date.now() + 5 * 60_000)
       return undefined
     }
@@ -10310,8 +9406,8 @@ export function createService(opts: ServeOptions) {
         if (!had) continue
         await session.call('com.atproto.repo.deleteRecord', { body: where })
         log(`deleted ${entry.name}'s public ${NSID.agentProfile}`)
-      } catch (e: any) {
-        log(`couldn't delete ${entry.name}'s public ${NSID.agentProfile}: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`couldn't delete ${entry.name}'s public ${NSID.agentProfile}: ${errMsg(e)}`)
       }
     }
     const owners = new Set([...(state.owner ? [state.owner.did] : []), ...Object.keys(state.owners ?? {}), ...Object.values(state.agents).map((a) => a.owner)])
@@ -10328,154 +9424,6 @@ export function createService(opts: ServeOptions) {
    * owner who shares usage, at most ten a minute per session. Anything else is dropped the same way,
    * with 204, so the page learns nothing from the answer.
    */
-  async function clientErrorsRequest(req: http.IncomingMessage, res: http.ServerResponse) {
-    const done = () => (res.writeHead(204, { 'cache-control': 'no-store' }), res.end())
-    const who = webSession(req.headers.cookie)
-    if (!who || !logins!.sameOrigin(req.headers.origin) || !sharesUsage(who.did)) return done()
-    const t = Date.now()
-    const recent = (clientErrorTimes.get(who.key) ?? []).filter((x) => t - x < 60_000)
-    if (recent.length >= CLIENT_ERRORS_PER_MINUTE) return done()
-    recent.push(t)
-    clientErrorTimes.set(who.key, recent)
-    if (clientErrorTimes.size > 10_000) for (const [k, v] of clientErrorTimes) if (!v.some((x) => t - x < 60_000)) clientErrorTimes.delete(k)
-    let body: unknown
-    try {
-      body = await readJson(req, 8 * 1024)
-    } catch {
-      return done()
-    }
-    const ev = clientErrorEvent(body, who.did)
-    if (ev) ops.event(ev)
-    return done()
-  }
-
-  /**
-   * A sidebar control an owner who shares usage used (NAV_JS): `nav.clicked` with which control (its data-nav name) and the
-   * route template of the page it was on. Anything else, or from anyone else, is dropped with the same 204.
-   */
-  async function navClickRequest(req: http.IncomingMessage, res: http.ServerResponse) {
-    const done = () => (res.writeHead(204, { 'cache-control': 'no-store' }), res.end())
-    const who = webSession(req.headers.cookie)
-    if (!who || !logins!.sameOrigin(req.headers.origin) || !sharesUsage(who.did)) return done()
-    let body: Record<string, unknown>
-    try {
-      body = await readJson(req, 1024)
-    } catch {
-      return done()
-    }
-    const item = typeof body.item === 'string' && (NAV_ITEMS as readonly string[]).includes(body.item) ? body.item : undefined
-    const from = typeof body.from === 'string' && body.from.startsWith('/') ? routeTemplate('GET', body.from.slice(0, 512), 'text/html') : undefined
-    if (item) analytics.track('nav.clicked', who.did, from ? { item, from } : { item })
-    return done()
-  }
-
-  /** Settings, About you: their answers and what their agents know, a way to redo them (/about), and Share usage. */
-  async function profileRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who || !logins) return seeOther(res, '/')
-    const origin = 'origin' in signIn ? signIn.origin : undefined
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      // Old links to the Personal/Work step land on the questions.
-      if (url.searchParams.has('about')) return seeOther(res, '/about?next=/profile')
-      const current = (await ownerProfileOf(who.did)) ?? undefined
-      const saved = url.searchParams.has('saved')
-      return writePage(req, res, aboutYouPage({ current, sharing: sharesUsage(who.did), ...(saved ? { notice: 'Saved. Your agents know this now.' } : {}), origin }))
-    }
-    if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on this page.</p>'))
-    if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-    // Share usage with Languid: off unless they turn it on.
-    if (form.get('action') === 'telemetry') {
-      const on = form.get('telemetry') === 'on'
-      const state = readState()
-      const prefs = ((state.preferences ??= {})[who.did] ??= {})
-      if (on) prefs.telemetry = true
-      else delete prefs.telemetry
-      saveState(state)
-      log(`${who.handle} turned usage sharing ${on ? 'on' : 'off'}`)
-      // The choice in their own space too (hybrid analytics, src/analytics/); state stays what the service reads.
-      void ownerActor(who.did)
-        .then((owner) => writeOwnerConsent(owner, analytics.nsid.consent, on, new Date().toISOString()))
-        .catch((e: unknown) => log(`analytics consent of ${who.did} not written to their space: ${e instanceof Error ? e.message : String(e)}`))
-      return seeOther(res, '/profile#sharing')
-    }
-    // About you as one text box: what they write is all their agents read about them.
-    if (form.get('action') === 'note') {
-      const note = (form.get('note') ?? '').replace(/\r\n/g, '\n').trim().slice(0, ABOUT_LIMITS.note)
-      try {
-        const saved = await saveOwnerAnswers(who.did, { note })
-        await teachAgents(who.did, saved)
-      } catch (e: unknown) {
-        const error = e instanceof LoginError ? 'Sign out and sign in again to save this: Languid needs one more permission from your account.' : "That didn't save. Try again in a minute."
-        if (!(e instanceof LoginError)) log(`owner note for ${who.did} not saved: ${e instanceof Error ? e.message : String(e)}`)
-        const current = (await ownerProfileOf(who.did)) ?? undefined
-        return writePage(req, res, aboutYouPage({ current, sharing: sharesUsage(who.did), draft: note, error, origin }))
-      }
-      return seeOther(res, '/profile?saved')
-    }
-    return seeOther(res, '/about?next=/profile')
-  }
-
-  /**
-   * Getting to know you (/about): one question per screen (src/web.ts aboutFlowPage). GET shows a screen from the answers in
-   * the query; POST saves them (`save`) or the skip (`skip`) in their profile, updates every agent's owner block, and goes on
-   * to `next` (Home, which opens the welcome flow when they have no agent yet).
-   */
-  async function aboutRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who || !logins) return seeOther(res, '/')
-    const nextOf = (q: URLSearchParams) => (q.get('next') === '/profile' ? '/profile' : '/')
-    const names = reads.agentNamesOf(who.did)
-    const agentName = (() => {
-      const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
-      const pick = remembered && names.includes(remembered) ? remembered : names[0]
-      const entry = pick ? reads.agent(pick) : undefined
-      return entry ? displayNameOf(entry) : 'your agent'
-    })()
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      const q = url.searchParams
-      const rawStep = q.get('s')
-      const step = (ABOUT_STEPS as readonly string[]).includes(rawStep ?? '') ? (rawStep as AboutStep) : 'goal'
-      const st = aboutStateFrom(q)
-      // Every question is optional: Next with nothing picked just goes on.
-      if (req.method === 'GET') {
-        if (step === 'goal' && !q.has('goal')) funnelStep('about-opened', who.did, { when: until('onboarded') })
-        funnelStep('about-step', who.did, { detail: step, when: until('onboarded') })
-      }
-      return writePage(req, res, aboutFlowPage({ step, state: st, agent: agentName, next: nextOf(q) }))
-    }
-    if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
-    if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-    const next = nextOf(form)
-    try {
-      const st = aboutStateFrom(form)
-      // Nothing answered at all is a skip.
-      if (form.get('action') === 'skip' || !aboutAnswers({ ...st, createdAt: '', updatedAt: '' })) {
-        const saved = await saveOwnerAnswers(who.did, 'skip')
-        funnelStep('about-skipped', who.did, { detail: saved.goal ?? '', when: until('onboarded') })
-        funnelStep('onboarded', who.did, { detail: 'skipped' })
-        res.writeHead(303, { location: next, 'cache-control': 'no-store' })
-        return res.end()
-      }
-      const saved = await saveOwnerAnswers(who.did, st)
-      funnelStep('about-done', who.did, { detail: st.goal ?? '', when: until('onboarded') })
-      funnelStep('onboarded', who.did, { detail: st.goal ?? 'answered' })
-      await teachAgents(who.did, saved)
-      res.writeHead(303, { location: next === '/profile' ? '/profile?saved' : next, 'cache-control': 'no-store' })
-      return res.end()
-    } catch (e: any) {
-      const st = aboutStateFrom(form)
-      const error = e instanceof LoginError ? 'Sign out and sign in again to save this: Languid needs one more permission from your account.' : "That didn't save. Try again in a minute."
-      if (!(e instanceof LoginError)) log(`owner answers for ${who.did} not saved: ${e?.message ?? e}`)
-      return writePage(req, res, aboutFlowPage({ step: form.get('action') === 'skip' ? 'goal' : 'review', state: st, agent: agentName, next, error }))
-    }
-  }
-
   /** Save their answers (or that they skipped, keeping any answers they gave before) to their profile in their owner space. */
   async function saveOwnerAnswers(did: string, answers: AboutState | 'skip' | { note: string }): Promise<OwnerProfile> {
     const prev = await ownerProfileOf(did)
@@ -10501,8 +9449,8 @@ export function createService(opts: ServeOptions) {
     const owner = await ownerActor(did)
     try {
       await writeOwnerProfile(owner, record)
-      if (DELETE_PUBLIC_PROFILES) await deletePublicProfile(owner).catch((e) => log(`owner profile of ${did}: public copy not deleted: ${e?.message ?? e}`))
-    } catch (e: any) {
+      if (DELETE_PUBLIC_PROFILES) await deletePublicProfile(owner).catch((e) => log(`owner profile of ${did}: public copy not deleted: ${errMsg(e)}`))
+    } catch (e: unknown) {
       if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) throw new LoginError(403, e.message)
       throw e
     }
@@ -10532,8 +9480,8 @@ export function createService(opts: ServeOptions) {
         if (value === rec.value.value) continue
         await withLock(name, () => h.exclusive(() => h.rewriteBlock('owner', value)))
         log(`${name}'s owner block now has ${did}'s answers`)
-      } catch (e: any) {
-        log(`${name}'s owner block not updated: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`${name}'s owner block not updated: ${errMsg(e)}`)
       }
     }
   }
@@ -10544,7 +9492,7 @@ export function createService(opts: ServeOptions) {
     if (e instanceof XrpcHttpError && e.error === 'OwnerSignInRequired') {
       return 'Your sign-in has lapsed. Sign out and sign in again.'
     }
-    const raw = String((e as any)?.message ?? e ?? 'Could not make agent.')
+    const raw = e === undefined || e === null ? 'Could not make agent.' : errMsg(e)
     if (name && e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message))) {
       const state = reads.view()
       const base = suggestedAgentBase(ownerHandle)
@@ -10623,7 +9571,7 @@ export function createService(opts: ServeOptions) {
       const session = await agentSession(reads.view(), h.entry)
       const old = await session
         .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
-        .then((r: any) => r.value as Record<string, unknown>)
+        .then((r) => r.value as Record<string, unknown>)
         .catch(() => ({}) as Record<string, unknown>)
       const { displayName: _, ...rest } = old
       await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: { ...rest, $type: 'app.bsky.actor.profile', displayName: wanted } } })
@@ -10674,7 +9622,7 @@ export function createService(opts: ServeOptions) {
       location = agentBase(name)
       const thread = await setupFirstAgent(who, name, display, prompt)
       if (thread) location = `${agentBase(name)}?thread=${encodeURIComponent(thread)}`
-    } catch (e: any) {
+    } catch (e: unknown) {
       funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
       location = back(e instanceof XrpcHttpError && e.status === 429 ? e.message : webAgentCreateError(e, who.handle, name))
     }
@@ -10739,14 +9687,14 @@ export function createService(opts: ServeOptions) {
   /** After a first agent is made: its display name, its memory Machine and its first message. Each is best effort. Returns the thread. */
   async function setupFirstAgent(who: { did: string; handle: string }, name: string, display: string, prompt: string): Promise<string | undefined> {
     const h = await store(name, who.did)
-    await nameAgent(h, name, display).catch((e: any) => log(`first agent ${name}: display name not set: ${e?.message ?? e}`))
-    await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: any) => log(`first agent ${name}: memory after conversations not made: ${e?.message ?? e}`))
+    await nameAgent(h, name, display).catch((e: unknown) => log(`first agent ${name}: display name not set: ${errMsg(e)}`))
+    await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: unknown) => log(`first agent ${name}: memory after conversations not made: ${errMsg(e)}`))
     const mode = await applyPace(h, who.did)
     try {
       const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, mode)
       return started.thread
-    } catch (e: any) {
-      log(`first agent ${name}: first message not sent: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`first agent ${name}: first message not sent: ${errMsg(e)}`)
       return undefined
     }
   }
@@ -10881,7 +9829,7 @@ export function createService(opts: ServeOptions) {
         if (!protocol) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot create a space as you')
         try {
           owner = { did: caller.did, handle: caller.handle ?? caller.did, call: await protocol.act(caller.did) }
-        } catch (e: any) {
+        } catch (e: unknown) {
           if (e instanceof LoginError) throw new XrpcHttpError(401, 'OwnerSignInRequired', e.message)
           throw e
         }
@@ -10900,9 +9848,9 @@ export function createService(opts: ServeOptions) {
           ...(ownerAbout ? { ownerAbout } : {}),
           ...(onboarding ? { onboarding } : {}),
         })
-      } catch (e: any) {
-        log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
-        throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
+      } catch (e: unknown) {
+        log(`agent.create ${name} for ${caller.did} failed: ${errMsg(e)}`)
+        throw new XrpcHttpError(400, 'AgentNotCreated', errMsg(e))
       }
       log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
       funnelStep('first-agent', caller.did, { detail: entry.name })
@@ -11142,8 +10090,8 @@ export function createService(opts: ServeOptions) {
             createdAt: r.value.createdAt,
           })
         }
-      } catch (e: any) {
-        log(`approvals: ${name}'s not read: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`approvals: ${name}'s not read: ${errMsg(e)}`)
       }
     }
     return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -11197,7 +10145,7 @@ export function createService(opts: ServeOptions) {
     const unnamed = h.entry.agent.did === did && !h.entry.displayName?.trim()
     const fallback = staticSuggestions({ name: unnamed ? '' : name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { rkey: first.rkey, name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
-    try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
+    try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch { /* ignored */ }
     // Turned off: the fixed ideas, with no request to a model.
     if (reads.preferences(did)?.homeIdeas === false) return fallback
     const key = `${did}\0${h.entry.name}`
@@ -11226,8 +10174,8 @@ export function createService(opts: ServeOptions) {
         const h = await store(name, did)
         const first = h.threadList()[0]
         if (first) latest.set(name, first.updatedAt)
-      } catch (e: any) {
-        log(`home: ${name} not read: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        log(`home: ${name} not read: ${errMsg(e)}`)
       }
     }
     const order = [...names].sort((a, b) => (latest.get(b) ?? '').localeCompare(latest.get(a) ?? ''))
@@ -11236,7 +10184,7 @@ export function createService(opts: ServeOptions) {
     // The owner's time of day, from the zone their browser told us (the same cookie Machines read).
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch { /* ignored */ }
     let suggestions: Suggestion[] = []
     let picker: ModelPickerView | undefined
     let approval: HomeView['approval']
@@ -11279,8 +10227,8 @@ export function createService(opts: ServeOptions) {
         houseModels: houseModels(),
       }
       approval = permissionsOf(h)
-    } catch (e: any) {
-      log(`home: ${agent} not read: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`home: ${agent} not read: ${errMsg(e)}`)
     }
     const computers = ownerComputers(state, did)
     const pending = await ownerApprovals(did)
@@ -11367,9 +10315,9 @@ export function createService(opts: ServeOptions) {
       const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent, prompt: text, via: 'web' }, mode)
       log(`home: ${who.handle} -> ${agent} (run ${started.run})`)
       return go(`${agentBase(agent)}?thread=${encodeURIComponent(started.thread)}`)
-    } catch (e: any) {
-      if (!(e instanceof XrpcHttpError)) log(`home send to ${agent} failed: ${e?.stack ?? e}`)
-      return fail(sentence(e?.message ?? 'That failed. Try again.'))
+    } catch (e: unknown) {
+      if (!(e instanceof XrpcHttpError)) log(`home send to ${agent} failed: ${errStack(e)}`)
+      return fail(sentence((e ? errMsg(e) : 'That failed. Try again.')))
     }
   }
 
@@ -11753,7 +10701,7 @@ export function createService(opts: ServeOptions) {
           const available = await (await ownerModels(caller.did)).getAvailable()
           if (!available.some((m) => m.provider === model!.provider && m.id === model!.id)) throw invalid(`this service can't call ${pickedModel}`)
         }
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, model, queue: queue === true, ...(images === undefined ? {} : { images }) }, approval)
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, model, queue: queue === true, ...(images === undefined ? {} : { images: images as { data: string; mimeType: string }[] }) }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run}${started.queued ? ', queued' : ''})`)
         return send(200, started)
       }
@@ -11889,8 +10837,8 @@ export function createService(opts: ServeOptions) {
         let saved
         try {
           saved = evals.caseFromThread(threadRec, h.messages, blocks, { at: message, verdict, note: note || undefined, by: caller.did })
-        } catch (e: any) {
-          throw invalid(e.message)
+        } catch (e: unknown) {
+          throw invalid(errMsg(e))
         }
         const owner = await ownerActor(caller.did)
         const space = holdout === true ? await evals.openHoldout(owner, h.entry) : h.entry.space
@@ -11969,7 +10917,7 @@ export function createService(opts: ServeOptions) {
           return send(200, { ...st, events: shown, ...(thread?.value.named ? { title: thread.value.title } : {}) })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
-          const { id, approved, always, edits, notNow } = ((req as { languidBody?: unknown }).languidBody as Awaited<ReturnType<typeof readJson>> | undefined) ?? (await readJson(req, MAX_BODY.register))
+          const { id, approved, always, edits, notNow } = (req as { languidBody?: Record<string, unknown> }).languidBody ?? (await readJson<Record<string, unknown>>(req, MAX_BODY.register))
           const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
           const hh = await store(name, caller.did)
           const { rule } = await answerCall(hh, r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
@@ -12003,8 +10951,8 @@ export function createService(opts: ServeOptions) {
               try {
                 await answerCall(h, r, id, true, false, { by: caller.did, via: 'web' })
                 allowed++
-              } catch (e: any) {
-                log(`chat: allow all couldn't answer ${id} in run ${r.id}: ${e?.message ?? e}`)
+              } catch (e: unknown) {
+                log(`chat: allow all couldn't answer ${id} in run ${r.id}: ${errMsg(e)}`)
               }
             }
           }
@@ -12017,14 +10965,14 @@ export function createService(opts: ServeOptions) {
         }
       }
       return send(404, { error: 'NotFound', message: `${req.method} ${url.pathname}` })
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (e instanceof XrpcHttpError) {
         if (isPage) return writePage(req, res, e.status === 404 ? notFoundPage(url.pathname) : simplePage(e.status, 'Chat unavailable', `<p>${esc(sentence(e.message))}</p>`))
         return send(e.status, { error: e.error, message: e.message })
       }
-      log(`${url.pathname} failed: ${e?.stack ?? e}`)
+      log(`${url.pathname} failed: ${errStack(e)}`)
       if (isPage) return writePage(req, res, simplePage(500, 'Chat unavailable', `<p>Something broke on the service. Try again shortly.</p>`))
-      return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+      return send(500, { error: 'InternalServerError', message: errMsg(e) })
     }
   }
 
@@ -12061,7 +11009,7 @@ export function createService(opts: ServeOptions) {
       const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via })
       if (rule) log(`${via}: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${scrub(rule.command, 200)}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
       return true
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (e instanceof XrpcHttpError && e.status === 409) return false
       throw e
     }
@@ -12510,1363 +11458,6 @@ export function createService(opts: ServeOptions) {
   // ---- MCP servers on the settings page (src/mcp-host.ts) -------------------------------------
 
   /** The Tools tab: each server's state and tools, and what each allowed computer reports. */
-  async function mcpView(h: Harness, owner: string, computers: { name: string; online: boolean; allowed: boolean }[], o: { cachedOnly?: boolean } = {}) {
-    const m = h.mcp as AgentMcp
-    const servers = m.servers()
-    const views = await Promise.all(
-      servers.map(async (s) => {
-        let tools: RemoteTool[] = []
-        let status: 'ok' | 'auth' | 'error' | 'offline' = 'ok'
-        let message: string | undefined
-        const who = m.principal(s)
-        if (s.url) {
-          const cached = mcpHost().cached(who, s.url)
-          const probe = () => mcpHost().probe(who, s.url!, AbortSignal.timeout(10_000))
-          if (!cached && o.cachedOnly) void probe().catch((e: unknown) => log(`${s.url} tools check for settings failed: ${e instanceof Error ? e.message : e}`))
-          const p = cached ? { status: 'ok' as const, tools: cached } : o.cachedOnly ? { status: 'error' as const, message: 'Checking. Reload to see its tools.' } : await probe()
-          if (p.status === 'ok') tools = p.tools
-          else {
-            status = p.status
-            message = p.message
-          }
-        } else {
-          const live = await m.liveTools(s)
-          if (live) tools = live
-          else {
-            status = h.runners.online(s.computer!) ? 'error' : 'offline'
-            message = h.runners.mcp?.(s.computer!)?.find((x) => x.name === s.server)?.error ?? (status === 'offline' ? `${s.computer} is offline` : `${s.computer} doesn't report ${s.server} now`)
-          }
-        }
-        return {
-          slug: s.slug,
-          ...(s.url ? { url: s.url } : { computer: s.computer, server: s.server }),
-          ...(s.url && mcpHost().signedIn(who, s.url) ? { signedIn: mcpHost().signedIn(who, s.url) } : {}),
-          ...(s.account === 'agent' ? { account: 'agent' as const } : {}),
-          status,
-          ...(message ? { message } : {}),
-          tools: tools.map((t) => {
-            const mode = modeOf(s.tools[t.name], t)
-            return {
-              name: t.name,
-              ...(t.title ? { title: t.title } : {}),
-              description: typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').trim() : '',
-              mode: mode.mode,
-              ...(mode.changed ? { changed: true } : {}),
-              ...(mode.fresh ? { fresh: true } : {}),
-              ...(t.annotations?.readOnlyHint === true ? { readOnly: true } : {}),
-              hash: toolHash(t),
-            }
-          }),
-        }
-      }),
-    )
-    const local = computers
-      .filter((c) => c.allowed)
-      .map((c) => ({
-        computer: c.name,
-        online: c.online,
-        servers: (h.runners.mcp?.(c.name) ?? []).map((x) => ({ name: x.name, tools: x.tools.length, ...(x.error ? { error: x.error } : {}), added: servers.some((s) => s.computer === c.name && s.server === x.name) })),
-      }))
-      .filter((c) => c.servers.length)
-    return { servers: views, local, ...(m.tampered() ? { tampered: true } : {}) }
-  }
-
-  /** A remote MCP server's URL, checked as the Tools tab's form checks it, and not one the agent has already, nor past the limit. Throws a sentence. */
-  function checkNewMcpServer(h: Harness, raw: string): URL {
-    const url = checkMcpUrl(raw, { selfOrigins: [serviceOrigin(), DEFAULT_SERVICE], trusted: opts.mcpTrusted })
-    const servers = (h.mcp as AgentMcp).servers()
-    if (servers.some((s) => s.url === url.toString())) throw new Error(`${url.host} is in ${h.entry.agent.handle}'s MCP servers already`)
-    if (servers.length >= MAX_MCP_SERVERS) throw new Error(`at most ${MAX_MCP_SERVERS} MCP servers`)
-    return url
-  }
-
-  /**
-   * Add a remote MCP server to an agent: the Tools tab's form, and an agent's request its owner allowed
-   * (ai.languid.auth.requestScopes, kind "mcp-server"). Its tools are on at once, at their defaults (mcp-config.ts
-   * defaultMode: Always if read-only, else Ask), from the agent's next step. `text` is the Tools tab's notice; `note` the agent's.
-   */
-  async function addMcpServer(h: Harness, owner: string, raw: string, name?: string): Promise<{ text: string; error?: boolean; slug?: string; note?: string }> {
-    const m = h.mcp as AgentMcp
-    let url: URL
-    try {
-      url = checkNewMcpServer(h, raw)
-    } catch (e: any) {
-      return { text: `Not added: ${String(e?.message ?? e).replace(/\.$/, '')}.`, error: true }
-    }
-    const href = url.toString()
-    const servers = m.servers()
-    const slug = slugFor(name && slugFor(name) !== 'server' ? name : href, servers.map((s) => s.slug))
-    await m.save([...servers, { slug, url: href, tools: {} }])
-    const p = await mcpHost().probe(owner, href, AbortSignal.timeout(15_000))
-    log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
-    // The run that asked takes them up at its next step (agentTools reads what prepare found).
-    await m.prepare(AbortSignal.timeout(15_000)).catch((e) => log(`${h.entry.name}: MCP tools not re-read: ${e?.message ?? e}`))
-    const tools = p.status === 'ok' ? p.tools : []
-    const always = tools.filter((t) => defaultMode(t) === 'always').length
-    const plural = (n: number) => `${n} tool${n === 1 ? '' : 's'}`
-    const modes = always === tools.length ? 'all run without asking (read-only)' : always ? `${always} read-only run without asking, the rest ask your owner first` : 'each asks your owner first'
-    const settings = `${serviceOrigin()}${agentBase(h.entry.name)}/settings?tab=tools#mcp`
-    if (p.status === 'ok') return { slug, text: `Added ${slug} with ${plural(tools.length)}. They're on: read-only ones run without asking, the rest ask first.`, note: `Added ${slug}. Its ${plural(tools.length)} are yours from your next step: ${modes}. Your owner can change that in Settings → Tools.` }
-    if (p.status === 'auth') return { slug, text: `Added ${slug}. Sign in to turn on its tools.`, note: `Added ${slug}, but it needs your owner to sign in before its tools show. Give them this link to sign in: ${settings}. Its tools are yours from the turn after they do.` }
-    return { slug, text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true, note: `Added ${slug}, but it didn't answer: ${p.message}. Its tools show once it does.` }
-  }
-
-  /** Whether an atproto Connection is on for the agent: its read rules are in the agent's policy. */
-  const atprotoConnected = (h: Harness, c: ConnectionEntry) => !!c.reads?.length && c.reads.every((n) => h.policy().rules.some((r) => isXrpcRule(r) && r.xrpc === n && r.effect === 'allow'))
-
-  /**
-   * An atproto Connection (Delve): no MCP server. With an invite, the agent joins as an AI system
-   * (town.delve.membership.join through its PDS to Delve's AppView); then its reads are allowed without asking.
-   * Posts, likes and follows are records in the agent's own repo and ask as before.
-   */
-  async function connectAtproto(h: Harness, c: ConnectionEntry, form: URLSearchParams): Promise<{ text: string; error?: boolean }> {
-    const call = (nsid: string, method: 'GET' | 'POST', body?: unknown) =>
-      callAuthenticatedXrpc({
-        session: h.session,
-        localPds: reads.view().pds,
-        nsid,
-        target: parseServiceTarget(DELVE_APPVIEW),
-        method,
-        ...(body ? { body } : {}),
-        selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
-        signal: AbortSignal.timeout(20_000),
-      })
-    const invite = (form.get('invite') ?? '').trim().slice(0, 200)
-    const why = (e: unknown) => (e instanceof XrpcError ? e.detail || e.error || `HTTP ${e.status}` : String((e as Error)?.message ?? e)).replace(/\.$/, '')
-    try {
-      if (invite) await call('town.delve.membership.join', 'POST', { inviteCode: invite, participation: 'aiSystem' })
-      else {
-        const r = (await call('town.delve.membership.getMembership', 'GET')) as { membership?: { status?: string } } | undefined
-        if (!r?.membership) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
-      }
-    } catch (e) {
-      if (!invite) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
-      log(`${h.entry.name}: ${c.name} join failed: ${why(e)}`)
-      return { text: `${c.name} didn’t take the invite: ${why(e)}.`, error: true }
-    }
-    const saved = await withLock(h.entry.name, async () => {
-      const rules = h.policy().rules.filter((r) => !(isXrpcRule(r) && c.reads!.includes(r.xrpc!)))
-      rules.unshift(...c.reads!.map((n) => xrpcRule(n, 'allow')))
-      if (rules.length > SETTINGS_LIMITS.policyRules) throw new Error(`at most ${SETTINGS_LIMITS.policyRules} rules`)
-      await h.updateConfig({ policy: { rules } })
-    }).then(
-      () => undefined,
-      (e: unknown) => (e instanceof Error ? e.message : String(e)),
-    )
-    if (saved) return { text: `${h.entry.agent.handle} joined ${c.name}, but its permissions weren’t saved: ${saved.replace(/\.$/, '')}.`, error: true }
-    h.setDelveListen(true)
-    log(`${h.entry.name}: connected ${c.name}${invite ? ' (joined with an invite)' : ''}`)
-    return { text: `${h.entry.agent.handle} is in ${c.name}, reading without asking. Posts and likes ask you first.` }
-  }
-
-  /** One of the Tools tab's forms. Returns the notice to show, or a URL to send the browser to (a sign-in). */
-  async function mcpAction(h: Harness, owner: string, action: string, form: URLSearchParams): Promise<{ text: string; error?: boolean } | { redirect: string }> {
-    const m = h.mcp as AgentMcp
-    const servers = m.servers()
-    const find = () => servers.find((s) => s.slug === (form.get('slug') ?? ''))
-    if (action === 'mcp-add') {
-      const r = await addMcpServer(h, owner, form.get('url') ?? '')
-      return { text: r.text, ...(r.error ? { error: true } : {}) }
-    }
-    if (action === 'mcp-connection-remove') {
-      // An atproto Connection off: its reads ask again and its mentions stop waking the agent. The account stays in the app.
-      const c = connection(form.get('id'))
-      if (!c || c.kind !== 'atproto') return { text: 'Unknown connection.', error: true }
-      const failed = await withLock(h.entry.name, async () => {
-        const rules = h.policy().rules.filter((r) => !(isXrpcRule(r) && c.reads!.includes(r.xrpc!)))
-        await h.updateConfig({ policy: { rules } })
-      }).then(
-        () => undefined,
-        (e: unknown) => (e instanceof Error ? e.message : String(e)),
-      )
-      if (failed) return { text: `Not disconnected: ${failed.replace(/\.$/, '')}.`, error: true }
-      if (c.id === 'delve') h.setDelveListen(false)
-      log(`${h.entry.name}: disconnected ${c.name}`)
-      return { text: `Disconnected ${c.name}. Reading it asks you first again, and mentions there don’t wake ${h.entry.agent.handle}.` }
-    }
-    if (action === 'mcp-connection') {
-      // A Connection (src/connections.ts): its server added at its defaults, then the vendor's sign-in when it needs one.
-      const c = connection(form.get('id'))
-      if (!c) return { text: 'Unknown connection.', error: true }
-      if (c.kind === 'atproto') return connectAtproto(h, c, form)
-      let s = servers.find((x) => x.url === c.url && x.account !== 'agent')
-      if (!s) {
-        const r = await addMcpServer(h, owner, c.url!, c.id)
-        s = r.slug ? (h.mcp as AgentMcp).servers().find((x) => x.slug === r.slug) : undefined
-        if (!s) return { text: r.text, error: true }
-      }
-      const who = m.principal(s)
-      const p = await mcpHost().probe(who, s.url!, AbortSignal.timeout(15_000))
-      if (p.status === 'ok') return { text: `${c.name} is connected, with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Read-only ones run without asking; the rest ask you first.` }
-      const tools = `${agentBase(h.entry.name)}/settings?tab=tools`
-      if (p.status === 'auth' && c.auth === 'oauth') {
-        try {
-          return { redirect: await mcpHost().startSignIn(owner, h.entry.name, s.url!, undefined, who) }
-        } catch (e: unknown) {
-          return { text: `Added ${c.name}, but its sign-in didn't start: ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, '')}. Try Sign in under Tools.`, error: true }
-        }
-      }
-      if (p.status === 'auth') return { redirect: `${tools}&${new URLSearchParams({ done: `Added ${c.name}. Paste a token for it to turn its tools on.` })}#mcp` }
-      return { text: `Added ${c.name}, but it didn't answer: ${p.message}`, error: true }
-    }
-    if (action === 'connect-app') {
-      // An app's MCP server, acting as the agent's own account: added on first use, then signed in.
-      const app = connectApp(form.get('app'))
-      if (!app) return { text: 'Unknown app.', error: true }
-      let s = servers.find((x) => x.url === app.url && x.account === 'agent')
-      if (!s) {
-        if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
-        s = { slug: slugFor(app.id, servers.map((x) => x.slug)), url: app.url, account: 'agent', tools: {} }
-        await m.save([...servers, s])
-        log(`${h.entry.name}: added ${app.name} as ${s.slug}, signed in as the agent`)
-      }
-      return connectAgent(h, owner, s)
-    }
-    if (action === 'mcp-local-add') {
-      const computer = form.get('computer') ?? ''
-      const server = form.get('server') ?? ''
-      await h.refreshComputers()
-      if (!h.computers.has(computer)) return { text: `This agent may not use a computer named ${computer}.`, error: true }
-      if (!h.runners.mcp?.(computer)?.some((x) => x.name === server)) return { text: `${computer} doesn't report a server named ${server}.`, error: true }
-      if (servers.some((s) => s.computer === computer && s.server === server)) return { text: 'That server is already here.', error: true }
-      if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
-      const slug = slugFor(server, servers.map((s) => s.slug))
-      await m.save([...servers, { slug, computer, server, tools: {} }])
-      return { text: `Added ${server} on ${computer}. Choose what each tool may do, then save.` }
-    }
-    const s = find()
-    if (!s) return { text: 'That server is already gone.', error: true }
-    const who = m.principal(s)
-    if (action === 'mcp-remove') {
-      await m.save(servers.filter((x) => x !== s))
-      // A sign-in as the agent belongs to this server entry alone: it goes with it.
-      if (s.url && s.account === 'agent') mcpHost().signOut(who, s.url)
-      return { text: `Removed ${s.slug}.${s.url && s.account !== 'agent' && mcpHost().signedIn(owner, s.url) ? ' You are still signed in to it for your other agents.' : ''}` }
-    }
-    if (action === 'mcp-tools') {
-      const live = s.url
-        ? await mcpHost().tools(who, s.url, { signal: AbortSignal.timeout(15_000) }).catch((e) => {
-            log(`${h.entry.name}: mcp-tools probe for ${s.slug} failed: ${e instanceof Error ? e.message : e}`)
-            return undefined
-          })
-        : await m.liveTools(s)
-      if (!live) return { text: `${s.slug} didn't answer, so nothing was saved.`, error: true }
-      const readOnly = form.get('readonly') === '1'
-      const tools: McpServerSetting['tools'] = {}
-      for (const t of live) {
-        let mode = form.get(`mode:${t.name}`) as McpMode | null
-        // The hash of the tool as the page showed it: if the server changed it since, it stays changed (Ask).
-        let hash = form.get(`hash:${t.name}`) ?? ''
-        if (readOnly && t.annotations?.readOnlyHint === true) {
-          mode = 'always'
-          hash = toolHash(t)
-        }
-        if (!mode || !MCP_MODES.includes(mode) || !/^[\w-]{32}$/.test(hash)) {
-          if (s.tools[t.name]) tools[t.name] = s.tools[t.name]
-          continue
-        }
-        tools[t.name] = { mode, hash }
-      }
-      await m.save(servers.map((x) => (x === s ? { ...x, tools } : x)))
-      const on = Object.values(tools).filter((t) => t.mode !== 'never').length
-      log(`${h.entry.name}: set MCP tool modes for ${s.slug} (${on} on)`)
-      return { text: `Saved ${s.slug}: ${on} tool${on === 1 ? '' : 's'} on. They apply from its next message.` }
-    }
-    if (!s.url) return { text: 'Unknown action.', error: true }
-    if (action === 'mcp-connect') return connectAgent(h, owner, s)
-    if (action === 'mcp-signin') {
-      const clientId = (form.get('clientId') ?? '').trim()
-      const clientSecret = (form.get('clientSecret') ?? '').trim()
-      try {
-        return { redirect: await mcpHost().startSignIn(owner, h.entry.name, s.url, clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined, who) }
-      } catch (e: any) {
-        return { text: `Couldn't start the sign-in: ${String(e?.message ?? e).replace(/\.$/, '')}.`, error: true }
-      }
-    }
-    if (action === 'mcp-key') {
-      try {
-        mcpHost().saveKey(who, s.url, form.get('key') ?? '', (form.get('header') ?? '').trim() || 'authorization')
-      } catch (e: any) {
-        return { text: `Key not saved: ${e.message}.`, error: true }
-      }
-      const p = await mcpHost().probe(who, s.url, AbortSignal.timeout(15_000))
-      return p.status === 'ok' ? { text: `Key saved. ${s.slug} has ${p.tools.length} tools.` } : { text: `Key saved, but ${s.slug} still returns an error: ${p.message}`, error: true }
-    }
-    if (action === 'mcp-signout') {
-      mcpHost().signOut(who, s.url)
-      return { text: s.account === 'agent' ? `Signed ${h.entry.agent.handle} out of ${new URL(s.url).host}.` : `Signed out of ${new URL(s.url).host} for all your agents.` }
-    }
-    return { text: 'Unknown action.', error: true }
-  }
-
-  /** An MCP server's OAuth sign-in comes back here, to the owner who started it. */
-  async function mcpCallback(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) return writePage(req, res, simplePage(401, 'Sign in first', '<p>Sign in to Languid, then start the sign-in from the agent\'s Tools settings again.</p>'))
-    try {
-      const done = await mcpHost().finishSignIn(who.did, url.searchParams)
-      if (done.principal !== who.did) {
-        const h = await store(done.agent, who.did)
-        const s = (h.mcp as AgentMcp).servers().find((x) => x.url === done.url && x.account === 'agent')
-        if (s) await markConnected(h, who.did, s.slug, done.clientId, done.scope)
-      }
-      const path = `${agentBase(done.agent)}/settings`
-      const text = `Signed in to ${new URL(done.url).host}. Choose what each tool may do, then save.`
-      issueNotice(who.did, path, 'done', text)
-      log(`${who.handle} signed in to MCP server ${new URL(done.url).host}`)
-      return seeOther(res, `${path}?tab=tools&${new URLSearchParams({ done: text })}#mcp`)
-    } catch (e: any) {
-      log(`${who.handle}: MCP sign-in failed: ${e?.message ?? e}`)
-      return writePage(req, res, simplePage(400, 'Sign-in failed', `<p>${esc(sentence(String(e?.message ?? e)))}</p><p><a href="/">Back to Languid</a></p>`))
-    }
-  }
-
-  /**
-   * Sign an agent's own account in to an app's MCP server (account "agent"). An agent that is its owner's own account
-   * signs in in the browser like anyone. A hosted agent's account is on this service's PDS with a password only the
-   * service holds: the service walks the app's sign-in itself and stops at /agents/<name>/connect, where the owner
-   * approves the client and permissions the PDS shows (src/mcp-connect.ts).
-   */
-  async function connectAgent(h: Harness, owner: string, s: McpServerSetting): Promise<{ text: string; error?: boolean } | { redirect: string }> {
-    const m = h.mcp as AgentMcp
-    const app = connectAppFor(s.url)
-    if (!s.url || s.account !== 'agent') return { text: 'That server signs in as you, not as the agent.', error: true }
-    const handle = h.entry.agent.handle
-    try {
-      const authorize = await mcpHost().startSignIn(owner, h.entry.name, s.url, undefined, m.principal(s))
-      if (h.entry.self) return { redirect: authorize }
-      if (!app) return { text: `Languid signs ${handle} in to ${CONNECT_APPS.map((a) => a.name).join(', ')} only.`, error: true }
-      if (!h.entry.agent.password) return { text: `Languid doesn't hold ${handle}'s password, so it can't sign in as ${handle}.`, error: true }
-      const pds = reads.view().pds
-      const jar = new CookieJar()
-      const pdsUrl = await submitHandle(mcpHost().fetchFn, jar, authorize, handle, pds)
-      const { pageUrl, data } = await openAuthorize(pdsFetch, jar, pdsUrl)
-      if (!clientMatches(app, data.clientId)) throw new ConnectError(`the client asking isn't ${app.name}'s (${data.clientId.slice(0, 200)})`)
-      if (data.loginHint && data.loginHint.toLowerCase() !== handle.toLowerCase() && data.loginHint !== h.entry.agent.did) throw new ConnectError(`the sign-in is for ${data.loginHint.slice(0, 100)}, not ${handle}`)
-      const p = pendingConnects.add({ owner, agent: h.entry.name, slug: s.slug, app, jar, pageUrl, data })
-      log(`${h.entry.name}: ${app.name} sign-in waits on the owner's approval`)
-      return { redirect: `${agentBase(h.entry.name)}/connect?${new URLSearchParams({ c: p.id })}` }
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e)
-      log(`${h.entry.name}: connecting ${s.url} failed: ${why}`)
-      return { text: `Couldn't connect ${app?.name ?? new URL(s.url).host}: ${why.replace(/\.$/, '')}.`, error: true }
-    }
-  }
-
-  /** The audit trail of a sign-in as the agent: who connected it, when, the client and what it was granted, on the server's entry in the agent's space. */
-  async function markConnected(h: Harness, owner: string, slug: string, client: string, scope?: string) {
-    const m = h.mcp as AgentMcp
-    await withLock(h.entry.name, async () => {
-      const servers = m.servers()
-      await m.save(servers.map((x) => (x.slug === slug ? { ...x, connected: { by: owner, at: new Date().toISOString(), client: client.slice(0, 500), ...(scope ? { scope: scope.slice(0, 2000) } : {}) } } : x)))
-    })
-    await m.prepare(AbortSignal.timeout(15_000)).catch((e) => log(`${h.entry.name}: MCP tools not re-read: ${e?.message ?? e}`))
-  }
-
-  /** /agents/<name>/connect: the owner approves a hosted agent's sign-in to an app, seeing the client and every permission it asked for. */
-  async function connectRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const settings = `${agentBase(name)}/settings`
-    const back = (text: string, error = false) => {
-      issueNotice(who.did, settings, error ? 'error' : 'done', text)
-      return seeOther(res, `${settings}?tab=tools&${new URLSearchParams(error ? { error: text } : { done: text })}#mcp`)
-    }
-    const id = url.searchParams.get('c') ?? ''
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      await readText(req, 4096)
-      const p = pendingConnects.take(id, who.did, name)
-      if (!p) return back('That sign-in expired. Connect again.', true)
-      const h = await store(name, who.did)
-      try {
-        const done = await consent(pdsFetch, p.jar, {
-          pageUrl: p.pageUrl,
-          did: h.entry.agent.did,
-          identifier: h.entry.agent.did,
-          password: h.entry.agent.password,
-          scope: p.data.scope,
-          stopAt: mcpHost().redirectUri,
-          appOrigins: p.app.clientOrigins,
-        })
-        await mcpHost().finishSignIn(who.did, new URL(done).searchParams)
-        await markConnected(h, who.did, p.slug, p.data.clientId, p.data.scope)
-        log(`${who.handle} connected ${name} (${h.entry.agent.did}) to ${p.app.name}: client ${p.data.clientId}, scope ${p.data.scope}`)
-        return back(`Connected ${h.entry.agent.handle} to ${p.app.name}.`)
-      } catch (e) {
-        const why = e instanceof Error ? e.message : String(e)
-        log(`${who.handle}: connecting ${name} to ${p.app.name} failed: ${why}`)
-        return back(`Couldn't connect ${p.app.name}: ${why.replace(/\.$/, '')}.`, true)
-      }
-    }
-    const p = pendingConnects.get(id, who.did, name)
-    if (!p) return back('That sign-in expired. Connect again.', true)
-    const handle = known.agent?.handle ?? name
-    const scopes = p.data.scope.split(/\s+/).filter(Boolean)
-    const row = (sc: string) => {
-      const set = sc.startsWith('include:') ? p.data.permissionSets[sc.slice(8).split('?')[0]] : undefined
-      return `<li><code>${esc(sc)}</code>${set?.title ? ` <b>${esc(set.title)}</b>` : ''}${set?.detail ? `<br><span class="muted">${esc(set.detail)}</span>` : ''}</li>`
-    }
-    const body =
-      `<h2>Connect ${esc(p.app.name)}</h2>` +
-      `<p><b>${esc(handle)}</b> on ${esc(new URL(p.app.url).host)}</p>` +
-      `<dl class="kv"><dt>Client</dt><dd><code>${esc(p.data.clientId)}</code></dd><dt>Permissions</dt><dd><ul>${scopes.map(row).join('')}</ul></dd></dl>`
-    return writePage(req, res, flowPage({ title: `Connect ${p.app.name}`, steps: [], current: 0, body, action: `${agentBase(name)}/connect?${new URLSearchParams({ c: p.id })}`, submit: 'Allow', back: `${settings}?tab=tools#mcp` }))
-  }
-
-  /**
-   * An agent's settings page: GET shows it, POST saves one section (the form's `action`) and comes
-   * back with what happened. Only the agent's owner gets either; anyone else gets "not found".
-   */
-  /**
-   * /agents/<name>/access/sign-in: the owner signs in again as an agent on their account, asking for what they allowed and
-   * it doesn't hold yet (`?request=`: an approved scope change, else everything allowed). Opened by Approve in the chat
-   * and the Inbox. It goes straight to the account's sign-in; only when a host turns that away while it may still hold
-   * Languid's old metadata (a scope declared minutes ago) does it reload until the host takes it. What waited on the access
-   * goes ahead once the sign-in comes back (resumeGranted).
-   */
-  async function scopeSignInRoute(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method === 'POST' && !logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-    const h = await store(name, who.did)
-    const shown = displayNameOf(h.entry)
-    if (!h.entry.self) return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} signs in with its own password, so it has this access already.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
-    const did = h.entry.agent.did
-    let wanted: string[]
-    const requestUri = url.searchParams.get('request')
-    if (requestUri) {
-      const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
-      const asked = h.approvalRequest(rkey)
-      if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved || !serviceRaised(h, asked)) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
-      const change =
-        asked.value.scopeChange ??
-        (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch((e) => {
-          ops.event(errorEvent('warn', 'xrpc', e, { subject: h.entry.name, method: 'scopeSignInRoute' }))
-          return undefined
-        }))
-      wanted = change ? await scopesToSignIn(h, change) : []
-      if (wanted.length) keepScopes(did, wanted)
-    } else {
-      const granted = (await protocol?.granted?.(did))?.scope ?? ''
-      wanted = expandScopes(reads.view().oauthScopes?.allowed?.[did] ?? []).filter((x) => !grantCovers(granted, x, did))
-      // A service's other scopes (Colibri's posting) go in the sign-in too.
-      if (wanted.length) keepScopes(did, wanted)
-    }
-    if (!wanted.length) {
-      // Already granted: whatever waited on it goes ahead now (2026-12-03: Void waited on access it had).
-      const granted = (await protocol?.granted?.(did))?.scope
-      void resumeGranted(did, granted).catch((e) => ops.event(errorEvent('warn', 'bug', e, { subject: h.entry.name, method: 'resumeGranted' })))
-      return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} has this access already, and gets a message to try again.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
-    }
-    // Declared while running, or added by a deploy: a host may still hold the metadata from before. Try anyway (its copy may
-    // be newer than the declaration), and only when it turns the sign-in away, reload until it takes it.
-    const declared = { ...(reads.view().oauthScopes?.clientAt ?? {}), ...(reads.view().oauthScopes?.declared ?? {}) }
-    const fresh = wanted.some((x) => declared[x] && Date.parse(declared[x]) + METADATA_CACHE_MS > Date.now())
-    log(`${who.handle} signs in again as ${h.entry.agent.handle} to allow ${wanted.join(' ')} for ${name}`)
-    try {
-      const page = h.entry.linked
-        ? await logins!.startWeb(h.entry.agent.handle, serviceOrigin(), undefined, 'link-agent', who.did, undefined, undefined, undefined, who.did)
-        : await logins!.startWeb(did, serviceOrigin(), agentBase(name), undefined, undefined, undefined, undefined, undefined, who.did)
-      return writePage(req, res, page)
-    } catch (e: unknown) {
-      if (fresh) {
-        const again = `${agentBase(name)}/access/sign-in${requestUri ? `?request=${encodeURIComponent(requestUri)}` : ''}`
-        return writePage(req, res, simplePage(200, 'Opening your sign-in', `<p>Signing in as ${esc(h.entry.agent.handle)}.</p><p><a href="${esc(again)}">Try now</a></p>`, { refresh: `15; url=${again}` }))
-      }
-      return writePage(req, res, simplePage(502, 'Sign-in didn’t open', `<p>${esc(e instanceof LoginError ? sentence(e.message) : `Couldn't open ${h.entry.agent.handle}'s sign-in page. Try again in a minute.`)}</p><p><a href="${esc(url.pathname + url.search)}">Try again</a></p>`))
-    }
-  }
-
-  /**
-   * An agent's Colibri settings (src/colibri-page.ts): where it may post, by Space and channel, and whether it may join
-   * and leave. Whoever owns the agent in Languid sets them (for Void, Void's own account); nobody else is asked.
-   */
-  /** The time zone the signed-in person's browser told us (the languid_tz cookie), if it's a real one. */
-  function ownerZoneCookie(req: http.IncomingMessage): string | undefined {
-    const raw = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
-    try {
-      const z = raw ? decodeURIComponent(raw) : undefined
-      return z && validZone(z) ? z : undefined
-    } catch {
-      return undefined
-    }
-  }
-
-  async function colibriSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, spaceId?: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const h = await store(name, who.did)
-    const path = spaceId ? colibriSpacePath(agentBase(name), spaceId) : `${agentBase(name)}/settings/colibri`
-    if (spaceId !== undefined && !spaceId.startsWith('did:')) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 16 * 1024))
-      // Back to the Space's page for a change in a Space, else the overview.
-      const changed = form.get('space')
-      const back = changed?.startsWith('did:') ? colibriSpacePath(agentBase(name), changed) : `${agentBase(name)}/settings/colibri`
-      const next = changeColibriSettings(h.colibriSettings(), {
-        space: form.get('space') ?? undefined,
-        channel: form.get('channel') ?? undefined,
-        level: form.get('level') ?? undefined,
-        toggle: form.get('toggle') ?? undefined,
-        value: form.get('value') ?? undefined,
-        instructions: form.get('instructions') ?? undefined,
-        quiet: form.get('quiet') ?? undefined,
-      })
-      // The owner's time zone, for times in Colibri turns: their browser's, as of this save.
-      const zone = ownerZoneCookie(req)
-      if (next && zone) next.zone = zone
-      if (!next) {
-        issueNotice(who.did, back, 'error', 'That change isn’t one this page makes.')
-        return seeOther(res, back)
-      }
-      await withLock(h.entry.name, () => h.updateConfig({ colibri: next }))
-      log(`${h.entry.name}: Colibri settings changed`)
-      colibriListener.refresh(h.entry.name)
-      return seeOther(res, back)
-    }
-    let settings = h.colibriSettings()
-    // Times in Colibri turns are in the owner's zone: kept the first time they open this page.
-    const zone = ownerZoneCookie(req)
-    if (zone && !settings.zone && h.configTrusted) {
-      settings = { ...settings, zone }
-      const next = settings
-      await withLock(h.entry.name, () => h.updateConfig({ colibri: next })).catch((e: unknown) => log(`${h.entry.name}: Colibri time zone not saved: ${e instanceof Error ? e.message : e}`))
-    }
-    const call = colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
-    let spaces: ColibriPageView['spaces'] = []
-    let unreachable: string | undefined
-    try {
-      const r = (await call(COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string; handle?: string }[] }
-      spaces = await Promise.all(
-        (r?.communities ?? []).filter((c) => !spaceId || c.did === spaceId).map(async (c) => {
-          const ch = (await call(COLIBRI.listChannels, { method: 'GET', params: { community: c.did } }).catch(() => ({}))) as { channels?: { space: string; type: string; name?: string }[] }
-          const mine = settings.spaces?.[c.did]
-          return {
-            did: c.did,
-            name: c.name ?? c.handle ?? c.did,
-            ...(c.handle ? { handle: c.handle } : {}),
-            default: readLevel(mine?.default) ?? 'off',
-            channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => {
-              const level = readLevel(mine?.channels?.[x.space])
-              return { space: x.space, name: x.name ?? x.space, ...(level ? { level } : {}) }
-            }),
-            threads: spaceSwitch(settings, c.did, 'threads'),
-            typing: spaceSwitch(settings, c.did, 'typing'),
-            instructions: mine?.instructions ?? '',
-            ...(mine?.quiet !== undefined ? { quiet: mine.quiet } : {}),
-          }
-        }),
-      )
-    } catch (e) {
-      log(`${h.entry.name}: Colibri Spaces not read: ${e instanceof Error ? e.message : e}`)
-      unreachable = 'Colibri didn’t answer. Try again in a minute.'
-    }
-    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), req.method === 'GET')
-    // An agent on its owner's account whose sign-in lacks some of Colibri's access (threads and reactions since 2026-12-05).
-    const grant = h.entry.self ? await protocol?.granted?.(h.entry.agent.did) : undefined
-    const signIn = !!grant && !grantedExtras(grant.scope).some((e) => e.id === 'colibri')
-    if (spaceId) {
-      const space = spaces[0]
-      if (!space) return writePage(req, res, unreachable ? simplePage(502, 'Colibri didn’t answer', `<p>${esc(unreachable)}</p>`) : notFoundPage(url.pathname))
-      return writePage(req, res, colibriSpacePage({ agent: displayNameOf(h.entry), base: agentBase(name), space, ...(error ? { notice: { text: error, error: true } } : {}) }))
-    }
-    return writePage(
-      req,
-      res,
-      colibriSettingsPage({ agent: displayNameOf(h.entry), base: agentBase(name), spaces, ...(signIn ? { signIn } : {}), join: settings.join !== false, leave: settings.leave !== false, ...(unreachable ? { unreachable } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }),
-    )
-  }
-
-  async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    // Read again when going back: changing its handle moves the page.
-    const settingsPath = () => `${agentBase(name)}/settings`
-    const path = settingsPath()
-    /** A form on Settings → Apps (src/apps-page.ts) says where to come back to. */
-    let returnTo: string | undefined
-    // A field that saves as you change it (form[data-autosave], FORMS_JS) asks for JSON: what happened, and where the page is now.
-    const autosave = /application\/json/.test(req.headers.accept ?? '')
-    const back = (notice: { text: string; error?: boolean }, section: string) => {
-      if (autosave) return sendJson(res, notice.error ? 400 : 200, { ok: !notice.error, text: notice.text, at: settingsPath() })
-      if (returnTo) {
-        issueNotice(who.did, returnTo, notice.error ? 'error' : 'done', notice.text)
-        const q = new URLSearchParams({ agent: name, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
-        return seeOther(res, `${returnTo}?${q}`)
-      }
-      const path = settingsPath()
-      issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
-      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      seeOther(res, `${path}?tab=${tabOf(section)}&${q}#${section}`)
-    }
-    const h = await store(name, who.did)
-    /** Before checking a change against the evals: how many there are and, on Languid credit, about what it costs. */
-    const checkConfirm = async (change: CheckChange) => {
-      const evals = await import('./evals.ts')
-      const cases = await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
-      const section = change.kind === 'model' ? 'model' : 'instructions'
-      if (!cases.length) return back({ text: 'There are no evals to check against yet.', error: true }, section)
-      const available = await (await ownerModels(who.did)).getAvailable()
-      const tested = change.kind === 'model' ? canonicalModelId(change.value) : `${h.config.provider}/${h.config.model}`
-      const m = available.find((x) => `${x.provider}/${x.id}` === tested)
-      const priced = m && connectionOf(who.did, m) === 'languid' && !flatRate(m) && m.cost && (m.cost.input || m.cost.output)
-      const steps = cases.reduce((n, c) => n + c.value.steps.length, 0)
-      const current = `${h.config.provider}/${h.config.model}`
-      return writePage(
-        req,
-        res,
-        evalCheckPage({
-          agent: displayNameOf(h.entry),
-          base: agentBase(name),
-          handle: h.entry.agent.handle,
-          change,
-          currentModel: available.find((x) => `${x.provider}/${x.id}` === current)?.name ?? current,
-          evals: cases.length,
-          state: 'confirm',
-          ...(priced ? { costUsd: managedPrice(checkCostUsd(steps, m.cost)) } : {}),
-        }),
-      )
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      // The system prompt can be long: up to 100k characters, which form-encoding can triple.
-      const form = new URLSearchParams(await readText(req, 512 * 1024))
-      const action = form.get('action') ?? ''
-      if (form.get('to') === '/settings/apps') returnTo = '/settings/apps'
-      const L = SETTINGS_LIMITS
-      try {
-        if (action === 'name') {
-          const wanted = (form.get('displayName') ?? '').replace(/\s+/g, ' ').trim()
-          if ([...new Intl.Segmenter().segment(wanted)].length > L.displayName) return back({ text: `A name can be at most ${L.displayName} characters.`, error: true }, 'name')
-          const before = reads.agent(name)?.displayName ?? ''
-          if (wanted === before) return back({ text: 'No change to the name.' }, 'name')
-          // Its public profile keeps whatever else is there (a description, an avatar); only displayName
-          // changes. A self agent's profile is its owner's own: the name stays in Languid.
-          if (!h.entry.self) {
-            const session = await agentSession(reads.view(), h.entry)
-            const old = await session
-              .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
-              .then((r: any) => r.value as Record<string, unknown>)
-              .catch(() => ({}) as Record<string, unknown>)
-            const { displayName: _, ...rest } = old
-            const record = { ...rest, $type: 'app.bsky.actor.profile', ...(wanted ? { displayName: wanted } : {}) }
-            await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record } })
-          }
-          const s = readState()
-          if (s.agents[name]) {
-            if (wanted) s.agents[name].displayName = wanted
-            else delete s.agents[name].displayName
-            saveState(s)
-          }
-          if (wanted) h.entry.displayName = wanted
-          else delete h.entry.displayName
-          log(`${who.handle} named ${name} "${wanted}" from settings`)
-          return back({ text: wanted ? `Saved. ${wanted} is the new name.` : `Saved. The name is back to ${name}.` }, 'name')
-        }
-        if (action === 'handle') {
-          if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
-          if (h.entry.self || !hostedHere(h.entry, reads.pds())) return back({ text: 'This agent’s handle is your own account’s. Change it where your account is hosted.', error: true }, 'handle')
-          // A new label under the PDS's handle domain. The DID stays; the PDS updates its DID document.
-          const domain = await handleDomain(reads.pds())
-          let label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
-          if (label.endsWith(domain)) label = label.slice(0, -domain.length)
-          if (!HANDLE_LABEL.test(label) || label.includes('--')) return back({ text: 'Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.', error: true }, 'handle')
-          const handle = `${label}${domain}`
-          if (handle === h.entry.agent.handle) return back({ text: 'No change to the handle.' }, 'handle')
-          try {
-            checkHandle(handle)
-          } catch (e: any) {
-            return back({ text: sentence(e.message), error: true }, 'handle')
-          }
-          return await withLock(`handle:${handle}`, async () => {
-            const s = readState()
-            // Agent names stay theirs too: a new agent "label" would want this handle.
-            const ours = knownAccounts(s).some((a) => a.handle === handle) || (label !== name && !!s.agents[label]) || !!s.deletedAgents?.[label]
-            if (ours || Object.values(s.owners ?? {}).some((o) => o.handle === handle) || (await resolveHandle(s.pds, handle))) {
-              return back({ text: `${handle} is taken.`, error: true }, 'handle')
-            }
-            const entry = s.agents[name]
-            if (!entry) return back({ text: 'That failed. Try again.', error: true }, 'handle')
-            const before = entry.agent.handle
-            await moveHandle(s.pds, entry.agent, handle)
-            // Write the new handle into fresh state: a copy read before the PDS calls would undo what
-            // was saved meanwhile (a revoked key, a sign-out).
-            updateState(s, (fresh) => {
-              if (fresh.agents[name]) fresh.agents[name].agent.handle = handle
-            })
-            h.entry.agent.handle = handle
-            h.handles.set(h.entry.agent.did, handle)
-            log(`${who.handle} moved ${name} from ${before} to ${handle} from settings`)
-            return back({ text: `Saved. The handle is ${handle} now.` }, 'handle')
-          })
-        }
-        if (action === 'model') {
-          const value = canonicalModelId(form.get('model') ?? '')
-          const at = value.indexOf('/')
-          const provider = value.slice(0, at)
-          const model = value.slice(at + 1)
-          if (at < 1) return back({ text: 'Pick a model.', error: true }, 'model')
-          const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
-          if (`${h.config.provider}/${h.config.model}` === value && (reasoning === undefined || reasoning === (h.config.reasoning ?? DEFAULT_REASONING))) return back({ text: 'No change to the model.' }, 'model')
-          const available = await (await ownerModels(who.did)).getAvailable()
-          const m = available.find((x) => x.provider === provider && x.id === model)
-          if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
-          if (form.get('check')) return await checkConfirm({ kind: 'model', value, name: m.name, ...(reasoning !== undefined ? { reasoning } : {}) })
-          await withLock(h.entry.name, () => h.setModel(provider, model))
-          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
-          log(`${who.handle} set ${name}'s model to ${value} from settings`)
-          noteRecentModel(who.did, value)
-          return back({ text: `Saved. ${name} uses ${m.name} now.` }, 'model')
-        }
-        if (action === 'prompt') {
-          const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
-          if (!prompt.trim()) return back({ text: "The instructions can't be empty.", error: true }, 'instructions')
-          if (prompt.length > L.systemPrompt) return back({ text: `The instructions are over ${L.systemPrompt.toLocaleString('en-US')} characters.`, error: true }, 'instructions')
-          if (prompt === h.config.systemPrompt) return back({ text: 'No change to the instructions.' }, 'instructions')
-          if (form.get('check')) return await checkConfirm({ kind: 'prompt', systemPrompt: prompt })
-          await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
-          log(`${who.handle} changed ${name}'s system prompt from settings`)
-          return back({ text: `Saved. ${name} follows the new instructions from the next turn.` }, 'instructions')
-        }
-        if (action === 'compaction') {
-          const read = (field: string, label: string, bounds: { min: number; max: number }) => {
-            const raw = (form.get(field) ?? '').replace(/[,_\s]/g, '')
-            if (!raw) return undefined
-            const v = Number(raw)
-            if (!Number.isInteger(v) || v < bounds.min || v > bounds.max) throw invalid(`${label} must be a whole number from ${bounds.min.toLocaleString('en-US')} to ${bounds.max.toLocaleString('en-US')}`)
-            return v
-          }
-          const reserveTokens = read('reserveTokens', 'Room to leave free', L.reserveTokens)
-          const keepRecentTokens = read('keepRecentTokens', 'Recent history kept', L.keepRecentTokens)
-          const idle = h.config.compaction?.idle
-          const compaction = { ...(reserveTokens ? { reserveTokens } : {}), ...(keepRecentTokens ? { keepRecentTokens } : {}), ...(idle ? { idle } : {}) }
-          await withLock(h.entry.name, () => h.updateConfig({ compaction: Object.keys(compaction).length ? compaction : undefined }))
-          log(`${who.handle} set ${name}'s compaction to ${JSON.stringify(compaction)} from settings`)
-          return back({ text: Object.keys(compaction).length ? 'Saved how it handles long threads.' : 'Saved: long threads use the defaults.' }, 'long-threads')
-        }
-        if (action === 'idle-compaction') {
-          const raw = (form.get('idleMinutes') ?? '').replace(/[,_\s]/g, '')
-          const minutes = raw ? Number(raw) : undefined
-          const B = IDLE_LIMITS.minutes
-          if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < B.min || minutes > B.max)) throw invalid(`Minutes of quiet must be a whole number from ${B.min} to ${B.max.toLocaleString('en-US')}`)
-          const on = form.get('idleEnabled') === 'on'
-          const model = h.model()
-          // Matching the default isn't saved, so the setting follows the model: on for Languid's credit, off for the owner's own connection.
-          const fallback = hostedModel(h.entry.owner, model)
-          const prev = h.config.compaction?.idle
-          const idle = { ...(on !== fallback ? { enabled: on } : {}), ...(minutes ? { minutes } : {}), ...(prev?.minTokens ? { minTokens: prev.minTokens } : {}) }
-          const { idle: _old, ...rest } = h.config.compaction ?? {}
-          const compaction = { ...rest, ...(Object.keys(idle).length ? { idle } : {}) }
-          await withLock(h.entry.name, () => h.updateConfig({ compaction: Object.keys(compaction).length ? compaction : undefined }))
-          log(`${who.handle} set ${name}'s idle compaction to ${JSON.stringify(idle)} from settings`)
-          return back({ text: on ? 'Saved: quiet conversations are compacted.' : "Saved: quiet conversations aren't compacted." }, 'long-threads')
-        }
-        if (action === 'restore-thread' || action === 'delete-thread') {
-          const th = requireThread(h, form.get('thread'))
-          const title = h.threadList({ archived: true }).find((t) => t.rkey === th)?.name ?? 'the thread'
-          if (action === 'restore-thread') {
-            await withLock(h.entry.name, () => h.setThreadArchived(th, false))
-            log(`${who.handle} restored ${name}'s thread ${th} from settings`)
-            return back({ text: `Restored “${title}”.` }, 'archived')
-          }
-          if (!h.threads.find((t) => t.rkey === th)?.value.archivedAt) return back({ text: 'Archive the thread before deleting it.', error: true }, 'archived')
-          try {
-            await deleteArchivedThread(h, th)
-          } catch (e) {
-            if (!(e instanceof XrpcHttpError) || e.status !== 409) throw e
-            return back({ text: 'Stop the run in that thread before deleting it.', error: true }, 'archived')
-          }
-          log(`${who.handle} deleted ${name}'s thread ${th} from settings`)
-          return back({ text: `Deleted “${title}”.` }, 'archived')
-        }
-        if (action === 'delete-tasks') {
-          if (form.get('confirm') !== 'yes') return back({ text: 'Not deleted: tick the box to confirm.', error: true }, 'tasks')
-          let deleted = 0
-          for (const t of h.taskThreads()) {
-            // A task still working, or not yet delivered, keeps its thread.
-            if (runs.busy(name, t.rkey) || taskEntry(name, t.rkey)) continue
-            await withLock(name, async () => {
-              if (runs.busy(name, t.rkey) || pickingUp.has(runKey(name, t.rkey))) throw recoveringThread(t.rkey)
-              await h.deleteThread(t.rkey)
-              await h.retireChatIntent(t.rkey)
-            })
-            deleted++
-          }
-          log(`${who.handle} deleted ${deleted} task thread(s) of ${name} from settings`)
-          return back({ text: `Deleted ${deleted} task thread${deleted === 1 ? '' : 's'}.` }, 'tasks')
-        }
-        if (action === 'jobs') {
-          const on = form.get('wakeOnJobEnd') === 'on'
-          await setJobWakeups(h, on, who.did)
-          return back({ text: on ? `Saved: ${name} looks over jobs when they finish.` : `Saved: ${name} won’t look over finished jobs.` }, 'jobs')
-        }
-        if (action === 'memory') {
-          const on = form.get('memoryAfter') === 'on'
-          await setMemoryAfter(h, on, who.did)
-          return back({ text: on ? `Saved: ${name} updates memory after conversations.` : `Saved: ${name} won’t update memory after conversations.` }, 'memory')
-        }
-        if (action === 'computers') {
-          const wanted = new Set(form.getAll('computer'))
-          for (const c of await agentComputers(who.did, name)) {
-            if (wanted.has(c.name) && !c.allowed) await attachComputer(who.did, c.name, [name])
-            if (!wanted.has(c.name) && c.allowed) await detachComputer(who.did, c.name, [name])
-          }
-          const now = (await agentComputers(who.did, name)).filter((c) => c.allowed).map((c) => c.name)
-          log(`${who.handle} set ${name}'s computers to ${now.join(', ') || 'none'} from settings`)
-          return back({ text: now.length ? `Saved: ${now.join(', ')}.` : 'Saved: no computers.' }, 'computers')
-        }
-        if (action === 'approval') {
-          const mode = form.get('approval')
-          if (mode !== 'ask' && mode !== 'allow' && mode !== 'auto') return back({ text: 'Pick Ask first, Allow all or Auto.', error: true }, 'approval')
-          await withLock(h.entry.name, () => h.updateConfig({ approval: mode }))
-          log(`${who.handle} set ${name}'s permissions to ${mode} from settings`)
-          return back({ text: `Saved: ${mode === 'ask' ? 'Ask first' : mode === 'allow' ? 'Allow all' : 'Auto'}.` }, 'approval')
-        }
-        if (action === 'abilities') {
-          // The list of abilities (abilities.ts): only rows that changed are written, so untouched ones keep their defaults.
-          const said: string[] = []
-          const mode = form.get('approval')
-          if ((mode === 'ask' || mode === 'allow' || mode === 'auto') && mode !== permissionsOf(h)) {
-            await withLock(h.entry.name, () => h.updateConfig({ approval: mode }))
-            said.push(`Everything else: ${mode === 'ask' ? 'Ask' : mode === 'allow' ? 'Always' : 'Auto'}`)
-          }
-          const isChoice = (x: unknown): x is Choice => x === 'always' || x === 'ask' || x === 'never'
-          // Limit guests (src/inbound/guard.ts): turn and spend caps for guests in chat apps, off by default.
-          const limit = form.get('limitGuests')
-          if ((limit === 'on' || limit === 'off') && (limit === 'on') !== h.limitGuests()) {
-            await withLock(h.entry.name, () => h.updateConfig({ limitGuests: limit === 'on' ? true : undefined }))
-            said.push(`Limit guests: ${limit === 'on' ? 'On' : 'Off'}`)
-          }
-          // Wake on Bluesky mentions (src/bsky-listen.ts): off by default.
-          const wake = form.get('bskyWake')
-          if ((wake === 'on' || wake === 'off') && (wake === 'on') !== h.bskyWake()) {
-            await withLock(h.entry.name, () => h.setBskyWake(wake === 'on'))
-            said.push(`Wake on Bluesky mentions: ${wake === 'on' ? 'On' : 'Off'}`)
-          }
-          // Members (AgentConfig.members): a handle typed to add, or a chip pressed to take one off.
-          const addMember = String(form.get('member') ?? '').trim().replace(/^@/, '').slice(0, 253)
-          const unmember = form.get('unmember')
-          if (addMember || typeof unmember === 'string') {
-            let members = h.members().filter((d) => d !== unmember)
-            if (addMember) {
-              const did = addMember.startsWith('did:') ? addMember : await resolveRepo(addMember, reads.view().pds, AbortSignal.timeout(5000)).then(
-                (r) => r.did,
-                (e: unknown) => {
-                  log(`settings: member ${scrub(addMember, 80)} not found: ${e instanceof Error ? e.message : e}`)
-                  return undefined
-                },
-              )
-              if (!did) return back({ text: `Couldn't find ${addMember}.`, error: true }, 'abilities')
-              if (did === h.entry.owner || did === h.entry.agent.did) return back({ text: `${addMember} is already ${did === h.entry.owner ? 'the owner' : 'this agent'}.`, error: true }, 'abilities')
-              if (!members.includes(did)) {
-                if (members.length >= 50) return back({ text: 'An agent can have at most 50 members.', error: true }, 'abilities')
-                members = [...members, did]
-                said.push(`Added ${addMember} to members`)
-              }
-            }
-            if (typeof unmember === 'string' && h.members().includes(unmember)) said.push(`Removed ${await handleOfDid(unmember).catch(() => unmember)} from members`)
-            await withLock(h.entry.name, () => h.updateConfig({ members: members.length ? members : undefined }))
-          }
-          // Who can message the agent (src/messaging.ts), and a chip pressed to take an account off its list.
-          const whoMay = form.get('who')
-          const unlist = form.get('unlist')
-          const m = h.messaging()
-          if ((whoMay === 'me' || whoMay === 'chosen' || whoMay === 'follows' || whoMay === 'anyone') && (whoMay !== m.who || unlist)) {
-            const allow = (m.allow ?? []).filter((d) => d !== unlist)
-            const deny = (m.deny ?? []).filter((d) => d !== unlist)
-            await withLock(h.entry.name, () => h.updateConfig({ messaging: whoMay === 'me' && !allow.length && !deny.length ? undefined : { who: whoMay, ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) } }))
-            if (whoMay !== m.who) said.push(`Who can message ${name}: ${WHO_LABEL[whoMay]}`)
-            if (unlist) said.push(`Removed ${await handleOfDid(unlist).catch(() => unlist)} from the list`)
-          }
-          try {
-            await withLock(h.entry.name, async () => {
-              let rules = [...h.policy().rules]
-              for (const a of ABILITIES) {
-                const c = form.get(`ab:${a.id}`)
-                if (!isChoice(c) || c === abilityChoice(rules, a)) continue
-                rules = setAbility(rules, a, c)
-                said.push(`${a.label}: ${c === 'always' ? 'Always' : c === 'ask' ? 'Ask' : 'Never'}`)
-              }
-              if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
-              if (said.length && JSON.stringify(rules) !== JSON.stringify(h.policy().rules)) {
-                const same = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
-                await h.updateConfig({ policy: same ? undefined : { rules } })
-              }
-            })
-          } catch (e: unknown) {
-            return back({ text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true }, 'abilities')
-          }
-          await refreshRunners(h)
-          for (const computer of h.computers.keys()) {
-            const now = h.rulesFor(computer)
-            const next: ComputerRules = { ...now, allow: [...now.allow], deny: [...now.deny] }
-            for (const r of COMPUTER_ROWS) {
-              const c = form.get(`pc:${computer}:${r.id}`)
-              if (!isChoice(c)) continue
-              const was = toolMode(now, r.tools[0])
-              if ((c === 'always' ? 'allow' : c === 'never' ? 'deny' : 'ask') === was && r.tools.every((t) => toolMode(now, t) === was)) continue
-              next.allow = next.allow.filter((t) => !(r.tools as readonly string[]).includes(t))
-              next.deny = next.deny.filter((t) => !(r.tools as readonly string[]).includes(t))
-              if (c === 'always') next.allow.push(...r.tools)
-              if (c === 'never') next.deny.push(...r.tools)
-              said.push(`${r.label} on ${computer}: ${c === 'always' ? 'Always' : c === 'ask' ? 'Ask' : 'Never'}`)
-            }
-            if (JSON.stringify(next) !== JSON.stringify(now)) await h.setRules(computer, next)
-          }
-          log(`${who.handle} changed what ${name} can do from settings: ${said.join('; ') || 'nothing'}`)
-          return back({ text: said.length ? `Saved what ${name} can do. ${said.join('. ')}.` : `Saved what ${name} can do.` }, 'abilities')
-        }
-        if (action === 'rules') {
-          const computer = form.get('computer') ?? ''
-          await refreshRunners(h)
-          if (!h.computers.has(computer)) return back({ text: `${name} may not use a computer named ${computer}.`, error: true }, 'rules')
-          const rules: ComputerRules = { allow: [], deny: [], allowCommands: [], denyCommands: [] }
-          for (const tool of RULE_TOOLS) {
-            const mode = form.get(`tool:${tool}`) ?? 'ask'
-            if (mode === 'allow') rules.allow.push(tool)
-            else if (mode === 'deny') rules.deny.push(tool)
-            else if (mode !== 'ask') return back({ text: `Rules not saved: unknown choice for ${tool}.`, error: true }, 'rules')
-          }
-          try {
-            rules.allowCommands = parseCommands(form.get('allowCommands') ?? '', 'Commands that run without asking')
-            rules.denyCommands = parseCommands(form.get('denyCommands') ?? '', 'Commands it may never run')
-          } catch (e: any) {
-            return back({ text: `Rules not saved. ${e.message}.`, error: true }, 'rules')
-          }
-          await h.setRules(computer, rules)
-          log(`${who.handle} set ${name}'s rules on ${computer} from settings: ${JSON.stringify(rules)}`)
-          return back({ text: `Saved the rules for ${computer}. They apply to the next call.` }, 'rules')
-        }
-        if (action === 'policy') {
-          let policy
-          try {
-            policy = parsePolicy(JSON.parse(form.get('policy') ?? ''))
-          } catch (e: any) {
-            return back({ text: `Script permissions not saved: ${e instanceof SyntaxError ? 'that is not valid JSON' : e.message}.`, error: true }, 'scripts')
-          }
-          if (policy.rules.length > L.policyRules) return back({ text: `Script permissions not saved: at most ${L.policyRules} rules.`, error: true }, 'scripts')
-          const same = JSON.stringify(policy) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
-          await withLock(h.entry.name, () => h.updateConfig({ policy: same ? undefined : policy }))
-          log(`${who.handle} set ${name}'s script policy (${policy.rules.length} rules) from settings`)
-          return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'scripts')
-        }
-        if (action === 'site-add' || action === 'site-remove') {
-          // The agent's sites web_fetch opens without asking: the owner's own list, from Settings.
-          const domain = normalizeDomain(form.get('domain'))
-          if (!domain) return back({ text: 'Not saved: type a site, like github.com or *.example.com.', error: true }, 'sites')
-          const add = action === 'site-add'
-          try {
-            await withLock(h.entry.name, async () => {
-              const next = withDomain(h.fetchDomains(), domain, add)
-              await h.updateConfig({ fetchDomains: next.length ? next : undefined })
-            })
-          } catch (e: unknown) {
-            return back({ text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true }, 'sites')
-          }
-          log(`${who.handle} ${add ? 'allowed' : 'removed'} ${domain} for ${name}'s web fetches from settings`)
-          return back({ text: add ? `Saved. ${name} reads ${domain} without asking.` : `Removed: ${domain} asks you first again.` }, 'sites')
-        }
-        if (action === 'grant-access') {
-          // Sign in again as the agent's account, asking for the access picked here as well as what it holds.
-          if (!h.entry.self) return back({ text: `${name} signs in with its own password, so it has this access already.` }, 'access')
-          // Bluesky's access by name (EXTRA_SCOPES), or a scope the owner already allowed (an agent's request).
-          const did = h.entry.agent.did
-          const allowed = reads.view().oauthScopes?.allowed?.[did] ?? []
-          const picked = expandScopes(form.getAll('scope').filter((x) => extraScope(x) || allowed.includes(x)))
-          if (!picked.length) return back({ text: 'Pick the access to allow.', error: true }, 'access')
-          keepScopes(did, picked)
-          log(`${who.handle} allowed ${picked.join(' ')} for ${name}; signing in again as ${h.entry.agent.handle}`)
-          // The sign-in page waits for hosts on its own when a scope is new to them, then opens the sign-in.
-          return seeOther(res, `${agentBase(name)}/access/sign-in`)
-        }
-        if (action === 'service-add' || action === 'service-remove' || action === 'method-add' || action === 'method-remove') {
-          const sameRule = (r: object, json: string | null) => {
-            try {
-              const o = JSON.parse(json ?? '')
-              const keys = (x: any) => Object.keys(x).sort()
-              return JSON.stringify(keys(r)) === JSON.stringify(keys(o)) && keys(r).every((k) => (r as any)[k] === o[k])
-            } catch {
-              return false
-            }
-          }
-          let message = ''
-          try {
-            await withLock(h.entry.name, async () => {
-              const rules = [...h.policy().rules]
-              if (action === 'method-add') {
-                const rule = xrpcRule(form.get('nsid') ?? '', form.get('effect') ?? 'allow')
-                const same = rules.findIndex((r) => isXrpcRule(r) && r.xrpc === rule.xrpc)
-                if (same >= 0) rules.splice(same, 1)
-                rules.unshift(rule)
-                if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
-                message = `Saved. ${name} calls ${rule.xrpc}${rule.effect === 'approve' ? ', asking you first' : ' without asking'}.`
-              } else if (action === 'method-remove') {
-                const i = rules.findIndex((r) => isXrpcRule(r) && sameRule(r, form.get('rule')))
-                if (i < 0) throw new Error('that rule is already gone')
-                const [gone] = rules.splice(i, 1)
-                message = `Removed: calling ${gone.xrpc} will ask you first again.`
-              } else if (action === 'service-add') {
-                const rule = serviceRule(form.get('service') ?? '', form.get('effect') ?? 'allow')
-                const same = rules.findIndex((r) => isServiceRule(r) && r.service === rule.service)
-                if (same >= 0) rules.splice(same, 1)
-                rules.unshift(rule)
-                if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
-                message = `Saved. ${name}'s scripts may call ${serviceLabel(rule.service!)}${rule.effect === 'approve' ? ', asking you first' : ''}.`
-              } else {
-                const i = rules.findIndex((r) => isServiceRule(r) && sameRule(r, form.get('rule')))
-                if (i < 0) throw new Error('that rule is already gone')
-                const [gone] = rules.splice(i, 1)
-                message = `Removed: calling ${serviceLabel(gone.service!)} will ask you first again.`
-              }
-              const same = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
-              await h.updateConfig({ policy: same ? undefined : { rules } })
-            })
-          } catch (e: any) {
-            return back({ text: `Not saved: ${e.message.replace(/^./, (c: string) => c.toLowerCase())}.`, error: true }, 'services')
-          }
-          log(`${who.handle} changed ${name}'s authenticated services from settings: ${message}`)
-          return back({ text: message }, 'services')
-        }
-        if (action === 'write-add' || action === 'write-remove') {
-          /** Whether a rule is the one a Remove button names, as JSON, whatever its key order. */
-          const sameRule = (r: object, json: string | null) => {
-            try {
-              const o = JSON.parse(json ?? '')
-              const keys = (x: any) => Object.keys(x).sort()
-              return JSON.stringify(keys(r)) === JSON.stringify(keys(o)) && keys(r).every((k) => (r as any)[k] === o[k])
-            } catch {
-              return false
-            }
-          }
-          let message = ''
-          try {
-            await withLock(h.entry.name, async () => {
-              const rules = [...h.policy().rules]
-              if (action === 'write-add') {
-                const rule = writeRule(form.get('collection') ?? '', form.get('rkey') ?? '', form.get('where') ?? '', form.get('effect') ?? '')
-                const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo)
-                if (same >= 0) rules.splice(same, 1)
-                // First, so it decides before any rule further down.
-                rules.unshift(rule)
-                if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
-                message = `Saved: its scripts may write ${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.effect === 'approve' ? ', asking you first' : ''}.`
-              } else {
-                const i = rules.findIndex((r) => isWriteRule(r) && sameRule(r, form.get('rule')))
-                if (i < 0) throw new Error('that rule is already gone')
-                const [gone] = rules.splice(i, 1)
-                message = `Removed: its scripts may no longer write ${gone.collection}${gone.rkey ? `/${gone.rkey}` : ''}.`
-              }
-              const same = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
-              await h.updateConfig({ policy: same ? undefined : { rules } })
-            })
-          } catch (e: any) {
-            return back({ text: `Not saved: ${e.message.replace(/^./, (c: string) => c.toLowerCase())}.`, error: true }, 'writes')
-          }
-          log(`${who.handle} changed ${name}'s record writes from settings: ${message}`)
-          return back({ text: message }, 'writes')
-        }
-        if (action === 'telemetry-share' || action === 'telemetry-stop') {
-          const share = action === 'telemetry-share'
-          try {
-            if (share) await feedbackDestination()
-            const sharing = await (await telemetryOf(name)).setSharing(share, who.did, reads.pds())
-            log(`${who.handle} ${share ? 'shares' : 'does not share'} ${name}'s error reports from settings`)
-            return back({ text: share ? `Error reports are shared with ${sharing.recipientHandle ?? sharing.recipient}.` : 'Error reports are not shared.' }, 'errors')
-          } catch (e: any) {
-            if (!(e instanceof TelemetryError)) throw e
-            return back({ text: sentence(e.message), error: true }, 'errors')
-          }
-        }
-        if (action === 'telemetry-clear') {
-          const deleted = await (await telemetryOf(name)).clear()
-          return back({ text: `Deleted ${deleted} error report${deleted === 1 ? '' : 's'}.` }, 'errors')
-        }
-        // Move to another account: sign in with it here; the move happens when that sign-in comes back (moveAgentTo).
-        if (action === 'move') {
-          const account = (form.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253)
-          const refused = transferRefusal(reads.view(), name, who.did, '')
-          if (refused) return back({ text: refused, error: true }, 'move')
-          if (!account || !logins) return back({ text: 'Type the handle of the account to move it to.', error: true }, 'move')
-          try {
-            return writePage(req, res, await logins.startWeb(account, req.headers.origin, undefined, 'move-agent', who.did, undefined, undefined, name))
-          } catch (e: unknown) {
-            return back({ text: (e instanceof LoginError ? sentence(e.message) : `Couldn't open ${account}'s sign-in page. Try again in a minute.`).slice(0, 200), error: true }, 'move')
-          }
-        }
-        if (action === 'delete') {
-          if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'delete')
-          const handle = h.entry.agent.handle
-          const typed = (form.get('confirm') ?? '').trim().replace(/^@/, '').toLowerCase()
-          if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
-          const purgeAfter = await withLock(name, async () => {
-            // Stop its runs first, so nothing writes while its account goes.
-            for (const r of runs.list()) if (r.agent === name && r.status === 'running') await runs.controls(r.id)?.stop(true)
-            const { purgeAfter } = await deactivateAgent(readState(), name)
-            workIndex.purge(h.entry.space)
-            discord.forgetAgent(name)
-            telegram.forgetAgent(name)
-            stores.delete(name)
-            loadedStores.delete(name)
-            storeSpaces.delete(name)
-            storeLastUsed.delete(name)
-            telemetries.delete(name)
-            wakeupRetry.delete(name)
-            return purgeAfter
-          })
-          log(`${who.handle} deleted ${name} (${h.entry.agent.did}) from settings; its account is deactivated until ${purgeAfter.toISOString()}`)
-          const deletedName = displayNameOf(h.entry).slice(0, 80)
-          issueNotice(who.did, '/', 'deleted', deletedName)
-          const q = new URLSearchParams({ deleted: deletedName })
-          return seeOther(res, `/?${q}`)
-        }
-        if (action.startsWith('mcp-') || action === 'connect-app') {
-          const r = await mcpAction(h, who.did, action, form)
-          if ('redirect' in r) {
-            return seeOther(res, r.redirect)
-          }
-          return back(r, action === 'mcp-local-add' || (h.mcp as AgentMcp).servers().find((x) => x.slug === form.get('slug'))?.computer ? 'mcp-local' : 'mcp')
-        }
-        if (action === 'check-start') {
-          // Check a model or instructions change against the agent's evals, on scratch copies of it.
-          const kind = form.get('kind')
-          const section = kind === 'prompt' ? 'instructions' : 'model'
-          let change: { model?: string; systemPrompt?: string }
-          if (kind === 'model') {
-            const value = form.get('model') ?? ''
-            const available = await (await ownerModels(who.did)).getAvailable()
-            if (!available.some((x) => `${x.provider}/${x.id}` === value)) return back({ text: `This service can't call ${value}.`, error: true }, section)
-            change = { model: value }
-          } else if (kind === 'prompt') {
-            const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
-            if (!prompt.trim() || prompt.length > L.systemPrompt) return back({ text: 'Those instructions can’t be saved, so there’s nothing to check.', error: true }, section)
-            change = { systemPrompt: prompt }
-          } else return back({ text: 'Unknown action.', error: true }, 'model')
-          const evals = await import('./evals.ts')
-          const readers = { owner: await ownerActor(who.did), agent: h.session }
-          const cases = await evals.gateCases(readers, h.entry)
-          if (!cases.length) return back({ text: 'There are no evals to check against yet.', error: true }, section)
-          const budget = h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS
-          const used = await evals.trialsToday(h.session, h.entry)
-          const wanted = cases.length * CHECK_TRIALS
-          if (used + wanted > budget) return back({ text: `That's ${wanted} trials, and ${used} of today's ${budget} are used. Raise the limit on the Evals page, or check tomorrow.`, error: true }, section)
-          let started!: (uri: string) => void
-          let failed!: (e: unknown) => void
-          const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-          void withSource('eval', () => evals
-            .evalAgent(readState(), h.entry, cases, { authority: readers.owner, agent: h.session, writer: readers.owner }, {
-              models: h.models,
-              trials: CHECK_TRIALS,
-              gate: true,
-              ...(change.model ? { model: change.model } : {}),
-              ...(change.systemPrompt !== undefined ? { changes: { systemPrompt: change.systemPrompt } } : {}),
-              onStart: started,
-            }))
-            .catch((e) => {
-              failed(e)
-              log(`eval check for ${name} failed: ${e?.message ?? e}`)
-            })
-          let run: string
-          try {
-            run = (await uri).split('/').pop()!
-          } catch (e: any) {
-            return back({ text: sentence(e?.message ?? 'The check could not start.'), error: true }, section)
-          }
-          log(`${who.handle} checked ${name} against ${cases.length} eval(s) with ${change.model ? `model ${change.model}` : 'new instructions'} (${run})`)
-          const reasoning = form.get('reasoning')
-          return seeOther(res, `${settingsPath()}?${new URLSearchParams({ check: run, ...(reasoning ? { reasoning } : {}) })}`)
-        }
-        if (action === 'check-apply') {
-          // Switch anyway: make the change a check tried, read back from its run.
-          const rkey = form.get('run') ?? ''
-          const evals = await import('./evals.ts')
-          const { runs } = await evals.runsOf({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
-          const r = runs.find((x) => x.rkey === rkey && x.by === 'owner')
-          if (!r) return back({ text: 'That check is gone. Check again.', error: true }, 'model')
-          const prompt = r.value.changes?.systemPrompt
-          if (typeof prompt === 'string') {
-            await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
-            log(`${who.handle} changed ${name}'s system prompt after an eval check (${rkey})`)
-            return back({ text: 'Saved the instructions. They apply from the next turn.' }, 'instructions')
-          }
-          const value = canonicalModelId(String(r.value.target?.model ?? ''))
-          const at = value.indexOf('/')
-          const available = await (await ownerModels(who.did)).getAvailable()
-          const m = available.find((x) => `${x.provider}/${x.id}` === value)
-          if (at < 1 || !m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
-          const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
-          await withLock(h.entry.name, () => h.setModel(value.slice(0, at), value.slice(at + 1)))
-          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
-          log(`${who.handle} set ${name}'s model to ${value} after an eval check (${rkey})`)
-          noteRecentModel(who.did, value)
-          return back({ text: `Saved: ${displayNameOf(h.entry)} now uses ${m.name}.` }, 'model')
-        }
-        if (action === 'policy-default') {
-          await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
-          log(`${who.handle} reset ${name}'s script policy from settings`)
-          return back({ text: `Script permissions saved. ${name} uses the default rules.` }, 'scripts')
-        }
-        return back({ text: 'Unknown action.', error: true }, 'model')
-      } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`settings ${action} for ${name} failed: ${e?.stack ?? e}`)
-        return back({ text: e instanceof XrpcHttpError ? sentence(e.message) : 'That failed. Try again.', error: true }, 'model')
-      }
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-
-    const checkKey = url.searchParams.get('check')
-    if (checkKey) {
-      const evals = await import('./evals.ts')
-      const readers = { owner: await ownerActor(who.did), agent: h.session }
-      const { runs, results } = await evals.runsOf(readers, h.entry)
-      const r = runs.find((x) => x.rkey === checkKey && x.by === 'owner')
-      if (!r) return writePage(req, res, notFoundPage(url.pathname))
-      const named = new Map((await evals.agentCases(readers, h.entry)).map((c) => [c.uri, c]))
-      // A gate run lists the owner's cases it ran; held-out ones show only in its summary.
-      const tried: { uri: string }[] = (r.value.cases ?? []).filter((c: any) => evals.authorOfRef(c, h.entry) === 'owner')
-      const total = tried.length + (r.value.holdout?.cases ?? 0)
-      const available = await (await ownerModels(who.did)).getAvailable()
-      const nameOf = (value: string) => available.find((x) => `${x.provider}/${x.id}` === canonicalModelId(value))?.name ?? value
-      const reasoning = url.searchParams.get('reasoning') ?? undefined
-      const change: CheckChange =
-        typeof r.value.changes?.systemPrompt === 'string'
-          ? { kind: 'prompt', systemPrompt: r.value.changes.systemPrompt }
-          : { kind: 'model', value: String(r.value.target?.model ?? ''), name: nameOf(String(r.value.target?.model ?? '')), ...(reasoning ? { reasoning } : {}) }
-      const shown = evals.shownEvalRun(r.value)
-      const state = shown.status === 'running' ? 'running' : shown.status === 'error' ? 'error' : 'done'
-      return writePage(
-        req,
-        res,
-        evalCheckPage({
-          agent: displayNameOf(h.entry),
-          base: agentBase(name),
-          handle: h.entry.agent.handle,
-          change,
-          currentModel: nameOf(`${h.config.provider}/${h.config.model}`),
-          evals: total,
-          state,
-          run: r.rkey,
-          ...(state === 'done'
-            ? {
-                outcome: checkOutcome(
-                  r.uri,
-                  tried.map((c) => ({ uri: c.uri, name: named.get(c.uri)?.value.name ?? c.uri.split('/').pop()! })),
-                  results,
-                  r.value.trials ?? CHECK_TRIALS,
-                  r.value.holdout,
-                ),
-              }
-            : {}),
-          ...(r.value.error ? { error: r.value.error } : {}),
-        }),
-      )
-    }
-
-    const models = await offeredTo(who.did, name, await keepRunnable(h, who.did))
-    // Lists the agent's computers from the PDS (a second refreshRunners here listed them twice).
-    const computers = await agentComputers(who.did, name)
-    const telemetry = await telemetryOf(name).then((t) => t.status()).catch((e: any) => {
-      log(`${name}'s error reports unreadable: ${e?.message ?? e}`)
-      return undefined
-    })
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), consume)
-    return writePage(
-      req,
-      res,
-      agentSettingsPage({
-        agent: name,
-        ...(reads.agent(name)?.displayName ? { displayName: reads.agent(name)!.displayName } : {}),
-        handle: h.entry.agent.handle,
-        ...(isOpsAgent(reads.view(), name) ? { opsAccount: true } : {}),
-        ...(h.entry.self ? { ownAccount: true } : {}),
-        handleEditable: !h.entry.self && !isOpsAgent(reads.view(), name) && hostedHere(h.entry, reads.pds()),
-        handleDomain: await ownerDomain().catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
-        did: h.entry.agent.did,
-        ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
-        model: { provider: h.config.provider, id: h.config.model },
-        reasoning: h.config.reasoning ?? DEFAULT_REASONING,
-        models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
-        recentModels: canonicalModelIds(reads.preferences(who.did)?.recentModels),
-        houseModels: houseModels(),
-        systemPrompt: h.config.systemPrompt,
-        compaction: h.config.compaction ?? {},
-        idleDefault: (() => {
-          try {
-            return hostedModel(h.entry.owner, h.model())
-          } catch {
-            return false
-          }
-        })(),
-        limits: h.compactionSettings(),
-        ...(await (async () => {
-          const ms = await withLock(h.entry.name, () => migrated(h))
-          return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled), memoryAfter: ms.some((m) => isMemoryMachine(m.value) && m.value.enabled) }
-        })()),
-        approval: permissionsOf(h),
-        computers,
-        rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
-        blocks: [...h.blocks.values()].map((b) => b.value),
-        ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
-        defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
-        policyRules: h.policy().rules,
-        messaging: await (async () => {
-          const m = h.messaging()
-          const named = (ds: string[] = []) => Promise.all(ds.map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) })))
-          return { who: m.who, allow: await named(m.allow), deny: await named(m.deny) }
-        })(),
-        spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: colibriEnabled() && !!h.entry.colibri },
-        members: await Promise.all(h.members().map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) }))),
-        limitGuests: h.limitGuests(),
-        bskyWake: h.bskyWake(),
-        // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
-        writeRules: h.policy().rules.filter((r) => isWriteRule(r) && !ABILITIES.some((a) => ruleOf(a, r))),
-        serviceRules: h.policy().rules.filter(isServiceRule),
-        methodRules: h.policy().rules.filter(isXrpcRule),
-        ...(h.entry.self
-          ? await (async () => {
-              // What the account's sign-in grants beyond running the agent, what its owner allowed and it doesn't have yet, and Bluesky's offers.
-              const grant = await protocol?.granted?.(h.entry.agent.did)
-              const held = new Set(grant ? grant.scope.split(' ') : [])
-              const base = new Set(SELF_AGENT_SCOPE.split(' ').filter((x) => !EXTRA_SCOPES.some((e) => e.scope === x)))
-              const declared = reads.view().oauthScopes?.declared ?? {}
-              const has = (x: string) => held.has(x) || grantedExtras(grant?.scope ?? '').some((e) => e.scope === x) || (!!grant && grantCovers(grant.scope, x, h.entry.agent.did))
-              const items: { scope: string; what: string; granted: boolean; readyAt?: string }[] = []
-              const whole = grantedExtras(grant?.scope ?? '')
-              for (const e of EXTRA_SCOPES) items.push({ scope: e.id, what: e.what, granted: whole.some((g) => g.id === e.id) })
-              for (const x of [...held].filter((x) => Object.hasOwn(declared, x) && !base.has(x) && !EXTRA_SCOPES.some((e) => e.scope === x))) items.push({ scope: x, what: describeScope(x), granted: true })
-              for (const x of reads.view().oauthScopes?.allowed?.[h.entry.agent.did] ?? []) {
-                // A method of a service with a row of its own (Colibri, Bluesky chat) shows as that row.
-                if (has(x) || items.some((i) => i.scope === x) || extraScope(x)) continue
-                items.push({ scope: x, what: describeScope(x), granted: false })
-              }
-              return { access: items, accessKnown: !!grant }
-            })()
-          : {}),
-        fetchDomains: h.fetchDomains(),
-        taskThreads: h.taskThreads().length,
-        archivedThreads: h.threadList({ archived: true }).filter((t) => t.archived).map((t) => ({ rkey: t.rkey, name: t.name, updatedAt: t.updatedAt, archivedAt: t.archivedAt ?? t.updatedAt })),
-        // Tools is on the one page now: servers not checked lately are checked in the background, not waited on.
-        mcp: await mcpView(h, who.did, computers, { cachedOnly: true }),
-        ...(telemetry ? { telemetry } : {}),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      }),
-    )
-  }
 
   // Machines (src/machines.ts), for XRPC, the old schedule methods and the Machines tab alike.
   type Store = Awaited<ReturnType<typeof store>>
@@ -13885,9 +11476,9 @@ export function createService(opts: ServeOptions) {
     const available = await (await ownerModels(owner)).getAvailable()
     if (!available.some((m) => m.provider === model.provider && m.id === model.id)) throw invalid(`${model.provider}/${model.id} isn't a model you can run here`)
   }
-  async function createMachine(h: Store, input: any, owner: string, madeBy?: 'agent', madeIn?: { thread: string; call: string }) {
+  async function createMachine(h: Store, input: unknown, owner: string, madeBy?: 'agent', madeIn?: { thread: string; call: string }) {
     let value: Machine
-    try { value = { ...validateMachine(input, owner), ...(madeBy ? { madeBy } : {}), ...(madeBy && madeIn ? { madeIn: { thread: madeIn.thread.slice(0, 64), call: madeIn.call.slice(0, 128) } } : {}) } } catch (e: any) { throw invalid(e.message) }
+    try { value = { ...validateMachine(input, owner), ...(madeBy ? { madeBy } : {}), ...(madeBy && madeIn ? { madeIn: { thread: madeIn.thread.slice(0, 64), call: madeIn.call.slice(0, 128) } } : {}) } } catch (e: unknown) { throw invalid(errMsg(e)) }
     await checkMachineModel(owner, value.model)
     return withLock(h.entry.name, async () => {
       const key = tid()
@@ -13976,15 +11567,16 @@ export function createService(opts: ServeOptions) {
   function machineNotFound(code: string) {
     return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such routine')
   }
-  async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean } = {}) {
+  async function updateMachine(h: Store, rkey: unknown, rawInput: unknown, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
-    if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model)
+    const input = rawInput as Record<string, unknown> | undefined
+    if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model as Parameters<typeof checkMachineModel>[1])
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const m = await h.repo.get<Machine>(NSID.machine, rkey)
       if (!m || !h.controlTrusted(m)) throw machineNotFound(notFound)
       let value: Machine
-      try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
+      try { value = validateMachine(input, owner, m.value) } catch (e: unknown) { throw invalid(errMsg(e)) }
       const sealed = h.seal(NSID.machine, rkey, value)
       const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...sealed })
       const record = { ...m, ...ref, value: sealed }
@@ -14077,7 +11669,8 @@ export function createService(opts: ServeOptions) {
     return { ...m, value: { prompt: m.value.goal, startsAt: t.startsAt, ...(t.intervalSeconds === undefined ? {} : { intervalSeconds: t.intervalSeconds }), enabled: m.value.enabled, authorizedBy: m.value.authorizedBy, createdAt: m.value.createdAt } }
   }
   /** ai.languid.run.createSchedule: a schedule Machine with no tools, as schedules were. */
-  async function createSchedule(h: Store, input: any, owner: string) {
+  async function createSchedule(h: Store, rawInput: unknown, owner: string) {
+    const input = rawInput as Record<string, unknown> | undefined
     if (typeof input?.prompt !== 'string' || !input.prompt.trim() || Buffer.byteLength(input.prompt, 'utf8') > 8000) throw invalid('prompt must be 1-8000 UTF-8 bytes')
     const { machine } = await createMachine(h, { name: 'Schedule', goal: input.prompt, trigger: { type: 'schedule', startsAt: input.startsAt, intervalSeconds: input.intervalSeconds }, ...(input.enabled === undefined ? {} : { enabled: input.enabled }) }, owner)
     return { schedule: machine && asSchedule(machine), machine }
@@ -14098,865 +11691,6 @@ export function createService(opts: ServeOptions) {
   }
 
   /** `/agents/<name>/threads`: every thread, newest first, searched by q (name and messages), Active or Archived. */
-  async function threadsListRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const h = await store(name, who.did)
-    const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200)
-    const archived = url.searchParams.get('show') === 'archived'
-    const threads = q
-      ? (await h.searchAllThreads(q, 500)).filter((t) => !archived || t.archived)
-      : archived
-        ? h.threadList({ archived: true }).filter((t) => t.archived)
-        : h.threadList()
-    // Imported threads carry their tool (src/import/): a tag on each, and a filter when there are any.
-    const from = new Map(h.threads.flatMap((t) => (t.value.imported?.source ? [[t.rkey, t.value.imported.source] as const] : [])))
-    const ids = [...new Set(from.values())].sort()
-    const source = url.searchParams.get('source') ?? ''
-    const shown = threads.filter((t) => !source || from.get(t.rkey) === source).map((t) => (from.has(t.rkey) ? { ...t, source: sourceName(from.get(t.rkey)!) } : t))
-    return writePage(req, res, threadsPage({ agent: name, threads: shown, q, archived, ...((ids as string[]).includes(source) ? { source } : {}), sources: ids.map((id) => ({ id, name: sourceName(id) })) }))
-  }
-
-  /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */
-  async function activityRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows.</p>'))
-    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
-    let zone = 'UTC'
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
-    const h = await store(name, who.did)
-    const all = h.runRecords()
-    const filter = parseFilter(url.searchParams.get('show'))
-    const before = url.searchParams.get('before') ?? ''
-    const shown = all.filter((r) => (!before || r.rkey < before) && matches(r.value, filter))
-    const runs = shown.slice(0, ACTIVITY_PAGE_SIZE)
-    const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-    const month = runTotals(all.filter((r) => r.value.startedAt >= since).map((r) => r.value))
-    const modelName = (model: string) => {
-      const slash = model.indexOf('/')
-      try {
-        return (slash > 0 && h.models.getModel(model.slice(0, slash) as any, model.slice(slash + 1))?.name) || model.slice(slash + 1) || model
-      } catch {
-        return model.slice(slash + 1) || model
-      }
-    }
-    return writePage(req, res, activityPage({
-      agent: name,
-      handle: h.entry.agent.handle,
-      runs,
-      filter,
-      ...(shown.length > runs.length ? { older: runs.at(-1)!.rkey } : {}),
-      month,
-      // The name the sidebar shows; a placeholder title ("run 2026-11-26T20:55") is no name at all.
-      threads: (() => {
-        const names = new Map(h.threadList({ runs: true, archived: true }).map((t) => [t.rkey, t.name]))
-        return new Map(h.threads.flatMap((t) => {
-          const name = names.get(t.rkey) ?? t.value.title
-          return /^(run|thread|chat) \d{4}-\d\d-\d\dT/.test(name) ? [] : [[t.rkey, name] as [string, string]]
-        }))
-      })(),
-      machines: new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name])),
-      modelName,
-      zone,
-    }))
-  }
-
-  /** `/agents/<name>/routines` and `/agents/<name>/routines/<rkey>`: the Routines page, and one routine. */
-  async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const list = `${agentBase(name)}/routines`
-    const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
-    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
-    let zone = 'UTC'
-    let zoneKnown = false
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) (zone = decodeURIComponent(cookieZone)), (zoneKnown = true) } catch {}
-    const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
-      issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
-      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      // A problem with New routine goes back to New routine.
-      if (anchor === 'new' && !rkey) q.set('new', '')
-      res.writeHead(303, { location: `${to}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
-      res.end()
-    }
-    const h = await store(name, who.did)
-    /** What both pages need: the Machines with their runs, waiting answers and cost, and the form's choices. */
-    const viewOf = async (notice: { notice?: { text: string; error?: boolean } }) => {
-      const machines = await machinesOf(h)
-      const spent = machineUsage(reads.view(), who.did, name, 30)
-      // Runs waiting on the owner's answer in the Inbox, per Machine.
-      const waiting = new Map<string, number>()
-      for (const r of pendingRequests(h)) if (r.value.machine && !r.value.elicitation) waiting.set(r.value.machine.uri, (waiting.get(r.value.machine.uri) ?? 0) + 1)
-      const summary = (m: (typeof machines)[number]) => ({ ...m, waiting: waiting.get(m.uri) ?? 0, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
-      const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
-      let agentModel = h.config.model
-      try {
-        agentModel = h.models.getModel(h.config.provider as any, h.config.model)?.name || agentModel
-      } catch {}
-      // The ops agent's form also offers its ops space and shared feedback under When something changes.
-      const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...(h.feedback?.inbox ? { maintainer: true } : {}), ...notice }
-      /** One routine's page. */
-      const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => {
-        const hookUrl = m.value.trigger?.type === 'webhook' ? hookUrlOf(name, m.rkey) : undefined
-        return machinePage({ ...common, machine: summary(m), runs: m.runs, ...(hookUrl ? { hookUrl } : {}), ...extra })
-      }
-      return { machines, summary, common, one }
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 64 * 1024))
-      const action = form.get('action') ?? ''
-      /** The agent's Machines as last read. */
-      const machinesNow = () => h.recordsOf<Machine>(NSID.machine)
-      const wantsJson = /application\/json/.test(req.headers.accept ?? '')
-      const json = (status: number, body: unknown) => {
-        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(JSON.stringify(body))
-      }
-      try {
-        if (action === 'save') {
-          const when = form.get('when')
-          let trigger: any
-          let tz: Record<string, string> = {}
-          const old = rkey ? machinesNow().find((x) => x.rkey === rkey)?.value : undefined
-          const change = CHANGE_OPTIONS.find((o) => o.key === form.get('change') && (!o.maintainer || !!h.feedback?.inbox))
-          /** What the owner typed, for the form shown again when it doesn't save. */
-          const typed = (): Partial<Machine> => {
-            const model = form.get('model') ?? ''
-            const slash = model.indexOf('/')
-            return {
-              ...(old ?? {}),
-              name: form.get('name') ?? '',
-              goal: form.get('goal') ?? '',
-              trigger: trigger === undefined ? (when === 'change' ? change?.trigger : old?.trigger) : (trigger ?? undefined),
-              model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : undefined,
-              ...(old ? {} : { enabled: form.has('enabled') }),
-            }
-          }
-          // The form comes back with what was typed and why it didn't save, beside its button.
-          const failed = async (text: string) => {
-            const err = { text, error: true }
-            const { machines, summary, common, one } = await viewOf({ notice: err })
-            const m = rkey ? machines.find((x) => x.rkey === rkey) : undefined
-            if (rkey && !m) return back(err, list, 'list')
-            const p = m ? one(m, { draft: typed(), formError: text }) : machinesPage({ ...common, machines: machines.map(summary), template: typed(), creating: true, formError: text })
-            return writePage(req, res, { ...p, status: 400 })
-          }
-          // Kept as it is: a trigger the form can't make (memory after conversations, a job, a filter set over XRPC).
-          if (when === 'keep' && rkey) trigger = undefined
-          else if (when === 'change') {
-            if (!change) return failed('Pick what changes.')
-            trigger = change.trigger
-          } else if (when === 'webhook') trigger = { type: 'webhook' }
-          else if (when === 'schedule') {
-            const picked = form.get('zone') ?? ''
-            const repeat = form.get('repeat') === 'every'
-            const unit = form.get('unit') ?? ''
-            const k = Number(form.get('every'))
-            const every = repeat && Object.hasOwn(UNITS, unit) && Number.isSafeInteger(k) && k >= 1 ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}
-            // The form sends a date and a time; older forms and scripts send them as one datetime-local `at`.
-            const at = form.get('at') ?? `${form.get('date') ?? ''}T${form.get('time') ?? ''}`
-            const startsAt = validZone(picked) ? zonedToIso(at, picked) : undefined
-            // Shown again as typed when something here is off.
-            trigger = { type: 'schedule', startsAt: startsAt ?? new Date().toISOString(), ...every }
-            if (!validZone(picked)) return failed('Pick a time zone.')
-            if (!startsAt) return failed('Pick a start date and time.')
-            if (repeat && !every.intervalSeconds) return failed('Repeat every whole number of minutes, hours, days or weeks.')
-            trigger = { type: 'schedule', startsAt, ...(repeat ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}) }
-            tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${isHttps ? '; Secure' : ''}` }
-          } else return failed('Pick when it runs.')
-          const model = form.get('model') ?? ''
-          const slash = model.indexOf('/')
-          const input = {
-            name: form.get('name') ?? '',
-            goal: form.get('goal') ?? '',
-            ...(trigger === undefined ? {} : { trigger }),
-            model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : null,
-          }
-          try {
-            if (rkey) {
-              // What it may do stays as it is: the form has no permissions.
-              await updateMachine(h, rkey, input, who.did)
-              log(`${who.handle} changed ${name}'s routine ${rkey}`)
-              return back({ text: 'Saved.' }, path, undefined, tz)
-            }
-            // A new one may do what the agent may (AGENT_OWN), like any run of the agent's.
-            const made = await createMachine(h, { ...input, permissions: AGENT_OWN, enabled: form.has('enabled') }, who.did)
-            log(`${who.handle} added a routine for ${name}`)
-            // One started by a link opens on its own page, where the link is to copy.
-            if (made.machine && trigger?.type === 'webhook') return back({ text: 'Added. Copy its link below.' }, `${list}/${encodeURIComponent(made.machine.rkey)}`, undefined, tz)
-            return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
-          } catch (e) {
-            if (!(e instanceof XrpcHttpError)) throw e
-            return failed(sentence(formProblem(e.message)))
-          }
-        }
-        if ((action === 'on' || action === 'off') && rkey) {
-          const { machine } = await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
-          log(`${who.handle} turned ${action} ${name}'s routine ${rkey}`)
-          // The switch's background save (FORMS_JS): what the row shows now, and no page to load.
-          if (wantsJson) {
-            const next = machine.value.enabled === true ? nextScheduledRun(machine.value.trigger, Date.now()) : undefined
-            return json(200, { enabled: machine.value.enabled === true, meta: machine.value.enabled !== true ? 'Off' : next !== undefined ? `Next run ${listWhen(next, zone, zoneKnown, Date.now())}` : null })
-          }
-          return back({ text: action === 'on' ? 'On.' : 'Off.' }, form.get('back') === 'machine' ? path : list, form.get('back') === 'machine' ? undefined : `m-${encodeURIComponent(rkey)}`)
-        }
-        if (action === 'new-link' && rkey) {
-          const m = machinesNow().find((x) => x.rkey === rkey)
-          if (!m || m.value.trigger?.type !== 'webhook') return back({ text: 'This routine isn’t started by a link.', error: true })
-          syncHook(name, rkey, m.value.trigger, true)
-          log(`${who.handle} made a new link for ${name}'s routine ${rkey}`)
-          return back({ text: 'New link made. The old one no longer works.' })
-        }
-        if (action === 'delete' && rkey) {
-          await deleteMachine(h, rkey)
-          log(`${who.handle} deleted ${name}'s routine ${rkey}`)
-          return back({ text: 'Deleted.' }, list, 'list')
-        }
-        return back({ text: 'Unknown action.', error: true })
-      } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`routines ${action} for ${name} failed: ${e?.stack ?? e}`)
-        if (wantsJson) return json(e instanceof XrpcHttpError ? e.status : 500, { error: sentence(e?.message ?? 'That didn’t save. Try again.') })
-        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, path, rkey ? (action === 'save' ? 'edit' : undefined) : 'new')
-      }
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
-    const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-    const { machines, summary, common, one } = await viewOf(notice)
-    if (rkey) {
-      const m = machines.find((x) => x.rkey === rkey)
-      if (!m) return writePage(req, res, notFoundPage(url.pathname))
-      return writePage(req, res, one(m, url.searchParams.get('delete') ? { confirm: true } : {}))
-    }
-    const rawStart = url.searchParams.get('start')
-    // A routine Home suggested: its name, message and schedule fill in New routine.
-    if (rawStart === 'suggested') {
-      const q = url.searchParams
-      const template = suggestedMachine({ name: q.get('name') ?? '', goal: q.get('goal') ?? '', every: q.get('every') ?? '', hour: q.get('hour'), weekday: q.get('weekday') }, zone, Date.now())
-      return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), template, creating: true }))
-    }
-    // New routine is a page of its own (?new; older ?start= template links land there too); the page itself is the list.
-    const creating = url.searchParams.has('new') || rawStart !== null
-    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), creating }))
-  }
-
-  /** Resolves with the run once it has ended (or is gone), checking once a second. */
-  const runEnded = (id: string) =>
-    new Promise<Run | undefined>((resolve) => {
-      const check = () => {
-        const r = runs.get(id)
-        if (!r || r.status !== 'running') return resolve(r)
-        setTimeout(check, 1000)
-      }
-      check()
-    })
-  const runReply = (r: Run | undefined) =>
-    (r?.events ?? [])
-      .flatMap((e) => (e.type === 'text' ? [e.text] : []))
-      .join('\n\n')
-      .trim()
-
-  /** `/agents/<name>/memory`: the agent's blocks, to read, to pin or unpin, and to correct. */
-  async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `${agentBase(name)}/memory`
-    const back = (notice: { text: string; error?: boolean }, label?: string) => {
-      seeOtherWithNotice(res, who.did, path, notice, label ? `#block-${encodeURIComponent(label)}` : '')
-    }
-    const h = await store(name, who.did)
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 512 * 1024))
-      const action = form.get('action') ?? ''
-      try {
-        if (action === 'pin') {
-          const label = form.get('label') ?? ''
-          const pinned = form.get('pinned') === 'on'
-          if (!h.blocks.has(label)) return back({ text: `There's no block named ${label}.`, error: true })
-          await withLock(h.entry.name, () => h.exclusive(() => h.pinBlock(label, pinned, { by: who.did, via: 'web' })))
-          log(`${who.handle} ${pinned ? 'pinned' : 'unpinned'} ${name}'s block ${label}`)
-          return back({ text: pinned ? `Pinned ${label}: it sees it in full every turn.` : `Unpinned ${label}: it reads it when it needs it.` }, label)
-        }
-        if (action === 'edit') {
-          // The owner's own edit: written as them, with the text before kept as a revision (via web).
-          const label = form.get('label') ?? ''
-          const text = (form.get('text') ?? '').replace(/\r\n/g, '\n')
-          const rec = h.fileByLabel(label)
-          if (!rec) return back({ text: `There's no file named ${label}.`, error: true })
-          if (rec.value.readOnly) return back({ text: `${name} can't change ${label}: it's read-only.`, error: true }, label)
-          if (text !== (rec.value.text ?? '')) await withLock(h.entry.name, () => h.exclusive(() => h.rewriteBlock(label, text, { by: who.did, via: 'web' })))
-          log(`${who.handle} edited ${name}'s file ${rec.value.path}`)
-          return back({ text: `Saved ${rec.value.path}.` }, label)
-        }
-        if (action === 'correct') {
-          // The owner's correction goes to the agent in a thread of its own that is never listed and
-          // is deleted once the run ends. The page (memory.js) follows the run; without scripts, this
-          // waits for it a while and then shows the block.
-          const json = /application\/json/.test(req.headers.accept ?? '')
-          const label = form.get('label') ?? ''
-          const correction = (form.get('correction') ?? '').trim()
-          const selection = (form.get('selection') ?? '').trim()
-          const block = h.blocks.get(label)?.value
-          const refuse = (text: string) => {
-            if (!json) return back({ text, error: true }, label)
-            res.writeHead(400, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
-            res.end(JSON.stringify({ error: 'InvalidRequest', message: text }))
-          }
-          if (!block) return refuse(`There's no block named ${label}.`)
-          if (block.readOnly) return refuse(`${name} can't change ${label}: it's read-only.`)
-          if (!correction) return refuse('Say what should change.')
-          if (correction.length > 4000 || selection.length > 8000) return refuse('That correction is too long.')
-          const retry = limit('model', who.did)
-          if (retry) return tooMany(res, retry)
-          const th = await withLock(h.entry.name, () => h.newThread(`Memory correction: ${label}`, { ephemeral: true }))
-          const drop = () =>
-            withLock(h.entry.name, () => h.deleteThread(th.rkey)).catch((e: any) => log(`deleting ${name}'s correction thread ${th.rkey} failed: ${e?.message ?? e}`))
-          let started
-          try {
-            started = await startRun(
-              { did: who.did, handle: who.handle, via: 'session' },
-              { agent: name, prompt: correctionPrompt(label, selection, correction), thread: th.rkey, via: 'memory' },
-              'deny',
-            )
-          } catch (e) {
-            await drop()
-            throw e
-          }
-          log(`${who.handle} sent ${name} a correction to ${label} (run ${started.run})`)
-          const ended = runEnded(started.run).then(async (r) => {
-            await drop()
-            return r
-          })
-          if (json) {
-            res.writeHead(200, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
-            return res.end(JSON.stringify({ run: started.run, label }))
-          }
-          const r = await Promise.race([ended, new Promise<'waiting'>((ok) => setTimeout(() => ok('waiting'), 45_000))])
-          if (r === 'waiting') return back({ text: `${name} is still working on it. Reload in a minute to see ${label}.` }, label)
-          if (r?.status === 'error') return back({ text: sentence(r.error ?? 'The correction failed.'), error: true }, label)
-          return back({ text: runReply(r).slice(0, 600) || `${name} updated ${label}.` }, label)
-        }
-        return back({ text: 'Unknown action.', error: true })
-      } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`memory ${action} for ${name} failed: ${e?.stack ?? e}`)
-        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true })
-      }
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), consume)
-    return writePage(
-      req,
-      res,
-      memoryPage({
-        agent: name,
-        handle: h.entry.agent.handle,
-        blocks: [...h.blocks.values()].map((b) => b.value),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      }),
-    )
-  }
-
-  /** Each member's records in an agent's space, listed whole and kept briefly: the navigator reads them a lot. */
-  const spaceListings = new Map<string, { at: number; rows: Promise<RecordRow[]> }>()
-  function spaceRows(name: string, actor: () => Promise<Actor>, space: string, repo: string): Promise<RecordRow[]> {
-    const key = `${name}\n${repo}`
-    const hit = spaceListings.get(key)
-    if (hit && Date.now() - hit.at < 20_000) return hit.rows
-    const rows = actor().then((a) => new SpaceRepo(a, space, repo).list()).then((rs) => rs.map((r) => ({ collection: r.collection, rkey: r.rkey, cid: r.cid, value: r.value })))
-    rows.catch(() => spaceListings.delete(key))
-    const entry = { at: Date.now(), rows }
-    spaceListings.set(key, entry)
-    // Each entry is a whole space's records: let it go when it goes stale, not when 20 newer keys push it out.
-    setTimeout(() => spaceListings.get(key) === entry && spaceListings.delete(key), 20_000).unref()
-    if (spaceListings.size > 20) spaceListings.delete(spaceListings.keys().next().value!)
-    return rows
-  }
-
-  /**
-   * `/agents/<name>/records[/<space|repo>/<did>[/<collection>[/<rkey>]]]`: a navigator over the
-   * agent's records, in its space (each member's repo, read as that member) and in both public repos.
-   */
-  async function recordsRequest(name: string, rest: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only reads.</p>'))
-    const h = await store(name, who.did)
-    let owner: Promise<Actor> | undefined
-    const pds = reads.pds()
-    const m: Members = {
-      agent: name,
-      space: h.entry.space,
-      agentRepo: { did: h.session.did, handle: h.entry.agent.handle },
-      ownerRepo: { did: who.did, handle: who.handle },
-    }
-    const b = { agent: name, handle: h.entry.agent.handle }
-    const actorOf = async (r: RepoRef): Promise<Actor> => (r.role === 'agent' ? h.session : await (owner ??= ownerActor(who.did)))
-    const rowsOf = (r: RepoRef) => spaceRows(name, () => actorOf(r), m.space, r.did)
-    // A self agent is its owner: one repo, listed once.
-    const members = (where: Where) => (m.agentRepo.did === m.ownerRepo.did ? [repoOf(m, where, m.agentRepo.did)!] : [repoOf(m, where, m.agentRepo.did)!, repoOf(m, where, m.ownerRepo.did)!])
-    const listing = async (): Promise<Listing> => Promise.all(members('space').map(async (repo) => ({ repo, rows: await rowsOf(repo).catch(() => []) })))
-    const publicCall = async (nsid: string, params: Record<string, unknown>) => {
-      const at = await resolveRepo(String(params.repo), pds)
-      return guardedFetch(xrpcUrl(at.pds, nsid, { ...params, repo: at.did }), [new URL(pds).origin])
-    }
-    const counts = (rows: RecordRow[]) => {
-      const c = new Map<string, number>()
-      for (const r of rows) c.set(r.collection, (c.get(r.collection) ?? 0) + 1)
-      return [...c].sort(([a], [z]) => a.localeCompare(z)).map(([nsid, count]) => ({ nsid, count }))
-    }
-    const collectionsOf = async (r: RepoRef): Promise<{ nsid: string; count?: number }[]> =>
-      r.where === 'space' ? counts(await rowsOf(r)) : ((await publicCall('com.atproto.repo.describeRepo', { repo: r.did })).collections ?? []).map((nsid: string) => ({ nsid }))
-    const failed = (e: any) => sentence(e?.message ?? 'That failed.')
-
-    try {
-      if (!rest) {
-        const jump = url.searchParams.get('uri')
-        if (jump !== null) {
-          const href = uriHref(m, jump)
-          if (href) {
-            return seeOther(res, href)
-          }
-        }
-        const repos = await Promise.all(
-          [...members('space'), ...members('repo')].map(async (repo) => {
-            try {
-              return { repo, collections: await collectionsOf(repo) }
-            } catch (e: any) {
-              return { repo, collections: [], error: failed(e) }
-            }
-          }),
-        )
-        return writePage(req, res, recordsIndexPage({ ...b, repos, ...(jump !== null ? { notice: { text: `${jump.trim() || 'That'} isn't one of ${name}'s records.`, error: true } } : {}) }))
-      }
-      const parts = rest.split('/').map((p) => decodeURIComponent(p))
-      const [where, did, collection, rkey] = parts
-      const repo = (where === 'space' || where === 'repo') && parts.length <= 4 ? repoOf(m, where, did) : undefined
-      if (!repo) return writePage(req, res, notFoundPage(url.pathname))
-      if (!collection) return writePage(req, res, repoPage({ ...b, repo, collections: await collectionsOf(repo) }))
-      const PAGE = 100
-      if (!rkey) {
-        if (repo.where === 'space') {
-          const all = (await rowsOf(repo)).filter((r) => r.collection === collection).reverse()
-          const offset = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0))
-          const q = (o: number) => (o > 0 ? `?offset=${o}` : '')
-          return writePage(
-            req,
-            res,
-            collectionPage({
-              ...b,
-              repo,
-              collection,
-              records: all.slice(offset, offset + PAGE),
-              total: all.length,
-              ...(offset + PAGE < all.length ? { next: q(offset + PAGE) } : {}),
-              ...(offset > 0 ? { prev: q(Math.max(0, offset - PAGE)) } : {}),
-            }),
-          )
-        }
-        const cursor = url.searchParams.get('cursor') ?? undefined
-        const page = await publicCall('com.atproto.repo.listRecords', { repo: repo.did, collection, limit: PAGE, cursor })
-        const records: RecordRow[] = (page.records ?? []).map((r: any) => ({ collection, rkey: String(r.uri).split('/').pop()!, cid: r.cid, value: r.value }))
-        return writePage(
-          req,
-          res,
-          collectionPage({ ...b, repo, collection, records, ...(page.cursor && records.length === PAGE ? { next: `?cursor=${encodeURIComponent(page.cursor)}` } : {}), ...(cursor ? { prev: '' } : {}) }),
-        )
-      }
-      let record: (RecordRow & { uri: string }) | undefined
-      let all: Listing | undefined
-      if (repo.where === 'space') {
-        all = await listing()
-        const row = all.find((l) => l.repo.did === repo.did)?.rows.find((r) => r.collection === collection && r.rkey === rkey)
-        if (row) record = { ...row, uri: `${m.space}/${repo.did}/${collection}/${rkey}` }
-      } else {
-        try {
-          const r = await publicCall('com.atproto.repo.getRecord', { repo: repo.did, collection, rkey })
-          record = { collection, rkey, cid: r.cid, value: r.value, uri: r.uri ?? `at://${repo.did}/${collection}/${rkey}` }
-        } catch (e: any) {
-          if (e?.error !== 'RecordNotFound') throw e
-        }
-      }
-      if (!record) return writePage(req, res, notFoundPage(url.pathname))
-      if (url.searchParams.get('format') === 'json') {
-        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-        return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ uri: record.uri, cid: record.cid, value: record.value }, null, 2))
-      }
-      const resolve = (s: string, key?: string): string | undefined => {
-        if (s.startsWith('at://') || isSpaceUri(s)) return uriHref(m, s)
-        const member = repoOf(m, repo.where, s)
-        if (member) return navHref(name, member)
-        if (all && key) {
-          const t = refTarget(all, repo, key, s)
-          if (t) return navHref(name, t.repo, t.row.collection, t.row.rkey)
-        }
-        return undefined
-      }
-      return writePage(req, res, recordPage({ ...b, repo, record, resolve, ...(all ? { backlinks: backlinksOf(all, record) } : {}) }))
-    } catch (e: any) {
-      if (!(e instanceof XrpcHttpError)) log(`records ${rest} for ${name} failed: ${e?.stack ?? e}`)
-      return writePage(req, res, simplePage(502, "Couldn't read that", `<p>${esc(failed(e))}</p><p><a href="${agentBase(name)}/records">Back to the records</a></p>`))
-    }
-  }
-
-  /**
-   * Where a case saved from the chat came from, for its page: the conversation (and its title, while it's
-   * still there), the owner's verdict and note, and the reply they marked, as the judge's rubric quotes it.
-   */
-  type SavedCase = {
-    origin: { thread?: { uri?: string }; verdict?: string; note?: string; changedBlocks?: string[] }
-    steps?: { checks?: { grader?: { rubric?: unknown } }[] }[]
-  }
-  function savedOrigin(c: SavedCase, threads: { rkey: string; value: { title?: string } }[]) {
-    const thread: string | undefined = c.origin.thread?.uri?.split('/').pop()
-    const title = thread ? threads.find((t) => t.rkey === thread)?.value.title?.trim() : undefined
-    const found = c.steps?.[0]?.checks?.find((x) => typeof x.grader?.rubric === 'string')?.grader?.rubric
-    const rubric = typeof found === 'string' ? found : ''
-    const at = rubric.indexOf('Original reply:\n')
-    const end = rubric.lastIndexOf('\n\nPass ')
-    const reply = at >= 0 && end > at ? rubric.slice(at + 'Original reply:\n'.length, end).trim() : ''
-    return {
-      ...(thread ? { thread } : {}),
-      ...(title ? { threadTitle: title } : {}),
-      verdict: c.origin.verdict,
-      ...(c.origin.note ? { note: c.origin.note } : {}),
-      ...(reply ? { reply } : {}),
-      ...(c.origin.changedBlocks ? { changedBlocks: c.origin.changedBlocks } : {}),
-    }
-  }
-
-  /**
-   * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
-   * and starting a run or the gate. Runs go in the background, written as the owner.
-   */
-  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const known = reads.agent(name)
-    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `${agentBase(name)}/evals`
-    let backTo = path
-    const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
-      issueNotice(who.did, backTo, notice.error ? 'error' : 'done', notice.text)
-      const q = new URLSearchParams({ ...extra, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
-      seeOther(res, `${backTo}?${q}`)
-    }
-    const evals = await import('./evals.ts')
-    const h = await store(name, who.did)
-    const owner = await ownerActor(who.did)
-    const readers = { owner, agent: h.session }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const action = form.get('action') ?? ''
-      // A run started from a case's page goes back there, with the run's results on it.
-      const byForm = form.get('by')
-      const caseBy = byForm === 'agent' || byForm === 'holdout' ? byForm : 'owner'
-      if (form.get('back') === 'case' && form.get('case')) backTo = `${path}/cases/${encodeURIComponent(form.get('case')!)}${caseBy === 'owner' ? '' : `?by=${caseBy}`}`
-      try {
-        if (action === 'settings') {
-          const judge = form.get('judge') ?? ''
-          const daily = Number(form.get('dailyTrials') ?? evals.DEFAULT_DAILY_TRIALS)
-          if (!Number.isInteger(daily) || daily < 0 || daily > 1000) return back({ text: 'Checks a day must be a whole number from 0 to 1,000.', error: true })
-          if (judge) {
-            const available = await (await ownerModels(who.did)).getAvailable()
-            if (!available.some((m) => `${m.provider}/${m.id}` === judge)) return back({ text: `This service can't call ${judge}.`, error: true })
-          }
-          const { judge: _j, dailyTrials: _d, ...kept } = h.config.evals ?? {}
-          const next = { ...kept, ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}) }
-          await withLock(h.entry.name, () => h.updateConfig({ evals: Object.keys(next).length ? next : undefined }))
-          log(`${who.handle} set ${name}'s eval settings to ${JSON.stringify(next)}`)
-          return back({ text: 'Saved the settings.' })
-        }
-        if (action === 'grade' || action === 'grade-ask') {
-          const on = form.get('value') === 'on'
-          await setGrading(h, on)
-          log(`${who.handle} turned ${on ? 'on' : 'off'} grading for ${name}${action === 'grade-ask' ? ' (asked)' : ''}`)
-          return back({ text: on ? `Grading ${displayNameOf(h.entry)}’s replies from now on.` : action === 'grade-ask' ? 'Not grading.' : 'Stopped grading.' })
-        }
-        if (action === 'learn-nightly') {
-          const on = form.get('value') === 'on'
-          const { sleep: _s, ...rest } = h.config.evals ?? {}
-          await withLock(h.entry.name, () => h.updateConfig({ evals: on ? { ...rest, sleep: true } : Object.keys(rest).length ? rest : undefined }))
-          log(`${who.handle} turned ${on ? 'on' : 'off'} the nightly sleep-time pass for ${name}`)
-          return back({ text: on ? `${displayNameOf(h.entry)} learns from the day's conversations every night.` : 'Stopped learning every night.' })
-        }
-        if (action === 'learn-run') {
-          if (sleepRunning.has(name)) return back({ text: 'Already looking. Reload in a few minutes.' })
-          const { LEARN_NOW_DAYS, LEARN_NOW_USD } = await import('./eval-page.ts')
-          const pass = tid()
-          sleepRunning.set(name, pass)
-          sleepFailedFor.delete(name)
-          void askedSleep({ name, owner: who.did, hours: LEARN_NOW_DAYS * 24, maxUsd: LEARN_NOW_USD, pass })
-            .catch((e) => {
-              sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
-              sleepFailedFor.set(name, e instanceof Error ? e.message : String(e))
-              log(`sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`)
-              jobFailed('examiner pass', name, e)
-            })
-            .finally(() => sleepRunning.delete(name))
-          log(`${who.handle} started a sleep-time pass for ${name} (${pass})`)
-          return back({ text: `Looking over the last ${LEARN_NOW_DAYS} days. Reload in a few minutes.` })
-        }
-        if (action === 'run' || action === 'gate') {
-          const trials = Number(form.get('trials') ?? 3)
-          if (!Number.isInteger(trials) || trials < 1 || trials > 10) return back({ text: 'Trials per case must be 1 to 10.', error: true })
-          const only = form.get('case')
-          const gate = action === 'gate'
-          // One case from its page names who wrote it, so a held-out one (the owner's feedback) runs too.
-          const cases = gate
-            ? await evals.gateCases(readers, h.entry)
-            : only && byForm
-              ? await evals.agentCases(readers, h.entry, { only: [only], holdout: caseBy === 'holdout', authors: [caseBy] })
-              : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
-          if (!cases.length) return back({ text: gate ? 'None of these tests count yet: rate a reply with thumbs up or thumbs down.' : 'There are no tests to check.', error: true })
-          const uri = startDurableEval(h, owner.did, owner, evals, cases, { trials, gate })
-          const run = (await uri).split('/').pop()!
-          log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
-          if (form.get('back') === 'case') return back({ text: `Checking now, ${trials} trial${trials === 1 ? '' : 's'}. Reload to see how it went.` }, { run })
-          return back({ text: `Checking ${cases.length === 1 ? 'one test' : `${cases.length} tests`}. Reload to see how it went.` }, { run })
-        }
-        if (action === 'delete') {
-          // The owner's own cases and the holdout; the agent's cases are the agent's to delete.
-          const key = form.get('case') ?? ''
-          if (!key || caseBy === 'agent') return back({ text: 'Only your own feedback can be deleted here.', error: true })
-          const repo = caseBy === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
-          await repo.delete(NSID.evalCase, key)
-          if (caseBy === 'owner') invalidateWatch(name, NSID.evalCase)
-          log(`${who.handle} deleted ${name}'s ${caseBy === 'holdout' ? 'held-out ' : ''}case ${key}`)
-          backTo = path
-          return back({ text: 'Deleted the feedback.' })
-        }
-        return back({ text: 'Unknown action.', error: true })
-      } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`evals ${action} for ${name} failed: ${e?.stack ?? e}`)
-        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true })
-      }
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-
-    const cases = await evals.agentCases(readers, h.entry, { holdout: true })
-    const { runs: runRecs, results: allResults } = await evals.runsOf(readers, h.entry)
-    const row = (r: { uri: string; rkey: string; value: any; by: 'owner' | 'agent' }): EvalRunRow => {
-      const v = evals.shownEvalRun(r.value)
-      const changes = v.changes
-        ? [
-            ...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []),
-            ...(v.changes.reasoning !== undefined ? [`reasoning (${v.changes.reasoning})`] : []),
-            ...(v.changes.blocks ?? []).map((b: { label: string }) => `block ${b.label}`),
-            ...(v.changes.machines ?? []).map((m: { rkey: string }) => `Routine ${m.rkey}`),
-          ]
-        : undefined
-      return {
-        rkey: r.rkey,
-        by: r.by,
-        createdAt: v.createdAt,
-        model: v.target?.model ?? '',
-        trials: v.trials,
-        status: v.status,
-        ...(v.gate ? { gate: true } : {}),
-        ...(changes?.length ? { changes } : {}),
-        ...(v.summary ? { summary: v.summary } : {}),
-        ...(v.holdout ? { holdout: v.holdout } : {}),
-        ...(v.error ? { error: v.error } : {}),
-      }
-    }
-    const caseByUri = new Map(cases.map((k) => [k.uri, k]))
-    const checkDescription = (uri: string, id: string) => caseByUri.get(uri)?.value.steps.flatMap((st) => st.checks ?? []).find((k) => k.id === id)?.description
-    const picked = url.searchParams.get('run')
-    let run
-    const pickedRec = picked ? runRecs.find((r) => r.rkey === picked) : undefined
-    if (pickedRec) {
-      const results = allResults.filter((x) => x.value.run === pickedRec.uri)
-      run = {
-        ...row(pickedRec),
-        results: results
-          .sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
-          .map((x) => ({
-            case: x.value.case.uri.split('/').pop(),
-            ...(caseByUri.get(x.value.case.uri) ? { caseName: caseByUri.get(x.value.case.uri)!.value.name, author: caseByUri.get(x.value.case.uri)!.author as 'owner' | 'agent' | 'holdout' } : {}),
-            heldOut: evals.authorOfRef(x.value.case, h.entry) === 'holdout',
-            trial: x.value.trial,
-            status: x.value.status,
-            passed: x.value.passed,
-            ...(x.value.score !== undefined ? { score: x.value.score } : {}),
-            durationMs: x.value.usage?.durationMs ?? 0,
-            checks: (x.value.checks ?? []).map((k: any) => {
-              const description = checkDescription(x.value.case.uri, k.id)
-              return description ? { ...k, description } : k
-            }),
-            ...(x.value.error ? { error: x.value.error } : {}),
-          })),
-      }
-    }
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
-    const runByUri = new Map(runRecs.map((r) => [r.uri, r]))
-    // A case's trials, newest run first: results point at the case by URI, whatever its version.
-    const trialsOf = (uri: string) =>
-      allResults
-        .filter((x) => x.value.case?.uri === uri && runByUri.has(x.value.run))
-        .map((x) => ({ x, run: runByUri.get(x.value.run)! }))
-        .sort((a, b) => (a.run.rkey === b.run.rkey ? a.x.value.trial - b.x.value.trial : a.run.rkey < b.run.rkey ? 1 : -1))
-
-    if (caseKey !== undefined) {
-      const by = url.searchParams.get('by')
-      const k = cases.find((c) => c.rkey === caseKey && c.author === (by === 'agent' || by === 'holdout' ? by : 'owner'))
-      if (!k) return writePage(req, res, notFoundPage(url.pathname))
-      const c = k.value as any
-      const seed: { collection: string; rkey: string; value: any }[] = c.seed ?? []
-      const counts = new Map<string, number>()
-      for (const r of seed) counts.set(r.collection, (counts.get(r.collection) ?? 0) + 1)
-      const textOf = (m: any) => (m.parts ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n')
-      const long = (name: string, v: string) => ['code', 'rubric'].includes(name) || v.length > 120 || v.includes('\n')
-      const show = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))
-      return writePage(
-        req,
-        res,
-        casePage({
-          agent: name,
-          displayName: displayNameOf(h.entry),
-          handle: h.entry.agent.handle,
-          rkey: k.rkey,
-          author: k.author as 'owner' | 'agent' | 'holdout',
-          name: c.name,
-          ...(c.description ? { description: c.description } : {}),
-          tags: c.tags ?? [],
-          gated: c.steps.some((st: any) => (st.checks ?? []).some((x: any) => !x.advisory)),
-          ...(c.limits ? { limits: c.limits } : {}),
-          seed: [...counts].map(([collection, count]) => ({ collection, count })),
-          history: seed.filter((r) => r.collection === NSID.message).map((r) => ({ role: r.value.role, text: textOf(r.value) })),
-          steps: c.steps.map((st: any) => ({
-            ...(st.thread ? { thread: st.thread } : {}),
-            turns: st.turns ?? [],
-            ...(st.machine ? { machine: st.machine } : {}),
-            checks: (st.checks ?? []).map((x: any) => {
-              const { $type, ...rest } = x.grader ?? {}
-              return {
-                id: x.id,
-                ...(x.description ? { description: x.description } : {}),
-                ...(x.advisory ? { advisory: true } : {}),
-                ...(x.weight !== undefined ? { weight: x.weight } : {}),
-                kind: String($type ?? '').split('#').pop() || 'check',
-                fields: Object.entries(rest).map(([n, v]) => ({ name: n, value: show(v), long: long(n, show(v)) })),
-              }
-            }),
-          })),
-          ...(c.createdAt ? { createdAt: c.createdAt } : {}),
-          ...(c.origin ? { origin: savedOrigin(c, h.threads) } : {}),
-          trials: trialsOf(k.uri).map(({ x, run }) => ({
-            run: run.rkey,
-            createdAt: run.value.createdAt,
-            model: run.value.target?.model ?? '',
-            ...(run.value.gate ? { gate: true } : {}),
-            trial: x.value.trial,
-            status: x.value.status,
-            passed: x.value.passed,
-            ...(x.value.score !== undefined ? { score: x.value.score } : {}),
-            durationMs: x.value.usage?.durationMs ?? 0,
-            ...(x.value.error ? { error: x.value.error } : {}),
-            checks: (x.value.checks ?? []).map((ck: any) => {
-              const description = checkDescription(k.uri, ck.id)
-              return description ? { ...ck, description } : ck
-            }),
-            transcript: x.value.transcript ?? [],
-          })),
-          ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-        }),
-      )
-    }
-    const lastOf = (uri: string) => {
-      const all = trialsOf(uri)
-      if (!all.length) return undefined
-      const latest = all.filter((t) => t.run.rkey === all[0].run.rkey)
-      return { passed: latest.filter((t) => t.x.value.passed).length, trials: latest.length, when: all[0].run.value.createdAt as string }
-    }
-
-    const models = await (await ownerModels(who.did)).getAvailable()
-    const state = reads.view()
-    // The latest sleep-time pass not undone, for Learn from your corrections.
-    const { SLEEP_NSID } = await import('./sleep.ts')
-    type SleepRec = { createdAt?: string; turns?: number; findings?: unknown[]; costUsdMicros?: number; stopped?: string; undoneAt?: string; items?: { description?: string; kept?: boolean; why?: string; via?: 'rewrite' | 'replay' }[]; added?: Record<string, string[]> }
-    const lastSleep = (await new SpaceRepo(owner, h.entry.space).list<SleepRec>(SLEEP_NSID).catch(() => []))
-      .filter((r) => !r.value.undoneAt)
-      .sort((a, b) => (a.rkey < b.rkey ? 1 : -1))[0]?.value
-    const learn: import('./eval-page.ts').LearnView = {
-      nightly: !!h.config.evals?.sleep,
-      ...(sleepRunning.has(name) ? { running: true } : {}),
-      ...(sleepFailedFor.has(name) ? { failed: sleepFailedFor.get(name)!.slice(0, 200) } : {}),
-      ...(lastSleep?.createdAt
-        ? {
-            last: {
-              createdAt: lastSleep.createdAt,
-              turns: lastSleep.turns ?? 0,
-              findings: lastSleep.findings?.length ?? 0,
-              costUsd: (lastSleep.costUsdMicros ?? 0) / 1e6,
-              ...(lastSleep.stopped ? { stopped: lastSleep.stopped } : {}),
-              lessons: (lastSleep.items ?? []).map((i) => ({ description: String(i.description ?? ''), kept: i.kept === true, why: String(i.why ?? ''), ...(i.via ? { via: i.via } : {}) })),
-              added: Object.values(lastSleep.added ?? {}).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0),
-            },
-          }
-        : {}),
-    }
-    // The judge the agent gets without one of its own: the installation's if the owner can use it, else the agent's model.
-    const ownSpec = `${h.config.provider}/${h.config.model}`
-    const judgeDefault = evals.resolveJudge(state, { provider: h.config.provider, model: h.config.model }, {
-      underTest: ownSpec,
-      usable: (spec) => {
-        if (isDecisionModel(spec)) return decisionUsable(state, h.entry.owner)
-        const m = models.find((x) => `${x.provider}/${x.id}` === spec)
-        return !!m && !budgetRefusal(state, h.entry.owner, m, ownerFunded(h.entry.owner, m))
-      },
-    })?.spec
-    return writePage(
-      req,
-      res,
-      evalsPage({
-        agent: name,
-        displayName: displayNameOf(h.entry),
-        handle: h.entry.agent.handle,
-        cases: cases.map((k) => ({
-          rkey: k.rkey,
-          name: k.value.name,
-          author: k.author as 'owner' | 'agent' | 'holdout',
-          ...(k.value.description ? { description: k.value.description } : {}),
-          gated: k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)),
-          ...((k.value as { createdAt?: string }).createdAt ? { createdAt: (k.value as { createdAt?: string }).createdAt } : {}),
-          ...(lastOf(k.uri) ? { last: lastOf(k.uri) } : {}),
-        })),
-        runs: runRecs.slice(0, 20).map(row),
-        ...(run ? { run } : {}),
-        ...(h.config.evals?.judge ? { judge: h.config.evals.judge } : {}),
-        ...(judgeDefault ? { judgeDefault, judgeDefaultName: isDecisionModel(judgeDefault) ? decisionName(judgeDefault) : (models.find((m) => `${m.provider}/${m.id}` === judgeDefault)?.name ?? judgeDefault) } : {}),
-        dailyTrials: h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS,
-        usedToday: await evals.trialsToday(h.session, h.entry),
-        models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
-        learn,
-        grading: await gradingView(h, cases),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      }),
-    )
-  }
 
 
   /**
@@ -15008,8 +11742,8 @@ export function createService(opts: ServeOptions) {
         forgetUsage(s, did)
         saveState(s)
         deleted++
-      } catch (e: any) {
-        log(`deleting test owner ${o.handle} failed: ${e?.stack ?? e}`)
+      } catch (e: unknown) {
+        log(`deleting test owner ${o.handle} failed: ${errStack(e)}`)
         failed.push(o.handle)
       }
     }
@@ -15102,255 +11836,6 @@ export function createService(opts: ServeOptions) {
    * Website only: a web session and same-origin forms, plus OpenRouter's sign-in coming back to
    * OPENROUTER_CALLBACK. Pages never carry a credential, only a key's last four characters.
    */
-  async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
-    const who = signedInPage(req, res, ip)
-    if (!who) return
-    const view = async (status = 200, returnCookie?: string) => {
-      // A plan's status opens the owner's runtime; if that fails, show the plan as failed rather than losing the whole page.
-      const planStatus = (provider?: typeof XAI) =>
-        chatgpt.status(who.did, provider).catch((e: unknown) => {
-          log(`${who.handle} /settings/models: ${provider ?? 'chatgpt'} status failed: ${failureText(e)}`)
-          return { status: 'error' as const }
-        })
-      const connection = await planStatus()
-      const grokConnection = await planStatus(XAI)
-      const consume = req.method === 'GET'
-      const done = takeNotice(who.did, '/settings/models', 'done', url.searchParams.get('done'), consume)
-      const error = takeNotice(who.did, '/settings/models', 'error', url.searchParams.get('error'), consume)
-      const state = reads.view()
-      const prefs = state.preferences?.[who.did]
-      const budget = state.owners?.[who.did]
-      const keyOf = (c: ReturnType<typeof claude.status>): KeyStatus => (c.status === 'connected' ? { status: 'connected', hint: c.hint } : { status: 'disconnected' })
-      const main = modelsPage({
-        chatgpt: connection,
-        grok: grokConnection,
-        claude: keyOf(claude.status(who.did)),
-        openrouter: keyOf(openrouter.status(who.did)),
-        gemini: keyOf(gemini.status(who.did)),
-        vertex: keyOf(vertex.status(who.did)),
-        servers: customEndpoints.list(who.did),
-        search: {
-          providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
-          selected: searchProviderFor(state, who.did)?.id,
-          languidUnavailable: !languidSearch(),
-          creditOut: searchProviderFor(state, who.did)?.id === 'languid' && !!searchRefusal(state, who.did),
-          all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
-          own: ownSearchKeys(state, who.did),
-          ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-        },
-        background: { autoTitle: prefs?.autoTitle !== false, idleSummaries: prefs?.idleSummaries !== false, homeIdeas: prefs?.homeIdeas !== false },
-        summary: {
-          // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
-          ...(houseModels()[0] === INKLING ? { house: 'Inkling 2 Small' } : {}),
-          ...(budget?.budgetUsd !== undefined ? { creditLeft: Math.max(0, budget.budgetUsd - ownerSpent(state, who.did)) } : {}),
-        },
-      })
-      const shown = page(status, 'Model connections · Languid', main, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} })
-      if (returnCookie) followCreditReturn(res, { cookie: returnCookie }, shown)
-      return writePage(req, res, shown)
-    }
-    // One connection's own page (/settings/models/<id>): a key, OpenRouter's sign-in, or an own server's add or edit form
-    // (Cameron, 2026-12-10: "This should not open an accordion, it should be a separate page. Progressive disclosure!").
-    const rest = url.pathname.slice('/settings/models'.length)
-    const keyId = Object.hasOwn(KEY_CONNECTIONS, rest.slice(1)) ? (rest.slice(1) as KeyConnection) : undefined
-    const serverId = rest.startsWith('/own-server/') ? decodeURIComponent(rest.slice('/own-server/'.length)) : undefined
-    const editing = serverId === undefined ? undefined : customEndpoints.list(who.did).find((e) => e.id === serverId)
-    const subpage = (status: number, title: string, main: string) => writePage(req, res, page(status, `${title} · Languid`, main, { app: true, settings: true }))
-    const keyView = (id: KeyConnection, status = 200, error?: string) => subpage(status, KEY_CONNECTIONS[id].name, keyPage(id, error))
-    const serverView = (status = 200, own?: { error: string; input: URLSearchParams }) =>
-      editing ? subpage(status, editing.name, editServerPage(editing, own ?? {})) : subpage(status, 'Your own server', addServerPage(own ?? {}))
-    const known = rest === '' || keyId !== undefined || rest === '/own-server' || editing !== undefined
-    /** The Web search section's forms. Each answers with a notice above the section. */
-    const searchSettings = async (action: string, form: URLSearchParams) => {
-      const back = (notice: { text: string; error?: boolean }) => {
-        seeOtherWithNotice(res, who.did, '/settings/models', notice, '#search')
-      }
-      const state = readState()
-      const p = providerById(form.get('provider'))
-      try {
-        if (action === 'search-provider') {
-          const picked = pickableById(form.get('provider'))
-          if (!picked || !providersFor(state, who.did).some((x) => x.id === picked.id)) return back({ text: 'Pick a search service.', error: true })
-          state.preferences ??= {}
-          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: picked.id }
-          saveState(state)
-          return back({ text: picked.id === 'languid' ? 'Your agents search on your Languid credit now.' : `Your agents search with your ${picked.name} key now.` })
-        }
-        if (!p) return back({ text: 'Pick a search service.', error: true })
-        if (action === 'search-key-remove') {
-          const had = removeSearchKey(state, who.did, p.id)
-          saveState(state)
-          if (had) log(`${who.handle} removed their own ${p.id} search key`)
-          return back(had ? { text: `Removed your ${p.name} key.` } : { text: `You have no ${p.name} key here.`, error: true })
-        }
-        if (action === 'search-key-test') {
-          const key = ownSearchKey(state, who.did, p.id)
-          if (!key) return back({ text: `You have no ${p.name} key here.`, error: true })
-          const r = await checkSearchKey(p, key, opts.searchKeyFetch ?? fetch)
-          return back(r === 'ok' ? { text: `Your ${p.name} key works.` } : { text: r === 'invalid' ? `${p.name} didn't accept your key.` : `Couldn't reach ${p.name}. Try again in a minute.`, error: true })
-        }
-        const retry = limit('signIn', who.did)
-        if (retry) return tooMany(res, retry)
-        try {
-          await saveSearchKey(state, who.did, p, form.get('key') ?? '', opts.searchKeyFetch ?? fetch)
-        } catch (e) {
-          if (e instanceof SearchKeyError) return back({ text: e.message, error: true })
-          throw e
-        }
-        state.preferences ??= {}
-        state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
-        saveState(state)
-        log(`${who.handle} added their own ${p.id} search key`)
-        return back({ text: `Saved your ${p.name} key. Your agents search with it now, at no cost to your credit.` })
-      } catch (e: any) {
-        log(`${who.handle} /settings/models ${action} failed: ${e?.message ?? e}`)
-        return back({ text: 'Could not save that. Try again.', error: true })
-      }
-    }
-    try {
-      if (req.method === 'POST') {
-        if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', 'This request must come from Languid.')
-        if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send a form')
-        // A removed server's page may still post (its Remove, from an old tab), so any server's address is fine here.
-        if (!known && serverId === undefined) return writePage(req, res, simplePage(404, 'Not found', '<p><a href="/settings/models">Back to Model connections</a></p>'))
-        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-        const action = form.get('action')
-        // The welcome page's Credit step posts here with next=/ (its quick buttons): back to this page with next, so
-        // creditReturn holds it until the plan sign-in finishes.
-        const next = returnPath(form.get('next'))
-        // The welcome page's Credit step connects in its own card (creditStepPage): answer back there, not here.
-        const welcome = form.get('from') === 'welcome'
-        if (action && SEARCH_ACTIONS.includes(action)) return await searchSettings(action, form)
-        if (action === 'connect') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          await chatgpt.start(who.did)
-          if (welcome) return seeOther(res, '/?connect=chatgpt')
-        } else if (action === 'disconnect') await chatgpt.disconnect(who.did)
-        else if (action === 'grok-connect') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          await chatgpt.start(who.did, XAI)
-          if (welcome) return seeOther(res, '/?connect=grok')
-        } else if (action === 'grok-disconnect') await chatgpt.disconnect(who.did, XAI)
-        else if (action === 'background' || action === 'auto-title') {
-          // Background work is the account's, so it lives here rather than on each agent's Settings.
-          const state = readState()
-          const prefs = ((state.preferences ??= {})[who.did] ??= {})
-          for (const key of action === 'auto-title' ? (['autoTitle'] as const) : (['autoTitle', 'idleSummaries', 'homeIdeas'] as const)) {
-            if (form.get(key) === 'on') delete prefs[key]
-            else prefs[key] = false
-          }
-          saveState(state)
-        } else if (action === 'claude-save') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          try {
-            await claude.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
-          } catch (e) {
-            if (e instanceof KeyError && welcome) return seeOtherWithNotice(res, who.did, '/', { text: e.message, error: true }, '&connect=claude')
-            if (e instanceof KeyError) return keyView('claude', 400, e.message)
-            throw e
-          }
-        } else if (action === 'claude-remove') await claude.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'openrouter-save') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          try {
-            await openrouter.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
-          } catch (e) {
-            if (e instanceof KeyError) return keyView('openrouter', 400, e.message)
-            throw e
-          }
-        } else if (action === 'openrouter-connect') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          const origin = 'origin' in signIn ? signIn.origin : opts.url
-          if (!origin) throw new XrpcHttpError(503, 'Unavailable', 'This service has no public URL for OpenRouter to return to.')
-          const started = openrouter.begin(who.did, origin + OPENROUTER_CALLBACK)
-          const stateCookie = `${OPENROUTER_STATE_COOKIE}=${started.state}; Path=${OPENROUTER_CALLBACK}; Max-Age=600; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
-          res.writeHead(303, { location: started.url, 'set-cookie': next ? [stateCookie, holdCreditReturn(next)] : stateCookie, 'cache-control': 'no-store' })
-          return res.end()
-        } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'gemini-save' || action === 'vertex-save') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          const id = action === 'gemini-save' ? 'gemini' : 'vertex'
-          try {
-            await keyById[id].save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
-          } catch (e) {
-            if (e instanceof KeyError) return keyView(id, 400, e.message)
-            throw e
-          }
-        } else if (action === 'gemini-remove') await gemini.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'vertex-remove') await vertex.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'custom-save' || action === 'custom-edit') {
-          const retry = limit('signIn', who.did)
-          if (retry) return tooMany(res, retry)
-          const editing = action === 'custom-edit' ? (form.get('id') ?? '') : undefined
-          try {
-            const saved = await customEndpoints.save(who.did, {
-              name: form.get('name') ?? '',
-              baseUrl: form.get('baseUrl') ?? '',
-              key: form.get('key') ?? '',
-              auth: form.get('auth') ?? '',
-              models: form.get('models') ?? '',
-              contextWindow: form.get('contextWindow') ?? '',
-              maxTokens: form.get('maxTokens') ?? '',
-              reasoning: form.get('reasoning') === 'on',
-              images: form.get('images') === 'on',
-            }, await chatgpt.runtime(who.did), editing)
-            log(`${who.handle} ${editing === undefined ? 'added' : 'changed'} their own model server ${saved.provider} (${saved.models.length} models)`)
-          } catch (e) {
-            if (e instanceof EndpointError) return serverView(400, { error: e.message, input: form })
-            throw e
-          }
-          return seeOther(res, '/settings/models')
-        } else if (action === 'custom-remove') {
-          if (await customEndpoints.remove(who.did, form.get('id') ?? '', await chatgpt.runtime(who.did))) log(`${who.handle} removed one of their own model servers`)
-          return seeOther(res, '/settings/models')
-        } else throw invalid('unknown action')
-        if (welcome) return seeOther(res, '/')
-        return seeOther(res, next ? `/settings/models?next=${encodeURIComponent(next)}` : '/settings/models')
-      }
-      if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
-      // OpenRouter's page and its sign-in's way back share an address: the way back always carries a query.
-      if (url.pathname === OPENROUTER_CALLBACK && (url.searchParams.has('code') || url.searchParams.has('state') || url.searchParams.has('error'))) {
-        // Back from OpenRouter. Only a code with a matching state nonce and cookie turns into a key.
-        const code = url.searchParams.get('code')
-        const state = url.searchParams.get('state')
-        const cookieState = cookie(req.headers.cookie, OPENROUTER_STATE_COOKIE)
-        if (!code || code.length > 512) return keyView('openrouter', 400, 'OpenRouter didn’t connect. Try again.')
-        try {
-          await openrouter.finish(who.did, code, await chatgpt.runtime(who.did), state, cookieState)
-        } catch (e) {
-          if (e instanceof KeyError) return keyView('openrouter', 400, e.message)
-          throw e
-        }
-        const clearState = `${OPENROUTER_STATE_COOKIE}=; Path=${OPENROUTER_CALLBACK}; Max-Age=0; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
-        res.writeHead(303, { location: '/settings/models', 'set-cookie': clearState, 'cache-control': 'no-store' })
-        return res.end()
-      }
-      if (!known) return writePage(req, res, simplePage(404, 'Not found', '<p><a href="/settings/models">Back to Model connections</a></p>'))
-      // The welcome page's old Claude button.
-      if (rest === '' && url.searchParams.get('open') === 'claude') return seeOther(res, '/settings/models/claude')
-      // A key that's already connected has nothing to set up: its row has Remove.
-      if (keyId) return keyById[keyId].status(who.did).status === 'connected' ? seeOther(res, '/settings/models') : keyView(keyId)
-      if (rest !== '') return serverView()
-      const back = await creditReturn(req, url, who.did)
-      if (followCreditReturn(res, back)) return
-      return await view(200, back.cookie)
-    } catch (e: any) {
-      // Deliberately do not expose OAuth provider responses or credentials, to the page or the log (failureText scrubs).
-      const status = e instanceof XrpcHttpError ? e.status : 500
-      const what = req.method === 'POST' ? 'a form' : 'the page'
-      log(`${who.handle} /settings/models ${what} failed (${status}): ${failureText(e)}`)
-      if (status >= 500) ops.event({ level: 'error', kind: 'other', subject: who.did, method: 'settings/models', message: `Model connections ${what} failed: ${failureText(e)}` })
-      // A form from another address (an old tab, a different host name): nothing went wrong with the owner's keys.
-      if (status === 403) return writePage(req, res, simplePage(403, 'Reload and try again', '<p>That form came from an older or different page, so nothing was changed. Your keys and connections are as they were.</p><p><a href="/settings/models">Open Model connections</a></p>'))
-      return writePage(req, res, simplePage(status, 'Couldn’t save that', '<p>Something went wrong on our side, and nothing was changed. Your keys and connections are as they were.</p><p><a href="/settings/models">Back to Model connections</a></p>'))
-    }
-  }
 
   /** The owner's time zone for a page: one the page sent, else the one they picked on the Machines tab (cookie), else UTC. */
   function zoneOf(req: http.IncomingMessage, sent?: string | null): string {
@@ -15358,7 +11843,7 @@ export function createService(opts: ServeOptions) {
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     try {
       if (cookieZone && validZone(decodeURIComponent(cookieZone))) return decodeURIComponent(cookieZone)
-    } catch {}
+    } catch { /* ignored */ }
     return 'UTC'
   }
 
@@ -15555,127 +12040,6 @@ export function createService(opts: ServeOptions) {
    * Sign-up with an owner invite: GET shows the form, POST makes the account on this service's PDS
    * and adds its DID to the owners who may sign in. The invite is used up only when that works.
    */
-  async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const openSignup = process.env.LANGUID_OPEN_SIGNIN === '1'
-    const page = (p: Page) => writePage(req, res, p)
-    if (!logins || !('origin' in signIn)) return page(simplePage(404, 'No sign-up', `<p>This service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
-    // A spent link opened again by the person who just used it (Back after a failed PDS sign-in, a
-    // resubmitted form): signed in goes home, and a browser that made an account here gets its sign-in
-    // step again. Anyone else is told the link is used up.
-    const gone = () => {
-      if (webSession(req.headers.cookie)) return seeOther(res, '/')
-      const made = cookie(req.headers.cookie, SIGNED_UP_COOKIE)
-      const handle = made && Object.values(reads.view().owners ?? {}).find((o) => o.handle === made)?.handle
-      return page(handle ? signupDonePage(handle, (signIn as { origin: string }).origin) : signupGonePage())
-    }
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
-      const code = url.searchParams.get('code') ?? ''
-      // Open sign-in: anyone may make an account here, no invite (Create an account on the landing).
-      if (!code && openSignup) return page(signupPage('', await ownerDomain(), signIn.origin, { emailOn: !!comailConfig(), open: true }))
-      const invite = findOwnerInvite(reads.view(), code)
-      if (!invite) return gone()
-      // A test sign-up comes filled in: a fresh handle and a password to copy for the sign-in step.
-      const test = invite.invite.test ? { test: true, handle: `test-${crypto.randomBytes(4).toString('hex').slice(0, 6)}`, password: crypto.randomBytes(9).toString('base64url') } : {}
-      return page(signupPage(code, await ownerDomain(), signIn.origin, { ...test, emailOn: !!comailConfig() }))
-    }
-    if (req.method !== 'POST') return page(notFoundPage(url.pathname))
-    const retry = limit('signIn', ip)
-    if (retry) return page(withRetry(simplePage(429, 'Slow down', `<p>Too many sign-up attempts from this address. Try again in ${retry} seconds.</p>`), retry))
-    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-    const code = form.get('code') ?? ''
-    const password = form.get('password') ?? ''
-    if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', `<p>This sign-up didn't come from this service's own page.</p>`))
-    const domain = await ownerDomain()
-    const typed = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
-    const label = typed.endsWith(domain) ? typed.slice(0, -domain.length) : typed
-    const email = comailConfig() ? (form.get('email') ?? '').trim() : ''
-    const again = (error: string, status = 400) => {
-      // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
-      const invite = findOwnerInvite(reads.view(), code)
-      if (invite && !invite.invite.test && reads.owner()) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
-      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test, email, emailOn: !!comailConfig(), open: !code && openSignup }))
-    }
-    const open = !code && openSignup
-    if (!open && !findOwnerInvite(reads.view(), code)) return gone()
-    if (email && !validEmail(email)) return again("That doesn't look like an email address. Leave it blank to skip it.")
-    if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
-    if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
-    const handle = `${label}${domain}`
-    try {
-      checkHandle(handle)
-    } catch (e: any) {
-      return again(sentence(e.message))
-    }
-    // Per handle, not global: the invite is taken and put back with no await between reading and saving
-    // the state, so sign-ups on one link can run side by side (a room arrives at once).
-    return withLock(`signup:${handle}`, async () => {
-      // Take the invite first, so two submissions of one link can't both make accounts; put it back if this fails.
-      const state = readState()
-      const found = open ? undefined : findOwnerInvite(state, code)
-      if (!open && !found) return gone()
-      if (state.agents[label] || state.deletedAgents?.[label]) return again(`${handle} is taken.`, 409)
-      if (found) {
-        takeOwnerInvite(state, found.key)
-        saveState(state)
-      }
-      let did: string
-      try {
-        did = (await createAccount(state.pds, handle, password)).did
-      } catch (e: any) {
-        if (found) {
-          const back = readState()
-          returnOwnerInvite(back, found.key, found.invite)
-          saveState(back)
-        }
-        const message = String(e?.message ?? e)
-        log(`sign-up as ${handle} failed: ${message}`)
-        if (/handle/i.test(message) && /taken|exists|unavailable/i.test(message)) return again(`${handle} is taken.`, 409)
-        if (/handle/i.test(message)) return again(sentence(message))
-        return again("The PDS didn't make the account. Try again in a minute.", 502)
-      }
-      const after = readState()
-      after.owners = {
-        ...after.owners,
-        // Without an invite, the same owner open sign-in makes, with the same starting credit.
-        [did]: !found
-          ? { handle, createdAt: new Date().toISOString(), budgetUsd: OPEN_SIGNIN_CREDIT_USD, spentUsd: 0, open: true }
-          : {
-              handle,
-              createdAt: new Date().toISOString(),
-              ...(found.invite.budgetUsd !== undefined ? { budgetUsd: found.invite.budgetUsd, spentUsd: 0 } : {}),
-              ...(found.invite.model ? { model: found.invite.model } : {}),
-              ...(found.invite.test ? { test: true } : {}),
-              invite: inviteRef(found.key),
-            },
-      }
-      if (found && found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
-      // Their account email, confirmed by a link: there's no page to type a code on mid-sign-up.
-      const emailToken = email ? startEmailLink(after, did, email) : undefined
-      saveState(after)
-      log(`sign-up: ${handle} (${did})${!found ? ' (open)' : `${found.invite.test ? ' (test)' : ''}${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`}`)
-      funnelStep('signed-up', did)
-      if (emailToken) {
-        const link = `${(signIn as { origin: string }).origin}/settings/email/confirm?t=${emailToken}`
-        void sendAccountEmail(accountMailDeps, 'confirm', email, confirmLinkEmail(link)).then((r) => r.error && log(`sign-up: ${handle}'s confirm email not sent: ${r.error}`))
-      }
-      // Remembered for a day so this browser coming back to the spent link gets its sign-in step (gone()).
-      const secure = (signIn as { origin: string }).origin.startsWith('https:')
-      const made = `${SIGNED_UP_COOKIE}=${handle}; Path=/signup; Max-Age=86400; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
-      const remember = (p: Page): Page => {
-        const prior = p.headers['set-cookie']
-        return { ...p, headers: { ...p.headers, 'set-cookie': [...(prior === undefined ? [] : Array.isArray(prior) ? prior : [prior]), made] } }
-      }
-      // Straight on to signing in at the PDS, rather than a page with one more button to press.
-      try {
-        return page(remember(await logins!.startWeb(handle, req.headers.origin, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ip)))
-      } catch (e: any) {
-        log(`sign-in after sign-up as ${handle} didn't start: ${e?.message ?? e}`)
-        return page(remember(signupDonePage(handle, (signIn as { origin: string }).origin)))
-      }
-    })
-  }
 
   // ---- MCP: other agents talk to yours (src/mcp.ts) ---------------------------------------------
 
@@ -16025,9 +12389,9 @@ export function createService(opts: ServeOptions) {
     try {
       if (model) await withLock(agent, () => h.setThreadModel(child.rkey, model))
       await h.persistUser(child.rkey, { role: 'user', content: taskPrompt(args.prompt, parentTitle), timestamp: Date.now() }, { did: h.entry.agent.did, via: 'agent' })
-    } catch (e: any) {
-      await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
-      return { text: `The task didn't start: ${e?.message ?? e}`, isError: true }
+    } catch (e: unknown) {
+      await withLock(agent, () => h.deleteThread(child.rkey)).catch((err: unknown) => log(`${agent}: unstarted task cleanup failed: ${errMsg(err)}`))
+      return { text: `The task didn't start: ${errMsg(e)}`, isError: true }
     }
     addTask({ agent, owner, thread: child.rkey, parent: from.thread, approval, via: parentRun?.via ?? 'agent', startedAt: child.value.createdAt })
     log(`${agent}: task ${child.rkey} for call ${from.call} on ${from.thread} (writes: ${approval})`)
@@ -16053,7 +12417,7 @@ export function createService(opts: ServeOptions) {
     try {
       const waiting = limiter?.waiting(t.owner) ?? 0
       if (waiting) log(`${agent}: task ${child} waits for a run slot (${waiting} ahead)`)
-      const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => {}
+      const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => { /* unlimited */ }
       if (!end) return
       stream = once(end)
       const h = await store(agent, null)
@@ -16071,24 +12435,24 @@ export function createService(opts: ServeOptions) {
       try {
         model = h.model(child)
         const provider = model.provider
-        auth = await h.models.getAuth(provider as any).catch((e) => {
+        auth = await h.models.getAuth(provider).catch((e) => {
           log(`${h.entry.name}: task getAuth(${provider}) failed: ${e instanceof Error ? e.message : e}`)
           return undefined
         })
         if (!auth) throw new Error(`no credentials for ${model.provider} on the service host`)
         const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model)) ?? pausedRefusal(h.entry)
         if (refusal) throw new Error(refusal)
-      } catch (e: any) {
-        void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
+      } catch (e: unknown) {
+        void deliverTask(agent, child, `it couldn't start: ${errMsg(e)}`)
         return
       }
       if (interrupted) await withLock(agent, () => h.closeInterrupted(child, bootedAt))
       const runSession = { ...sessionOf(h, {}), from: { did: h.entry.agent.did, via: 'agent' } }
       launchRun(h, { did: t.owner, via: 'token' }, child, { model, auth, approval: t.approval, via: 'agent', runSession, release: stream, resume: interrupted > 0 })
       stream = undefined
-    } catch (e: any) {
-      log(`${agent}: task ${child} didn't start: ${e?.message ?? e}`)
-      void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`${agent}: task ${child} didn't start: ${errMsg(e)}`)
+      void deliverTask(agent, child, `it couldn't start: ${errMsg(e)}`)
     } finally {
       stream?.()
       drivingTasks.release(key)
@@ -16131,7 +12495,7 @@ export function createService(opts: ServeOptions) {
         log(`${agent}: task ${child}'s result waits for the client's turn on ${t.parent} to end`)
         await clientTurns.idle(runKey(agent, t.parent), wakeupAbort.signal)
       }
-      const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => {}
+      const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => { /* unlimited */ }
       if (!end) return
       stream = once(end)
       if (h.messages.some((m) => m.value.task === child)) return dropTask(agent, child)
@@ -16139,16 +12503,16 @@ export function createService(opts: ServeOptions) {
         await startWake({ did: t.owner, via: 'token' }, { agent, prompt: text, thread: t.parent, via: t.via, from, task: child, stream }, t.approval)
         stream = undefined
         log(`${agent}: task ${child} delivered to ${t.parent}`)
-      } catch (e: any) {
+      } catch (e: unknown) {
         // Keep the result in the parent transcript, serialized against chat recovery and completion.
         await withLock(agent, async () => {
           if (!h.messages.some((m) => m.value.task === child)) await h.persistUser(t.parent, { role: 'user', content: text, timestamp: Date.now() }, from, undefined, { task: child })
         })
-        log(`${agent}: task ${child} delivered to ${t.parent} without a run: ${e?.message ?? e}`)
+        log(`${agent}: task ${child} delivered to ${t.parent} without a run: ${errMsg(e)}`)
       }
       dropTask(agent, child)
-    } catch (e: any) {
-      log(`${agent}: task ${child} not delivered yet: ${e?.message ?? e}`)
+    } catch (e: unknown) {
+      log(`${agent}: task ${child} not delivered yet: ${errMsg(e)}`)
     } finally {
       stream?.()
       deliveringTasks.release(key)
@@ -16452,7 +12816,7 @@ export function createService(opts: ServeOptions) {
     if (tasks.length) log(`${tasks.length} task(s) to finish after the restart`)
     for (const t of tasks) {
       if (runs.busy(t.agent, t.thread)) continue
-      void driveTask(t.agent, t.thread).catch((e: any) => log(`task ${t.agent}/${t.thread} not resumed: ${e?.message ?? e}`))
+      void driveTask(t.agent, t.thread).catch((e: unknown) => log(`task ${t.agent}/${t.thread} not resumed: ${errMsg(e)}`))
     }
   }
 
@@ -16657,472 +13021,13 @@ export function createService(opts: ServeOptions) {
         }
       },
     },
-    ...mcpFileTools(),
+    ...mcpFileTools({ reads, store, withLock, mcpAgent, agentsOf, readOnly }),
   ]
 
   /**
    * The memory-file tools (the files scope): the agent's own memory tool, search and query, and revisions, run as
    * the owner. Changes keep a revision with via "api", like the owner's other API calls.
    */
-  function mcpFileTools(): McpTool<McpCtx>[] {
-    const fileAgent = { type: 'string', description: 'The agent whose files: its name, handle or DID from list_agents. Leave it out when you have one agent.' } as const
-    const ownStore = async (args: Record<string, unknown>, caller: Caller) => {
-      let ref = args.agent
-      if (ref === undefined || ref === '') {
-        const mine = agentsOf(reads.view(), caller.did)
-        if (mine.length !== 1) throw new McpToolError(mine.length ? `you have ${mine.length} agents: name one in agent (${mine.slice(0, 10).join(', ')})` : 'you have no agents yet')
-        ref = mine[0]
-      }
-      const entry = mcpAgent(ref, caller)
-      return store(entry.name, caller.did)
-    }
-    const how = (caller: Caller) => ({ by: caller.did, via: 'api' as const })
-    const wrap = async <T,>(fn: () => Promise<T> | T): Promise<T> => {
-      try {
-        return await fn()
-      } catch (e) {
-        if (e instanceof McpToolError) throw e
-        throw new McpToolError(e instanceof Error ? e.message : String(e))
-      }
-    }
-    return [
-      {
-        name: 'memory',
-        scope: 'files',
-        title: 'Memory files',
-        description: `An agent's memory files, under ${FILE_ROOT}/. view: a file with line numbers, or a folder. create: write a whole file (replaces one that exists). str_replace: replace text that occurs once. insert: add text after a line (0 is the top). delete: a file or folder. rename: move one. Each file starts with frontmatter between --- lines (description, pinned, subject, your own keys). Every change keeps the text before it.`,
-        inputSchema: {
-          type: 'object',
-          properties: {
-            agent: fileAgent,
-            command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'] },
-            path: { type: 'string', description: `A file or folder, e.g. ${FILE_ROOT}/notes.md` },
-            view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [first line, last line]; -1 is the end' },
-            file_text: { type: 'string', description: 'create: the whole file' },
-            old_str: { type: 'string', description: 'str_replace: text that occurs exactly once' },
-            new_str: { type: 'string', description: 'str_replace: what replaces it' },
-            insert_line: { type: 'integer', minimum: 0, description: 'insert: the line to insert after' },
-            insert_text: { type: 'string', description: 'insert: the text' },
-            old_path: { type: 'string', description: 'rename: from' },
-            new_path: { type: 'string', description: 'rename: to' },
-          },
-          required: ['command'],
-        },
-        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-        run: async (args, { caller }) => {
-          const h = await ownStore(args, caller)
-          const { agent: _a, ...rest } = args
-          return wrap(async () => ({ agent: h.entry.name, result: args.command === 'view' ? await h.memoryTool(rest) : await withLock(h.entry.name, () => h.exclusive(() => h.memoryTool(rest, how(caller)))) }))
-        },
-      },
-      {
-        name: 'memory_search',
-        scope: 'files',
-        title: 'Search memory',
-        description: "Search an agent's memory files and archived passages by words, best first, with the lines around them.",
-        inputSchema: { type: 'object', properties: { agent: fileAgent, query: { type: 'string', description: 'Words to look for' }, path: { type: 'string', description: 'Optional: only this folder' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'] },
-        annotations: readOnly,
-        run: async (args, { caller }) => {
-          const h = await ownStore(args, caller)
-          return wrap(() => {
-            const r = h.searchMemory(args.query as string, { path: args.path, limit: typeof args.limit === 'number' ? args.limit : undefined })
-            return { agent: h.entry.name, hits: r.hits.map((x) => ({ ...x, path: shown(x.path) })), ...(r.indexing ? { indexing: true } : {}) }
-          })
-        },
-      },
-      {
-        name: 'memory_query',
-        scope: 'files',
-        title: 'Query memory',
-        description: 'Files in a folder whose frontmatter matches, with their frontmatter, like rows of a table. where: { key: value } or { key: { gt, gte, lt, lte, ne, contains } }; sort: a key, "-key" or "path".',
-        inputSchema: { type: 'object', properties: { agent: fileAgent, path: { type: 'string', description: 'The folder' }, where: { type: 'object' }, sort: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 200 }, cursor: { type: 'string' } }, required: ['path'] },
-        annotations: readOnly,
-        run: async (args, { caller }) => {
-          const h = await ownStore(args, caller)
-          return wrap(() => {
-            const key = typeof args.sort === 'string' ? args.sort : undefined
-            const r = h.queryMemory(args.path, { ...(args.where !== undefined ? { where: args.where as FileWhere } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof args.limit === 'number' ? { limit: args.limit } : {}), ...(typeof args.cursor === 'string' ? { cursor: args.cursor } : {}) })
-            return { agent: h.entry.name, files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { next_cursor: r.cursor } : {}) }
-          })
-        },
-      },
-      {
-        name: 'list_revisions',
-        scope: 'files',
-        title: 'File history',
-        description: "A memory file's earlier versions, newest first (a deleted file's too, by its path): key, who changed it, how, when.",
-        inputSchema: { type: 'object', properties: { agent: fileAgent, path: { type: 'string' } }, required: ['path'] },
-        annotations: readOnly,
-        run: async (args, { caller }) => {
-          const h = await ownStore(args, caller)
-          return wrap(async () => ({ agent: h.entry.name, revisions: (await h.listRevisions(args.path as string)).map((r) => ({ ...r, path: shown(r.path) })) }))
-        },
-      },
-      {
-        name: 'restore_revision',
-        scope: 'files',
-        title: 'Undo a change',
-        description: 'Put a memory file back as one revision kept it (rkey from list_revisions). The text it replaces is kept as a revision too.',
-        inputSchema: { type: 'object', properties: { agent: fileAgent, rkey: { type: 'string' } }, required: ['rkey'] },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-        run: async (args, { caller }) => {
-          const h = await ownStore(args, caller)
-          if (typeof args.rkey !== 'string' || !args.rkey) throw new McpToolError('rkey is required')
-          return wrap(async () => {
-            const r = await withLock(h.entry.name, () => h.exclusive(() => h.restoreRevision(args.rkey as string, how(caller))))
-            return { agent: h.entry.name, path: shown(r.value.path) }
-          })
-        },
-      },
-    ]
-  }
-
-  /** CORS for the MCP endpoint and the OAuth metadata: tokens are bearer tokens, never cookies, so any origin may call. */
-  const MCP_CORS = {
-    'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id',
-    'access-control-expose-headers': 'www-authenticate, mcp-session-id',
-    'access-control-max-age': '86400',
-  }
-  const MCP_PATHS = new Set([
-    '/mcp',
-    '/mcp/files',
-    '/.well-known/oauth-protected-resource/mcp/files',
-    MCP_JS_PATH,
-    '/mcp/register',
-    '/mcp/token',
-    '/mcp/revoke',
-    '/mcp/authorize',
-    '/.well-known/oauth-protected-resource',
-    '/.well-known/oauth-protected-resource/mcp',
-    '/.well-known/oauth-authorization-server',
-  ])
-
-  /** Mint an MCP access token and its refresh token, for one app. */
-  function mintMcpTokens(did: string, handle: string, client: string, scope: string = MCP_SCOPE) {
-    const access = `lgs_${crypto.randomBytes(32).toString('base64url')}`
-    const refresh = `lgs_${crypto.randomBytes(32).toString('base64url')}`
-    const st = readState()
-    const now = Date.now()
-    const live = Object.fromEntries(Object.entries(st.sessions ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > now))
-    const created = new Date(now).toISOString()
-    st.sessions = {
-      ...live,
-      [hashToken(access)]: { did, handle, createdAt: created, expiresAt: new Date(now + ACCESS_TTL_MS).toISOString(), kind: 'mcp', client, scope },
-      [hashToken(refresh)]: { did, handle, createdAt: created, expiresAt: new Date(now + REFRESH_TTL_MS).toISOString(), kind: 'mcp-refresh', client, scope },
-    }
-    saveState(st)
-    return { access_token: access, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL_MS / 1000), refresh_token: refresh, scope }
-  }
-
-  /** `/mcp` and the OAuth pieces MCP apps sign in with. */
-  async function mcpRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const json = (status: number, body: unknown, extra: Record<string, string> = {}) => {
-      if (res.headersSent || res.destroyed) return
-      res.writeHead(status, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', ...MCP_CORS, ...extra })
-      res.end(JSON.stringify(body))
-    }
-    const origin = 'origin' in signIn ? signIn.origin : undefined
-    const p = url.pathname
-    if (req.method === 'OPTIONS' && p !== '/mcp/authorize') {
-      res.writeHead(204, MCP_CORS)
-      return res.end()
-    }
-    const oauthError = (e: OAuthError) => json(e.status, { error: e.code, error_description: e.message })
-
-    if (p === MCP_JS_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
-      return res.end(req.method === 'HEAD' ? undefined : MCP_JS)
-    }
-
-    if (p.startsWith('/.well-known/')) {
-      if (req.method !== 'GET') return json(405, { error: 'method_not_allowed' })
-      if (!origin) return json(404, { error: 'not_found', error_description: 'sign-in is off on this service; use a bearer token' })
-      return json(200, p === '/.well-known/oauth-authorization-server' ? authorizationServerMetadata(origin) : protectedResourceMetadata(origin, p.endsWith('/mcp/files')))
-    }
-
-    if (p === '/mcp' || p === '/mcp/files') {
-      // /mcp/files is the same server; its sign-in asks for the files scope by default (mcp.ts defaultScope).
-      const resourceMetadata = origin ? `${origin}/.well-known/oauth-protected-resource${p}` : undefined
-      const challenge = { 'www-authenticate': `Bearer${resourceMetadata ? ` resource_metadata="${resourceMetadata}"` : ''}` }
-      if (req.method !== 'POST') {
-        // Stateless: no server-sent stream to open (GET) and no session to end (DELETE).
-        return json(405, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'this server answers POST only' } }, { allow: 'POST, OPTIONS' })
-      }
-      const caller = authenticate(req.headers.authorization, req, 'mcp')
-      if (!caller || caller === 'token-elsewhere') {
-        if (req.headers.authorization) limit('authFailures', ip)
-        return json(401, { error: 'invalid_token', error_description: caller === 'token-elsewhere' ? 'the installation token works only from the service host' : 'sign in, or send a bearer token from languid login' }, challenge)
-      }
-      const retry = limit('owner', caller.did)
-      if (retry) return tooMany(res, retry)
-      let body
-      try {
-        body = await readJson(req, 1024 * 1024)
-      } catch (e: any) {
-        return json(e?.status ?? 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: e?.message ?? 'parse error' } })
-      }
-      const abort = new AbortController()
-      res.on('close', () => abort.abort())
-      const mismatch = headerMismatch(body, (n) => {
-        const v = req.headers[n]
-        return Array.isArray(v) ? v[0] : v
-      })
-      if (mismatch) return json(400, { jsonrpc: '2.0', id: (body as { id?: unknown })?.id ?? null, error: { code: -32020, message: mismatch } })
-      // A token sees the tools its scopes cover; a CLI token or API key, all of them.
-      const scopes = caller.scope === undefined ? undefined : scopesOf(caller.scope)
-      const tools = scopes ? mcpTools.filter((t) => scopes.has(t.scope ?? MCP_SCOPE)) : mcpTools
-      const instructions = scopes && !scopes.has(MCP_SCOPE) ? FILES_INSTRUCTIONS : scopes && !scopes.has(FILES_SCOPE) ? INSTRUCTIONS : `${INSTRUCTIONS} ${FILES_INSTRUCTIONS}`
-      const answer = await answerRpc(body, tools, { caller, signal: abort.signal }, log, { instructions, tasks: mcpTasks })
-      if (answer === undefined) {
-        res.writeHead(202, MCP_CORS)
-        return res.end()
-      }
-      return json(httpStatusFor(answer), answer)
-    }
-
-    // The rest is the authorization server, which needs sign-in.
-    if (!origin) return json(404, { error: 'not_found', error_description: 'sign-in is off on this service; use a bearer token' })
-    const retry = limit(p === '/mcp/register' ? 'register' : 'oauth', ip)
-    if (retry) return tooMany(res, retry)
-    try {
-      if (p === '/mcp/register') {
-        if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
-        const { id, client } = registerClient(await readJson(req, MAX_BODY.register))
-        const st = readState()
-        const clients = Object.entries(st.mcpClients ?? {})
-        // Registration is open, so the list is capped: the oldest registrations go first.
-        st.mcpClients = Object.fromEntries([...clients.slice(Math.max(0, clients.length - MAX_MCP_CLIENTS + 1)), [id, client]])
-        saveState(st)
-        log(`mcp client registered: ${client.name} (${id})`)
-        return json(201, {
-          client_id: id,
-          client_id_issued_at: Math.floor(Date.parse(client.createdAt) / 1000),
-          client_name: client.name,
-          redirect_uris: client.redirectUris,
-          grant_types: ['authorization_code', 'refresh_token'],
-          response_types: ['code'],
-          token_endpoint_auth_method: 'none',
-        })
-      }
-      if (p === '/mcp/token') {
-        if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
-        const raw = await readText(req, MAX_BODY.register)
-        const form: Record<string, string> = (req.headers['content-type'] ?? '').includes('json') ? JSON.parse(raw || '{}') : Object.fromEntries(new URLSearchParams(raw))
-        if (form.grant_type === 'authorization_code') {
-          const got = mcpCodes.redeem(form.code, form.client_id, form.redirect_uri, form.code_verifier)
-          const mcpClients = reads.view().mcpClients
-          if (!mcpClients || !Object.hasOwn(mcpClients, got.clientId)) throw new OAuthError(400, 'invalid_client', 'unknown client')
-          log(`mcp sign-in: ${got.handle} (${got.did}) for ${mcpClients[got.clientId].name}`)
-          return json(200, mintMcpTokens(got.did, got.handle, got.clientId, got.scope))
-        }
-        if (form.grant_type === 'refresh_token') {
-          const key = typeof form.refresh_token === 'string' ? hashToken(form.refresh_token) : ''
-          const st = readState()
-          const s = st.sessions?.[key]
-          if (!s || s.kind !== 'mcp-refresh' || Date.parse(s.expiresAt) <= Date.now() || (form.client_id && form.client_id !== s.client)) {
-            throw new OAuthError(400, 'invalid_grant', 'the refresh token is unknown, expired or revoked')
-          }
-          // Refresh tokens are used once: each refresh replaces it.
-          delete st.sessions![key]
-          saveState(st)
-          return json(200, mintMcpTokens(s.did, s.handle, s.client!, s.scope))
-        }
-        throw new OAuthError(400, 'unsupported_grant_type', 'grant_type must be authorization_code or refresh_token')
-      }
-      if (p === '/mcp/revoke') {
-        if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
-        const form = Object.fromEntries(new URLSearchParams(await readText(req, MAX_BODY.register)))
-        const key = form.token ? hashToken(form.token) : ''
-        const st = readState()
-        const s = st.sessions?.[key]
-        if (s && (s.kind === 'mcp' || s.kind === 'mcp-refresh')) {
-          // Revoking either token ends the app's sign-in: both go.
-          for (const [k, v] of Object.entries(st.sessions!)) if (v.client === s.client && v.did === s.did && (v.kind === 'mcp' || v.kind === 'mcp-refresh')) delete st.sessions![k]
-          saveState(st)
-        }
-        return json(200, {})
-      }
-      if (p === '/mcp/authorize') {
-        const params = req.method === 'POST' ? new URLSearchParams(await readText(req, MAX_BODY.register)) : url.searchParams
-        if (req.method !== 'GET' && req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
-        const clients = reads.view().mcpClients
-        const parsed = parseAuthRequest(params, clients)
-        if ('page' in parsed) return writePage(req, res, mcpErrorPage(parsed.page))
-        if ('redirect' in parsed) {
-          return seeOther(res, parsed.redirect)
-        }
-        const ar = parsed.ok
-        const client = clients![ar.clientId]
-        const who = webSession(req.headers.cookie)
-        if (req.method === 'GET') {
-          if (!who) return writePage(req, res, mcpSignInPage(client, `${p}${url.search}`, origin))
-          return writePage(req, res, mcpConsentPage(client, ar, who))
-        }
-        // The decision: from this service's own page, by a signed-in browser.
-        if (!logins?.sameOrigin(req.headers.origin)) return writePage(req, res, mcpErrorPage("This approval didn't come from Languid's own page.", 403))
-        if (!who) return writePage(req, res, mcpSignInPage(client, `${p}?${params}`, origin))
-        const to =
-          params.get('decision') === 'allow'
-            ? authRedirect(ar, origin, { code: mcpCodes.issue(ar, { did: who.did, handle: who.handle }) })
-            : authRedirect(ar, origin, { error: 'access_denied', description: 'the owner said no' })
-        if (params.get('decision') === 'allow') log(`mcp app approved: ${client.name} (${ar.clientId}) by ${who.handle}`)
-        return seeOther(res, to)
-      }
-      return json(404, { error: 'not_found' })
-    } catch (e: any) {
-      if (e instanceof OAuthError) return oauthError(e)
-      if (e instanceof XrpcHttpError) return json(e.status, { error: 'invalid_request', error_description: e.message })
-      if (e instanceof SyntaxError) return json(400, { error: 'invalid_request', error_description: 'the body is not valid JSON' })
-      log(`${p} failed: ${e?.stack ?? e}`)
-      return json(500, { error: 'server_error', error_description: 'the request failed on the service; see its log' })
-    }
-  }
-
-  /** The sign-in pages and the CLI's side of a login. None of it needs a token. */
-  async function oauthRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
-    if (!logins) return send(404, { error: 'SignInUnavailable', message: `this service doesn't offer sign-in: ${'reason' in where ? where.reason : ''}` })
-    const page = (p: Page) => writePage(req, res, p)
-    const browser = url.pathname === '/oauth/login' || url.pathname === '/oauth/callback' || url.pathname === '/oauth/login/decide' || url.pathname === '/oauth/login/handle' || url.pathname.startsWith('/oauth/web/')
-    // Client metadata is fetched by authorization servers, often, for every sign-in: not limited.
-    if (!(req.method === 'GET' && (url.pathname === '/oauth/client-metadata.json' || url.pathname === '/oauth/jwks.json'))) {
-      const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start' || url.pathname === '/oauth/web/create' || url.pathname === '/oauth/login/handle')
-      const retry = limit(starting ? 'signIn' : 'oauth', ip)
-      if (retry) {
-        const message = `too many sign-in attempts from this address; try again in ${retry}s`
-        if (url.pathname === '/oauth/web/start' || url.pathname === '/oauth/web/create') return page(withRetry(landingPage(signIn, { error: message, status: 429 }), retry))
-        if (url.pathname === '/oauth/typeahead') return send(200, { actors: [] })
-        if (browser) return page(withRetry(Logins.errorPage(new LoginError(429, message)), retry))
-        return tooMany(res, retry, message)
-      }
-    }
-    try {
-      if (req.method === 'POST' && url.pathname === '/oauth/web/start') {
-        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-        const typed = form.get('handle') ?? ''
-        try {
-          // A server's address instead of a handle: the person picks their account at that server.
-          if (/^[a-z]+:\/\//i.test(typed.trim())) return page(await logins.startServer(typed, req.headers.origin, false, form.get('next') ?? undefined, ip))
-          const handle = await expandHandle(typed)
-          return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined, undefined, undefined, undefined, undefined, undefined, undefined, ip))
-        } catch (e) {
-          // Back to the form, with the reason and what was typed.
-          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle: typed, status: e.status, notInvited: e.code === 'not-invited' }))
-          throw e
-        }
-      }
-      if (req.method === 'POST' && url.pathname === '/oauth/web/create') {
-        // A new atproto account, made at the server the person picks (Bluesky's by default), then straight back here signed in.
-        const server = new URLSearchParams(await readText(req, MAX_BODY.register)).get('server') || 'bsky.social'
-        try {
-          return page(await logins.startServer(server, req.headers.origin, true, undefined, ip))
-        } catch (e) {
-          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, status: e.status }))
-          throw e
-        }
-      }
-      if (req.method === 'GET' && url.pathname === '/oauth/typeahead') return send(200, { actors: await typeahead(url.searchParams.get('q') ?? '') })
-      // A one-time sign-in link (ai.languid.admin.signInLink). Opening it shows a button that posts the token, so a
-      // link preview can't use it up. Its Referer stays on this site (no-referrer would make the form's Origin null).
-      if (url.pathname === '/oauth/web/link' && signInLinksOn()) {
-        const retry = limit('pages', ip)
-        if (retry) return tooMany(res, retry)
-        if (req.method === 'GET') {
-          const t = url.searchParams.get('t') ?? ''
-          if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return page(simplePage(404, 'Not a sign-in link', '<p>Copy the whole link again.</p>', { 'cache-control': 'no-store' }))
-          return page(simplePage(200, 'Sign in to Languid', `<form method="post" action="/oauth/web/link"><input type="hidden" name="t" value="${t}"><p>This link signs you in on this browser once, within ten minutes of being made.</p><button class="k-primary">Sign in</button></form>`, { 'cache-control': 'no-store', 'referrer-policy': 'same-origin' }))
-        }
-        if (req.method === 'POST') {
-          if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-          const t = new URLSearchParams(await readText(req, 4096)).get('t') ?? ''
-          const key = /^[A-Za-z0-9_-]{43}$/.test(t) ? hashToken(t) : ''
-          const link = key ? signInLinks.get(key) : undefined
-          if (key) signInLinks.delete(key)
-          if (!link || link.expires <= Date.now() || !isAdmin(link.did, reads.installOwner())) {
-            log(`sign-in link refused from ${ip}`)
-            return page(simplePage(403, 'Link used or expired', '<p>Each sign-in link works once, for ten minutes. Make another with <code>languid admin sign-in-link</code> on the server.</p>'))
-          }
-          log(`sign-in (link): ${link.handle} (${link.did}) from ${ip}`)
-          res.writeHead(303, { location: '/', 'set-cookie': logins.linkSession(link.did, link.handle, SESSION_TTL_MS / 1000), 'cache-control': 'no-store' })
-          return res.end()
-        }
-      }
-      if (req.method === 'POST' && url.pathname === '/oauth/web/logout') {
-        if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this sign-out didn't come from this service's own page")
-        const who = webSession(req.headers.cookie)
-        const others = otherAccounts(req.headers.cookie)
-        if (who) {
-          const state = readState()
-          delete state.sessions?.[who.key]
-          saveState(state)
-          log(`sign-out (web): ${who.handle} (${who.did})`)
-          const now = Date.now()
-          // An account that runs as an agent keeps its grant: the agent works on while nobody's signed in.
-          if (!Object.values(state.sessions ?? {}).some((v) => v.did === who.did && Date.parse(v.expiresAt) > now) && !runsAsAgent(who.did)) {
-            await protocol?.forget(who.did)
-          }
-        }
-        // Signs out the account in use; the browser's next signed-in account (if any) takes its place.
-        const [next, ...rest] = others
-        const setCookie = next || cookie(req.headers.cookie, ACCOUNTS_COOKIE) !== undefined ? accountCookies(next, rest) : logins.sessionCookie('', 0)
-        res.writeHead(303, { location: '/', 'set-cookie': setCookie, 'cache-control': 'no-store' })
-        return res.end()
-      }
-      if (req.method === 'POST' && url.pathname === '/oauth/web/switch') {
-        // To another account this browser is signed in as, from the account menu.
-        if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this switch didn't come from this service's own page")
-        const did = new URLSearchParams(await readText(req, MAX_BODY.register)).get('did')
-        const who = webSession(req.headers.cookie)
-        const others = otherAccounts(req.headers.cookie)
-        const to = others.find((s) => s.did === did)
-        if (!to) {
-          return seeOther(res, '/')
-        }
-        log(`switch account (web): ${who?.handle ?? 'none'} to ${to.handle} (${to.did})`)
-        // The next page shows its avatar: wait a moment if it isn't cached yet.
-        await avatarReady(to.did, 1500)
-        res.writeHead(303, { location: '/', 'set-cookie': accountCookies(to, [...(who ? [who] : []), ...others.filter((s) => s !== to)]), 'cache-control': 'no-store' })
-        return res.end()
-      }
-      if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
-      // The public halves of the client's signing keys, which authorization servers check its token requests against.
-      if (req.method === 'GET' && url.pathname === '/oauth/jwks.json') return send(200, protocol?.jwks?.() ?? { keys: [] })
-      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle, ip))
-      if (req.method === 'POST' && url.pathname === '/oauth/login/poll') {
-        const { login, secret } = await readJson(req, MAX_BODY.register)
-        return send(200, logins.poll(login, secret))
-      }
-      if (req.method === 'GET' && url.pathname === '/oauth/login') {
-        // A browser already signed in here can approve a terminal as itself, without going to its PDS again.
-        const session = webSession(req.headers.cookie)
-        return page(await logins.browse(url.searchParams.get('flow'), session && { did: session.did, handle: session.handle }))
-      }
-      if (req.method === 'POST' && url.pathname === '/oauth/login/handle') {
-        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-        const typed = form.get('handle')
-        if (typed) form.set('handle', await expandHandle(typed))
-        return page(await logins.chooseHandle(form, req.headers.cookie, req.headers.origin))
-      }
-      if (req.method === 'GET' && url.pathname === '/oauth/callback') return page(await logins.callback(url.searchParams, req.headers.cookie, webSession(req.headers.cookie)?.did))
-      if (req.method === 'POST' && url.pathname === '/oauth/login/decide') {
-        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-        return page(logins.decide(form, req.headers.cookie, req.headers.origin))
-      }
-      return send(404, { error: 'NotFound', message: `${req.method} ${url.pathname}` })
-    } catch (e: any) {
-      const err = e instanceof LoginError ? e : e instanceof XrpcHttpError ? new LoginError(e.status, e.message) : undefined
-      if (!err) log(`${url.pathname} failed: ${e?.stack ?? e}`)
-      const shown = err ?? new LoginError(500, 'sign-in failed on the service; see its log')
-      // Back from the PDS: cancelling there returns to the landing page with a neutral note, and any
-      // other failure shows on the landing page, ready to sign in again.
-      if (url.pathname === '/oauth/callback' && 'origin' in signIn) {
-        if (shown.code === 'cancelled') return seeOther(res, '/?signin=cancelled')
-        return page(landingPage(signIn, { error: err ? shown.message : "sign-in didn't finish because of a problem on Languid's side. Try again in a minute.", status: shown.status }))
-      }
-      return browser ? page(Logins.errorPage(shown)) : send(shown.status, { error: 'LoginFailed', message: shown.message })
-    }
-  }
 
   const expected = Buffer.from(`Bearer ${opts.token}`)
   /**
@@ -17327,6 +13232,140 @@ export function createService(opts: ServeOptions) {
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems, accountMail: accountMailDeps }),
   ]
 
+  const { threadsListRequest, activityRequest, machinesRequest, memoryRequest, recordsRequest, evalsRequest } = agentPagesHandlers(pageCtx, {
+    isHttps,
+    store,
+    withLock,
+    ownerActor,
+    ownerModels,
+    keepRunnable,
+    ownerFunded,
+    startRun,
+    runs,
+    machinesOf,
+    createMachine,
+    updateMachine,
+    deleteMachine,
+    syncHook,
+    hookUrlOf,
+    pendingRequests,
+    invalidateWatch,
+    gradingView,
+    setGrading,
+    startDurableEval,
+    askedSleep,
+    sleepFailures,
+    sleepRunning,
+    sleepFailedFor,
+    jobFailed,
+  })
+  const { clientErrorsRequest, navClickRequest, profileRequest, aboutRequest, modelConnectionsRequest, signupRequest } = onboardingHandlers(pageCtx, {
+    isHttps,
+    clientErrorTimes,
+    sharesUsage,
+    ops,
+    analytics,
+    ownerActor,
+    ownerProfileOf,
+    saveOwnerAnswers,
+    teachAgents,
+    funnel,
+    funnelStep,
+    until,
+    failureText,
+    chatgpt,
+    claude,
+    openrouter,
+    gemini,
+    vertex,
+    customEndpoints,
+    creditReturn,
+    followCreditReturn,
+    holdCreditReturn,
+    ownerDomain,
+    withLock,
+    accountMailDeps,
+  })
+
+
+  let checkNewMcpServerRef!: (h: Harness, raw: string) => URL
+  let addMcpServerRef!: (h: Harness, owner: string, raw: string, name?: string) => Promise<{ text: string; error?: boolean; slug?: string; note?: string }>
+  const { mcpCallback, connectRequest, scopeSignInRoute, colibriSettingsRequest, agentSettingsRequest, checkNewMcpServer: checkNewMcpServerImpl, addMcpServer: addMcpServerImpl } = agentSettingsHandlers(pageCtx, {
+    store,
+    withLock,
+    ownerActor,
+    ownerModels,
+    keepRunnable,
+    hostedModel,
+    offeredTo,
+    noteRecentModel,
+    connectionOf,
+    reasoningOf,
+    refreshRunners,
+    agentComputers,
+    attachComputer,
+    detachComputer,
+    migrated,
+    setJobWakeups,
+    setMemoryAfter,
+    moveAgentTo,
+    deleteArchivedThread,
+    mcpHost,
+    pendingConnects,
+    protocol,
+    serviceOrigin,
+    serviceRaised,
+    ops,
+    resumeGranted,
+    grantCovers,
+    expandScopes,
+    scopesToSignIn,
+    keepScopes,
+    metadataCacheMs: METADATA_CACHE_MS,
+    ownerDomain,
+    handleOfDid,
+    groups,
+    colibriAs,
+    colibriListener,
+    discord,
+    telegram,
+    requireThread,
+    runs,
+    taskEntry,
+    pickingUp,
+    recoveringThread,
+    permissionsOf,
+    feedbackDestination,
+    telemetryOf,
+    workIndex,
+    stores,
+    loadedStores,
+    storeSpaces,
+    storeLastUsed,
+    telemetries,
+    wakeupRetry,
+  })
+  checkNewMcpServerRef = checkNewMcpServerImpl
+  addMcpServerRef = addMcpServerImpl
+  const { mcpRequest, oauthRequest } = mcpOauthHandlers(pageCtx, {
+    mcpCodes,
+    mcpTools: () => mcpTools,
+    mcpTasks,
+    authenticate,
+    runsAsAgent,
+    protocol,
+    serviceOrigin,
+    where,
+    clientIpHeader,
+    avatarReady,
+    expandHandle,
+    typeahead,
+    otherAccounts,
+    accountCookies,
+    signInLinksOn,
+    signInLinks,
+    sessionTtlMs: SESSION_TTL_MS,
+  })
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown, retryAfter?: number) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     // Agents' static sites (src/sites.ts). The sites host answers nothing else; /_sites/ only on a
@@ -17443,8 +13482,8 @@ export function createService(opts: ServeOptions) {
         if (display && display !== name) await nameAgent(made, name, display).catch((e: unknown) => log(`new agent ${name}: display name not set: ${e instanceof Error ? e.message : String(e)}`))
         await applyPace(made, who.did).catch(() => 'ask')
         location = agentBase(name)
-      } catch (e: any) {
-        if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
+      } catch (e: unknown) {
+        if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, errNum(e, 'retryAfter') ?? 60, e.message)
         const shown = webAgentCreateError(e, who.handle, name || undefined).slice(0, 200)
         funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
         // Owners with agents made it on its own page; a first agent comes from the welcome page on Home.
@@ -17526,12 +13565,12 @@ export function createService(opts: ServeOptions) {
         const result = await registerComputer(await readJson(req, MAX_BODY.register))
         log(`ai.languid.computer.register ${result.name} for ${result.agents.join(', ')}`)
         return send(200, result)
-      } catch (e: any) {
+      } catch (e: unknown) {
         // A wrong code counts against the address like a wrong token, so codes can't be guessed. Never log the code.
         if (e instanceof XrpcHttpError && e.error === 'InvalidInvite') limit('authFailures', ip)
         if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
-        log(`ai.languid.computer.register failed: ${e?.stack ?? e}`)
-        return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+        log(`ai.languid.computer.register failed: ${errStack(e)}`)
+        return send(500, { error: 'InternalServerError', message: errMsg(e) })
       }
     }
     // A problem report from someone's computer (install.ps1 failing, setup before a runner token,
@@ -17540,11 +13579,11 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/xrpc/ai.languid.ops.report' && req.method === 'POST') {
       const retry = limit('register', ip)
       if (retry) return tooMany(res, retry)
-      let input: any
+      let input: Record<string, unknown>
       try {
         input = await readJson(req, 32 * 1024)
-      } catch (e: any) {
-        return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
+      } catch (e: unknown) {
+        return send(errNum(e, 'status') ?? 400, { error: errStr(e, 'error') ?? 'InvalidRequest', message: errMsg(e) })
       }
       const who = authenticate(req.headers.authorization, req)
       const id = typeof input?.id === 'string' && /^r-[a-z0-9]{6}$/.test(input.id) ? input.id : `r-${crypto.randomBytes(4).readUInt32BE(0).toString(36).padStart(6, '0').slice(-6)}`
@@ -17574,9 +13613,9 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/signup') {
       try {
         return await signupRequest(url, req, res, ip)
-      } catch (e: any) {
-        log(`/signup failed: ${e?.stack ?? e}`)
-        return writePage(req, res, simplePage(e?.status ?? 500, 'Sign-up failed', `<p>Something broke on the service. Try again shortly.</p>`))
+      } catch (e: unknown) {
+        log(`/signup failed: ${errStack(e)}`)
+        return writePage(req, res, simplePage(errNum(e, 'status') ?? 500, 'Sign-up failed', `<p>Something broke on the service. Try again shortly.</p>`))
       }
     }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
@@ -17605,7 +13644,7 @@ export function createService(opts: ServeOptions) {
       let seg = ''
       try {
         seg = decodeURIComponent(agentSeg[1])
-      } catch {}
+      } catch { /* ignored */ }
       const state = reads.view()
       const name = agentNameOf(state, seg)
       const entry = name ? state.agents[name] : undefined
@@ -17661,7 +13700,7 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(settingsOf)
-      } catch {}
+      } catch { /* ignored */ }
       return agentSettingsRequest(name, url, req, res, ip)
     }
     const memoryOf = /^\/agents\/([^/]+)\/memory$/.exec(url.pathname)?.[1]
@@ -17669,7 +13708,7 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(memoryOf)
-      } catch {}
+      } catch { /* ignored */ }
       return memoryRequest(name, url, req, res, ip)
     }
     // Schedules became Machines, Machines became Wake-ups (2026-12-01) and Wake-ups became Routines
@@ -17680,7 +13719,7 @@ export function createService(opts: ServeOptions) {
       let name = oldWakeups[1]
       try {
         name = decodeURIComponent(oldWakeups[1])
-      } catch {}
+      } catch { /* ignored */ }
       const getting = req.method === 'GET' || req.method === 'HEAD'
       res.writeHead(getting ? 301 : 308, { location: `${agentBase(name)}/routines${oldWakeups[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
@@ -17690,7 +13729,7 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(activityOfPath[1])
-      } catch {}
+      } catch { /* ignored */ }
       return activityRequest(name, url, req, res, ip)
     }
     const threadsOfPath = /^\/agents\/([^/]+)\/threads$/.exec(url.pathname)
@@ -17710,7 +13749,7 @@ export function createService(opts: ServeOptions) {
       try {
         name = decodeURIComponent(machinesOfPath[1])
         rkey = machinesOfPath[2] === undefined ? undefined : decodeURIComponent(machinesOfPath[2])
-      } catch {}
+      } catch { /* ignored */ }
       return machinesRequest(name, rkey, url, req, res, ip)
     }
     const recordsOf = /^\/agents\/([^/]+)\/records(?:\/(.*))?$/.exec(url.pathname)
@@ -17718,7 +13757,7 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(recordsOf[1])
-      } catch {}
+      } catch { /* ignored */ }
       return recordsRequest(name, (recordsOf[2] ?? '').replace(/\/+$/, ''), url, req, res, ip)
     }
     // Standards are Evals again (Cameron, 2026-12-10): the old /standards pages move to /evals.
@@ -17734,7 +13773,7 @@ export function createService(opts: ServeOptions) {
       try {
         name = decodeURIComponent(evalsOf[1])
         rkey = evalsOf[2] === undefined ? undefined : decodeURIComponent(evalsOf[2])
-      } catch {}
+      } catch { /* ignored */ }
       return evalsRequest(name, url, req, res, ip, rkey)
     }
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
@@ -17762,10 +13801,10 @@ export function createService(opts: ServeOptions) {
     if (!caller && serviceAuth && bearer && looksLikeJwt(bearer)) {
       try {
         caller = { did: await serviceAuth.verify(bearer, nsid), via: 'app' }
-      } catch (e: any) {
+      } catch (e: unknown) {
         // Not counted as a wrong token: every app call from one PDS shares its address.
         if (e instanceof ServiceAuthError) return send(401, { error: e.error, message: e.message })
-        log(`service auth failed: ${e?.stack ?? e}`)
+        log(`service auth failed: ${errStack(e)}`)
         return send(500, { error: 'InternalServerError', message: 'checking the service token failed' })
       }
     }
@@ -17791,7 +13830,7 @@ export function createService(opts: ServeOptions) {
     noteClientRetry(req, nsid, caller.did)
     const started = Date.now()
     if (nsid === 'ai.languid.tool.stream' && req.method === 'POST') {
-      const end = limiter ? limiter.startStream(caller.did) : () => {}
+      const end = limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ }
       if (!end) return tooMany(res, 5, `too many concurrent streams; wait for one to finish`)
       try {
         return await streamTool(req, res, caller)
@@ -17800,7 +13839,7 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (nsid === 'ai.languid.model.stream' && req.method === 'POST') {
-      const end = limiter ? limiter.startStream(caller.did) : () => {}
+      const end = limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ }
       if (!end) return tooMany(res, 5, `too many model calls at once (at most ${limiter!.modelStreams}); try again shortly`)
       try {
         return await streamModel(req, res, send, caller)
@@ -17808,7 +13847,7 @@ export function createService(opts: ServeOptions) {
         end()
       }
     }
-    let input: any
+    let input: Record<string, unknown> | undefined
     try {
       let result: unknown
       if (req.method === 'GET' && Object.hasOwn(queries, nsid)) {
@@ -17817,24 +13856,24 @@ export function createService(opts: ServeOptions) {
         // A transcript upload has its own cap (src/import-jobs.ts importLimits), counted as the body streams in.
         const importCap = nsid === 'ai.languid.agent.importTranscripts' ? importLimits().request : undefined
         input = importCap ? await readJson(req, importCap, `That import is too big: the limit is ${mbText(importCap)} a request.`) : await readJson(req, MAX_BODY.owner)
-        result = await procedures[nsid](input, caller)
+        result = await procedures[nsid](input ?? {}, caller)
       } else {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })
       }
       log(`${nsid} ${Date.now() - started}ms`)
       health.request(nsid, Date.now() - started)
       send(200, result ?? {})
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (e instanceof XrpcHttpError) {
         noteRefusal(nsid, e, input, caller.did)
         return send(e.status, { error: e.error, message: e.message }, (e as XrpcHttpError & { retryAfter?: number }).retryAfter)
       }
-      log(`${nsid} failed: ${e?.stack ?? e}`)
+      log(`${nsid} failed: ${errStack(e)}`)
       // Only the caller's own agent gets the report; the ops log gets every unexpected failure.
       const agents = reads.view().agents
       if (typeof input?.agent === 'string' && Object.hasOwn(agents, input.agent) && agents[input.agent]?.owner === caller.did) reportError(input.agent, 'service', e, { method: nsid })
       else ops.event(errorEvent('error', 'bug', e, { method: nsid }))
-      send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+      send(500, { error: 'InternalServerError', message: errMsg(e) })
     }
   }
 
@@ -17853,15 +13892,15 @@ export function createService(opts: ServeOptions) {
     }
     try {
       await timeRequest(() => dispatch(req, res, send), req.method === 'GET' || req.method === 'HEAD')
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (res.headersSent || res.destroyed) return
-      if (e?.code === 'ERR_INVALID_URL') {
+      if (errStr(e, 'code') === 'ERR_INVALID_URL') {
         return send(400, { error: 'InvalidRequest', message: 'invalid request URL' })
       }
       if (e instanceof XrpcHttpError) {
         return send(e.status, { error: e.error, message: e.message })
       }
-      log(`unhandled ${req.method} ${(req.url ?? '').replace(/([?&]t=)[^&]*/g, '$1…')}: ${e?.stack ?? e}`)
+      log(`unhandled ${req.method} ${(req.url ?? '').replace(/([?&]t=)[^&]*/g, '$1…')}: ${errStack(e)}`)
       const wantsHtml = !(req.url ?? '').startsWith('/xrpc/') && req.url !== '/stripe/webhook' && (req.headers.accept ?? '').includes('text/html')
       if (wantsHtml) {
         return writePage(req, res, simplePage(500, 'Something broke', '<p>Something broke on the service. Try again shortly.</p>'))
@@ -17971,42 +14010,42 @@ export function createService(opts: ServeOptions) {
         if (!opts.state) {
           const t = setTimeout(() => {
             const profiler = new StallProfiler({ dir: home(), log, report: (message) => ops.event({ level: 'warn', kind: 'stall', message: `profile: ${message}` }) })
-            profiler.start().catch((e) => log(`stall profile not started: ${e?.message ?? e}`))
+            profiler.start().catch((e) => log(`stall profile not started: ${errMsg(e)}`))
           }, BOOT_GRACE_MS)
           t.unref?.()
         }
         // Void's leftover eval scratch spaces on comind.network (Cameron, 2026-12-10: "delete them please"), once.
         if (!opts.state) {
           // Tried after boot, then every 30 minutes until done: it waits for a sign-in that allows deleting spaces.
-          const tryCleanup = () => void cleanupTrialSpaces('void-comind-network').catch((e) => log(`trial cleanup failed: ${e?.message ?? e}`))
+          const tryCleanup = () => void cleanupTrialSpaces('void-comind-network').catch((e) => log(`trial cleanup failed: ${errMsg(e)}`))
           const t = setTimeout(tryCleanup, 2 * BOOT_GRACE_MS)
           t.unref?.()
           const every = setInterval(() => (reads.view().trialCleanupDone?.['void-comind-network'] ? clearInterval(every) : tryCleanup()), 30 * 60_000)
           every.unref?.()
         }
-        if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
+        if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${errMsg(e)}`))
         // The ops agent and its Machines are the maintainer's tools for languid.ai; a self-hosted
         // install (selfhost/) doesn't get them, so nothing runs on its keys unasked.
         if (process.env.LANGUID_SELFHOST !== '1')
           void ensureOpsAgent()
             .then(ensureMaintainerMachines)
-            .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
+            .catch((e) => log(`ops agent not set up: ${errMsg(e)}`))
       }
       // Every cut-off run resumes from its records: chats from their chat intents, Machine runs from
       // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which),
       // and crash-queued messages persisted in host.sqlite.
       void discoverChats()
         .then(() => flushCrashQueuedMessages())
-        .catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
+        .catch((e: unknown) => log(`chat recovery discovery failed: ${errMsg(e)}`))
       resumeTasks()
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
       // Familiars became paid: once, every owner keeps the ones they have free (src/agent-tier.ts).
       if (stripeConfig() && !reads.view().familiarsFrom) changeBilling((s) => { if (grandfatherFamiliars(s)) log(`familiars: kept existing ones free for ${Object.values(s.owners ?? {}).filter((o) => o.freeFamiliars).length} owners`) })
-      if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
+      if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${errMsg(e)}`))
       // The analytics projects' list, so agents of owners with one get the product_analytics tool.
       if (opts.ops) void projects.list('').catch((e: unknown) => log(`analytics: projects not read: ${e instanceof Error ? e.message : String(e)}`))
-      if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
+      if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${errMsg(e)}`))
       resolve(server)
     })),
     /**
@@ -18048,12 +14087,12 @@ export function createService(opts: ServeOptions) {
           await h
             .persistUser(r.thread, { role: 'user', content, timestamp: Date.now() }, m.from)
             .then(() => queues.remove(runKey(r.agent, r.thread), m))
-            .catch((e: any) => log(`a message queued on ${r.agent}/${r.thread} was lost in the restart: ${e?.message ?? e}`))
+            .catch((e: unknown) => log(`a message queued on ${r.agent}/${r.thread} was lost in the restart: ${errMsg(e)}`))
         }
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
       // Eval runs don't resume (their trials spend credit): they're marked stopped rather than left running.
-      const evalWrites = import('./evals.ts').then((evals) => evals.interruptEvalRuns(reason)).catch((e) => log(`eval runs not marked stopped: ${e?.message ?? e}`))
+      const evalWrites = import('./evals.ts').then((evals) => evals.interruptEvalRuns(reason)).catch((e) => log(`eval runs not marked stopped: ${errMsg(e)}`))
       const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), projects.flushAll()]) : Promise.resolve()
       const writes = going.map((r) => {
         log(`run ${r.id} for ${r.agent} cut off: ${reason}`)

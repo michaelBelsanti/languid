@@ -362,15 +362,15 @@ export function compileStoreRecord(host: Pick<ContextHost, 'repo' | 'handles' | 
   out.push({
     role: 'assistant',
     content,
-    api: m.value.api as any,
-    provider: m.value.provider as any,
+    api: m.value.api as AssistantMessage['api'],
+    provider: m.value.provider as AssistantMessage['provider'],
     model: m.value.model ?? '',
     usage: {
       ...u,
       totalTokens: u.input + u.output + u.cacheRead + u.cacheWrite,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
-    stopReason: (m.value.stopReason ?? 'stop') as any,
+    stopReason: (m.value.stopReason ?? 'stop') as AssistantMessage['stopReason'],
     timestamp: ts,
   } as AssistantMessage)
   for (const c of calls) {
