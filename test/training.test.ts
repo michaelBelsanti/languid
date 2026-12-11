@@ -196,6 +196,12 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   const bk = await t.create({ ...input, name: 'big', data: { source: 'history' } })
   await t.setDataset('did:plc:owner', bk, big, { threads: 1, examples: 400, turns: 400, heldOut: 0, tokens: 1, excluded: {} })
   assert.deepEqual(await t.dataset('did:plc:owner', bk), big)
+  // Built again with changed records: the first build's sources stay, and what changed is on the run.
+  await t.setDataset('did:plc:owner', bk, big, { threads: 1, examples: 400, turns: 400, heldOut: 0, tokens: 1, excluded: {}, sources: [{ thread: 't1', digest: 'a' }, { thread: 't2', digest: 'b' }] })
+  await t.setDataset('did:plc:owner', bk, big, { threads: 1, examples: 400, turns: 400, heldOut: 0, tokens: 1, excluded: {}, sources: [{ thread: 't1', digest: 'a2' }] })
+  const rebuilt = (await t.get('did:plc:owner', bk))?.run.data.dataset
+  assert.deepEqual([rebuilt?.sources?.length, rebuilt?.drift?.changed, rebuilt?.drift?.missing], [2, ['t1'], ['t2']])
+  assert.equal(await t.datasetPath('did:plc:owner', bk), path.join(t.dataDir(), `${bk}.jsonl.gz`))
   // The cache gone (a new machine): DatasetMissing, so the service builds it again from the records.
   fs.rmSync(path.join(t.dataDir(), `${bk}.jsonl.gz`))
   const { DatasetMissing } = await import('../src/training.ts')
@@ -250,4 +256,38 @@ test('a trainer waits while the service builds a run’s data again, then trains
   assert.equal(asks, 3)
   assert.match(fs.readFileSync(file!, 'utf8'), /"hi"/)
   fs.rmSync(path.dirname(file!), { recursive: true, force: true })
+})
+
+test('a streamed dataset: gzipped NDJSON into a file, its drift from the header; the trainer waits through DatasetBuilding', async (t) => {
+  const http = await import('node:http')
+  const zlib = await import('node:zlib')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { datasetFile, setDatasetWait } = await import('../src/train-worker.ts')
+  setDatasetWait(1)
+  const lines = Array.from({ length: 3 }, (_, i) => JSON.stringify({ messages: [{ role: 'user', content: `q${i} é漢` }], tools: [] }))
+  let asks = 0
+  const srv = http.createServer((req, res) => {
+    assert.match(req.url ?? '', /^\/xrpc\/ai\.languid\.train\.streamDataset\?key=k1$/)
+    assert.equal(req.headers.authorization, 'Bearer tok')
+    if (++asks === 1) return void res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'DatasetBuilding', message: 'being built again; try again in a minute' }))
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'content-encoding': 'gzip', 'x-languid-dataset': JSON.stringify({ examples: 3, drift: { changed: 2, missing: 1 } }) })
+    res.end(zlib.gzipSync(lines.join('\n')))
+  })
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok))
+  t.after(() => srv.close())
+  const c = new LanguidClient(`http://127.0.0.1:${(srv.address() as import('node:net').AddressInfo).port}`, 'tok', 'fern')
+  const file = await datasetFile(c, 'k1', { data: { source: 'history' } } as never)
+  assert.equal(asks, 2)
+  assert.deepEqual(fs.readFileSync(file!, 'utf8').trim().split('\n'), lines)
+  fs.rmSync(path.dirname(file!), { recursive: true, force: true })
+})
+
+test('a dataset’s sources: a digest per thread; built again, what changed or went since the first build', async () => {
+  const { sourceDigest, sourceDrift } = await import('../src/train-dataset.ts')
+  const a = { schema_version: 'ATIF-v1.6', agent: { name: 'f', version: '1' }, steps: [{ step_id: 1, source: 'user', message: 'hi' }] } as never
+  const b = { schema_version: 'ATIF-v1.6', agent: { name: 'f', version: '1' }, steps: [{ step_id: 1, source: 'user', message: 'hi, edited' }] } as never
+  assert.notEqual(sourceDigest(a), sourceDigest(b))
+  assert.equal(sourceDigest(a), sourceDigest(structuredClone(a)))
+  assert.deepEqual(sourceDrift([{ thread: 't1', digest: sourceDigest(a) }, { thread: 't2', digest: 'x' }, { thread: 't3', digest: 'y' }], [{ thread: 't1', digest: sourceDigest(b) }, { thread: 't3', digest: 'y' }]), { changed: ['t1'], missing: ['t2'] })
+  assert.equal(sourceDrift(undefined, []), undefined)
 })

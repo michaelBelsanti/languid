@@ -125,6 +125,10 @@ export interface DatasetRef {
   blobs?: unknown[]
   /** The builder's version (DATASET_BUILDER): a cache from another builds again. */
   builder?: number
+  /** The threads the examples came from, each with a digest of its records (train-dataset.ts sourceDigest). */
+  sources?: { thread: string; digest: string }[]
+  /** When it was built again (the cache gone): the threads that changed or were gone since the first build. */
+  drift?: { changed: string[]; missing: string[]; at: string }
   threads: number
   examples: number
   turns: number
@@ -612,7 +616,12 @@ export class Training {
     // The examples go to the service's own cache, gzipped JSONL; the run record keeps only the manifest.
     fs.mkdirSync(this.dataDir(), { recursive: true, mode: 0o700 })
     writeFileAtomic(this.dataFile(key), zlib.gzipSync(examples.map((e) => JSON.stringify(e)).join('\n')))
-    const run: TrainRun = { ...view.run, data: { ...view.run.data, dataset: { ...counts, builder: DATASET_BUILDER, builtAt: now() } }, updatedAt: now() }
+    // Built again: what changed in the records since the first build (the first build's sources stay the reference).
+    const was = view.run.data.dataset?.sources
+    const c = counts as typeof counts & { sources?: DatasetRef['sources'] }
+    const { sourceDrift } = await import('./train-dataset.ts')
+    const drift = c.sources ? sourceDrift(was, c.sources) : undefined
+    const run: TrainRun = { ...view.run, data: { ...view.run.data, dataset: { ...counts, ...(was ? { sources: was } : {}), builder: DATASET_BUILDER, builtAt: now(), ...(drift && (drift.changed.length || drift.missing.length) ? { drift: { changed: drift.changed.slice(0, 100), missing: drift.missing.slice(0, 100), at: now() } } : {}) } }, updatedAt: now() }
     await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun(run))
     return run
   }
@@ -620,6 +629,20 @@ export class Training {
   /** A history run's examples, read back from its blobs. Only on a run of this owner's. */
   private dataFile(key: string) {
     return path.join(this.dataDir(), `${key}.jsonl.gz`)
+  }
+
+  /**
+   * A history run's cached examples as a file (gzipped JSONL), for streaming: its path, or DatasetMissing when the
+   * cache doesn't have it (build it again). Undefined for runs from before, whose parts are blobs. Owner only.
+   */
+  async datasetPath(owner: string, key: string): Promise<string | undefined> {
+    const view = await this.get(owner, key)
+    if (!view) throw new Error('no such run')
+    const ref = view.run.data.dataset
+    if (!ref) throw new DatasetMissing('the run has no training data built yet')
+    if (ref.blobs?.length) return undefined
+    if (ref.builder !== DATASET_BUILDER || !fs.existsSync(this.dataFile(key))) throw new DatasetMissing('the training data is being built again from the agent\'s records')
+    return this.dataFile(key)
   }
 
   /**

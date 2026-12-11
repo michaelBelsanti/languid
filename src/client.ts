@@ -648,6 +648,40 @@ export class LanguidClient {
   }
 
   /** A history run's built examples, for the computer that trains it. */
+  /**
+   * A history run's examples streamed into a file (one JSON example a line), never held whole in memory: how many,
+   * and what changed in the agent's records since it was built. Undefined from a service without the stream.
+   */
+  async trainStreamDataset(key: string, file: string): Promise<{ examples: number; drift?: { changed: number; missing: number } } | undefined> {
+    const res = await fetch(`${this.url}/xrpc/ai.languid.train.streamDataset?key=${encodeURIComponent(key)}`, { headers: { ...this.headers, 'accept-encoding': 'gzip' } })
+    if (res.status === 404 && /MethodNotImplemented/.test(await res.clone().text())) return undefined
+    if (!res.ok || !res.body) {
+      const b = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      throw new Error(`ai.languid.train.streamDataset: ${res.status} ${b.error ?? ''}: ${b.message ?? res.statusText}`)
+    }
+    const head = JSON.parse(res.headers.get('x-languid-dataset') ?? '{}') as { drift?: { changed: number; missing: number } }
+    const { createWriteStream } = await import('node:fs')
+    const { Readable } = await import('node:stream')
+    const { pipeline } = await import('node:stream/promises')
+    let n = 0
+    let last = ''
+    const counter = new (await import('node:stream')).Transform({
+      transform(chunk: Buffer, _e, done) {
+        const t = last + chunk.toString('utf8')
+        const lines = t.split('\n')
+        last = lines.pop() ?? ''
+        n += lines.filter((l) => l.trim()).length
+        done(null, chunk)
+      },
+      flush(done) {
+        if (last.trim()) n++
+        done(null, last.length && !last.endsWith('\n') ? '\n' : undefined)
+      },
+    })
+    await pipeline(Readable.fromWeb(res.body as never), counter, createWriteStream(file, { mode: 0o600 }))
+    return { examples: n, ...(head.drift ? { drift: head.drift } : {}) }
+  }
+
   async trainGetDataset(key: string) {
     return this.get<{ examples: { messages: unknown[]; tools: unknown[] }[] }>('ai.languid.train.getDataset', { key })
   }

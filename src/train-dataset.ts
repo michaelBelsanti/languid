@@ -14,6 +14,7 @@
 // A thread is cut at its first held-out or marked turn: what comes after would carry it as context. Examples end at
 // the agent's final reply; a long thread becomes several examples, each under the trainer's context.
 
+import { createHash } from 'node:crypto'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import type { ChatMessage } from './atif-chat.ts'
 import { looped, replyTarget } from './episode-checks.ts'
@@ -62,6 +63,26 @@ export interface DatasetStats {
 export interface Dataset {
   examples: SftExample[]
   stats: DatasetStats
+  /** Each thread read, by key, with a digest of its trajectory: what the examples came from, to tell later whether it changed. */
+  sources?: DatasetSource[]
+}
+
+/** A thread the examples came from: its key and a digest of its records as exported (sourceDigest). */
+export interface DatasetSource {
+  thread: string
+  digest: string
+}
+
+/** A thread's trajectory digest: its steps as exported, so an edited, added or deleted record changes it. */
+export const sourceDigest = (t: AtifTrajectory) => createHash('sha256').update(JSON.stringify(t.steps)).digest('hex').slice(0, 24)
+
+/** What changed since a dataset was built: threads whose records changed, and threads gone. */
+export function sourceDrift(was: DatasetSource[] | undefined, now: DatasetSource[]): { changed: string[]; missing: string[] } | undefined {
+  if (!was?.length) return undefined
+  const cur = new Map(now.map((s) => [s.thread, s.digest]))
+  const changed = was.filter((s) => cur.has(s.thread) && cur.get(s.thread) !== s.digest).map((s) => s.thread)
+  const missing = was.filter((s) => !cur.has(s.thread)).map((s) => s.thread)
+  return { changed, missing }
 }
 
 /** A wake's key: its thread and time, as episodes carry them. */
@@ -307,6 +328,7 @@ export function toolsFromCalls(t: AtifTrajectory): { type: 'function'; function:
 export async function buildDataset(i: BuildInput): Promise<Dataset> {
   const threads = i.threads.slice(0, MAX_THREADS)
   const cache = new Map<string, AtifTrajectory | undefined>()
+  const sources: DatasetSource[] = []
   // The prompt and tools for wakes the agent never answered: the newest thread that has them, as generating does.
   let fallback: EpContext | undefined
   for (const t of threads.slice(0, 10)) {
@@ -327,6 +349,7 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
     const traj = cache.has(t) ? cache.get(t) : await i.load(t)
     cache.delete(t)
     if (!traj) continue
+    sources.push({ thread: t, digest: sourceDigest(traj) })
     const got = episodesFrom(traj, { thread: t, ...(fallback ? { fallback } : {}), silent })
     all.push(...got.episodes)
     if (n < EPISODE_THREADS) split.push(...got.episodes)
@@ -355,7 +378,7 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
     for (const [k, n] of Object.entries(got.excluded)) excluded[k as Exclusion] = (excluded[k as Exclusion] ?? 0) + n
   }
   const heldOut = Object.entries(excluded).filter(([k]) => !SKIPS.has(k as Exclusion)).reduce((s, [, n]) => s + n, 0)
-  return { examples, stats: { threads: read.length, examples: examples.length, turns, heldOut, excluded, tokens: examples.reduce((s, e) => s + tokensOf(e.messages) + tokensOf(e.tools), 0) } }
+  return { examples, sources, stats: { threads: read.length, examples: examples.length, turns, heldOut, excluded, tokens: examples.reduce((s, e) => s + tokensOf(e.messages) + tokensOf(e.tools), 0) } }
 }
 
 /** A few words on an example, for checking a dataset by eye. */

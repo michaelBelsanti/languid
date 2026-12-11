@@ -17,6 +17,8 @@ export interface WorkerClient {
   trainReport: (key: string, report: Report) => Promise<{ status: string }>
   /** A history run's examples, built on the service (src/train-dataset.ts). */
   trainGetDataset?: (key: string) => Promise<{ examples: { messages: unknown[]; tools: unknown[] }[] }>
+  /** The same, streamed into a file (undefined from a service without the stream). */
+  trainStreamDataset?: (key: string, file: string) => Promise<{ examples: number; drift?: { changed: number; missing: number } } | undefined>
 }
 
 /** Between asks while the service builds a run's data again (40 asks: about 20 minutes). */
@@ -27,6 +29,23 @@ export const setDatasetWait = (ms: number) => void (DATASET_WAIT_MS = ms)
 export async function datasetFile(client: WorkerClient, key: string, run: TrainRun): Promise<string | undefined> {
   if (run.data.source !== 'history') return undefined
   if (!client.trainGetDataset) throw new Error('this languid is too old to train on history: update it')
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'languid-train-'))
+  const file = path.join(dir, `${key}.jsonl`)
+  // Streamed into the file when the service can (never the whole set in memory), waiting while it builds it again.
+  if (client.trainStreamDataset) {
+    for (let i = 0; ; i++) {
+      try {
+        const got = await client.trainStreamDataset(key, file)
+        if (!got) break
+        if (!got.examples) throw new Error('the run has no training examples')
+        if (got.drift && (got.drift.changed || got.drift.missing)) console.error(`training data: built again; since the first build ${got.drift.changed} threads changed and ${got.drift.missing} are gone`)
+        return file
+      } catch (e) {
+        if (i >= 40 || !/DatasetBuilding|being built again/.test(e instanceof Error ? e.message : String(e))) throw e
+        await new Promise((ok) => setTimeout(ok, DATASET_WAIT_MS))
+      }
+    }
+  }
   // The service builds the data again from the agent's records when its cache doesn't have it: wait for that.
   let got: { examples: { messages: unknown[]; tools: unknown[] }[] } | undefined
   for (let i = 0; !got; i++) {
@@ -39,8 +58,6 @@ export async function datasetFile(client: WorkerClient, key: string, run: TrainR
   }
   const { examples } = got
   if (!examples.length) throw new Error('the run has no training examples')
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'languid-train-'))
-  const file = path.join(dir, `${key}.jsonl`)
   await fs.writeFile(file, examples.map((e) => JSON.stringify({ messages: e.messages, tools: e.tools })).join('\n') + '\n', { mode: 0o600 })
   return file
 }

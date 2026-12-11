@@ -34,6 +34,7 @@ const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'blue
 import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
+import zlib from 'node:zlib'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
@@ -8023,7 +8024,7 @@ export function createService(opts: ServeOptions) {
       log(`training: ${caller.handle ?? caller.did} built ${got.stats.examples} examples from ${got.stats.threads} of ${h.entry.name}'s threads (${got.stats.heldOut} turns held out)${key ? ` for run ${key}` : ''}: ${JSON.stringify(got.stats.excluded)}`)
       if (key) {
         if (!got.examples.length) throw new Error(`${h.entry.name} has no turns to train on yet`)
-        await training.setDataset(caller.did, key, got.examples, got.stats)
+        await training.setDataset(caller.did, key, got.examples, { ...got.stats, ...(got.sources ? { sources: got.sources } : {}) })
       }
       return { stats: got.stats, samples: got.examples.slice(-3).map(ds.describe) }
     } catch (e) {
@@ -8032,6 +8033,41 @@ export function createService(opts: ServeOptions) {
     }
   }
   // A history run's examples, for the computer that trains it (languid train work). Owner only.
+  /**
+   * A history run's examples streamed as NDJSON (one example a line), gzipped straight from the service's cache; the
+   * header x-languid-dataset says how many and what changed in the records since the first build. When the cache
+   * doesn't have them: 503 DatasetBuilding, and they're built again from the records.
+   */
+  const streamDataset = async (url: URL, res: http.ServerResponse, send: (status: number, body: unknown) => void, caller: Caller) => {
+    try {
+      trainingCaller(caller)
+      const { key, view } = await trainingRun({ key: url.searchParams.get('key') ?? '' }, caller)
+      const ref = view.run.data.dataset
+      if (view.run.data.source !== 'history' || !ref) return send(404, { error: 'DatasetNotFound', message: 'that run has no training data built' })
+      const head = JSON.stringify({ examples: ref.examples, builtAt: ref.builtAt, ...(ref.drift ? { drift: { changed: ref.drift.changed.length, missing: ref.drift.missing.length, at: ref.drift.at } } : {}) })
+      const file = await training.datasetPath(caller.did, key)
+      if (!file) {
+        // A run from before: its parts are blobs; read and sent the same way.
+        const examples = await training.dataset(caller.did, key)
+        res.writeHead(200, { 'content-type': 'application/x-ndjson', 'content-encoding': 'gzip', 'cache-control': 'no-store', 'x-languid-dataset': head })
+        return void res.end(zlib.gzipSync(examples.map((e) => JSON.stringify(e)).join('\n')))
+      }
+      res.writeHead(200, { 'content-type': 'application/x-ndjson', 'content-encoding': 'gzip', 'cache-control': 'no-store', 'x-languid-dataset': head })
+      await new Promise<void>((ok, fail) => fs.createReadStream(file).on('error', fail).pipe(res).on('finish', ok).on('error', fail))
+    } catch (e) {
+      const { DatasetMissing } = await import('./training.ts')
+      if (e instanceof DatasetMissing) {
+        const key = url.searchParams.get('key') ?? ''
+        const run = (await training.get(caller.did, key))?.run
+        if (run && !trainJobOf(run.agent, 'dataset')) await procedures['ai.languid.train.buildDataset']({ key }, caller).catch((x: unknown) => log(`training: rebuilding ${key}'s data not started: ${x instanceof Error ? x.message : x}`))
+        return send(503, { error: 'DatasetBuilding', message: `${e.message}; try again in a minute` })
+      }
+      if (res.headersSent) return void res.destroy(e instanceof Error ? e : undefined)
+      if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
+      log(`training: streaming a dataset failed: ${errMsg(e)}`)
+      return send(500, { error: 'InternalServerError', message: 'streaming the training data failed' })
+    }
+  }
   queries['ai.languid.train.getDataset'] = async (input, caller) => {
     const { key, view } = await trainingRun(input, caller)
     if (view.run.data.source !== 'history' || !view.run.data.dataset) throw new XrpcHttpError(404, 'DatasetNotFound', 'that run has no training data built')
@@ -14116,6 +14152,8 @@ export function createService(opts: ServeOptions) {
         end()
       }
     }
+    // A history run's training data, streamed (NDJSON, gzipped): from the service's cache, never the PDS.
+    if (nsid === 'ai.languid.train.streamDataset' && req.method === 'GET') return streamDataset(url, res, send, caller)
     if (nsid === 'ai.languid.model.stream' && req.method === 'POST') {
       const end = limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ }
       if (!end) return tooMany(res, 5, `too many model calls at once (at most ${limiter!.modelStreams}); try again shortly`)

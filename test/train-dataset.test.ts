@@ -118,6 +118,7 @@ test('marked moments, eval-leak windows, Discord and failed turns are left out',
   threads.a3 = traj([sys(), { ...user(0, 'leaked'), timestamp: new Date(leak).toISOString() }, { ...reply(0, 'leak reply'), timestamp: new Date(leak + 1000).toISOString() }])
   const d = await buildDataset(input(threads, { marks: [{ ref: 'a0' }], excluded: LEAK }))
   const text = JSON.stringify(d.examples)
+  assert.ok(d.sources?.length && d.sources.every((x) => /^[0-9a-f]{24}$/.test(x.digest)), 'a digest per thread read')
   for (const s of ['marked thread', 'discord', 'will fail', 'leaked']) assert.ok(!text.includes(s), s)
   // A failed turn is skipped, not the thread: the retry after it is kept.
   assert.ok(text.includes('works now'))
