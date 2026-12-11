@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://languid.ai"><img src="assets/languid-header.png" alt="Languid: the wordmark floating over a line-drawn meadow, a snail among the flowers on the left and dandelions on the right, the g hanging low through a break in the ground." width="800"></a>
+  <a href="https://languid.ai"><img src="assets/languid-header.png" alt="Languid: the wordmark floating over a rounded mound of meadow at night, a snail on the left, dandelions and ferns at both ends, fireflies and a full moon above, the g hanging low through a break in the ground." width="800"></a>
 </p>
 
 <h3 align="center">AI at a human pace.</h3>
