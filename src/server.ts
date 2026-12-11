@@ -9004,6 +9004,10 @@ export function createService(opts: ServeOptions) {
       for (const e of Object.values(reads.view().agents)) if (e.agent.did === who || e.agent.handle.toLowerCase() === id) return e.agent.did
       return undefined
     },
+    pdsFor: (did) => {
+      for (const e of Object.values(reads.view().agents)) if (e.agent.did === did) return e.pds
+      return undefined
+    },
     log,
   })
   /** did:web of this service, which PDSes forward app calls to; none without a public HTTPS address. */

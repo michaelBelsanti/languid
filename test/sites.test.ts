@@ -296,3 +296,30 @@ test('an agent publishes a site with one approval, and the host serves it from t
   delete h.hooks.approve
   assert.match((await runScript(h, `return await tools.ai_languid_site_publish({ site: 'x', files: [{ path: 'a', data: 'x' }] })`)).text, /needs owner approval, which is not available in this session/)
 })
+
+test('a site on an account whose repo is on another PDS is read from that PDS', async (t) => {
+  const game = site('game', { 'index.html': '<h1>hi</h1>' })
+  const asked: string[] = []
+  const fakeFetch = (async (input: string | URL | Request) => {
+    const u = new URL(String(input))
+    asked.push(u.origin)
+    // Only the account's own PDS has the record and its blobs; the installation's PDS has neither.
+    if (u.origin !== 'http://account.invalid') return Response.json({ error: 'RecordNotFound' }, { status: 400 })
+    if (u.pathname === '/xrpc/com.atproto.repo.getRecord') return Response.json({ uri: 'at://x', value: game.record })
+    if (u.pathname === '/xrpc/com.atproto.sync.getBlob') return new Response(new Uint8Array(game.blobs[u.searchParams.get('cid')!]))
+    return new Response('', { status: 404 })
+  }) as typeof fetch
+  const host = new SiteHost({
+    pds: () => 'http://install.invalid',
+    lookup: (who) => (who === 'me.test' ? 'did:plc:me' : undefined),
+    pdsFor: (did) => (did === 'did:plc:me' ? 'http://account.invalid' : undefined),
+    fetch: fakeFetch,
+  })
+  const server = http.createServer((req, res) => void host.serve(req, res, new URL(req.url!, 'http://x').pathname))
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  t.after(() => (host.close(), new Promise((r) => server.close(r))))
+  const res = await fetch(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/me.test/game/`)
+  assert.equal(res.status, 200)
+  assert.equal(await res.text(), '<h1>hi</h1>')
+  assert.deepEqual([...new Set(asked)], ['http://account.invalid'])
+})

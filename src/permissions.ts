@@ -91,6 +91,17 @@ export function bashCommand(argumentsJson: string): string | undefined {
   }
 }
 
+/**
+ * The command without heredoc bodies and single-quoted strings, which the shell passes on as data, or the whole command
+ * when a shell, eval or source could run that data as code (`bash -c '...'`, `cat <<EOF | sh`).
+ */
+function shellVisible(command: string): string {
+  const bodiless = command.replace(/<<-?\s*(["']?)([A-Za-z_][\w-]*)\1[^\n]*\n[\s\S]*?\n\t*\2(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
+  // A ' inside double quotes or escaped isn't a quote; past one, pairing them up could hide code, so keep it all.
+  const stripped = /"[^"]*'|\\'/.test(bodiless) ? bodiless : bodiless.replace(/'[^']*'/g, "''")
+  return /(?:^|[\s;|&(`/])(?:ba|z|da|k|fi|c|tc)?sh(?=$|[\s;|&)`])|\beval\b|\bsource\b|(?:^|[\s;|&(])\.\s/.test(stripped) ? command : stripped
+}
+
 /** A pre-approval guard for a literal sensitive CLI invocation, not a shell sandbox. */
 export function agentShellProblem(tool: string, command: unknown): string | undefined {
   if (tool !== 'bash' || typeof command !== 'string') return undefined
@@ -100,12 +111,16 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
   // Any whitespace between the words (a newline too); and a command that names app passwords while it builds a word
   // from a variable, a substitution, eval or ANSI-C quoting, which the words alone can't show isn't `create`.
   const create = /(?:^|[\s;|&(`])agent\s+app-password\s+create(?=$|[\s;|&)(`<>])/.test(literal)
-  const dynamic = /[$`]|\beval\b|\bprintf\b|\bsource\b|(?:^|\s)\.\s/.test(command)
+  const isDynamic = (c: string) => /[$`]|\beval\b|\bprintf\b|\bsource\b|(?:^|\s)\.\s/.test(c)
+  // The looser checks below read only what the shell runs: a heredoc's body and a single-quoted argument are data for
+  // the program they go to (a prompt for another CLI, a page written to a file), unless a shell runs them.
+  const code = shellVisible(command)
+  const codeLiteral = dequote(code)
   const built =
-    (/app-?pass/i.test(literal) && (/\bcreate\b/.test(literal) || dynamic)) ||
-    (/\bagent\b/.test(literal) && /\bcreate\b/.test(literal) && dynamic) ||
+    (/app-?pass/i.test(literal) && (/\bcreate\b/.test(literal) || isDynamic(command))) ||
+    (/\bagent\b/.test(codeLiteral) && /\bcreate\b/.test(codeLiteral) && isDynamic(code)) ||
     // A program named by a variable (`$A $B create`) while the command spells out parts of languid or a password.
-    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(command) && /languid|pass|agent/i.test(literal))
+    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && /languid|pass|agent/i.test(codeLiteral))
   if (create || built) {
     return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your owner can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
   }

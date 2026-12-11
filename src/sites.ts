@@ -248,8 +248,10 @@ export const SITE_HEADERS: Record<string, string> = {
 }
 
 export interface SitesOptions {
-  /** The installation's PDS, where every site served here lives. */
+  /** The installation's PDS, where sites live unless `pdsFor` names another. */
   pds: () => string
+  /** The PDS an agent's repo lives on, when it isn't the installation's (an account signed in from bsky.social, say). */
+  pdsFor?: (did: string) => string | undefined
   /** The DID of an agent of this service, by handle or DID; undefined for anyone else. */
   lookup: (handleOrDid: string) => string | undefined
   log?: (s: string) => void
@@ -319,11 +321,15 @@ export class SiteHost {
     this.records.delete(`${did}/${site}`)
   }
 
+  private pdsOf(did: string): string {
+    return this.opts.pdsFor?.(did) ?? this.opts.pds()
+  }
+
   private async record(did: string, site: string): Promise<SiteRecord | null> {
     const key = `${did}/${site}`
     const hit = this.records.get(key)
     if (hit && Date.now() - hit.at < RECORD_TTL_MS) return hit.record
-    const u = new URL('/xrpc/com.atproto.repo.getRecord', this.opts.pds())
+    const u = new URL('/xrpc/com.atproto.repo.getRecord', this.pdsOf(did))
     u.search = new URLSearchParams({ repo: did, collection: SITE_NSID, rkey: site }).toString()
     const res = await this.fetch(u, { signal: AbortSignal.timeout(10_000) })
     let record: SiteRecord | null = null
@@ -341,7 +347,7 @@ export class SiteHost {
   private async blob(did: string, cid: string): Promise<Buffer> {
     const hit = this.blobs.get(cid)
     if (hit) return hit
-    const u = new URL('/xrpc/com.atproto.sync.getBlob', this.opts.pds())
+    const u = new URL('/xrpc/com.atproto.sync.getBlob', this.pdsOf(did))
     u.search = new URLSearchParams({ did, cid }).toString()
     const res = await this.fetch(u, { signal: AbortSignal.timeout(20_000) })
     if (!res.ok || !res.body) {

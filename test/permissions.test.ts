@@ -94,4 +94,13 @@ test('deny rules see quote-spliced, wrapped and find-run commands', async () => 
     assert.ok(agentShellProblem('bash', c), c)
   }
   for (const c of ['languid agent app-password list', 'languid status', 'echo $HOME', 'ls $DIR']) assert.equal(agentShellProblem('bash', c), undefined, c)
+  // Prompts for another CLI and files written from a heredoc are data (feedback 2026-12-11).
+  const page = "f=$(mktemp /tmp/game.XXXX).html\ncat > \"$f\" <<'HTML'\n<script>\n  ${score} = 0; // pass the agent a create button\n$('#b').on('click', () => score++)\n</script>\nHTML\nnode --check \"$f\" 2>/dev/null; open \"$f\""
+  for (const c of [page, "git status --short; agy --model m -p 'You are a read-only agent. Do not create files. Check $PATH and `ls`.' --output-format json"]) {
+    assert.equal(agentShellProblem('bash', c), undefined, c)
+  }
+  // Unless a shell runs them, or the quoting can't be told apart.
+  for (const c of ["bash -c 'A=\"agent app-\"; B=password; languid $A$B create'", "cat <<EOF | sh\nA='agent app-'; B=password; languid $A$B create\nEOF", `echo "'"; A="agent app-"; B=password; languid $A$B create; echo "'"`]) {
+    assert.ok(agentShellProblem('bash', c), c)
+  }
 })
