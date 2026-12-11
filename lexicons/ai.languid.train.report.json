@@ -1,0 +1,235 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.report",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "A computer that trains a run reports on it: progress, loss and other series, checkpoints, cost, eval pass rates and its end. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "key"
+          ],
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "The run's key, from ai.languid.train.claim."
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000,
+              "description": "The step reached."
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000,
+              "description": "Steps in all."
+            },
+            "loss": {
+              "type": "unknown",
+              "description": "[step, loss] pairs, up to 5,000; loss is a number and may be fractional."
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.train.report#point"
+              },
+              "maxLength": 5000,
+              "description": "Step values by series."
+            },
+            "checkpoint": {
+              "type": "ref",
+              "ref": "ai.languid.train.report#checkpoint"
+            },
+            "checkpoints": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.train.report#checkpoint"
+              },
+              "maxLength": 100
+            },
+            "removeCheckpoints": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000000
+              },
+              "maxLength": 200,
+              "description": "Checkpoints to remove, by step: ones logged by mistake."
+            },
+            "cost": {
+              "type": "unknown",
+              "description": "What training cost so far, in US dollars: a number, may be fractional."
+            },
+            "lossBatch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536,
+              "description": "The loss is a sum over batches of this many examples; the page shows the mean per example."
+            },
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "running",
+                "done",
+                "failed"
+              ]
+            },
+            "error": {
+              "type": "string",
+              "description": "What went wrong, when status is failed. Clipped to 500 characters."
+            },
+            "evals": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.train.report#evalScore"
+              },
+              "description": "Up to 20 are kept."
+            },
+            "basePass": {
+              "type": "unknown",
+              "description": "The base model's pass rate on the same evals, a number from 0 to 1 (fractional)."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "queued",
+                "running",
+                "done",
+                "failed",
+                "stopped"
+              ],
+              "description": "The run's status now."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RunNotFound",
+          "description": "404: no such training run of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a malformed report, such as a checkpoint without a tinker:// sampler path, more than 100 checkpoints or 5,000 points, or a bad series name."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "checkpoint": {
+      "type": "object",
+      "required": [
+        "step",
+        "sampler"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "sampler": {
+          "type": "string",
+          "maxLength": 310,
+          "description": "The checkpoint's tinker:// sampler path."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "The trainer's name for it: letters, digits and . _ : -."
+        },
+        "probe": {
+          "type": "object",
+          "required": [
+            "pass",
+            "total"
+          ],
+          "properties": {
+            "pass": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          "description": "Probes that passed every check, of how many."
+        }
+      },
+      "description": "A checkpoint the trainer saved."
+    },
+    "point": {
+      "type": "object",
+      "required": [
+        "step",
+        "values"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "values": {
+          "type": "unknown",
+          "description": "Values by series name (loss, reward, reward/<part>, or the trainer's own; letters, digits and . _ : / - up to 64 characters). Values are numbers and may be fractional; they are kept to 4 decimal places."
+        }
+      },
+      "description": "One step's values."
+    },
+    "evalScore": {
+      "type": "object",
+      "required": [
+        "label",
+        "pass"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "The eval set."
+        },
+        "pass": {
+          "type": "unknown",
+          "description": "Pass rate, a number from 0 to 1 (fractional)."
+        },
+        "cases": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "run": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "The eval run it came from."
+        }
+      },
+      "description": "An eval pass rate of the run's model."
+    }
+  }
+}

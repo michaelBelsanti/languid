@@ -1,0 +1,141 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.create",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Make a training run for one of the owner's agents, queued for a computer that trains: from the agent's history (built on the service) or a file on that computer. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "base",
+            "method"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name (not its handle)."
+            },
+            "base": {
+              "type": "string",
+              "description": "The model to start from: a Tinker base model id Languid offers, or a tinker:// path to continue from."
+            },
+            "method": {
+              "type": "string",
+              "knownValues": [
+                "sft",
+                "dpo",
+                "rl"
+              ],
+              "description": "Only sft can run for now."
+            },
+            "data": {
+              "type": "string",
+              "knownValues": [
+                "history",
+                "file"
+              ],
+              "description": "history (the default): built from the agent's own threads. file: a JSONL file on the computer that trains."
+            },
+            "file": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "With data file: the path of the training file on the computer that trains."
+            },
+            "name": {
+              "type": "string",
+              "description": "The run's name (default <agent>-<date>). Clipped to 60 characters."
+            },
+            "rank": {
+              "type": "integer",
+              "enum": [
+                8,
+                16,
+                32,
+                64,
+                128
+              ],
+              "description": "LoRA rank: 8, 16, 32, 64 or 128 (default 16)."
+            },
+            "batch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512,
+              "description": "Default 16."
+            },
+            "lr": {
+              "type": "string",
+              "description": "Learning rate, a decimal between 0 and 1 such as 0.0001 (the default); a JSON number works too."
+            },
+            "epochs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "description": "Default 1."
+            },
+            "every": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "description": "Probe the evals every this many steps; 0 for only at the end (default 50)."
+            },
+            "from": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.train.create#resultRef"
+              },
+              "maxLength": 5000,
+              "description": "Rollout results the examples came from, each in one of the owner's training runs; never held-out results."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "key"
+          ],
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "The new run's key."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "400: a setting out of range, an unknown agent or base, a method that can't run yet, or a source that isn't a rollout of the owner's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "resultRef": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "An ai.languid.eval.result in one of the owner's training run spaces."
+        },
+        "cid": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    }
+  }
+}

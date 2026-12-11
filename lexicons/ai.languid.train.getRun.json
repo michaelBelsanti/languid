@@ -1,0 +1,348 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.getRun",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "A training run and its scores (languid train show): each checkpoint's newest complete scores, any attempt after them, why one failed, and its gate. Name a run, or an agent alone for its newest run. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The run's key."
+          },
+          "agent": {
+            "type": "string",
+            "description": "Without run: the agent's name or handle, for its newest run."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "key",
+            "name",
+            "agent",
+            "status",
+            "statusLine",
+            "base",
+            "method",
+            "evaluating",
+            "checkpoints"
+          ],
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "status": {
+              "type": "string",
+              "knownValues": [
+                "queued",
+                "running",
+                "done",
+                "failed",
+                "stopped"
+              ]
+            },
+            "statusLine": {
+              "type": "string",
+              "description": "Where the run stands, in words."
+            },
+            "base": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string",
+              "knownValues": [
+                "sft",
+                "dpo",
+                "rl"
+              ]
+            },
+            "cost": {
+              "type": "unknown",
+              "description": "What training cost, in US dollars: a number, may be fractional."
+            },
+            "current": {
+              "type": "ref",
+              "ref": "#scores",
+              "description": "The agent's current model, scored the way checkpoints are."
+            },
+            "currentAttempt": {
+              "type": "ref",
+              "ref": "#scores",
+              "description": "An evaluation of the current model after current that didn't finish."
+            },
+            "evaluating": {
+              "type": "boolean",
+              "description": "An evaluation of this run is going now."
+            },
+            "checkpoints": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#checkpoint"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RunNotFound",
+          "description": "404: no such training run of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: neither run nor agent."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "checkpoint": {
+      "type": "object",
+      "required": [
+        "step",
+        "sampler"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string",
+          "description": "The trainer's name for it."
+        },
+        "sampler": {
+          "type": "string",
+          "description": "Its tinker:// sampler path."
+        },
+        "scores": {
+          "type": "ref",
+          "ref": "#scores",
+          "description": "The newest complete scores."
+        },
+        "attempt": {
+          "type": "ref",
+          "ref": "#scores",
+          "description": "An evaluation after scores that hasn't finished, failed or stopped at its cap."
+        },
+        "gate": {
+          "type": "ref",
+          "ref": "#gate"
+        },
+        "promotion": {
+          "type": "ref",
+          "ref": "#promotion"
+        }
+      }
+    },
+    "scores": {
+      "type": "object",
+      "required": [
+        "state",
+        "model",
+        "at"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "knownValues": [
+            "running",
+            "done",
+            "failed",
+            "stopped at cap",
+            "waiting on provider"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "description": "provider/model it ran as."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it failed, in a few words."
+        },
+        "error": {
+          "type": "string"
+        },
+        "evals": {
+          "type": "ref",
+          "ref": "#tally",
+          "description": "Held-out eval trials."
+        },
+        "stopping": {
+          "type": "object",
+          "required": [
+            "passed",
+            "trials"
+          ],
+          "properties": {
+            "passed": {
+              "type": "integer"
+            },
+            "trials": {
+              "type": "integer"
+            },
+            "kinds": {
+              "type": "unknown",
+              "description": "By episode kind: { kind: [passed, of] }."
+            }
+          },
+          "description": "Held-out episodes where the agent acted and then stopped."
+        },
+        "checks": {
+          "type": "unknown",
+          "description": "Each other check: { name: [passed, of] }."
+        },
+        "flagged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Checks left out of the gate because their validation fell short."
+        },
+        "cost": {
+          "type": "unknown",
+          "description": "US dollars: a number, may be fractional."
+        },
+        "progress": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "While running: [replays done, of how many]."
+        },
+        "waiting": {
+          "type": "string",
+          "description": "While running: why it waits on a provider."
+        },
+        "episodes": {
+          "type": "string",
+          "description": "The episode sets scored, by CID."
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "tally": {
+      "type": "object",
+      "required": [
+        "passed",
+        "trials"
+      ],
+      "properties": {
+        "passed": {
+          "type": "integer"
+        },
+        "trials": {
+          "type": "integer"
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": [
+        "open",
+        "label"
+      ],
+      "properties": {
+        "open": {
+          "type": "boolean",
+          "description": "The checkpoint passes: it may be used for the agent."
+        },
+        "label": {
+          "type": "string",
+          "description": "Why, in words."
+        },
+        "missed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "check",
+              "says"
+            ],
+            "properties": {
+              "check": {
+                "type": "string"
+              },
+              "says": {
+                "type": "string"
+              },
+              "gap": {
+                "type": "unknown",
+                "description": "How far under the bar: a number, may be fractional."
+              }
+            }
+          },
+          "description": "Every bar missed."
+        }
+      }
+    },
+    "promotion": {
+      "type": "object",
+      "required": [
+        "status",
+        "at"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "knownValues": [
+            "checking",
+            "used",
+            "kept",
+            "failed"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "description": "provider/model the agent ran on."
+        },
+        "to": {
+          "type": "string",
+          "description": "The checkpoint, as provider/model."
+        },
+        "candidate": {
+          "type": "ref",
+          "ref": "#tally"
+        },
+        "current": {
+          "type": "ref",
+          "ref": "#tally"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The two gate runs."
+        },
+        "error": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        }
+      },
+      "description": "The owner asked to use the checkpoint for the agent: the gate's answer."
+    }
+  }
+}

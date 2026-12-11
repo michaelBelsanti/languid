@@ -1,0 +1,19 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.link",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "did",
+      "description": "The owner's side of the link to one of their agents, in the owner's public repo, keyed by the agent's DID. The agent's ai.languid.agent.owner record is the other side. Today the Languid service writes it only for the installation owner's agents.",
+      "record": {
+        "type": "object",
+        "required": ["agent", "createdAt"],
+        "properties": {
+          "agent": { "type": "string", "format": "did", "description": "The agent's DID. The same as the record key." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

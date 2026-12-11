@@ -1,0 +1,116 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.getEpisodes",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The agent's episode sets, by count. With format train, also the episodes a trainer may learn from, never the held-out ones. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name or handle."
+          },
+          "format": {
+            "type": "string",
+            "knownValues": [
+              "train"
+            ],
+            "description": "train: include the episodes and their contexts."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "sets"
+          ],
+          "properties": {
+            "sets": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#set"
+              }
+            },
+            "contexts": {
+              "type": "unknown",
+              "description": "With format train: { key: { system, tools } }."
+            },
+            "episodes": {
+              "type": "array",
+              "items": {
+                "type": "unknown",
+                "description": "An episode."
+              },
+              "description": "With format train: every episode not held out."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "set": {
+      "type": "object",
+      "required": [
+        "key",
+        "source",
+        "label",
+        "count",
+        "holdout",
+        "kinds",
+        "createdAt"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The set's record key in the holdout space."
+        },
+        "source": {
+          "type": "string",
+          "knownValues": [
+            "generated",
+            "import",
+            "feedback"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "holdout": {
+          "type": "integer"
+        },
+        "kinds": {
+          "type": "unknown",
+          "description": "Episodes by kind: { kind: count }."
+        },
+        "sources": {
+          "type": "unknown",
+          "description": "Episodes by source: { source: count }."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

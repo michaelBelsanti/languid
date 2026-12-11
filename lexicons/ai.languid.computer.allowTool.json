@@ -1,0 +1,64 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.computer.allowTool",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Let a tool run on one of the agent's computers without asking first, from now on. Only tools that otherwise ask, and only computers the agent has now. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "computer",
+            "tool"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "computer": {
+              "type": "string",
+              "description": "The computer's name."
+            },
+            "tool": {
+              "type": "string",
+              "description": "The tool, such as bash, edit or write."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "rules"
+          ],
+          "properties": {
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.computer.listPermissions#permissionRule"
+              },
+              "description": "Every always-allow rule the agent has now."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "UnknownComputer",
+          "description": "400: the agent has no computer by that name."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.connection.setKey",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Save a Claude, OpenRouter, Gemini or Vertex AI API key for the caller's agents. Languid checks the key with the provider first and saves it only if the provider accepts it. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "provider",
+            "key"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "description": "The provider.",
+              "knownValues": [
+                "claude",
+                "openrouter",
+                "gemini",
+                "vertex"
+              ]
+            },
+            "key": {
+              "type": "string",
+              "description": "The API key."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "connection": {
+              "type": "ref",
+              "ref": "ai.languid.connection.list#connectionView",
+              "description": "The connection now."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RateLimitExceeded",
+          "description": "429: too many sign-ins and key checks; try again later."
+        }
+      ]
+    }
+  }
+}

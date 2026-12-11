@@ -1,0 +1,52 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.setGrading",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Turn grading on or off: whether Languid grades an agent's replies against the agent's evals. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "on"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "on": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "on"
+          ],
+          "properties": {
+            "on": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: the caller has no agent of that name."
+        }
+      ]
+    }
+  }
+}

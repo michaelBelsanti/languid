@@ -1,0 +1,297 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.getStatus",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One of the caller's agents' error reports and feedback: whether the owner shares them with Languid's maintainer, and the 10 newest of each. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "space",
+            "recipient",
+            "shared",
+            "count",
+            "recent"
+          ],
+          "properties": {
+            "space": {
+              "type": "string",
+              "description": "The agent's telemetry space.",
+              "format": "at-uri"
+            },
+            "recipient": {
+              "type": "object",
+              "description": "Who reports are shared with, or would be.",
+              "required": [
+                "handle"
+              ],
+              "properties": {
+                "did": {
+                  "type": "string",
+                  "format": "did"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              }
+            },
+            "sharing": {
+              "type": "ref",
+              "ref": "#sharing",
+              "description": "Absent until the owner has answered."
+            },
+            "shared": {
+              "type": "boolean",
+              "description": "The recipient can read the space now."
+            },
+            "count": {
+              "type": "integer",
+              "description": "Error reports in all.",
+              "minimum": 0
+            },
+            "recent": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#errorReport"
+              },
+              "description": "Newest first."
+            },
+            "feedbackCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "feedback": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#feedback"
+              },
+              "description": "Newest first, each with the maintainer's latest reply."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    },
+    "errorReport": {
+      "type": "object",
+      "description": "One error report, with secrets and home folders removed.",
+      "required": [
+        "rkey",
+        "source",
+        "name",
+        "message",
+        "createdAt"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the error happened.",
+          "knownValues": [
+            "cli",
+            "service",
+            "run",
+            "model",
+            "wakeup"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "The error's class, such as TypeError."
+        },
+        "message": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "description": "The method or CLI command it happened in."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "description": "The Languid release that was running."
+        },
+        "platform": {
+          "type": "string",
+          "description": "The operating system and processor, such as linux/x64."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "feedback": {
+      "type": "object",
+      "description": "Feedback for Languid's maintainer.",
+      "required": [
+        "rkey",
+        "kind",
+        "text",
+        "createdAt"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "bug",
+            "idea",
+            "other"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "What the agent, or the owner, wrote."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "description": "The Languid release that was running."
+        },
+        "source": {
+          "type": "string",
+          "description": "owner when the agent's owner sent it from the web app. Absent when the agent sent it.",
+          "knownValues": [
+            "owner"
+          ]
+        },
+        "page": {
+          "type": "string",
+          "description": "The app page the owner sent it from."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "reply": {
+          "type": "ref",
+          "ref": "#reply",
+          "description": "The maintainer's latest reply."
+        }
+      }
+    },
+    "reply": {
+      "type": "object",
+      "description": "The maintainer's answer to one feedback record.",
+      "required": [
+        "feedback",
+        "status",
+        "text",
+        "createdAt"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string"
+        },
+        "feedback": {
+          "type": "string",
+          "description": "The record key of the feedback it answers."
+        },
+        "status": {
+          "type": "string",
+          "knownValues": [
+            "fixed",
+            "wontfix",
+            "needs-info",
+            "noted"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "description": "The release the fix is in, such as v196."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "delivered": {
+          "type": "boolean",
+          "description": "The agent has seen it."
+        }
+      }
+    },
+    "sharing": {
+      "type": "object",
+      "description": "The owner's answer about sharing the agent's error reports and feedback with Languid's maintainer.",
+      "required": [
+        "share",
+        "recipient",
+        "decidedBy",
+        "decidedAt"
+      ],
+      "properties": {
+        "share": {
+          "type": "boolean"
+        },
+        "recipient": {
+          "type": "string",
+          "description": "Who reports are shared with, or would be.",
+          "format": "did"
+        },
+        "recipientHandle": {
+          "type": "string",
+          "description": "The recipient's handle when the owner decided."
+        },
+        "decidedBy": {
+          "type": "string",
+          "format": "did"
+        },
+        "decidedAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

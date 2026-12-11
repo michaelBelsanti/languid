@@ -1,0 +1,92 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.connection.saveServer",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Add one of the caller's own Anthropic-compatible model servers, or change one. Languid sends the server a test message before saving. When changing a server, fields left out keep their saved values; a new address needs the key again. Up to 10 servers. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "string",
+              "description": "To change a saved server: its id or name. Leave it out to add one."
+            },
+            "name": {
+              "type": "string",
+              "description": "A name for the server, such as Home GPU. Up to 60 characters. Needed to add one.",
+              "maxLength": 60
+            },
+            "baseUrl": {
+              "type": "string",
+              "description": "The server's address, starting with https:// or http://. Needed to add one.",
+              "format": "uri"
+            },
+            "key": {
+              "type": "string",
+              "description": "The server's API key. Needed to add one."
+            },
+            "auth": {
+              "type": "string",
+              "description": "How to send the key. Default x-api-key.",
+              "knownValues": [
+                "x-api-key",
+                "bearer"
+              ]
+            },
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Model ids, up to 50. Leave it out to use what the server lists at /v1/models. Comma-separated text also works."
+            },
+            "contextWindow": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000,
+              "description": "Tokens the model can read at once."
+            },
+            "maxTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "description": "Most tokens in one reply."
+            },
+            "reasoning": {
+              "type": "boolean",
+              "description": "The models think before they answer."
+            },
+            "images": {
+              "type": "boolean",
+              "description": "The models read images."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "server"
+          ],
+          "properties": {
+            "server": {
+              "type": "ref",
+              "ref": "ai.languid.connection.list#serverView"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RateLimitExceeded",
+          "description": "429: too many sign-ins and key checks; try again later."
+        }
+      ]
+    }
+  }
+}

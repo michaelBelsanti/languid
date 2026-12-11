@@ -1,0 +1,147 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.estimate",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "What evaluating a training run would cost before it runs: the agent's current model, whether its scores can be reused, and the checkpoints. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The run's key."
+          },
+          "trials": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "Trials per case (default 4)."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "model",
+            "modelName",
+            "trials",
+            "evals",
+            "replays",
+            "current",
+            "checkpoints",
+            "evaluate"
+          ],
+          "properties": {
+            "model": {
+              "type": "string",
+              "description": "The agent's model now, as provider/model."
+            },
+            "modelName": {
+              "type": "string"
+            },
+            "trials": {
+              "type": "integer"
+            },
+            "evals": {
+              "type": "integer",
+              "description": "Held-out cases in the gate."
+            },
+            "standards": {
+              "type": "integer",
+              "description": "The same as evals, for older clients."
+            },
+            "replays": {
+              "type": "integer",
+              "description": "Episode replays per model."
+            },
+            "current": {
+              "type": "object",
+              "required": [
+                "usd",
+                "reusable"
+              ],
+              "properties": {
+                "usd": {
+                  "type": "unknown",
+                  "description": "Estimated US dollars: a number, may be fractional."
+                },
+                "reusable": {
+                  "type": "boolean",
+                  "description": "Its earlier scores are for this model and these episodes."
+                }
+              }
+            },
+            "checkpoints": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "integer"
+                  },
+                  "usd": {
+                    "type": "unknown",
+                    "description": "0 on Tinker's free tier; absent when Languid doesn't know the price."
+                  }
+                }
+              }
+            },
+            "evaluate": {
+              "type": "object",
+              "required": [
+                "label",
+                "tag",
+                "title"
+              ],
+              "properties": {
+                "usd": {
+                  "type": "unknown",
+                  "description": "US dollars, a number, may be fractional; absent when part of the price is unknown."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "The estimate in words, as the CLI shows it."
+                },
+                "tag": {
+                  "type": "string",
+                  "description": "A short form, as the Evaluate button shows it."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "A longer explanation."
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RunNotFound",
+          "description": "404: no such training run of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: trials out of range."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    }
+  }
+}

@@ -17372,6 +17372,8 @@ export function createService(opts: ServeOptions) {
   return {
     server,
     tickWakeups,
+    /** Every XRPC method this service answers through its method tables, by kind (the lexicon test and the reference read it). */
+    xrpcMethods: () => ({ queries: Object.keys(queries).sort(), procedures: Object.keys(procedures).sort() }),
     /** A message from someone other than an agent's owner (src/messaging.ts), as ai.languid.agent.message takes it. */
     deliverMessage: (sender: string, input: { agent: string; text: string; clientMessageId?: string }) => deliverMessage({ did: sender, via: 'test' }, input),
     /** The reply to a sender's message, as ai.languid.agent.getMessageReply gives it. */

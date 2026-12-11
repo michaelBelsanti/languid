@@ -1,0 +1,107 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.getRollouts",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One step's rollouts on a training run: its numbers and each rollout. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "key",
+          "step"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The run's key."
+          },
+          "step": {
+            "type": "integer"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "step",
+            "stats",
+            "rollouts"
+          ],
+          "properties": {
+            "step": {
+              "type": "integer"
+            },
+            "stats": {
+              "type": "ref",
+              "ref": "#stats"
+            },
+            "rollouts": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.train.log#rollout"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "NotFound",
+          "description": "404: no such run, or no rollouts at that step."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: step isn't a whole number."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "stats": {
+      "type": "object",
+      "required": [
+        "step",
+        "count",
+        "groups",
+        "flat",
+        "mean",
+        "best",
+        "worst"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "groups": {
+          "type": "integer",
+          "description": "Groups of two or more rollouts."
+        },
+        "flat": {
+          "type": "integer",
+          "description": "Groups whose rewards are all the same: nothing to learn from them."
+        },
+        "mean": {
+          "type": "string",
+          "description": "Mean reward, as a decimal string."
+        },
+        "best": {
+          "type": "string",
+          "description": "As a decimal string."
+        },
+        "worst": {
+          "type": "string",
+          "description": "As a decimal string."
+        }
+      }
+    }
+  }
+}

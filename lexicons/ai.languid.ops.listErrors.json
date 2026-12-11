@@ -1,0 +1,233 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.ops.listErrors",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Errors on this installation, grouped by signature, newest first. Installation owner or an admin only, signed in on the web or with languid login (not an API key).",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "since": {
+            "type": "string",
+            "description": "Groups last seen since: an ISO time, a number of hours, or a length like 24h or 7d. Default 7 days."
+          },
+          "source": {
+            "type": "string",
+            "knownValues": [
+              "service",
+              "xrpc",
+              "run",
+              "job",
+              "cli",
+              "browser",
+              "computer",
+              "integration"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "Only groups whose code contains this."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Only groups that concerned this agent name, handle or owner DID."
+          },
+          "status": {
+            "type": "string",
+            "description": "Default: every group but resolved ones.",
+            "knownValues": [
+              "open",
+              "acknowledged",
+              "resolved",
+              "regressed",
+              "all"
+            ]
+          },
+          "warn": {
+            "type": "boolean",
+            "description": "Include warnings. Default true."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Default 50."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "groups",
+            "total",
+            "since",
+            "fromMemory"
+          ],
+          "properties": {
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#errorGroup"
+              }
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Groups that match, before limit."
+            },
+            "since": {
+              "type": "string",
+              "description": "Where the window began.",
+              "format": "datetime"
+            },
+            "fromMemory": {
+              "type": "boolean",
+              "description": "The ops log could not be read, so only this process's recent events are counted."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "Forbidden",
+          "description": "403: the caller is not the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key made the call."
+        }
+      ]
+    },
+    "errorGroup": {
+      "type": "object",
+      "required": [
+        "signature",
+        "source",
+        "code",
+        "kind",
+        "level",
+        "title",
+        "sample",
+        "count",
+        "recent",
+        "firstSeen",
+        "lastSeen",
+        "subjects",
+        "subjectCount",
+        "methods",
+        "status"
+      ],
+      "properties": {
+        "signature": {
+          "type": "string",
+          "description": "12 hex characters naming the group."
+        },
+        "source": {
+          "type": "string",
+          "knownValues": [
+            "service",
+            "xrpc",
+            "run",
+            "job",
+            "cli",
+            "browser",
+            "computer",
+            "integration"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "The kind of its latest occurrence."
+        },
+        "level": {
+          "type": "string",
+          "knownValues": [
+            "error",
+            "warn",
+            "info"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "description": "The message the signature is made from, with ids and numbers taken out."
+        },
+        "sample": {
+          "type": "string",
+          "description": "The latest occurrence's message."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Occurrences over the 90 days kept."
+        },
+        "recent": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Occurrences since the window began."
+        },
+        "firstSeen": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "lastSeen": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "firstVersion": {
+          "type": "string"
+        },
+        "lastVersion": {
+          "type": "string"
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Client versions seen, newest last."
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Agents or owners the errors concerned, at most 20."
+        },
+        "subjectCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string",
+          "description": "regressed: resolved, then seen again on a newer version.",
+          "knownValues": [
+            "open",
+            "acknowledged",
+            "resolved",
+            "regressed"
+          ]
+        },
+        "statusNote": {
+          "type": "string"
+        },
+        "statusAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

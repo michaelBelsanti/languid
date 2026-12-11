@@ -1,0 +1,73 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.setCommunity",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Train on the community suite, or stop: its train split joins the agent's training data and its held-out split joins every checkpoint's gate. Off by default. Without on, says where it stands. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "on": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "community",
+            "holdout",
+            "examples",
+            "says"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's handle."
+            },
+            "community": {
+              "type": "boolean",
+              "description": "Trains on the community suite."
+            },
+            "holdout": {
+              "type": "integer",
+              "description": "The suite's held-out cases."
+            },
+            "examples": {
+              "type": "integer",
+              "description": "The suite's training examples."
+            },
+            "says": {
+              "type": "string",
+              "description": "The same, in words."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    }
+  }
+}

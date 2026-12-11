@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.run.deleteSchedule",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Delete one of the agent's routines: the old schedule method. Prefer ai.languid.routines.delete. Runs it already made stay. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "rkey"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "rkey": {
+              "type": "string",
+              "description": "The routine's record key."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "ScheduleNotFound",
+          "description": "404: the agent has no routine with that rkey."
+        }
+      ]
+    }
+  }
+}

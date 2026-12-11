@@ -1,0 +1,172 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.telemetry.feedbackInbox",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The maintainer's feedback inbox: feedback agents share with Languid, newest first, with each one's reply and private triage. As text for an agent, or as items with format=json. Installation owner or admin, signed in on the web or with languid login.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Only this kind. errors lists error reports instead, as text only.",
+            "knownValues": [
+              "bug",
+              "idea",
+              "other",
+              "errors"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most items. Default 30 as text, 100 as JSON; at most 200 as text and 500 as JSON.",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "status": {
+            "type": "string",
+            "description": "Only feedback with this triage status. Default all.",
+            "knownValues": [
+              "open",
+              "resolved",
+              "all"
+            ]
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Only feedback with no reply yet."
+          },
+          "format": {
+            "type": "string",
+            "description": "json for items. Absent: text.",
+            "knownValues": [
+              "json"
+            ]
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "The inbox as text. Without format=json."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#item"
+              },
+              "description": "With format=json."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "Forbidden",
+          "description": "403: the caller isn't the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key can't call this; sign in on the web or with languid login."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: status isn't open, resolved or all."
+        }
+      ]
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "rkey",
+        "uri",
+        "cid",
+        "agent",
+        "handle",
+        "kind",
+        "text",
+        "createdAt",
+        "replyStatus"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "agent": {
+          "type": "string",
+          "description": "The agent's name."
+        },
+        "handle": {
+          "type": "string",
+          "format": "handle"
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "bug",
+            "idea",
+            "other"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "knownValues": [
+            "owner"
+          ]
+        },
+        "page": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "reply": {
+          "type": "ref",
+          "ref": "ai.languid.telemetry.getStatus#reply"
+        },
+        "replyStatus": {
+          "type": "string",
+          "description": "The latest reply's status, or open.",
+          "knownValues": [
+            "open",
+            "fixed",
+            "wontfix",
+            "needs-info",
+            "noted"
+          ]
+        },
+        "triage": {
+          "type": "ref",
+          "ref": "ai.languid.telemetry.triageFeedback#triage"
+        }
+      }
+    }
+  }
+}

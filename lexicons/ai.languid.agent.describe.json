@@ -1,0 +1,223 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.describe",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "An agent's settings and state: its account, model, memory files, token use, computers and threads. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "did",
+            "handle",
+            "space",
+            "model",
+            "blocks",
+            "files",
+            "usage",
+            "computers",
+            "threads",
+            "approval"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "did": {
+              "type": "string",
+              "format": "did"
+            },
+            "handle": {
+              "type": "string",
+              "format": "handle"
+            },
+            "space": {
+              "type": "string",
+              "description": "The agent's space, where its records are kept."
+            },
+            "model": {
+              "type": "object",
+              "required": [
+                "provider",
+                "id",
+                "reasoning"
+              ],
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "reasoning": {
+                  "type": "string",
+                  "knownValues": [
+                    "off",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "description": "How hard the model reasons."
+                }
+              }
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "type": "unknown"
+              },
+              "description": "The memory files as memory blocks, for older apps."
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#fileEntry"
+              },
+              "description": "The agent's memory files, by path."
+            },
+            "usage": {
+              "type": "ref",
+              "ref": "#usage"
+            },
+            "computers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The names of the agent's computers."
+            },
+            "machines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The same as computers, for older apps."
+            },
+            "threads": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#threadView"
+              }
+            },
+            "approval": {
+              "type": "string",
+              "knownValues": [
+                "ask",
+                "auto",
+                "allow"
+              ],
+              "description": "The agent's permissions mode (ai.languid.agent.setApproval)."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: the caller has no agent of that name."
+        }
+      ]
+    },
+    "fileEntry": {
+      "type": "object",
+      "required": [
+        "path",
+        "chars"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Always in the agent's context."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "The agent can't change it."
+        },
+        "chars": {
+          "type": "integer",
+          "description": "Its length in characters."
+        },
+        "props": {
+          "type": "unknown",
+          "description": "The file's properties, by name."
+        },
+        "blob": {
+          "type": "boolean",
+          "description": "A file stored as a blob, such as an image."
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "description": "Tokens the agent's replies and summaries used, in all.",
+      "required": [
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite",
+        "totalTokens"
+      ],
+      "properties": {
+        "input": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "integer"
+        },
+        "cacheRead": {
+          "type": "integer"
+        },
+        "cacheWrite": {
+          "type": "integer"
+        },
+        "totalTokens": {
+          "type": "integer"
+        }
+      }
+    },
+    "threadView": {
+      "type": "object",
+      "required": [
+        "rkey"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string",
+          "description": "The thread's record key: the thread other methods take."
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

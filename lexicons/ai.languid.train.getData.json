@@ -1,0 +1,131 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.getData",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "A training run's rollouts: each batch, or, with format, as training data (passing trials as examples, or pass/fail pairs of one case) with the results it came from. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The training run's key."
+          },
+          "format": {
+            "type": "string",
+            "knownValues": [
+              "sft",
+              "pairs"
+            ],
+            "description": "sft: passing trials as chat examples. pairs: preference pairs. Without it, a summary of each batch."
+          },
+          "run": {
+            "type": "string",
+            "description": "With format: only this eval run's results."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "rollouts": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#batch"
+              },
+              "description": "Without format: each batch, newest first."
+            },
+            "sft": {
+              "type": "array",
+              "items": {
+                "type": "unknown",
+                "description": "{ messages, tools, result: { uri, cid }, score? }; score may be fractional."
+              },
+              "description": "With format sft: at most 2,000."
+            },
+            "pairs": {
+              "type": "array",
+              "items": {
+                "type": "unknown",
+                "description": "{ prompt, chosen, rejected, tools, results: [chosen, rejected] }."
+              },
+              "description": "With format pairs: at most 2,000."
+            },
+            "from": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#resultRef"
+              },
+              "description": "With format: every result used."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RunNotFound",
+          "description": "404: no such training run of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    },
+    "batch": {
+      "type": "object",
+      "required": [
+        "uri",
+        "model",
+        "status",
+        "trials",
+        "passed",
+        "createdAt"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The eval run."
+        },
+        "model": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "trials": {
+          "type": "integer"
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      }
+    },
+    "resultRef": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string"
+        },
+        "cid": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

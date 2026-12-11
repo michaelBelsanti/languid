@@ -1,0 +1,99 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.setExcluded",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Stretches of the agent's history never trained on (languid train exclude): add one, clear them all, or send neither to read them. At most 50 are kept. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "from": {
+              "type": "string",
+              "description": "The start: a time, such as 2026-12-01T09:00:00Z."
+            },
+            "to": {
+              "type": "string",
+              "description": "The end, after from."
+            },
+            "why": {
+              "type": "string",
+              "description": "Clipped to 200 characters."
+            },
+            "clear": {
+              "type": "boolean",
+              "description": "Remove every stretch."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "excluded",
+            "says"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's handle."
+            },
+            "excluded": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "datetime"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "datetime"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "says": {
+              "type": "string",
+              "description": "The same, in words."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: from or to isn't a time, or from isn't before to."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    }
+  }
+}

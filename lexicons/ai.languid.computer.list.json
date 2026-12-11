@@ -1,0 +1,70 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.computer.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The caller's computers, and whether each one's runner is connected now. Owner only.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "computers"
+          ],
+          "properties": {
+            "computers": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#computerView"
+              }
+            },
+            "machines": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#computerView"
+              },
+              "description": "The same list, for clients from before computers were renamed."
+            }
+          }
+        }
+      }
+    },
+    "computerView": {
+      "type": "object",
+      "required": [
+        "name",
+        "online",
+        "registeredAt"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "online": {
+          "type": "boolean",
+          "description": "The computer's runner is connected now."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "description": "When the runner was last connected.",
+          "format": "datetime"
+        },
+        "registeredAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "legacy": {
+          "type": "boolean",
+          "description": "The computer joined before runner tokens, and should join again."
+        },
+        "labels": {
+          "type": "unknown",
+          "description": "Labels the computer joined with, as an object of key to value text."
+        }
+      }
+    }
+  }
+}

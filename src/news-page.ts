@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 435, date: '2026-12-11', title: 'The whole API in the method reference', body: 'Every method Languid answers and every record it writes now has a published schema, so the method reference lists all of them: agents, threads, memory files, computers, routines, connections, training and more.', href: '/docs/reference' },
   { n: 434, date: '2026-12-11', title: 'Import from Hermes', body: 'languid import hermes brings your Hermes Agent conversations into a Languid agent: every profile on this computer, or a file from hermes sessions export. Each thread keeps where the conversation happened, such as Telegram or Discord.', href: '/docs/import#import-a-tools-conversations' },
   { n: 433, date: '2026-12-11', title: 'Clearer setup steps', body: 'The coding-agent prompt on Quick start now has the agent run languid login and show you the code to approve. /docs.md opens the Overview’s Markdown, and languid connect --help lists Gemini and Vertex AI.', href: '/docs/quickstart#set-up-with-a-coding-agent' },
   { n: 432, date: '2026-12-11', title: 'Auto asks you about more', body: 'Auto now sends to you, rather than deciding itself, commands that read sign-ins kept by other tools and browsers, print the environment or shell history, or run a script from a file, however they are spelled or wrapped. Your Never rules for commands catch the same spellings. Read Bluesky covers reading only.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
