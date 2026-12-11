@@ -81,6 +81,7 @@ Run `languid update` to install the newest release. Then reopen any open chats. 
 
 | What you see | What to do |
 | --- | --- |
+| `languid` opens an account you didn't expect | `LANGUID_HOME` is set. The CLI keeps its sign-in and settings in that folder, in place of `~/.languid`. Unset it to use your own. |
 | `languid: command not found` | Open a new terminal. The installer adds `~/.local/bin` to your PATH, which only new terminals see. With `LANGUID_BIN_DIR` set, the installer prints the `export PATH=…` line for you to add. |
 | `needs Node 22.18 or newer` | Install a newer [Node](https://nodejs.org/en/download), then run the install command again. |
 | **This link timed out** in the browser | Go back to the terminal, which prints and opens a new link. If you closed it, run `@LOGIN@` again. |

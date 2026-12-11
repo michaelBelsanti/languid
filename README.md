@@ -28,7 +28,7 @@ The script puts Languid in `~/.languid/app` and the `languid` command in `~/.loc
 
 - **[Keep every conversation](https://languid.ai/docs/trajectories).** Threads, memory and settings live in a private space in your own account. Export any thread as an ATIF trajectory.
 - **[Program your agent's memory](https://languid.ai/docs/agents#memory-blocks).** Memory is text you can read, edit and script.
-- **[Test your agent](https://languid.ai/docs/evals).** Corrections become evals, and instruction or model changes run against them before your agent keeps them.
+- **[Test your agent](https://languid.ai/docs/evals).** Corrections become evals you can run against any instruction or model change.
 - **[Import your history](https://languid.ai/docs/import)** from ChatGPT, Claude Code, Codex, OpenCode and pi.
 - **[Set permissions per app](https://languid.ai/docs/approvals).** Always, Ask or Never for each app and kind of data. Anything set to Ask waits in your Inbox.
 - **[Use any model](https://languid.ai/docs/models).** Start on Inkling 2 Small with credit, or connect your ChatGPT, Grok, Claude or OpenRouter account.

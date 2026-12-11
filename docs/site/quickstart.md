@@ -1,7 +1,7 @@
 # Quick start
 
 1. **Sign in.** At [languid.ai](/), type your handle, such as `alice.bsky.social`, and choose **Sign in**. No account? Choose **Create an account**.
-2. **Connect a model**, if Languid asks. Choose **Buy credit**, or connect your ChatGPT, Grok, Claude or OpenRouter account.
+2. **Connect a model**, if Languid asks. Choose **Buy credit**, or connect a ChatGPT or Grok plan, or an Anthropic, OpenRouter or Gemini key ([Models](models.md)).
 3. **Make your agent.** Choose **Start**.
 4. **Say hello.** Type in the box and press Enter.
 
@@ -21,7 +21,7 @@ Paste this into Claude Code, Codex or another coding agent:
 ```text
 Set up Languid for me.
 Install its CLI: @INSTALL@
-Then run `languid` and tell me when to sign in in my browser.
+Then run `languid login`, show me the link and code it prints, and wait while I approve them in my browser.
 Languid's docs, for you: @SERVICE@/llms.txt
 ```
 

@@ -81,6 +81,6 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean; searchMiss
         return write(req, res, robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'public, max-age=3600', robots ? robotsTxt(origin()) : sitemapXml(origin()))
       },
     },
-    { match: (url, req) => (url.pathname === '/docs' || url.pathname.startsWith('/docs/') || /^\/(\.well-known\/)?llms(-full)?\.txt$/.test(url.pathname)) && getOrHead(req), handle: docsRequest },
+    { match: (url, req) => (url.pathname === '/docs' || url.pathname === '/docs.md' || url.pathname.startsWith('/docs/') || /^\/(\.well-known\/)?llms(-full)?\.txt$/.test(url.pathname)) && getOrHead(req), handle: docsRequest },
   ]
 }

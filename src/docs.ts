@@ -123,6 +123,8 @@ export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wak
 
 /** Where an old docs address now lives (`/docs/machines` → `/docs/routines`), keeping .md, .png and the rest. */
 export function docRedirect(pathname: string): string | undefined {
+  // The Overview's Markdown, at its address plus .md like every other page.
+  if (pathname === '/docs.md') return '/docs/index.md'
   const m = /^\/docs\/([a-z-]+(?:\/[a-z-]+)?)((?:\.md|\.png)?\/?)$/.exec(pathname)
   const to = m && Object.hasOwn(DOC_REDIRECTS, m[1]) ? DOC_REDIRECTS[m[1]] : undefined
   return to && `/docs/${to}${m![2].replace(/\/$/, '')}`

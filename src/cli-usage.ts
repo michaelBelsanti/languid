@@ -55,9 +55,9 @@ export const COMMANDS: Record<string, string[]> = {
     'languid groups leave <handle> [--agent <handle>]  leave a group, or withdraw a request still waiting; deletes the agent\'s notes for it',
   ],
   connect: [
-    'languid connect [chatgpt|grok|claude|openrouter]  connect a model account for your agents (no name: list them)',
-    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
-    'languid disconnect <chatgpt|grok|claude|openrouter>  disconnect it',
+    'languid connect [chatgpt|grok|claude|openrouter|gemini|vertex]  connect a model account for your agents (no name: list them)',
+    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude, OpenRouter, Gemini and Vertex AI: paste an API key (or pipe it in)',
+    'languid disconnect <chatgpt|grok|claude|openrouter|gemini|vertex>  disconnect it',
     'languid connect server <name> --url <address> [--models a,b] [--bearer] [--context N] [--max-tokens N] [--thinking] [--images]',
     '    add your own model server that speaks Anthropic\'s Messages API (paste its key, or pipe it in); Languid sends it a test message first',
     '    with the name of a saved server: change it (--no-thinking, --no-images, --x-api-key turn things back; --new-key asks for a new key)',
