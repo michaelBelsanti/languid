@@ -1806,6 +1806,7 @@ const CLI_OPTIONS = {
   project: { type: 'string' },
   'dry-run': { type: 'boolean', default: false },
   'no-wait': { type: 'boolean', default: false },
+  detach: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const satisfies ParseArgsOptionsConfig
 
@@ -2993,7 +2994,7 @@ async function main() {
     case 'import': {
       // Transcripts from another tool (src/import-cli.ts): uploaded in chunks, then the service's job writes them.
       if (!(await serviceUp(state))) throw new UsageError('import needs a running languid service (languid login)', cmd)
-      const { bringsText, countTranscripts, dryRunTranscripts, importInJobs, waitingLine, isSource, JOB_BYTES, leftOut, localTranscripts, NothingHere, readFrom, sizeText, statusLine, stripRulesFor, unitOf, uploadTranscripts } = await import('./import-cli.ts')
+      const { bringsText, countTranscripts, dryRunTranscripts, isSource, JOB_BYTES, leftOut, localTranscripts, NothingHere, readFrom, sizeText, statusLine, stripRulesFor, unitOf, uploadTranscripts } = await import('./import-cli.ts')
       const [source] = rest
       // languid import <source> [path] [handle], or --agent <handle>: a positional that is one of your agents (and no
       // file or folder) is the agent.
@@ -3004,15 +3005,31 @@ async function main() {
         where = undefined
       }
       if (source === 'cancel') {
+        // One the runner has (src/import-background.ts): it stops, and so do its jobs on Languid.
+        if (where) {
+          const bg = await import('./import-background.ts')
+          const local = await bg.cancelLocalImport(where, (agent) => clientFromState(state, agent))
+          if (local) return console.log(local.status === 'cancelled' ? `cancelled import ${local.id}` : `import ${local.id} had already ended (${local.status})`)
+        }
         // Stops it on Languid: its uploads go, what it wrote stays.
         const r = await clientFromState(state, values.agent ?? '').cancelImport(where)
         return console.log(r.status === 'cancelled' ? `cancelled import ${r.job}` : `import ${r.job} had already ended (${r.status})`)
       }
       if (source === 'status') {
         const client = clientFromState(state, values.agent ?? '')
-        if (where) return console.log(statusLine(await client.getImport(where)))
+        const bg = await import('./import-background.ts')
+        if (where) {
+          const local = bg.loadLocalImport(where)
+          if (local) return console.log(bg.localStatusLine(local))
+          return console.log(statusLine(await client.getImport(where)))
+        }
+        // What this computer's runner has going or did lately, then Languid's jobs.
+        const mine = bg.listLocalImports().filter((r) => r.status === 'queued' || r.status === 'running' || Date.now() - Date.parse(r.endedAt ?? r.updatedAt) < 24 * 3600_000)
+        if (mine.length) console.log(c.dim(`On this computer${bg.importRunner() ? '' : ' (the runner is not running: they go on when it starts)'}:`))
+        for (const r of mine) console.log(`${c.cyan(r.id)}  ${r.source} into ${r.handle}  ${bg.localStatusLine(r)}`)
         const list = await client.listImports()
-        if (!list.length) return console.log(c.dim('no imports yet'))
+        if (mine.length && list.length) console.log(c.dim('On Languid:'))
+        if (!list.length) return console.log(c.dim(mine.length ? 'no jobs on Languid yet' : 'no imports yet'))
         // Agents by handle (a self agent's name, such as cameron-stream, is only a key).
         const handles = new Map((await fetchOwnerAgentHandles(state)).map((a) => [a.name, a.handle]))
         for (const j of list) console.log(`${c.cyan(j.id)}  ${j.source} into ${handles.get(j.agent) ?? j.agent}  ${statusLine(j)}`)
@@ -3035,6 +3052,37 @@ async function main() {
       const { sourceName } = await import('./import/types.ts')
       const tool = sourceName(source)
       const handle = (await fetchOwnerAgentHandles(state)).find((a) => a.name === agent)?.handle ?? agent
+      if (!values['dry-run'] && !values['no-wait']) {
+        // One routine (src/import-background.ts), run by this computer's runner when one is running, else here.
+        const bg = await import('./import-background.ts')
+        const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
+        const spec = { source, ...(where ? { where: fs.existsSync(where) ? path.resolve(where) : where } : {}), agent, handle, filters, ...(web ? { web } : {}) }
+        if (!values.foreground && bg.importRunner()) {
+          const req = bg.queueImport(spec)
+          console.log(`This computer's runner is importing it in the background (${c.cyan(req.id)}): closing this terminal doesn't stop it.`)
+          if (values.detach) return console.log(c.dim(`follow it with: languid import status ${req.id}`))
+          // Ctrl-C lets go of it here; the runner goes on.
+          const ac = new AbortController()
+          const letGo = () => ac.abort()
+          process.once('SIGINT', letGo)
+          let r
+          try {
+            r = await bg.followImport(req.id, p, { signal: ac.signal })
+          } finally {
+            process.off('SIGINT', letGo)
+            p.done()
+          }
+          if (!r) return console.log(c.dim(`It goes on in the background. Follow it with: languid import status ${req.id}`))
+          if (r.status === 'cancelled') return console.log(`import ${req.id} was cancelled`)
+          if (r.status === 'failed') throw new Error(r.error ?? 'the import failed')
+          return
+        }
+        if (process.stdout.isTTY && !registrations(state).length) p.line(c.dim('Tip: with the runner set up (languid computer setup), an import keeps going after you close the terminal.'))
+        const out = await bg.runImport(client, spec, p)
+        p.done()
+        if (!out.ok) throw new Error(out.error)
+        return
+      }
       p.step(`finding ${tool} conversations`)
       let total: number
       try {
@@ -3092,36 +3140,6 @@ async function main() {
         if (!up.done) console.log(c.dim(`that's as much as one import holds at a time; run it again without --no-wait for the rest`))
         return console.log(c.dim(`follow it with: languid import status ${up.job}`))
       }
-      // In jobs the service has room for, each written before the next is sent.
-      const r = await importInJobs(client, source, localTranscripts(source, where, filters), {
-        ...(rules ? { rules } : {}),
-        progress: (k, bytes, raw) => p.step(`uploading: ${upTo(k)} ${units(total)} (${sizes(bytes, raw)})`),
-        busy: (text) => p.step(`uploading: ${text}`),
-        each: (st, before) => {
-          const waiting = waitingLine(st)
-          p.step(`${waiting ?? (st.status === 'queued' ? 'waiting its turn on Languid' : 'writing on Languid')}: ${upTo(before.transcripts + (st.counts.transcripts ?? 0))} ${units(total)}, ${many(st.counts.sessions ?? 0, 'conversation')}, ${many(st.counts.written ?? 0, 'record')} saved so far`)
-        },
-      })
-      p.done()
-      const sum = (key: string) => r.jobs.reduce((a, x) => a + (x.counts[key] ?? 0), 0)
-      const errors = r.jobs.flatMap((x) => x.errors)
-      const skipped: Record<string, number> = {}
-      for (const x of r.jobs) for (const [key, v] of Object.entries(x.skipped)) skipped[key] = (skipped[key] ?? 0) + v
-      const stopped = r.jobs.find((x) => x.status !== 'done')
-      const keys = ['sessions', 'threads', 'messages', 'calls', 'written', 'unchanged', 'transcripts'] as const
-      const totals: Record<string, number> = Object.fromEntries(keys.map((k) => [k, sum(k)]))
-      // An older service's job has no subagents count; left out, its conversations show as they were.
-      if (r.jobs.every((x) => x.counts.subagents !== undefined)) totals.subagents = sum('subagents')
-      const got = `${bringsText(totals)}, from ${many(totals.transcripts, unit.one, unit.many)}; ${many(totals.written, 'record')} saved, ${n(totals.unchanged)} already there`
-      if (stopped) console.log(`${handle}: the import ${stopped.status === 'failed' ? 'failed' : `was ${stopped.status}`} part way. So far: ${got}`)
-      else console.log(`${handle} has ${got} (${sizes(r.bytes, r.raw)})${r.jobs.length > 1 ? `, in ${r.jobs.length} parts` : ''}`)
-      if (errors.length) console.log(`${many(errors.length, 'file')} couldn't be read:`)
-      for (const e of errors.slice(0, 10)) console.log(c.dim(`  ${e.transcript}: ${e.error}`))
-      const left = Object.entries(skipped)
-      if (left.length) console.log(c.dim(`left out: ${left.map(([key, v]) => leftOut(v, key)).join(', ')}`))
-      if (stopped) throw new Error(`${stopped.error ?? stopped.status}; run it again to go on (what's saved stays)`)
-      const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
-      if (web) console.log(`see them: ${web}/agents/${encodeURIComponent(handle)}/threads?source=${source}`)
       return
     }
 
@@ -3845,6 +3863,12 @@ async function runComputer(state: ReturnType<typeof loadState>) {
   }
   process.on('uncaughtException', crash)
   process.on('unhandledRejection', crash)
+  // Imports handed to it by `languid import` (src/import-background.ts), with the owner's own sign-in on this computer.
+  // Not in a cloud sandbox, which only runs tools.
+  if (!(idleS > 0) && state.server?.url && state.server?.token) {
+    const bg = await import('./import-background.ts')
+    void bg.importWorker({ client: (agent) => LanguidClient.fromState(loadState(), agent), log: (s) => console.log(stamp(), s) }).catch((e) => console.error(`imports stopped: ${e instanceof Error ? e.message : e}`))
+  }
   let revoked = 0
   await Promise.all(regs.map(async (r) => {
     const who = r.handle ?? r.name

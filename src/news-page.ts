@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 441, date: '2026-12-11', title: 'Imports go on in the background', body: 'With the runner on your computer, languid import hands the import to it: close the terminal and it keeps going, through a restart or sleep too. The menu bar or tray icon shows it. Without the runner, imports run in the terminal as before.', href: '/docs/import#import-a-tools-conversations' },
   { n: 440, date: '2026-12-11', title: 'Sail keys, and routines that run for less', body: 'Connect a Sail key on Model connections to run GLM 5.3, Kimi K3, DeepSeek V4 and other open models. With Background runs set to Flexible in Settings, routine runs on those models wait for spare compute, usually within the hour, at Sail’s flexible price. Chat always runs right away.', href: '/docs/routines#run-in-the-background-for-less' },
   { n: 439, date: '2026-12-11', title: 'Imports take turns', body: 'A small import no longer waits behind a long one that is paused for your account’s write allowance: the smaller goes first, and a paused import doesn’t hold up anyone else’s. languid import says what an import is waiting for, and until when.', href: '/docs/import#import-speed' },
   { n: 438, date: '2026-12-11', title: 'Profile pictures stay put', body: 'Your account circle and the accounts in its menu show your profile pictures again, read from each account’s own server and kept by Languid, so they no longer drop to initials after an update.', href: '/inbox' },

@@ -239,6 +239,8 @@ export interface RunnerView {
   runner: TrayRunner
   status: Status
   lastCall?: { tool: string; at: number }
+  /** Its background imports going (importLines). */
+  imports?: string[]
 }
 
 export interface MenuActions {
@@ -252,7 +254,7 @@ export interface MenuActions {
 export function buildMenu(views: RunnerView[], startsAtLogin: boolean, act: MenuActions, now = Date.now()): MenuItem[] {
   const items: MenuItem[] = []
   if (!views.length) items.push({ label: 'No runners. Run: languid computer setup', enabled: false })
-  for (const { runner, status, lastCall } of views) {
+  for (const { runner, status, lastCall, imports } of views) {
     const running = status === 'starting' || status === 'connected' || status === 'reconnecting'
     const sub: MenuItem[] = []
     if (status !== 'signedOut') sub.push({ label: running ? 'Pause' : 'Resume', action: () => act.togglePause(runner, running) })
@@ -265,6 +267,7 @@ export function buildMenu(views: RunnerView[], startsAtLogin: boolean, act: Menu
     } catch {}
     items.push({ label: statusLine(status, host), enabled: false })
     if (lastCall) items.push({ label: `Last tool call: ${lastCall.tool}, ${ago(now - lastCall.at)}`, enabled: false })
+    for (const line of imports ?? []) items.push({ label: line, enabled: false })
     items.push({ separator: true })
   }
   items.push({ label: 'Start at Login', checked: startsAtLogin, action: act.toggleLogin })
@@ -434,7 +437,7 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
     runners = trayRunners()
     const states = unitStates(runners.map((r) => r.unit))
     for (const r of runners) readNew(r)
-    views = runners.map((r) => ({ runner: r, status: runnerStatus(states.get(r.unit), logStatus.get(r.unit)), lastCall: lastCalls.get(r.unit) }))
+    views = runners.map((r) => ({ runner: r, status: runnerStatus(states.get(r.unit), logStatus.get(r.unit)), lastCall: lastCalls.get(r.unit), imports: importLines(r.home) }))
     login = runners.length > 0 && runners.every((r) => states.get(r.unit)?.UnitFileState === 'enabled')
     const items = buildMenu(views, login, actions)
     const next = menuLayout(items)
@@ -572,4 +575,25 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
   await closed
   clearInterval(timer)
   return true
+}
+
+/** A home's going background imports (src/import-background.ts), one line each; Languid.swift reads the same files. */
+export function importLines(languidHome: string): string[] {
+  let names: string[]
+  try {
+    names = fs.readdirSync(path.join(languidHome, 'imports'))
+  } catch {
+    return []
+  }
+  const out: string[] = []
+  for (const f of names.sort()) {
+    if (!f.endsWith('.json') || f === 'runner.json') continue
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(languidHome, 'imports', f), 'utf8')) as { status?: string; line?: string }
+      if ((r.status === 'queued' || r.status === 'running') && typeof r.line === 'string') out.push(`Importing ${r.line}`)
+    } catch {
+      // Being written: the next look reads it.
+    }
+  }
+  return out
 }

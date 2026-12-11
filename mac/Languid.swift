@@ -194,6 +194,17 @@ final class Runner {
     return (handle, url.flatMap(URL.init(string:)))
   }
 
+  /** Its background imports going (src/import-background.ts), one line each, as src/tray.ts importLines shows them. */
+  var importLines: [String] {
+    let dir = config.home + "/imports"
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+    return names.sorted().compactMap { (name: String) -> String? in
+      guard name.hasSuffix(".json"), name != "runner.json", let r = readJSON(dir + "/" + name) else { return nil }
+      guard let status = r["status"] as? String, status == "queued" || status == "running", let line = r["line"] as? String else { return nil }
+      return "Importing " + line
+    }
+  }
+
   func start() {
     guard process == nil, !paused else { return }
     let p = Process()
@@ -323,6 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ago = RelativeDateTimeFormatter().localizedString(for: last.at, relativeTo: Date())
         menu.addItem(disabled("Last tool call: \(last.tool), \(ago)"))
       }
+      for line in r.importLines { menu.addItem(disabled(line)) }
       menu.addItem(.separator())
     }
     let login = action("Start at Login", #selector(toggleLogin))

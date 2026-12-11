@@ -90,7 +90,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   import: [
-    'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait]',
+    'languid import <source> [path] <handle> [--since date] [--project text] [--dry-run] [--no-wait] [--detach] [--foreground]',
     '    bring conversations from another tool into the agent\'s history: chatgpt, claude-code, codex, opencode, pi, hermes, letta, letta-code or atif',
     '    no path: read the tool\'s usual folder; again: adds only what\'s new',
     'languid import letta <agent-…> --agent <name> [--restart] [--dry-run]  the whole Letta agent, pulled from Letta\'s API: every conversation, memory and archive (LETTA_API_KEY)',

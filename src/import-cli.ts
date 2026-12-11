@@ -589,7 +589,7 @@ export async function uploadTranscripts(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript> | AsyncIterator<LocalTranscript>,
-  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number, raw: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: (text: string) => void; busyWaitMs?: number; rules?: StripRules } = {},
+  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number, raw: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: (text: string) => void; busyWaitMs?: number; rules?: StripRules; onJob?: (job: string) => void } = {},
 ): Promise<{ job: string; transcripts: number; bytes: number; raw: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean; stream?: boolean }> {
   const it = Symbol.asyncIterator in list ? (list as AsyncIterable<LocalTranscript>)[Symbol.asyncIterator]() : (list as AsyncIterator<LocalTranscript>)
   let job: string | undefined
@@ -623,6 +623,7 @@ export async function uploadTranscripts(
       await new Promise((res) => setTimeout(res, opts.busyWaitMs ?? asked ?? BUSY_WAIT_MS))
     }
     if (!job && r.stream) stream = true
+    if (job !== r.job) opts.onJob?.(r.job)
     job = r.job
     if (items.length) chunk++
     items = []
@@ -668,7 +669,7 @@ export async function importInJobs(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript>,
-  o: { progress?: (transcripts: number, bytes: number, raw: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: (text: string) => void; rules?: StripRules } = {},
+  o: { progress?: (transcripts: number, bytes: number, raw: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: (text: string) => void; rules?: StripRules; onJob?: (job: string) => void } = {},
 ): Promise<{ jobs: ImportStatus[]; transcripts: number; bytes: number; raw: number }> {
   const it = list[Symbol.asyncIterator]()
   const jobs: ImportStatus[] = []
@@ -678,7 +679,7 @@ export async function importInJobs(
   let carry: Awaited<ReturnType<typeof itemsOf>> | undefined
   for (;;) {
     const before = { transcripts }
-    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), ...(o.rules ? { rules: o.rules } : {}), progress: (t, b, r) => o.progress?.(before.transcripts + t, bytes + b, raw + r) })
+    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), ...(o.rules ? { rules: o.rules } : {}), ...(o.onJob ? { onJob: o.onJob } : {}), progress: (t, b, r) => o.progress?.(before.transcripts + t, bytes + b, raw + r) })
     transcripts += up.transcripts
     bytes += up.bytes
     raw += up.raw
@@ -823,7 +824,7 @@ export async function waitForImport(client: ImportClient, job: string, print: (l
     const line = statusLine(j)
     if (line !== last) print(line)
     last = line
-    if (j.status === 'done' || j.status === 'failed') return j
+    if (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled' || j.status === 'abandoned') return j
     await new Promise((r) => setTimeout(r, 2000))
   }
 }
