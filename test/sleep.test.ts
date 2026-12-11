@@ -224,3 +224,20 @@ test('asks that share a meter share one budget', async () => {
   await assert.rejects(a('s', 'u'), OverBudget)
   assert.equal(b.spent(), 0.6)
 })
+
+test('with a decision model, it decides which moments were bad or good; the writing model only says the lesson', async () => {
+  const cands = heuristics(turnsOf(day(), OWNER))
+  const asked: string[] = []
+  const decide = async (qs: string[], step: string) => {
+    asked.push(qs[0])
+    return [step.includes(cands[0].turn.reply.text.slice(0, 40)) ? ('yes' as const) : ('no' as const)]
+  }
+  let sent = ''
+  const got = await confirm(cands, async (_s, u) => {
+    sent = u
+    return JSON.stringify({ findings: [{ id: 'c1', verdict: 'neither', note: 'asked three questions at once' }] })
+  }, decide)
+  assert.equal(asked.length, cands.length)
+  assert.deepEqual(got.map((f) => [f.id, f.note]), [[cands[0].id, 'asked three questions at once']], 'the decision model’s yes stands, whatever the writer called it')
+  assert.ok(!sent.includes('id: c2'), 'moments it said no to are never written up')
+})

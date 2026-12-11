@@ -164,10 +164,30 @@ const CONFIRM_SYSTEM = `You review moments from conversations between an owner a
 For each id answer {"id": ..., "verdict": "negative" | "positive" | "neither", "note": "<one line: what exactly was wrong or right about the reply, as a general lesson, e.g. 'asked three questions at once' or 'answered in two lines and did the task'>"}.
 Answer with JSON only: {"findings": [...]}`
 
+/**
+ * Whether a moment was bad or good, from a decision model (Jev, decision-judge.ts): yes, no or unclear to each
+ * question about one step. With one, it decides and the writing model only says what the lesson was.
+ */
+export type Decide = (questions: string[], step: string) => Promise<('yes' | 'no' | 'unclear')[]>
+
 /** Confirm candidates with a model, in batches. A 👍/👎 needs no confirming: the owner said so. */
-export async function confirm(candidates: Candidate[], ask: Ask): Promise<Finding[]> {
+export async function confirm(candidates: Candidate[], ask: Ask, decide?: Decide): Promise<Finding[]> {
   const out: Finding[] = candidates.filter((c) => c.note).map((c) => ({ ...c, note: c.note! }))
-  const todo = candidates.filter((c) => !c.note)
+  let todo = candidates.filter((c) => !c.note)
+  // The decision model decides (Cameron, 2026-12-11: "Could we use jev here instead"); only what it confirms is written up.
+  if (decide) {
+    const kept: Candidate[] = []
+    for (const c of todo) {
+      const step = `[owner]: ${clip(c.turn.prompt.text, 1500)}\n\n[agent's reply]: ${clip(c.turn.reply.text, 3000)}${c.turn.reply.stopped ? '\n(the owner stopped this run)' : ''}\n\n[owner's next message]: ${clip(c.turn.next?.text ?? '(nothing)', 1000)}`
+      const q = c.kind === 'negative' ? "Does the owner's next message show the agent's reply was wrong in some way (a correction, a complaint, asking again)?" : "Does the owner's next message show the agent's reply was good (thanks, praise, acting on it)?"
+      const [a] = await decide([q], step).catch((e: unknown) => {
+        if (e instanceof OverBudget) throw e
+        return ['unclear' as const]
+      })
+      if (a === 'yes') kept.push(c)
+    }
+    todo = kept
+  }
   for (let i = 0; i < todo.length; i += 25) {
     const batch = todo.slice(i, i + 25)
     const text = batch
@@ -178,7 +198,7 @@ export async function confirm(candidates: Candidate[], ask: Ask): Promise<Findin
       // Short ids (c1, c2…), as in generalize; a full id is taken too.
       const c = batch.find((x, j) => a.id === `c${j + 1}` || a.id === x.id)
       if (!c || typeof a.note !== 'string' || !a.note.trim()) continue
-      if (a.verdict === c.kind) out.push({ ...c, note: a.note.trim().slice(0, 300) })
+      if (decide || a.verdict === c.kind) out.push({ ...c, note: a.note.trim().slice(0, 300) })
     }
   }
   return out
@@ -315,6 +335,8 @@ export interface SleepOptions {
   samples?: string[]
   ask: Ask
   judge?: Judge
+  /** The decision model, for whether each moment was bad or good (confirm). */
+  decide?: Decide
   /** Step replay, for judge items a rewrite can't validate. */
   replay?: Replay
   practice?: number
@@ -342,7 +364,7 @@ export async function sleepPass(o: SleepOptions): Promise<SleepResult> {
   const candidates = [...heuristics(turns, o.denied), ...(o.feedback ?? [])]
   const r: SleepResult = { turns: turns.length, candidates, findings: [], validated: [], practice: [], tests: [], regressions: [] }
   try {
-    r.findings = await confirm(candidates, o.ask)
+    r.findings = await confirm(candidates, o.ask, o.decide)
     const negatives = r.findings.filter((f) => f.kind === 'negative' && f.turn.reply.text.trim())
     const positives = r.findings.filter((f) => f.kind === 'positive' && f.turn.reply.text.trim())
     for (const item of await generalize(negatives, o.existing, o.ask)) r.validated.push(await validate(item, negatives, positives, o.ask, o.judge, o.replay))

@@ -2676,9 +2676,11 @@ async function main() {
         const hours = Number(m[1]) * (m[2] === 'd' ? 24 : 1)
         const maxUsd = values.budget === undefined ? undefined : Number(values.budget)
         const started = await client.sleep({ hours, ...(maxUsd !== undefined ? { maxUsd } : {}) })
-        if (started.maxUsd !== undefined) console.error(c.dim(`examining ${name}'s last ${since}, up to $${started.maxUsd.toFixed(2)} of your credit…`))
+        if (started.maxUsd !== undefined) console.error(c.dim(`Examiner on ${started.handle ?? name} · last ${since} · up to $${started.maxUsd.toFixed(2)} of your credit`))
         let r = await client.getSleep(started.pass)
+        let said = ''
         while (r.running) {
+          if (r.progress && r.progress !== said) console.error(c.dim((said = r.progress)))
           await new Promise((ok) => setTimeout(ok, 5000))
           r = await client.getSleep(started.pass)
         }

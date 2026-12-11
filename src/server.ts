@@ -6820,11 +6820,13 @@ export function createService(opts: ServeOptions) {
     if (!thread || !message) throw invalid(`${key} wasn't saved from a conversation`)
     progress('reading the conversation')
     const t = await h.exportTrajectory(thread)
-    // The examiner's model: the agent's judge when that's a language model, else the agent's own (as examine). Metered.
+    // The writing model, as the nightly pass's: Inkling, else the agent's judge when that's a language model, else the
+    // agent's own. Metered. Yes/no decisions (judge checks, validation) go to the training judge, Jev by default.
     const judgeSpec = evals.judgeFor(peekState(), h.config)
-    const spec = judgeSpec && !isDecisionModel(judgeSpec) ? judgeSpec : `${h.config.provider}/${h.config.model}`
+    const inkling = h.models.getModel(UPSTREAM_INKLING.provider as never, UPSTREAM_INKLING.id)
+    const spec = inkling ? `${UPSTREAM_INKLING.provider}/${UPSTREAM_INKLING.id}` : judgeSpec && !isDecisionModel(judgeSpec) ? judgeSpec : `${h.config.provider}/${h.config.model}`
     const { provider, model: id } = evals.splitModel(spec)
-    const model = h.models.getModel(provider as never, id)
+    const model = inkling ?? h.models.getModel(provider as never, id)
     if (!model) throw invalid(`this service can't call ${spec}`)
     let spent = 0
     let calls = 0
@@ -7557,6 +7559,8 @@ export function createService(opts: ServeOptions) {
     }))
     // The window's threads, read in full.
     const threads = [...new Set(h.messages.filter((m) => m.value.createdAt >= since).map((m) => m.value.thread))]
+    const days = Math.round(opts.hours / 24)
+    sleepProgress(pass, `Reading ${threads.length} conversation${threads.length === 1 ? '' : 's'} from the last ${days >= 1 ? `${days} day${days === 1 ? '' : 's'}` : `${opts.hours} hours`}`)
     for (const t of threads) await h.hydrate(t).catch(() => undefined)
     const inWindow = new Set(threads)
     const text = (parts: { type: string; text?: string }[] | undefined) => (parts ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
@@ -7620,7 +7624,10 @@ export function createService(opts: ServeOptions) {
       meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
       return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
     }
-    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
+    sleepProgress(pass, `Looking for moments you pushed back, asked again or stopped it, in ${turns.length} repl${turns.length === 1 ? 'y' : 'ies'}`)
+    // Jev decides which moments were bad or good; Inkling only writes (the lesson, checks, rewrites, practice).
+    const decideBy: import('./sleep.ts').Decide | undefined = decider ? (questions, step) => decider.askAll(questions, step) : undefined
+    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, ...(decideBy ? { decide: decideBy } : {}), sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
     const agentRepo = new SpaceRepo(h.session, h.entry.space)
     for (const c of [...done.practice, ...done.regressions]) {
       evals.checkCase(c.value, `case ${c.rkey}`)
@@ -7686,7 +7693,17 @@ export function createService(opts: ServeOptions) {
       ...(done.stopped ? { stopped: done.stopped } : {}),
       createdAt: new Date().toISOString(),
     }
-    await new SpaceRepo(owner, h.entry.space).put(sleep.SLEEP_NSID, pass, record)
+    // An agent on the owner's own account: its sign-in has no scope for this record, so the service keeps it.
+    await new SpaceRepo(owner, h.entry.space).put(sleep.SLEEP_NSID, pass, record).catch((e: unknown) => {
+      if (!(e instanceof XrpcError && e.status === 403)) throw e
+      log(`sleep pass ${pass} for ${name}: record kept on the service (${e.message.slice(0, 120)})`)
+      editTrainingState((st) => {
+        const mine = ((st.sleepPasses ??= {})[name] ??= {})
+        mine[pass] = record as unknown as Record<string, unknown>
+        for (const old of Object.keys(mine).sort().slice(0, Math.max(0, Object.keys(mine).length - 20))) delete mine[old]
+      })
+    })
+    sleepProgress(pass, `Found ${done.findings.length} moment${done.findings.length === 1 ? '' : 's'}; kept ${done.validated.filter((v) => v.kept).length} of ${done.validated.length} checks; made ${training.length} training case${training.length === 1 ? '' : 's'}`)
     log(`sleep pass ${pass} for ${name}: ${done.findings.length} findings, ${done.validated.filter((v) => v.kept).length}/${done.validated.length} items kept, ${done.practice.length + done.tests.length + done.regressions.length} cases, $${spent.toFixed(3)}`)
     // Checks it kept go on to the cheapest fix: an instruction edit, tested before it's proposed.
     const sources = done.validated.filter((v) => v.kept).map((v) => `sleep-${pass}-${v.item.criterion.id}`.slice(0, 200))
@@ -7943,9 +7960,15 @@ export function createService(opts: ServeOptions) {
       sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
       log(`sleep pass ${pass} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
     })
-    return { pass, running: true, maxUsd }
+    return { pass, running: true, maxUsd, handle: h.entry.agent.handle ?? h.entry.name }
   }
 
+  /** What a running pass is doing, by key, for getSleep: the CLI prints each new line. */
+  const sleepProgressOf = new Map<string, string>()
+  function sleepProgress(pass: string, line: string) {
+    sleepProgressOf.set(pass, line)
+    for (const old of [...sleepProgressOf.keys()].slice(0, Math.max(0, sleepProgressOf.size - 50))) sleepProgressOf.delete(old)
+  }
   /** Passes that failed since the service started, by key, for getSleep. */
   const sleepFailures = new Map<string, string>()
   /** Passes started from the Evals page and still going, by agent. */
@@ -7962,11 +7985,18 @@ export function createService(opts: ServeOptions) {
     if (typeof input?.pass === 'string' && input.pass) {
       const failed = sleepFailures.get(input.pass)
       if (failed) return { pass: input.pass, error: failed }
-      const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, input.pass)
-      return rec ? { pass: input.pass, ...rec.value } : { pass: input.pass, running: true }
+      const kept = reads.view().sleepPasses?.[h.entry.name]?.[input.pass]
+      if (kept) return { pass: input.pass, ...kept }
+      const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, input.pass).catch((e: unknown) => {
+        if (e instanceof XrpcError && e.status === 403) return null
+        throw e
+      })
+      const progress = sleepProgressOf.get(input.pass)
+      return rec ? { pass: input.pass, ...rec.value } : { pass: input.pass, running: true, ...(progress ? { progress } : {}) }
     }
-    const list = await home.list<Record<string, unknown>>(sleep.SLEEP_NSID).catch(() => [])
-    return { passes: list.sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ pass: r.rkey, ...r.value })) }
+    const list = await home.list<Record<string, unknown>>(sleep.SLEEP_NSID).catch((e: unknown) => (log(`sleep passes for ${h.entry.name} not listed: ${e instanceof Error ? e.message : e}`), []))
+    const kept = Object.entries(reads.view().sleepPasses?.[h.entry.name] ?? {}).map(([rkey, value]) => ({ rkey, value }))
+    return { passes: [...list, ...kept].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ pass: r.rkey, ...r.value })) }
   }
 
   // Nightly, around 02:00 Pacific (10:00 UTC): the sleep-time pass for every agent whose owner turned it on, once a day.
@@ -7987,7 +8017,8 @@ export function createService(opts: ServeOptions) {
           const h = await store(name, entry.owner)
           if (!h.config.evals?.sleep) continue
           // After a restart, a pass already made today isn't made again.
-          const latest = (await new SpaceRepo(await ownerActor(entry.owner), h.entry.space).list<{ createdAt?: string }>(sleep.SLEEP_NSID).catch(() => [])).map((r) => r.value.createdAt ?? '').sort().at(-1)
+          const kept = Object.values(reads.view().sleepPasses?.[name] ?? {}).map((r) => ({ value: r as { createdAt?: string } }))
+          const latest = [...(await new SpaceRepo(await ownerActor(entry.owner), h.entry.space).list<{ createdAt?: string }>(sleep.SLEEP_NSID).catch(() => [])), ...kept].map((r) => r.value.createdAt ?? '').sort().at(-1)
           if (latest?.startsWith(day)) continue
           await sleepAgent(name, entry.owner, { hours: 24, maxUsd: 0.5 })
         } catch (e) {

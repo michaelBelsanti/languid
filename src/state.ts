@@ -208,6 +208,11 @@ export interface State {
   /** Agents with cases made from their owner's 👎 (src/feedback-cases.ts), by name: when the newest was made. The Training page lists them. */
   trainingFeedback?: Record<string, string>
   /**
+   * Sleep passes whose record the owner's sign-in couldn't write (an agent on the owner's own account, whose sign-in
+   * has no ai.languid.eval.sleep scope): by agent name, then pass key, the record as it would have been. The newest 20.
+   */
+  sleepPasses?: Record<string, Record<string, Record<string, unknown>>>
+  /**
    * Old layout: space authority accounts this installation made on its own PDS, one per owner, by
    * owner DID. New spaces belong to the owner's own DID; these stay known (so `admin prune` leaves
    * them alone) while a space of theirs still exists.

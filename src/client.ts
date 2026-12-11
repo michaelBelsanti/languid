@@ -92,6 +92,10 @@ export interface SleepResult {
   added?: { practice: string[]; tests: string[]; regressions: string[]; training?: string[] }
   /** The cap a pass started now runs under, in dollars of the owner's credit. */
   maxUsd?: number
+  /** The agent's handle, as the owner names it. */
+  handle?: string
+  /** What a running pass is doing now. */
+  progress?: string
   stopped?: string
 }
 
