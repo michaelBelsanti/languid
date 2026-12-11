@@ -67,7 +67,7 @@ test('messages sent during a run wait for its next step, and can be edited or re
   t.after(async () => {
     stopRunner.abort()
     await svc.close()
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 
@@ -185,4 +185,67 @@ test('the chat script, with its queue, parses', async () => {
   const { CHAT_JS } = await import('../src/web.ts')
   assert.doesNotThrow(() => new Function(CHAT_JS))
   assert.match(CHAT_JS, /queue: true/)
+})
+
+test('queued messages persisted in host.sqlite are flushed and answered on the next boot after a hard crash', { skip: skipWithoutStack(up) }, async (t) => {
+  const beforeHome = process.env.LANGUID_HOME
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-queue-crash-'))
+  process.env.LANGUID_HOME = home
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
+  const { HostStore } = await import('../src/host-store.ts')
+  const { AgentStore } = await import('../src/store.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  const owner = await ensureOwner(state, `qco${sfx}.test`)
+  const entry = await createAgent(state, `qca${sfx}`)
+  const faux = fauxProvider({ tokensPerSecond: 200, models: [{ id: 'faux-1' }] })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const token = crypto.randomBytes(16).toString('hex')
+  t.after(async () => {
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(home, { recursive: true, force: true })
+    if (beforeHome === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = beforeHome
+  })
+
+  // Create thread + model choice, and simulate a process that crashed while a queued message was in host.sqlite.
+  const h0 = new AgentStore(loadState(), entry, await agentSession(loadState(), entry))
+  await h0.load()
+  await h0.setModel(faux.provider.id, faux.getModel().id)
+  const th = await h0.newThread('Queued before crash')
+  const hs = new HostStore(path.join(home, 'host.sqlite'))
+  hs.setKv('queuedMessages', `${entry.name}/${th.rkey}`, [{ id: 'qcrash1', text: 'Crash-recovered follow-up', images: [], from: { did: owner.did, via: 'web' } }])
+  hs.close()
+
+  let sawPrompt = ''
+  faux.setResponses([
+    (ctx) => {
+      sawPrompt = JSON.stringify(ctx.messages)
+      return fauxAssistantMessage([fauxText('Handled after crash.')])
+    },
+  ])
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token, url, models: async () => models, wakeups: false, approvalPollMs: false, sailReconcileMs: false })
+  await svc.listen()
+  t.after(() => svc.close())
+
+  const client = new LanguidClient(url, token, entry.name)
+  for (let i = 0; i < 100; i++) {
+    const msgs = await client.getContext(th.rkey)
+    if (JSON.stringify(msgs).includes('Handled after crash.')) break
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  assert.match(sawPrompt, /Crash-recovered follow-up/)
+  const checkHs = new HostStore(path.join(home, 'host.sqlite'))
+  try {
+    assert.deepEqual(checkHs.allKv('queuedMessages'), {})
+  } finally {
+    checkHs.close()
+  }
 })

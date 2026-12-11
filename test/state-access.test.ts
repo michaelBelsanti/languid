@@ -32,7 +32,7 @@ test('stateReader: accessors read the state peek returns, without copying it', (
 // readState() decrypts and deep-copies the whole state file on every call; it is for read-modify-write
 // paths only. Code that only reads uses the accessors in src/state-access.ts. Lower the ceiling when you
 // move a call off readState(); raise it only for a path that writes what it read back.
-const READ_STATE_CEILING = 77 // Lowered from 91: moved high-churn tables to HostStore (host.sqlite) and routed remaining fallbacks through editState()
+const READ_STATE_CEILING = 76 // Lowered from 91: moved high-churn tables to HostStore (host.sqlite) and routed remaining fallbacks through editState()
 
 test(`readState() is for writes: at most ${READ_STATE_CEILING} calls in src`, () => {
   const src = path.join(import.meta.dirname, '..', 'src')

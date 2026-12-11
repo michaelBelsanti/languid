@@ -1258,6 +1258,12 @@ export interface EvalOptions {
   sink?: SpaceRepo
   /** Where trials run: job workers (the service's queue when unset), or false for this process only. */
   jobs?: RemoteJobs | false
+  /** Resume an existing run record by key, skipping already-recorded (case, trial) results. */
+  resumeRunKey?: string
+  /** Abort remaining unstarted trials on service shutdown. */
+  signal?: AbortSignal
+  /** Leave run status as `running` during interruptEvalRuns so the next boot resumes it. */
+  resumable?: boolean
 }
 
 /** What a remote trial needs from evalAgent. */
@@ -1433,21 +1439,21 @@ export function judgeFor(state: StateView, config: any, wanted?: string): string
 export const DEFAULT_DAILY_TRIALS = 50
 
 /** Eval runs going in this process, by run URI: a stop marks them stopped (interruptEvalRuns) instead of leaving them `running`. */
-const inflight = new Map<string, { home: SpaceRepo; runKey: string; run: Record<string, unknown> }>()
+const inflight = new Map<string, { home: SpaceRepo; runKey: string; run: Record<string, unknown>; resumable?: boolean }>()
 
 /** How many eval runs this process has going. */
 export const evalRunsGoing = () => inflight.size
 
 /**
- * The service is stopping: record every eval run still going as stopped by an error that says why,
- * so none stays `running` forever (2026-12-09: about 15 did after a day of deploys). Their trials
- * aren't run again on their own, since that spends the owner's credit; the owner can start the run again.
+ * The service is stopping: record non-resumable eval runs still going as stopped by an error that says why,
+ * so none stays `running` forever. Resumable runs are left `running` so the next boot continues them.
  */
 export async function interruptEvalRuns(reason: string): Promise<number> {
   const going = [...inflight.values()]
   inflight.clear()
+  const nonResumable = going.filter((g) => !g.resumable)
   await Promise.all(
-    going.map(({ home, runKey, run }) =>
+    nonResumable.map(({ home, runKey, run }) =>
       home.put(NSID.evalRun, runKey, { ...run, status: 'error', error: `stopped before it finished: ${reason}`, finishedAt: new Date().toISOString() }).catch((e) => console.error(`eval run ${runKey} not marked stopped: ${e?.message ?? e}`)),
     ),
   )
@@ -1531,19 +1537,47 @@ async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], a
     status: 'running',
     createdAt: new Date().toISOString(),
   }
-  const runRef = await home.create(NSID.evalRun, run)
-  const runKey = runRef.uri.split('/').pop()!
-  inflight.set(runRef.uri, { home, runKey, run })
-  opts.onStart?.(runRef.uri)
   const verdicts = new Map<CaseRef, boolean[]>()
   const results: { uri: string; value: any }[] = []
-  // Every trial of every case, run as many at once as the limiter allows (src/pool.ts).
   for (const c of cases) verdicts.set(c, [])
-  const jobs = cases.flatMap((c) => Array.from({ length: opts.trials }, (_, i) => ({ c, trial: i + 1 })))
+  let runRef: { uri: string; cid: string }
+  let runKey: string
+  const doneKeys = new Set<string>()
+  if (opts.resumeRunKey) {
+    runKey = opts.resumeRunKey
+    runRef = await home.put(NSID.evalRun, runKey, run)
+    type ResultVal = { run?: string; trial?: number; case?: { uri?: string }; passed?: boolean }
+    const [mainRes, heldRes] = await Promise.all([
+      home.list<ResultVal>(NSID.evalResult).catch(() => []),
+      holdoutRepo ? holdoutRepo.list<ResultVal>(NSID.evalResult).catch(() => []) : Promise.resolve([]),
+    ])
+    const byUri = new Map(cases.map((c) => [c.uri, c]))
+    for (const rec of [...mainRes, ...heldRes]) {
+      if (rec.value?.run !== runRef.uri) continue
+      const c = rec.value.case?.uri ? byUri.get(rec.value.case.uri) : undefined
+      const trial = rec.value.trial
+      if (!c || typeof trial !== 'number' || !Number.isInteger(trial) || trial < 1 || trial > opts.trials) continue
+      const k = `${c.uri}#${trial}`
+      if (doneKeys.has(k)) continue
+      doneKeys.add(k)
+      verdicts.get(c)![trial - 1] = !!rec.value.passed
+      results.push({ uri: rec.uri, value: rec.value })
+    }
+  } else {
+    runRef = await home.create(NSID.evalRun, run)
+    runKey = runRef.uri.split('/').pop()!
+  }
+  inflight.set(runRef.uri, { home, runKey, run, resumable: opts.resumable })
+  opts.onStart?.(runRef.uri)
+  // Every trial of every case not already recorded on a resumed run, as many at once as the limiter allows (src/pool.ts).
+  const jobs = cases
+    .flatMap((c) => Array.from({ length: opts.trials }, (_, i) => ({ c, trial: i + 1 })))
+    .filter(({ c, trial }) => !doneKeys.has(`${c.uri}#${trial}`))
   /** The agent's FORKED records, read once for every remote trial of the run. */
   let forked: Promise<SpaceRecord[]> | undefined
   try {
     await runPool(jobs, async ({ c, trial }, slowDown) => {
+      if (opts.signal?.aborted) return
       let outcome: TrialOutcome | undefined
       const trialKey = `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`
       const untrustedScripts = opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true)
@@ -1593,8 +1627,11 @@ async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], a
     run.verdict = isCandidate ? (allPassed ? 'candidate-pass' : 'candidate-fail') : allPassed ? 'pass' : 'fail'
   }
   run.finishedAt = new Date().toISOString()
-  // A stop that already marked it stopped wins: this process is on its way out.
-  if (!inflight.delete(runRef.uri)) return { uri: runRef.uri, run, results }
+  // A stop that already marked it stopped wins, or a resumable run aborted on shutdown stays `running` for the next boot.
+  if ((opts.resumable && opts.signal?.aborted) || !inflight.delete(runRef.uri)) {
+    inflight.delete(runRef.uri)
+    return { uri: runRef.uri, run, results }
+  }
   await home.put(NSID.evalRun, runKey, run)
   return { uri: runRef.uri, run, results }
 }

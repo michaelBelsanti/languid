@@ -7,10 +7,33 @@
 /** Messages queued on threads with a run, oldest first, at most `max` a thread. */
 export class MessageQueues<Q extends { id: string }> {
   private readonly byKey = new Map<string, Q[]>()
+  private onChange?: (key: string, items: readonly Q[]) => void
   readonly max: number
 
   constructor(max = 20) {
     this.max = max
+  }
+
+  /** Persist queue changes by key (e.g., to HostStore). Passing undefined clears persistence. */
+  setPersistence(fn?: (key: string, items: readonly Q[]) => void) {
+    this.onChange = fn
+  }
+
+  /** Load previously persisted queues at boot without triggering persistence writes. */
+  restore(entries: Record<string, Q[]>) {
+    for (const [k, items] of Object.entries(entries)) {
+      if (Array.isArray(items) && items.length) this.byKey.set(k, [...items])
+    }
+  }
+
+  /** Every thread key currently holding queued messages. */
+  keys(): string[] {
+    return [...this.byKey.keys()]
+  }
+
+  /** Notify persistence after an in-place edit to a queued message. */
+  touch(key: string) {
+    this.onChange?.(key, this.byKey.get(key) ?? [])
   }
 
   /** Queue a message; false when the thread's queue is full. */
@@ -19,6 +42,7 @@ export class MessageQueues<Q extends { id: string }> {
     if (q.length >= this.max) return false
     q.push(m)
     this.byKey.set(key, q)
+    this.onChange?.(key, q)
     return true
   }
 
@@ -48,12 +72,14 @@ export class MessageQueues<Q extends { id: string }> {
     if (!q || i < 0) return
     q.splice(i, 1)
     if (!q.length) this.byKey.delete(key)
+    this.onChange?.(key, this.byKey.get(key) ?? [])
   }
 
   /** Empty the thread's queue, returning what was in it. */
   drain(key: string): Q[] {
     const q = this.byKey.get(key) ?? []
     this.byKey.delete(key)
+    if (q.length) this.onChange?.(key, [])
     return q
   }
 }
@@ -64,6 +90,11 @@ export class BusyKeys {
 
   has(key: string): boolean {
     return this.held.has(key)
+  }
+
+  some(fn: (key: string) => boolean): boolean {
+    for (const k of this.held) if (fn(k)) return true
+    return false
   }
 
   /** Hold a key; false when it was held already (it stays held). */
@@ -174,6 +205,11 @@ export class ClientTurns {
     if (at === undefined) return false
     if (this.now() - at < this.idleMs) return true
     this.end(key)
+    return false
+  }
+
+  some(fn: (key: string) => boolean): boolean {
+    for (const k of [...this.turns.keys()]) if (fn(k) && this.active(k)) return true
     return false
   }
 

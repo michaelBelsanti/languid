@@ -479,6 +479,10 @@ export interface ServeOptions {
   mcpFetch?: McpFetch
   /** Origins MCP calls may reach without the SSRF checks (tests only). */
   mcpTrusted?: string[]
+  /** Maximum agent stores kept open in memory before the least recently used idle one is evicted (default LANGUID_MAX_LOADED_STORES or 64). */
+  maxLoadedStores?: number
+  /** How long an idle loaded agent store stays in memory in ms before eviction (default LANGUID_STORE_IDLE_MS or 30m). */
+  storeIdleMs?: number
 }
 
 export type RunEvent =
@@ -1206,8 +1210,18 @@ export function createService(opts: ServeOptions) {
       return undefined
     }
   }
-  /** The space each store was opened on. */
+  /** The space each store was opened on, and when each agent's store was last touched (for LRU eviction). */
   const storeSpaces = new Map<string, string>()
+  const storeLastUsed = new Map<string, number>()
+  const maxLoadedStores = Math.max(1, opts.maxLoadedStores ?? (Number(process.env.LANGUID_MAX_LOADED_STORES) || 64))
+  const storeIdleMs = Math.max(0, opts.storeIdleMs ?? (Number(process.env.LANGUID_STORE_IDLE_MS) || 30 * 60_000))
+  type AgentSummary = { sleepEnabled?: boolean; updatedAt: string }
+  const agentSummary = (name: string) => hostStore()?.getKv<AgentSummary>('agentSummaries', name)
+  const saveAgentSummary = (name: string, patch: Partial<AgentSummary>) => {
+    const hs = hostStore()
+    if (!hs) return
+    hs.setKv('agentSummaries', name, { ...(hs.getKv<AgentSummary>('agentSummaries', name) ?? {}), ...patch, updatedAt: new Date().toISOString() })
+  }
   const locks = new Map<string, Promise<unknown>>()
   /** Live runs: kept runs, each thread's active run, and their controls (src/runs.ts). */
   const runs = new Runs<Run, ApprovalMode>()
@@ -1216,6 +1230,15 @@ export function createService(opts: ServeOptions) {
   /** In-memory chat state per thread: queued messages and the work being done on each right now (src/thread-state.ts). */
   const threadState = new ThreadState<Queued>()
   const { queues, sending, pickingUp, drivingTasks, deliveringTasks, clientTurns, answering, approvalWaiters, externalToolCalls } = threadState
+  if (host) {
+    queues.restore(host.allKv<Queued[]>('queuedMessages'))
+    queues.setPersistence((key, items) => {
+      const active = hostStore()
+      if (!active) return
+      if (items.length) active.setKv('queuedMessages', key, [...items])
+      else active.deleteKv('queuedMessages', key)
+    })
+  }
   /**
    * Keep only stubs of threads nobody used for STUB_IDLE_MS (src/store.ts stubIdle): their bodies are
    * read back from the PDS when something needs them (hydrate). Never a thread a run, a pickup, a queue
@@ -1503,6 +1526,7 @@ export function createService(opts: ServeOptions) {
       // Ticked by hand (tests): let this sweep's Machine runs finish, or reach a question for the owner
       // (which waits as long as it takes), and finish idle compactions, before returning.
       if (opts.wakeups === false) await Promise.all([...machineRuns, ...idleRuns, ...[...machineRunIds].map(settledRun)])
+      evictIdleStores()
     })().finally(() => { ticking = undefined })
     return ticking
   }
@@ -1758,11 +1782,13 @@ export function createService(opts: ServeOptions) {
     const agents = reads.view().agents
     const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
     if (owner !== null && (!known || known.owner !== owner)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    storeLastUsed.set(agent, Date.now())
     let s = stores.get(agent)
     // The agent's space can move (admin migrate-authority): drop a store opened on the old one.
     if (s && known && storeSpaces.get(agent) !== known.space) {
       stores.delete(agent)
       loadedStores.delete(agent)
+      storeLastUsed.delete(agent)
       s = undefined
     }
     if (!s) {
@@ -2052,12 +2078,77 @@ export function createService(opts: ServeOptions) {
         }
         // Older threads from before auto-titling worked get names once, a little after the load.
         if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
+        saveAgentSummary(agent, { sleepEnabled: !!st.config.evals?.sleep })
+        const origUpdateConfig = st.updateConfig.bind(st)
+        st.updateConfig = async (patch) => {
+          const out = await origUpdateConfig(patch)
+          saveAgentSummary(agent, { sleepEnabled: !!st.config.evals?.sleep })
+          return out
+        }
         return st
       })()
       stores.set(agent, s)
-      s.then((st) => (stores.get(agent) === s ? loadedStores.set(agent, st) : undefined), () => stores.delete(agent))
+      s.then(
+        (st) => {
+          if (stores.get(agent) === s) {
+            loadedStores.set(agent, st)
+            storeLastUsed.set(agent, Date.now())
+          }
+        },
+        () => {
+          stores.delete(agent)
+          storeLastUsed.delete(agent)
+        },
+      )
     }
     return s
+  }
+
+  /** Whether `name`'s loaded store has no active work or admission pinning it in RAM. */
+  function canEvictAgent(name: string): boolean {
+    if (!loadedStores.has(name)) return false
+    if (runs.active(name).length > 0) return false
+    if (allTasks().some((t) => t.agent === name)) return false
+    const prefix = `${name}/`
+    if (pickingUp.some((k) => k.startsWith(prefix)) || sending.some((k) => k.startsWith(prefix)) || drivingTasks.some((k) => k.startsWith(prefix)) || deliveringTasks.some((k) => k.startsWith(prefix)) || clientTurns.some((k) => k.startsWith(prefix))) return false
+    if (queues.keys().some((k) => k.startsWith(prefix))) return false
+    if (idleBusy.has(name) || sleepRunning.has(name)) return false
+    const space = storeSpaces.get(name) ?? reads.agent(name)?.space
+    if (space) {
+      const admissions = hostStore()?.allAdmissions() ?? reads.view().chatAdmissions ?? {}
+      if (Object.keys(admissions).some((k) => k.startsWith(`${space}/`))) return false
+    }
+    for (const j of trainJobs.values()) if (j.agent === name && j.status === 'running') return false
+    const hs = hostStore()
+    if (hs) {
+      if (Object.values(hs.allKv<{ agent?: string }>('pendingEvals')).some((e) => e.agent === name)) return false
+      if (Object.values(hs.allKv<{ name?: string }>('pendingFixes')).some((e) => e.name === name)) return false
+      if (Object.values(hs.allKv<{ name?: string }>('pendingSleeps')).some((e) => e.name === name)) return false
+    }
+    return true
+  }
+
+  /** Evict least-recently-used idle agent stores past `storeIdleMs` or above `maxLoadedStores`. */
+  function evictIdleStores(now = Date.now()): string[] {
+    const entries = [...loadedStores.keys()]
+      .map((name) => ({ name, lastUsed: storeLastUsed.get(name) ?? 0 }))
+      .sort((a, b) => a.lastUsed - b.lastUsed)
+    const evicted: string[] = []
+    let remaining = entries.length
+    for (const { name, lastUsed } of entries) {
+      const overCap = remaining > maxLoadedStores
+      const idle = now - lastUsed >= storeIdleMs
+      if (!overCap && !idle) continue
+      if (!canEvictAgent(name)) continue
+      stores.delete(name)
+      loadedStores.delete(name)
+      storeSpaces.delete(name)
+      storeLastUsed.delete(name)
+      remaining--
+      evicted.push(name)
+    }
+    if (evicted.length) log(`evicted ${evicted.length} idle agent store(s): ${evicted.join(', ')}`)
+    return evicted
   }
 
   /** Computers can be added or removed by other requests; re-read them before placing calls. */
@@ -2452,7 +2543,7 @@ export function createService(opts: ServeOptions) {
     // Their pages read their agents' records from memory (the sidebar's Inbox count and threads, Home):
     // start loading any that the sweep left out of memory, so the pages after this one have them.
     for (const name of reads.agentNamesOf(did)) {
-      if (!stores.has(name)) {
+      if (!stores.has(name) && loadedStores.size < maxLoadedStores) {
         void store(name, null).catch((e) => ops.event(errorEvent('warn', 'other', e, { subject: name, method: 'sawOwner' })))
       }
     }
@@ -3476,6 +3567,54 @@ export function createService(opts: ServeOptions) {
       if (!threadState.stopping && (undiscovered.size || affected.size)) chatRecoveryTimer = setTimeout(() => void sweep(), 30_000).unref()
     }
     await sweep()
+  }
+
+  /** Persist and run any queued messages saved in host.sqlite before an unclean shutdown. */
+  async function flushCrashQueuedMessages() {
+    for (const key of queues.keys()) {
+      if (threadState.stopping) return
+      const slash = key.indexOf('/')
+      if (slash <= 0) continue
+      const agent = key.slice(0, slash)
+      const thread = key.slice(slash + 1)
+      if (!reads.agent(agent) || runs.busy(agent, thread) || pickingUp.has(key)) continue
+      const h = await store(agent, null).catch((e: any) => {
+        log(`crash queue flush ${key}: loading agent failed: ${e?.message ?? e}`)
+        return undefined
+      })
+      if (!h || threadState.stopping || runs.busy(agent, thread) || pickingUp.has(key)) continue
+      const items = queues.drain(key)
+      if (!items.length) continue
+      let wrote = 0
+      try {
+        await withLock(agent, async () => {
+          for (const m of items) {
+            const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
+            await h.persistUser(thread, { role: 'user', content, timestamp: Date.now() }, m.from)
+            wrote++
+          }
+        })
+      } catch (e: any) {
+        log(`crash queue flush ${key} failed: ${e?.message ?? e}`)
+        for (const m of items.slice(wrote)) queues.add(key, m)
+        continue
+      }
+      if (threadState.stopping || runs.busy(agent, thread) || !h.pending(thread)) continue
+      const lastFrom = items[wrote - 1]?.from
+      const caller: Caller = { did: h.entry.owner, via: 'session' }
+      let release: (() => void) | undefined
+      try {
+        const { model, auth, end } = await reserveModel(caller, h, thread)
+        release = end
+        const runSession = { ...sessionOf(h, {}), from: lastFrom }
+        launchRun(h, caller, thread, { model, auth, approval: 'deny', via: lastFrom?.via ?? 'web', runSession, release: end, durable: true })
+        release = undefined
+        log(`flushed ${wrote} crash-queued message(s) on ${agent}/${thread}`)
+      } catch (e: any) {
+        release?.()
+        log(`starting run for crash-queued messages on ${agent}/${thread} failed: ${e?.message ?? e}`)
+      }
+    }
   }
 
   async function recoverChat(h: Harness, intent: SpaceRecord<ChatIntent>) {
@@ -5802,6 +5941,83 @@ export function createService(opts: ServeOptions) {
   /** Owner-only eval endpoints read and write as the owner, and the agent's own repo as the agent. */
   type EvalAuthor = 'owner' | 'agent' | 'holdout'
   const evalAuthor = (v: unknown, fallback: EvalAuthor): EvalAuthor => (v === 'owner' || v === 'agent' || v === 'holdout' ? v : fallback)
+  type PendingEval = {
+    runKey: string
+    agent: string
+    owner: string
+    cases: { rkey: string; by: import('./evals.ts').CaseAuthor }[]
+    trials: number
+    model?: string
+    judge?: string
+    gate?: boolean
+    restarts?: number
+  }
+  type PendingFix = {
+    key: string
+    name: string
+    ownerDid: string
+    sources: string[]
+    maxUsd: number
+    revert?: boolean
+    restarts?: number
+  }
+  /** Start a standalone eval run in the background, persisted in hostStore() for restart recovery. */
+  function startDurableEval(
+    h: Harness,
+    ownerDid: string,
+    owner: Actor,
+    evals: typeof import('./evals.ts'),
+    list: import('./evals.ts').CaseRef[],
+    opts: { trials: number; model?: string; judge?: string; gate?: boolean; resumeRunKey?: string; restarts?: number },
+  ): Promise<string> {
+    let started!: (uri: string) => void
+    let failed!: (e: unknown) => void
+    const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
+    let runKey = opts.resumeRunKey
+    void withSource('eval', () =>
+      evals.evalAgent(
+        readState(),
+        h.entry,
+        list,
+        { authority: owner, agent: h.session, writer: owner },
+        {
+          models: h.models,
+          trials: opts.trials,
+          ...(opts.model ? { model: opts.model } : {}),
+          ...(opts.judge ? { judge: opts.judge } : {}),
+          ...(opts.gate ? { gate: true } : {}),
+          ...(opts.resumeRunKey ? { resumeRunKey: opts.resumeRunKey } : {}),
+          resumable: true,
+          signal: wakeupAbort.signal,
+          onStart: (runUri) => {
+            runKey = runUri.split('/').pop()!
+            hostStore()?.setKv('pendingEvals', runKey, {
+              runKey,
+              agent: h.entry.name,
+              owner: ownerDid,
+              cases: list.map((c) => ({ rkey: c.rkey, by: c.author })),
+              trials: opts.trials,
+              ...(opts.model ? { model: opts.model } : {}),
+              ...(opts.judge ? { judge: opts.judge } : {}),
+              ...(opts.gate ? { gate: true } : {}),
+              restarts: opts.restarts ?? 0,
+            } satisfies PendingEval)
+            started(runUri)
+          },
+        },
+      ),
+    )
+      .catch((e) => {
+        failed(e)
+        log(`eval run for ${h.entry.name} failed: ${e?.message ?? e}`)
+      })
+      .finally(() => {
+        if (!threadState.stopping && runKey) hostStore()?.deleteKv('pendingEvals', runKey)
+        invalidateWatch(h.entry.name, NSID.evalRun)
+      })
+    return uri
+  }
+
   async function ownerEvals(agent: unknown, caller: Caller) {
     // The agent by its name or its handle (languid train and eval take either).
     const h = await store(typeof agent === 'string' ? (agentNameOf(reads.view(), agent) ?? agent) : agent, caller.did)
@@ -5819,18 +6035,8 @@ export function createService(opts: ServeOptions) {
       }
     }
     /** Start a run in the background; answers with its URI once the run record exists. */
-    const startRun = (list: import('./evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string }) => {
-      let started!: (uri: string) => void
-      let failed!: (e: unknown) => void
-      const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-      void withSource('eval', () => evals.evalAgent(readState(), h.entry, list, { authority: owner, agent: h.session, writer: owner }, { models: h.models, ...opts, onStart: started }))
-        .catch((e) => {
-          failed(e)
-          log(`eval run for ${h.entry.name} failed: ${e?.message ?? e}`)
-        })
-        .finally(() => invalidateWatch(h.entry.name, NSID.evalRun))
-      return uri
-    }
+    const startRun = (list: import('./evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string }) =>
+      startDurableEval(h, h.entry.owner, owner, evals, list, opts)
     return { h, owner, evals, readers, cases, startRun }
   }
 
@@ -6601,6 +6807,7 @@ export function createService(opts: ServeOptions) {
   // were: those checkpoints, and the current model only if it was being scored.
   setTimeout(() => {
     void (async () => {
+      if (threadState.stopping || wakeupAbort.signal.aborted) return
       const ej = await import('./eval-jobs.ts')
       const te = await import('./train-eval.ts')
       // Replies waiting to be graded when the service stopped.
@@ -6608,8 +6815,14 @@ export function createService(opts: ServeOptions) {
         log(`grading: ${gradeQueue.length} repl${gradeQueue.length === 1 ? 'y' : 'ies'} waiting from before the restart`)
         void drainGrades()
       }
-      // Baselines off: a baseline job queued or running is cancelled, and nothing of it runs.
+      // Load stores for unfinished baseline jobs first so enabled agents don't look disabled when unloaded.
       const all = ej.unfinishedJobs()
+      for (const x of all) {
+        if (x.baseline && !loadedStores.has(x.agent) && reads.agent(x.agent)) {
+          await store(x.agent, null).catch((e: unknown) => log(`training: loading ${x.agent} for baseline check failed: ${e instanceof Error ? e.message : e}`))
+        }
+      }
+      // Baselines off: a baseline job queued or running is cancelled, and nothing of it runs.
       for (const j of all.filter((x) => x.baseline && !baselinesOn(loadedStores.get(x.agent)))) {
         log(`training: ${j.agent}'s baseline cancelled: baselines are off`)
         ej.endJob(j.id)
@@ -6653,6 +6866,62 @@ export function createService(opts: ServeOptions) {
           ej.saveJob(job)
           log(`training: resuming ${run.name}'s interrupted evaluation of ${[...(current ? ['the current model'] : []), ...steps.map((s) => `step ${s}`)].join(', ')}`)
           startEvalJob(job)
+        }
+      }
+      const hs = hostStore()
+      if (hs && !threadState.stopping) {
+        const evals = await import('./evals.ts')
+        for (const pe of Object.values(hs.allKv<PendingEval>('pendingEvals'))) {
+          if (threadState.stopping) break
+          if ((pe.restarts ?? 0) >= 10) {
+            hs.deleteKv('pendingEvals', pe.runKey)
+            log(`eval run ${pe.runKey} for ${pe.agent} stopped by 10 restarts in a row; dropped`)
+            continue
+          }
+          try {
+            const h = await store(pe.agent, pe.owner)
+            const owner = await ownerActor(pe.owner)
+            const readers = { owner, agent: h.session }
+            const mainKeys = pe.cases.filter((c) => c.by !== 'holdout').map((c) => c.rkey)
+            const heldKeys = pe.cases.filter((c) => c.by === 'holdout').map((c) => c.rkey)
+            const [mainCases, heldCases] = await Promise.all([
+              mainKeys.length ? evals.agentCases(readers, h.entry, { only: mainKeys }) : Promise.resolve([]),
+              heldKeys.length ? evals.agentCases(readers, h.entry, { only: heldKeys, holdout: true, authors: ['holdout'] }) : Promise.resolve([]),
+            ])
+            const list = [...mainCases, ...heldCases]
+            if (!list.length) {
+              hs.deleteKv('pendingEvals', pe.runKey)
+              continue
+            }
+            log(`eval run ${pe.runKey} for ${pe.agent}: resuming after a restart (${list.length} cases, restart #${(pe.restarts ?? 0) + 1})`)
+            void startDurableEval(h, pe.owner, owner, evals, list, {
+              trials: pe.trials,
+              model: pe.model,
+              judge: pe.judge,
+              gate: pe.gate,
+              resumeRunKey: pe.runKey,
+              restarts: (pe.restarts ?? 0) + 1,
+            })
+          } catch (e: unknown) {
+            hs.deleteKv('pendingEvals', pe.runKey)
+            log(`eval run ${pe.runKey} for ${pe.agent} not resumed: ${e instanceof Error ? e.message : e}`)
+          }
+        }
+        for (const pf of Object.values(hs.allKv<PendingFix>('pendingFixes'))) {
+          if (threadState.stopping) break
+          if ((pf.restarts ?? 0) >= 10) {
+            hs.deleteKv('pendingFixes', pf.key)
+            log(`fix ${pf.key} for ${pf.name} stopped by 10 restarts in a row; dropped`)
+            continue
+          }
+          log(`fix ${pf.key} for ${pf.name}: retrying after a restart`)
+          void startDurableFix({ ...pf, restarts: (pf.restarts ?? 0) + 1 }).catch(async (e) => {
+            const why = e instanceof Error ? e.message : String(e)
+            fixFailures.set(pf.key, why)
+            log(`fix ${pf.key} for ${pf.name} failed: ${why}`)
+            const h = await store(pf.name, pf.ownerDid).catch((err) => (log(`fix ${pf.key}: loading ${pf.name} failed: ${err instanceof Error ? err.message : err}`), undefined))
+            if (h) await markFix(await ownerActor(pf.ownerDid), h, pf.key, { status: 'failed', why: why.slice(0, 500) }).catch((err) => ops.event(errorEvent('warn', 'bug', err, { subject: pf.name, method: 'markFix' })))
+          })
         }
       }
     })().catch((e) => log(`training: resuming evaluations: ${e instanceof Error ? e.message : e}`))
@@ -8121,7 +8390,9 @@ export function createService(opts: ServeOptions) {
     log(`sleep pass ${pass} for ${name}: ${done.findings.length} findings, ${done.validated.filter((v) => v.kept).length}/${done.validated.length} items kept, ${done.practice.length + done.tests.length + done.regressions.length} cases, $${spent.toFixed(3)}`)
     // Checks it kept go on to the cheapest fix: an instruction edit, tested before it's proposed.
     const sources = done.validated.filter((v) => v.kept).map((v) => `sleep-${pass}-${v.item.criterion.id}`.slice(0, 200))
-    if (sources.length && done.tests.length) void fixAgent(name, ownerDid, { sources, maxUsd: opts.maxUsd * 4 }).catch((e) => log(`fix after sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`))
+    if (sources.length && done.tests.length) {
+      void startDurableFix({ key: tid(), name, ownerDid, sources, maxUsd: opts.maxUsd * 4 }).catch((e) => log(`fix after sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`))
+    }
     return { pass, ...record }
   }
 
@@ -8294,6 +8565,14 @@ export function createService(opts: ServeOptions) {
     return { instructions: true }
   }
 
+  /** Persist and run `fixAgent` so a restart resumes an unfinished fix cleanly. */
+  function startDurableFix(p: PendingFix) {
+    hostStore()?.setKv('pendingFixes', p.key, p)
+    return fixAgent(p.name, p.ownerDid, { sources: p.sources, maxUsd: p.maxUsd, key: p.key, revert: p.revert }).finally(() => {
+      if (!threadState.stopping) hostStore()?.deleteKv('pendingFixes', p.key)
+    })
+  }
+
   // Try the cheapest fix for some cases' checks now (in the background), or take out an applied one. Owner only.
   procedures['ai.languid.eval.fix'] = async (input, caller) => {
     const h = await store(input?.agent, caller.did)
@@ -8302,7 +8581,7 @@ export function createService(opts: ServeOptions) {
     const maxUsd = input?.maxUsd === undefined ? 2 : Number(input.maxUsd)
     if (!(maxUsd > 0 && maxUsd <= 10)) throw invalid('maxUsd must be above 0 and at most 10')
     const key = tid()
-    void fixAgent(h.entry.name, caller.did, { sources, maxUsd, key, revert: input?.revert === true }).catch(async (e) => {
+    void startDurableFix({ key, name: h.entry.name, ownerDid: caller.did, sources, maxUsd, ...(input?.revert === true ? { revert: true } : {}) }).catch(async (e) => {
       const why = e instanceof Error ? e.message : String(e)
       fixFailures.set(key, why)
       log(`fix ${key} for ${h.entry.name} failed: ${why}`)
@@ -8427,6 +8706,7 @@ export function createService(opts: ServeOptions) {
       const sleep = await import('./sleep.ts')
       for (const [name, entry] of Object.entries(reads.view().agents)) {
         if (sleptOn.get(name) === day || !entry.owner) continue
+        if (agentSummary(name)?.sleepEnabled === false) continue
         sleptOn.set(name, day)
         try {
           const h = await store(name, entry.owner)
@@ -11456,6 +11736,7 @@ export function createService(opts: ServeOptions) {
         }
         if (typeof text !== 'string' || text.length > 100_000) throw invalid('text is required')
         m.text = text.trim()
+        queues.touch(key)
         return send(200, { id, text: m.text })
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'resume') {
@@ -13203,6 +13484,7 @@ export function createService(opts: ServeOptions) {
             stores.delete(name)
             loadedStores.delete(name)
             storeSpaces.delete(name)
+            storeLastUsed.delete(name)
             telemetries.delete(name)
             wakeupRetry.delete(name)
             return purgeAfter
@@ -14309,16 +14591,7 @@ export function createService(opts: ServeOptions) {
               ? await evals.agentCases(readers, h.entry, { only: [only], holdout: caseBy === 'holdout', authors: [caseBy] })
               : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
           if (!cases.length) return back({ text: gate ? 'None of these tests count yet: rate a reply with thumbs up or thumbs down.' : 'There are no tests to check.', error: true })
-          let started!: (uri: string) => void
-          let failed!: (e: unknown) => void
-          const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-          void withSource('eval', () => evals
-            .evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials, gate, onStart: started }))
-            .catch((e) => {
-              failed(e)
-              log(`eval run for ${name} failed: ${e?.message ?? e}`)
-            })
-            .finally(() => invalidateWatch(name, NSID.evalRun))
+          const uri = startDurableEval(h, owner.did, owner, evals, cases, { trials, gate })
           const run = (await uri).split('/').pop()!
           log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
           if (form.get('back') === 'case') return back({ text: `Checking now, ${trials} trial${trials === 1 ? '' : 's'}. Reload to see how it went.` }, { run })
@@ -14577,6 +14850,7 @@ export function createService(opts: ServeOptions) {
             stores.delete(name)
             loadedStores.delete(name)
             storeSpaces.delete(name)
+            storeLastUsed.delete(name)
             telemetries.delete(name)
             wakeupRetry.delete(name)
             const s = readState()
@@ -17478,6 +17752,8 @@ export function createService(opts: ServeOptions) {
     raiseScopeChange: async (agent: string, owner: string, input: unknown, o?: { thread?: string; call?: { uri: string; cid: string } }) => raiseScopeChange(await store(agent, owner), input, o),
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
+    /** Evict least-recently-used idle agent stores past `storeIdleMs` or above `maxLoadedStores` (tests). */
+    evictIdleStores,
     /** An agent's threads kept as stubs now (tests). */
     stubbedThreads: (agent: string) => loadedStores.get(agent)?.stubbedThreads() ?? [],
     /** An agent's threads whose history before their latest summary is stubs (tests). */
@@ -17569,8 +17845,11 @@ export function createService(opts: ServeOptions) {
             .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
       }
       // Every cut-off run resumes from its records: chats from their chat intents, Machine runs from
-      // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which).
-      void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
+      // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which),
+      // and crash-queued messages persisted in host.sqlite.
+      void discoverChats()
+        .then(() => flushCrashQueuedMessages())
+        .catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
       resumeTasks()
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
@@ -17618,7 +17897,10 @@ export function createService(opts: ServeOptions) {
         if (!q.length || !h) return
         for (const m of q) {
           const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
-          await h.persistUser(r.thread, { role: 'user', content, timestamp: Date.now() }, m.from).catch((e: any) => log(`a message queued on ${r.agent}/${r.thread} was lost in the restart: ${e?.message ?? e}`))
+          await h
+            .persistUser(r.thread, { role: 'user', content, timestamp: Date.now() }, m.from)
+            .then(() => queues.remove(runKey(r.agent, r.thread), m))
+            .catch((e: any) => log(`a message queued on ${r.agent}/${r.thread} was lost in the restart: ${e?.message ?? e}`))
         }
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
@@ -17673,6 +17955,7 @@ export function createService(opts: ServeOptions) {
         book.close()
       }
       if (ownHostStore && host) {
+        queues.setPersistence(undefined)
         if (hostStore() === host) {
           useHostStore(undefined)
           keepHostStateOutOfState(false)

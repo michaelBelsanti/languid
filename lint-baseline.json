@@ -1,7 +1,7 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 2,
-    "suspicious/noEmptyBlockStatements": 219,
+    "suspicious/noEmptyBlockStatements": 216,
     "suspicious/noExplicitAny": 1239
   },
   "files": {
@@ -436,7 +436,7 @@
       "suspicious/noExplicitAny": 2
     },
     "test/evals.test.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 18
     },
     "test/factory.test.ts": {
@@ -551,7 +551,7 @@
       "suspicious/noExplicitAny": 3
     },
     "test/queue.test.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 14
     },
     "test/records-page.test.ts": {

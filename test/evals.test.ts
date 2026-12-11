@@ -206,7 +206,7 @@ test('evalAgent runs trials in scratch forks, writing the run and results as the
   models.setProvider(faux.provider)
   const entry = await createAgent(state, `f${sfx}`, { model: { provider: model.provider, model: model.id } })
   t.after(async () => {
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const owner = await installationAuthority(state)
@@ -297,7 +297,7 @@ test('the agent writes and runs its own cases; the holdout is out of its reach; 
   models.setProvider(faux.provider)
   const entry = await createAgent(state, `g${sfx}`, { model: { provider: model.provider, model: model.id } })
   t.after(async () => {
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const owner = await installationAuthority(state)
@@ -412,4 +412,80 @@ test('the judge: the run\'s, the agent\'s, the installation\'s default, Auto\'s 
   // A self-hosted install with neither: the agent's own model.
   assert.deepEqual(resolveJudge(view(), own, { env: {} }), { spec: 'openrouter/x/agent', source: 'own' })
   assert.equal(resolveJudge(view(), {}, { env: {} }), undefined)
+})
+
+test('evalAgent resumes an interrupted resumable run from resumeRunKey, skipping completed trials', { skip: !up && 'dev PDS not running' }, async (t) => {
+  const beforeHome = process.env.LANGUID_HOME
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-eval-resume-'))
+  process.env.LANGUID_HOME = dir
+  const { loadState } = await import('../src/state.ts')
+  const { agentSession, createAgent, deleteAccount, ensureOwner, installationAuthority } = await import('../src/manager.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { AgentStore } = await import('../src/store.ts')
+  const { evalAgent, interruptEvalRuns } = await import('../src/evals.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `evo${sfx}.test`)
+  const entry = await createAgent(state, `eva${sfx}`)
+  t.after(async () => {
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(dir, { recursive: true, force: true })
+    if (beforeHome === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = beforeHome
+  })
+
+  const owner = await installationAuthority(state)
+  const agent = await agentSession(state, entry)
+  const faux = fauxProvider({ tokensPerSecond: 1000, models: [{ id: 'faux-1' }] })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const st = new AgentStore(state, entry, agent)
+  await st.load()
+  await st.setModel(faux.provider.id, faux.getModel().id)
+
+  const repo = new SpaceRepo(owner, entry.space, owner.did)
+  const mkCase = (name: string) => ({
+    name,
+    steps: [{ turns: [`say ${name}`], checks: [{ id: 'ok', grader: { $type: `${DEFS}#scriptCheck`, code: 'return true' } }] }],
+  })
+  const c1 = await repo.create(NSID.evalCase, mkCase('c1'))
+  const c2 = await repo.create(NSID.evalCase, mkCase('c2'))
+  const cases = [
+    { uri: c1.uri, cid: c1.cid, rkey: c1.uri.split('/').pop()!, author: 'owner' as const, value: mkCase('c1') },
+    { uri: c2.uri, cid: c2.cid, rkey: c2.uri.split('/').pop()!, author: 'owner' as const, value: mkCase('c2') },
+  ]
+
+  let calls = 0
+  faux.setResponses(Array.from({ length: 5 }, () => () => { calls++; return fauxAssistantMessage([fauxText('done')]) }))
+  const abort = new AbortController()
+  const first = await evalAgent(state, entry, cases, { authority: owner, agent, writer: owner }, {
+    models,
+    trials: 1,
+    concurrency: 1,
+    jobs: false,
+    resumable: true,
+    signal: abort.signal,
+    onTrial: () => abort.abort(),
+  })
+  const runKey = first.uri.split('/').pop()!
+  assert.equal(calls, 1)
+  assert.equal((await interruptEvalRuns('test stop')), 0)
+  const mid = await repo.get<{ status?: string }>(NSID.evalRun, runKey)
+  assert.equal(mid?.value.status, 'running')
+
+  calls = 0
+  const resumed = await evalAgent(state, entry, cases, { authority: owner, agent, writer: owner }, {
+    models,
+    trials: 1,
+    concurrency: 1,
+    jobs: false,
+    resumeRunKey: runKey,
+  })
+  assert.equal(calls, 1, 'already-recorded trial is skipped on resume')
+  assert.equal(resumed.run.status, 'completed')
+  assert.equal(resumed.results.length, 2)
+  const stored = await repo.list<{ run?: string }>(NSID.evalResult)
+  assert.equal(stored.filter((r) => r.value.run === resumed.uri).length, 2)
 })
