@@ -91,7 +91,7 @@
     },
     "serverView": {
       "type": "object",
-      "description": "One of the owner's own Anthropic-compatible model servers.",
+      "description": "One of the owner's own model servers (Anthropic Messages or OpenAI Chat Completions).",
       "required": [
         "id",
         "name",
@@ -115,6 +115,14 @@
           "type": "string",
           "format": "uri"
         },
+        "format": {
+          "type": "string",
+          "description": "The API the server speaks.",
+          "knownValues": [
+            "anthropic",
+            "openai"
+          ]
+        },
         "auth": {
           "type": "string",
           "description": "How Languid sends the key.",
@@ -125,7 +133,7 @@
         },
         "hint": {
           "type": "string",
-          "description": "The key's last characters. Languid never sends the key back."
+          "description": "The key's last characters, empty for a server with no key. Languid never sends the key back."
         },
         "models": {
           "type": "array",

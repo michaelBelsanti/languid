@@ -192,7 +192,7 @@ export function conversationContext(c: ContextInput, server: boolean): string | 
   const to =
     a.to === 'you'
       ? `to you (${a.how === 'reply' ? 'a reply to your message' : a.how === 'name' ? 'you were named' : 'you were mentioned'})`
-      : a.to === 'other'
+      : a.to === 'other' || a.to === 'person'
         ? `to ${a.others.map((n) => safeName(n)).join(' and ')}, not you`
         : 'to nobody in particular'
   const after = gap === undefined ? '' : `, ${formatGap(gap)} after the previous message (by ${label(previous!.author, previous!.member)})`

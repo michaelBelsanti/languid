@@ -1,18 +1,24 @@
 // Owner-scoped custom model servers that speak Anthropic's Messages API (a self-hosted model behind
-// a gateway, LiteLLM, vLLM's Anthropic route, a company proxy): the "Your own server" connection on
+// a gateway, LiteLLM, vLLM's Anthropic route, a company proxy) or OpenAI's Chat Completions API (Ollama,
+// vLLM, LM Studio, llama.cpp, Together, Groq, co/core): the "Your own server" connection on
 // the Model connections page. An owner gives a base URL, an API key, how the server wants the key
 // sent, and the model ids; Languid lists those models in the owner's pickers, billed by whoever runs
 // the server, with no Languid credit spent.
 //
 // The request work is pi-ai's anthropic-messages client (streaming, tool_use / tool_result,
-// thinking blocks with signatures, cache_control). Around it, for every call to one of these servers:
-//   - the key goes in the header the owner picked (x-api-key, or Authorization: Bearer), and only there,
+// thinking blocks with signatures, cache_control), or its openai-completions client for a server whose
+// format is `openai` (tool calls, reasoning / reasoning_content, usage with cached tokens), set to send
+// nothing a plain OpenAI-compatible server might reject (no store, developer role, strict tools, cache
+// keys or session headers; max_tokens). Around it, for every call to one of these servers:
+//   - the key goes in the header the owner picked (x-api-key, or Authorization: Bearer; always Bearer
+//     for the OpenAI format, and no header at all for a keyless OpenAI-format server), and only there,
 //   - no anthropic-beta header and no Anthropic-only extras (eager tool streaming, threads, strict tools,
 //     1h cache), which other servers reject,
 //   - requests go through the SSRF-guarded fetch (mcp-net.ts): HTTPS only, every address the name
 //     resolves to is public, checked as the socket connects; no redirects; capped response size,
 //   - a server that answers stream: true with plain JSON is turned into the event stream pi expects,
-//   - a request the server rejects over cache_control is sent once more without it,
+//   - a request the server rejects over cache_control (Anthropic format) or stream_options (OpenAI
+//     format) is sent once more without it,
 //   - calls run on the host, never on remote step workers (which would skip all of the above).
 //
 // Keys are sealed with LANGUID_SECRET_KEY (secrets.ts) like the other model keys, and handed to the
@@ -25,6 +31,7 @@ import path from 'node:path'
 import type { Api, AssistantMessageEvent, Model, SimpleStreamOptions, TranscriptContext } from '@earendil-works/pi-ai'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { streamSimple as anthropicStreamSimple } from '@earendil-works/pi-ai/api/anthropic-messages'
+import { streamSimple as openaiStreamSimple } from '@earendil-works/pi-ai/api/openai-completions'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { checkMcpUrl, guardedMcpFetch, UnsafeUrl } from './mcp-net.ts'
 import { failed, REMOTE_OK } from './remote-steps.ts'
@@ -37,6 +44,25 @@ export const CUSTOM_PREFIX = 'custom-'
 export const isCustomProvider = (provider: string | undefined) => !!provider?.startsWith(CUSTOM_PREFIX)
 
 export type AuthStyle = 'x-api-key' | 'bearer'
+/** Which API the server speaks: Anthropic's Messages (`/v1/messages`) or OpenAI's Chat Completions (`/v1/chat/completions`). */
+export type ApiFormat = 'anthropic' | 'openai'
+/** A saved server's format: servers saved before formats existed speak Anthropic's. */
+export const formatOf = (e: { format?: ApiFormat }): ApiFormat => e.format ?? 'anthropic'
+/** The format a pasted address names by its path (`…/chat/completions`, `…/messages`), if it does. */
+export function formatFromUrl(raw: unknown): ApiFormat | undefined {
+  if (typeof raw !== 'string') return undefined
+  let p: string
+  try {
+    p = new URL(raw.trim()).pathname.replace(/\/+$/, '')
+  } catch {
+    return undefined
+  }
+  if (/\/chat\/completions$/i.test(p)) return 'openai'
+  if (/\/v1\/messages$/i.test(p)) return 'anthropic'
+  return undefined
+}
+/** The format the owner picked, if it's one. */
+export const parseFormat = (raw: unknown): ApiFormat | undefined => (raw === 'openai' || raw === 'anthropic' ? raw : undefined)
 export const ANTHROPIC_VERSION = '2023-06-01'
 export const DEFAULT_CONTEXT = 128_000
 export const DEFAULT_MAX_TOKENS = 8_192
@@ -66,9 +92,12 @@ interface Stored {
   /** Short random id; the provider is `custom-<id>`. */
   id: string
   name: string
-  /** The server's root, with no /v1: requests go to `${baseUrl}/v1/messages`. */
+  /** The server's root, with no /v1: requests go to `${baseUrl}/v1/messages` or `${baseUrl}/v1/chat/completions`. */
   baseUrl: string
+  /** Unset on servers saved before formats existed: Anthropic's. */
+  format?: ApiFormat
   auth: AuthStyle
+  /** Sealed; empty for a keyless OpenAI-format server. */
   key: string
   hint: string
   models: EndpointModel[]
@@ -90,6 +119,7 @@ export class EndpointError extends Error {}
 export interface EndpointInput {
   name?: string
   baseUrl?: string
+  format?: string
   key?: string
   auth?: string
   models?: string
@@ -117,7 +147,7 @@ export function allowLocalUrls(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
- * The server's root URL from what the owner pasted: with or without a trailing /v1 or /v1/messages,
+ * The server's root URL from what the owner pasted: with or without a trailing /v1, /v1/messages or /v1/chat/completions,
  * no query, fragment, user name or password. HTTPS and public names only unless `allowLocal`.
  */
 export function normalizeBaseUrl(raw: unknown, o: { allowLocal?: boolean; selfOrigins?: string[] } = {}): string {
@@ -132,7 +162,7 @@ export function normalizeBaseUrl(raw: unknown, o: { allowLocal?: boolean; selfOr
   if (u.username || u.password) throw new EndpointError('Leave the user name and password out of the address, and paste the key in API key.')
   if (u.search || u.hash) throw new EndpointError('Leave the ? and # parts out of the address.')
   let p = u.pathname.replace(/\/+$/, '')
-  p = p.replace(/\/v1\/messages$/i, '').replace(/\/v1$/i, '')
+  p = p.replace(/\/v1\/messages$/i, '').replace(/\/chat\/completions$/i, '').replace(/\/v1$/i, '')
   const root = `${u.origin}${p}`
   if (!o.allowLocal) {
     try {
@@ -154,6 +184,14 @@ export function authHeaders(style: AuthStyle, key: string): Record<string, strin
 export function requestHeaders(style: AuthStyle, key: string): Record<string, string> {
   return { ...authHeaders(style, key), 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json', accept: 'application/json' }
 }
+
+/** Every request to an OpenAI-format server: the key as Bearer (none when there's no key), JSON. */
+export function openaiHeaders(key: string): Record<string, string> {
+  return { ...(key ? authHeaders('bearer', key) : {}), 'content-type': 'application/json', accept: 'application/json' }
+}
+
+/** The headers for a server's format. */
+export const headersFor = (format: ApiFormat, style: AuthStyle, key: string) => (format === 'openai' ? openaiHeaders(key) : requestHeaders(style, key))
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
@@ -214,6 +252,44 @@ export function messageToSse(message: Reply): string {
   return out
 }
 
+/** A Chat Completions reply, as far as this file reads one. */
+export interface ChatReply {
+  id?: string
+  object?: string
+  created?: number
+  model?: string
+  choices?: {
+    index?: number
+    finish_reason?: string | null
+    message?: { role?: string; content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: { id?: string; type?: string; function?: { name?: string; arguments?: string } }[] }
+  }[]
+  usage?: Record<string, unknown>
+  error?: unknown
+}
+
+/**
+ * A complete Chat Completions reply as the chunk stream a stream: true request gets, for servers that
+ * ignore `stream`: reasoning, text and tool calls (whole arguments in one delta), the finish reason, then usage.
+ */
+export function chatToSse(reply: ChatReply): string {
+  const head = { id: reply?.id ?? 'chatcmpl-local', object: 'chat.completion.chunk', created: reply?.created ?? Math.floor(Date.now() / 1000), model: reply?.model ?? '' }
+  const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) => `data: ${JSON.stringify({ ...head, choices, ...extra })}\n\n`
+  let out = ''
+  const choice = Array.isArray(reply?.choices) ? reply.choices[0] : undefined
+  const m = choice?.message ?? {}
+  out += chunk([{ index: 0, delta: { role: 'assistant' }, finish_reason: null }])
+  const reasoning = m.reasoning_content ?? m.reasoning
+  if (reasoning) out += chunk([{ index: 0, delta: { reasoning_content: reasoning }, finish_reason: null }])
+  if (m.content) out += chunk([{ index: 0, delta: { content: m.content }, finish_reason: null }])
+  const calls = Array.isArray(m.tool_calls) ? m.tool_calls : []
+  calls.forEach((c, index) => {
+    out += chunk([{ index: 0, delta: { tool_calls: [{ index, id: c?.id ?? `call_${index}`, type: 'function', function: { name: c?.function?.name ?? '', arguments: c?.function?.arguments ?? '' } }] }, finish_reason: null }])
+  })
+  out += chunk([{ index: 0, delta: {}, finish_reason: choice?.finish_reason ?? (calls.length ? 'tool_calls' : 'stop') }])
+  if (reply?.usage) out += chunk([], { usage: reply.usage })
+  return `${out}data: [DONE]\n\n`
+}
+
 /**
  * The fetch every request to owners' servers goes through: the SSRF guard (unless `allowLocal`),
  * capped responses, and plain JSON answers to streaming requests turned into an event stream.
@@ -246,13 +322,14 @@ export function endpointFetch(o: { allowLocal?: boolean; selfOrigins?: string[];
     }
     if (!streaming || !res.ok || !/application\/json/i.test(res.headers.get('content-type') ?? '')) return res
     const text = await res.text()
-    let message: Reply
+    let message: Reply & ChatReply
     try {
       message = JSON.parse(text)
     } catch {
       return new Response(text, { status: 502, headers: { 'content-type': 'text/plain' } })
     }
-    if (message?.type === 'error') return new Response(text, { status: 502, headers: { 'content-type': 'application/json' } })
+    if (message?.type === 'error' || (message?.error && !message?.choices)) return new Response(text, { status: 502, headers: { 'content-type': 'application/json' } })
+    if (Array.isArray(message?.choices)) return new Response(chatToSse(message), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     return new Response(messageToSse(message), { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
 }
@@ -295,9 +372,9 @@ async function readCapped(res: Response, max = 1_000_000): Promise<string> {
  * The models a server lists at GET /v1/models (Anthropic's shape: data[].id and display_name), or
  * undefined when it lists none or the call fails.
  */
-export async function discoverModels(root: string, style: AuthStyle, key: string, f: FetchLike): Promise<EndpointModel[] | undefined> {
+export async function discoverModels(root: string, style: AuthStyle, key: string, f: FetchLike, format: ApiFormat = 'anthropic'): Promise<EndpointModel[] | undefined> {
   try {
-    const res = await f(`${root}/v1/models?limit=${MAX_MODELS}`, { method: 'GET', headers: requestHeaders(style, key), signal: AbortSignal.timeout(10_000) })
+    const res = await f(`${root}/v1/models${format === 'anthropic' ? `?limit=${MAX_MODELS}` : ''}`, { method: 'GET', headers: headersFor(format, style, key), signal: AbortSignal.timeout(10_000) })
     if (!res.ok) {
       await res.body?.cancel().catch((e) => console.warn(`custom endpoint body cancel failed: ${e instanceof Error ? e.message : e}`))
       return undefined
@@ -318,22 +395,32 @@ export async function discoverModels(root: string, style: AuthStyle, key: string
 }
 
 /** The models a server lists; Tinker lists its own (with each checkpoint's base model) on its OpenAI path only. */
-export async function listModels(root: string, style: AuthStyle, key: string, f: FetchLike): Promise<EndpointModel[] | undefined> {
+export async function listModels(root: string, style: AuthStyle, key: string, f: FetchLike, format: ApiFormat = 'anthropic'): Promise<EndpointModel[] | undefined> {
   const tinker = /\/anthropic\/api$/.test(root) ? await discoverModels(root.replace(/\/anthropic\/api$/, '/oai/api'), 'bearer', key, f) : undefined
-  return tinker ?? (await discoverModels(root, style, key, f))
+  return tinker ?? (await discoverModels(root, style, key, f, format))
 }
 
 /** How long the test message may take: a fine-tuned checkpoint (Tinker's tinker://… sampler paths) loads on its first call, which takes longer than 30 seconds. */
 export const TEST_TIMEOUT_MS = 120_000
 
+/** The one tool the OpenAI-format test message offers, so a server or model that refuses tools fails here, not on an agent's first turn. */
+const TEST_TOOL = { type: 'function', function: { name: 'ping', description: 'Does nothing.', parameters: { type: 'object', properties: {} } } }
+/** A refusal over tools, as Ollama ("does not support tools"), vLLM ("auto" tool choice requires --enable-auto-tool-choice) and others word it. */
+const TOOLS_REFUSED = /tool/i
+
 /** One tiny request to check the key and model: undefined when it works, else what went wrong. */
-export async function testCall(root: string, style: AuthStyle, key: string, model: string, f: FetchLike): Promise<string | undefined> {
+export async function testCall(root: string, style: AuthStyle, key: string, model: string, f: FetchLike, format: ApiFormat = 'anthropic'): Promise<string | undefined> {
+  const openai = format === 'openai'
   let res: Response
   try {
-    res = await f(`${root}/v1/messages`, {
+    res = await f(openai ? `${root}/v1/chat/completions` : `${root}/v1/messages`, {
       method: 'POST',
-      headers: requestHeaders(style, key),
-      body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }] }),
+      headers: headersFor(format, style, key),
+      body: JSON.stringify(
+        openai
+          ? { model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }], tools: [TEST_TOOL], tool_choice: 'auto' }
+          : { model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }] },
+      ),
       signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     })
   } catch (caught) {
@@ -349,7 +436,20 @@ export async function testCall(root: string, style: AuthStyle, key: string, mode
   } catch {
     return 'the server sent too much'
   }
-  if (!res.ok) return errorText(res.status, body, key)
+  if (!res.ok) {
+    const why = errorText(res.status, body, key)
+    return openai && res.status >= 400 && res.status < 500 && TOOLS_REFUSED.test(why) ? `the model doesn’t take tools, and agents need them (${why})` : why
+  }
+  if (openai) {
+    try {
+      const j = JSON.parse(body)
+      if (j?.error) return errorText(res.status, body, key)
+      if (!Array.isArray(j?.choices)) return 'the server’s answer isn’t a Chat Completions reply'
+    } catch {
+      if (!/^data:/m.test(body)) return 'the server’s answer isn’t a Chat Completions reply'
+    }
+    return undefined
+  }
   try {
     const j = JSON.parse(body)
     if (j?.type === 'error') return errorText(res.status, body, key)
@@ -428,37 +528,86 @@ export function tunedFor(id: string, agents: string[], runs: ReadonlyMap<string,
   return agents.filter((a) => n === a.toLowerCase() || n.startsWith(`${a.toLowerCase()}-`)).sort((a, b) => b.length - a.length)[0]
 }
 
+/** Where pi's OpenAI client sends a server's requests: it adds /chat/completions. */
+export const openaiBase = (root: string) => `${root}/v1`
+
+/**
+ * What pi's openai-completions client sends to an owner's server: only what plain OpenAI-compatible servers take.
+ * System role (chat templates reject developer), max_tokens (Together, Groq, vLLM, Ollama, llama.cpp all take it),
+ * no store, strict tools, cache keys or session headers, and a missing finish_reason read from the reply.
+ * Thinking, when the owner turns it on, goes as reasoning_effort; replies' reasoning / reasoning_content are read.
+ */
+export const OPENAI_COMPAT = {
+  supportsStore: false,
+  supportsDeveloperRole: false,
+  maxTokensField: 'max_tokens',
+  supportsStrictMode: false,
+  sendSessionAffinityHeaders: false,
+  supportsLongCacheRetention: false,
+  promptCacheKeyMode: 'disabled',
+  supportsFinishReason: false,
+  supportsUsageInStreaming: true,
+  thinkingFormat: 'openai',
+} as const
+
 export function modelConfig(e: Stored, m: EndpointModel) {
+  const openai = formatOf(e) === 'openai'
   return {
     id: m.id,
     name: m.name === m.id ? modelName(m.id) : m.name,
-    api: 'anthropic-messages' as Api,
-    baseUrl: e.baseUrl,
+    api: (openai ? 'openai-completions' : 'anthropic-messages') as Api,
+    baseUrl: openai ? openaiBase(e.baseUrl) : e.baseUrl,
     reasoning: e.reasoning,
     input: (e.images ? ['text', 'image'] : ['text']) as ('text' | 'image')[],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: modelWindow(m, e.contextWindow),
     maxTokens: e.maxTokens,
     // Anthropic-only extras off: other servers reject eager tool streaming, threads, strict tools and the 1h cache.
-    compat: {
-      supportsEagerToolInputStreaming: false,
-      supportsLongCacheRetention: false,
-      supportsStrictTools: false,
-      supportsMessageThreads: false,
-      sendSessionAffinityHeaders: false,
-    } as Model<'anthropic-messages'>['compat'],
+    compat: openai
+      ? (OPENAI_COMPAT as unknown as Model<'anthropic-messages'>['compat'])
+      : ({
+          supportsEagerToolInputStreaming: false,
+          supportsLongCacheRetention: false,
+          supportsStrictTools: false,
+          supportsMessageThreads: false,
+          sendSessionAffinityHeaders: false,
+        } as Model<'anthropic-messages'>['compat']),
   }
 }
 
 const CACHE_REJECTED = /cache_control|cache control/i
+/** A server that refuses stream_options (asking for usage in the stream): older OpenAI-compatible servers. */
+const STREAM_OPTIONS_REJECTED = /stream_options/i
+
+/**
+ * pi-ai's OpenAI client for one server: the key as Bearer only (no auth header with no key), requests
+ * through `f`, and one more try without stream_options if the server rejects it.
+ */
+function openaiCall(key: () => string, f: FetchLike) {
+  return (model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions | undefined, plain: boolean) => {
+    const headers: Record<string, string | null> = {}
+    for (const [k, v] of Object.entries(options?.headers ?? {})) if (!/^(authorization|x-api-key|anthropic-.*)$/i.test(k)) headers[k] = v
+    const k = key()
+    // null drops the header: a keyless server gets no Authorization at all.
+    headers.authorization = k ? `Bearer ${k}` : null
+    const target = plain ? ({ ...model, compat: { ...(model.compat as object), supportsUsageInStreaming: false } } as Model<Api>) : model
+    const opts = { ...options, apiKey: k || 'none', headers: headers as Record<string, string>, fetch: f as typeof fetch }
+    return openaiStreamSimple(target as Model<'openai-completions'>, context as Parameters<typeof openaiStreamSimple>[1], opts as unknown as SimpleStreamOptions)
+  }
+}
 
 /**
  * pi-ai's Anthropic client for one server: the key in the chosen header only, no anthropic-beta,
  * requests through `f`, and one more try without cache_control if the server rejects it.
+ * For an OpenAI-format server (the model's api is openai-completions), pi-ai's OpenAI client (openaiCall).
  */
 export function endpointStream(style: AuthStyle, key: () => string, f: FetchLike) {
+  const openai = openaiCall(key, f)
   return (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) => {
+    const isOpenai = model.api === 'openai-completions'
+    const rejected = isOpenai ? STREAM_OPTIONS_REJECTED : CACHE_REJECTED
     const call = (noCache: boolean) => {
+      if (isOpenai) return openai(model, context, options, noCache)
       const headers: Record<string, string | null> = {}
       for (const [k, v] of Object.entries(options?.headers ?? {})) if (!/^(authorization|x-api-key|anthropic-beta)$/i.test(k)) headers[k] = v
       // null drops the header from the request, and tells pi-ai to send no betas.
@@ -489,7 +638,7 @@ export function endpointStream(style: AuthStyle, key: () => string, f: FetchLike
               held.push(e)
               continue
             }
-            if (e.type === 'error' && attempt === 0 && e.reason === 'error' && CACHE_REJECTED.test(e.error.errorMessage ?? '')) {
+            if (e.type === 'error' && attempt === 0 && e.reason === 'error' && rejected.test(e.error.errorMessage ?? '')) {
               retry = true
               break
             }
@@ -538,7 +687,7 @@ export interface CustomEndpointsOptions {
   selfOrigins?: () => string[]
 }
 
-/** Each owner's own Anthropic-compatible servers. */
+/** Each owner's own Anthropic- or OpenAI-compatible servers. */
 export class CustomEndpoints {
   private cache = new Map<string, Stored[]>()
   /** What each runtime was last given, so a changed list is registered again. */
@@ -639,10 +788,11 @@ export class CustomEndpoints {
   private register(runtime: ModelRuntime, e: Stored) {
     const provider = CUSTOM_PREFIX + e.id
     const key = unseal(e.key)
+    const openai = formatOf(e) === 'openai'
     runtime.registerProvider(provider, {
       name: e.name,
-      baseUrl: e.baseUrl,
-      api: 'anthropic-messages' as Api,
+      baseUrl: openai ? openaiBase(e.baseUrl) : e.baseUrl,
+      api: (openai ? 'openai-completions' : 'anthropic-messages') as Api,
       models: e.models.map((m) => modelConfig(e, m)),
       streamSimple: endpointStream(e.auth, () => key, this.f),
     })
@@ -660,7 +810,8 @@ export class CustomEndpoints {
     }
     for (const e of list) {
       this.register(runtime, e)
-      await runtime.setRuntimeApiKey(CUSTOM_PREFIX + e.id, unseal(e.key))
+      // A keyless server still needs a runtime key for pi to list and call its models; it's never sent (openaiCall).
+      await runtime.setRuntimeApiKey(CUSTOM_PREFIX + e.id, unseal(e.key) || 'none')
       if (e.models.some((m) => !m.contextWindow && !idWindow(m.id))) void this.refreshWindows(did, e.id)
     }
     this.applied.set(runtime, version)
@@ -678,7 +829,7 @@ export class CustomEndpoints {
     try {
       const e = this.read(did).find((x) => x.id === id)
       if (!e) return
-      const found = await listModels(e.baseUrl, e.auth, unseal(e.key), this.f)
+      const found = await listModels(e.baseUrl, e.auth, unseal(e.key), this.f, formatOf(e))
       if (!found) return
       let changed = false
       const models = e.models.map((m) => {
@@ -725,18 +876,23 @@ export class CustomEndpoints {
     if (!name) throw new EndpointError('Give the server a name, such as Home GPU.')
     if (name.length > 60) throw new EndpointError('Keep the name under 60 characters.')
     const baseUrl = normalizeBaseUrl(input.baseUrl, { allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() })
+    // The owner's pick, else what the pasted address names (…/chat/completions), else the saved one, else Anthropic's.
+    const format: ApiFormat = parseFormat(input.format) ?? formatFromUrl(input.baseUrl) ?? (existing ? formatOf(existing) : 'anthropic')
     const typedKey = (input.key ?? '').trim()
+    const savedKey = existing ? unseal(existing.key) : ''
     // The saved key goes only to the address it was saved for: a new address needs the key typed again.
-    if (existing && !typedKey && new URL(baseUrl).origin !== new URL(existing.baseUrl).origin) throw new EndpointError('Paste the key again when you change the server’s address.')
-    const key = typedKey || (existing ? unseal(existing.key) : '')
-    if (!key) throw new EndpointError('Paste the server’s API key.')
+    if (existing && savedKey && !typedKey && new URL(baseUrl).origin !== new URL(existing.baseUrl).origin) throw new EndpointError('Paste the key again when you change the server’s address.')
+    const key = typedKey || savedKey
+    // An OpenAI-format server may have no key (Ollama, LM Studio); Anthropic's format always sends one.
+    if (!key && format === 'anthropic') throw new EndpointError('Paste the server’s API key.')
     if (key.length > 2000 || /[\s\x00-\x1f\x7f]/.test(key)) throw new EndpointError('That key has spaces or line breaks in it. Paste only the key.')
-    const auth: AuthStyle = input.auth === 'bearer' ? 'bearer' : 'x-api-key'
+    // OpenAI's format always sends the key as Bearer.
+    const auth: AuthStyle = format === 'openai' || input.auth === 'bearer' ? 'bearer' : 'x-api-key'
     const typed = parseModelIds(input.models)
     const contextWindow = positiveInt(input.contextWindow, DEFAULT_CONTEXT, 'Context window', 10_000_000)
     const maxTokens = positiveInt(input.maxTokens, DEFAULT_MAX_TOKENS, 'Max output tokens', 1_000_000)
     if (!canSeal()) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
-    const found = await listModels(baseUrl, auth, key, this.f)
+    const found = await listModels(baseUrl, auth, key, this.f, format)
     const models: EndpointModel[] = typed.length
       ? typed.map((id) => {
           const f = found?.find((m) => m.id === id)
@@ -744,14 +900,15 @@ export class CustomEndpoints {
         })
       : (found ?? [])
     if (!models.length) throw new EndpointError('The server doesn’t list its models at /v1/models. Type the model ids in Models.')
-    const problem = await testCall(baseUrl, auth, key, models[0].id, this.f)
+    const problem = await testCall(baseUrl, auth, key, models[0].id, this.f, format)
     if (problem) throw new EndpointError(`A test message to ${models[0].id} failed: ${problem}`)
     const stored: Stored = {
       id: existing?.id ?? crypto.randomBytes(3).toString('hex'),
       name,
       baseUrl,
+      format,
       auth,
-      key: seal(key),
+      key: key ? seal(key) : '',
       hint: key.slice(-4),
       models,
       contextWindow,
@@ -761,7 +918,7 @@ export class CustomEndpoints {
       addedAt: existing?.addedAt ?? new Date().toISOString(),
       ...(existing ? { updatedAt: new Date().toISOString() } : {}),
     }
-    if (!isSealed(stored.key)) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
+    if (key && !isSealed(stored.key)) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
     this.write(did, existing ? list.map((e) => (e.id === existing.id ? stored : e)) : [...list, stored])
     await this.apply(did, runtime)
     return this.list(did).find((e) => e.id === stored.id)!

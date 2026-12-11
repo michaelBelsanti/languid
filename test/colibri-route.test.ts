@@ -209,71 +209,71 @@ test('a Colibri burst wakes once: the message addressed to the agent leads, what
 
 const SCHROMP = 'did:plc:schromp00000000000000000000'
 
-test('a message to a person is theirs: a mention, a reply, their name at the start, or a "you" right after them', () => {
+test('a message to a person: All wakes the agent knowing whom it was for; Mentions does not; another agent\'s stays theirs', () => {
   const people = new Map([[CAMERON, ['Cameron', 'cameron.stream', 'cameron']], [ALICE, ['alice.test', 'alice']]])
   const to = (m: ColibriMsg) => colibriAddressing(m, me(VOID), agentsFor(VOID), people)
-  // A mention of, or a reply to, a person.
-  assert.deepEqual(to(msg(ALICE, '@cameron.stream are you planning more?', { mentions: [CAMERON] })), { to: 'other', others: ['Cameron'] })
-  assert.deepEqual(to(msg(ALICE, 'nice, when?', { parent: { author: CAMERON } })), { to: 'other', others: ['Cameron'] })
-  // Their name at the start.
-  assert.deepEqual(to(msg(ALICE, 'Cameron, is colibri next?')), { to: 'other', others: ['Cameron'] })
-  // Still this agent's when it's named too, mentioned, or the reply is to the author's own message.
+  // A mention of, or a reply to, a person; their name at the start.
+  assert.deepEqual(to(msg(ALICE, '@cameron.stream are you planning more?', { mentions: [CAMERON] })), { to: 'person', others: ['Cameron'] })
+  assert.deepEqual(to(msg(ALICE, 'nice, when?', { parent: { author: CAMERON } })), { to: 'person', others: ['Cameron'] })
+  assert.deepEqual(to(msg(ALICE, 'Cameron, is colibri next?')), { to: 'person', others: ['Cameron'] })
+  assert.deepEqual(to(msg(ALICE, 'Cameron, what does Void think?')), { to: 'person', others: ['Cameron'] })
+  // This agent's when it's named too or mentioned; nobody's when the reply is to the author's own message.
   assert.equal(to(msg(ALICE, 'what would Void say, @cameron.stream?', { mentions: [CAMERON] })).to, 'none')
-  // A person's name first still makes it theirs, whoever else it names.
-  assert.deepEqual(to(msg(ALICE, 'Cameron, what does Void think?')), { to: 'other', others: ['Cameron'] })
   assert.equal(to(msg(ALICE, '@cameron.stream @void', { mentions: [CAMERON, VOID] })).to, 'you')
   assert.equal(to(msg(ALICE, 'also this', { parent: { author: ALICE } })).to, 'none')
-  // A name later in the text addresses nobody.
   assert.equal(to(msg(ALICE, 'I asked Cameron yesterday')).to, 'none')
+  // Another agent named first, with a person: that agent's.
+  assert.deepEqual(to(msg(ALICE, 'scout and Cameron: thoughts?')), { to: 'other', others: ['scout'] })
 
-  // Schromp, three hours after Cameron's last message in #General (2026-12-11).
+  const isAgent = isAgentFor(VOID)
+  const route = (level: 'all' | 'mentions', m: ColibriMsg, history: ColibriMsg[] = []) =>
+    routeMessage({ level, byAgent: false, addressing: to(m), sticky: stickyOf(history, m.author.did, m.at, VOID, isAgent) }).go
+  const toCam = msg(ALICE, 'nice, when?', { parent: { author: CAMERON } })
+  assert.equal(route('all', toCam), 'claim')
+  assert.equal(route('mentions', toCam), 'skip')
+  assert.equal(route('all', msg(ALICE, '@scout.languid.ai and you?', { mentions: [SCOUT] })), 'skip')
+
+  // Schromp, three hours after Cameron's last message in #General (2026-12-11): a "you" right after Cameron.
   const cam = msg(CAMERON, 'Mostly stored for others', { at: T0 - 3 * 3600_000 })
   const ask = msg(SCHROMP, 'now that colibri has a bot sdk, are you planning on integrating colibri further like how you did for discord?')
-  const isAgent = isAgentFor(VOID)
   assert.equal(followsPerson([cam], ask, VOID, isAgent), CAMERON)
-  const route = (history: ColibriMsg[], m: ColibriMsg) => {
-    const f = followsPerson(history, m, VOID, isAgent)
-    return routeMessage({ level: 'all', byAgent: false, addressing: to(m), sticky: stickyOf(history, m.author.did, m.at, VOID, isAgent), ...(f ? { follows: peopleOf(history, VOID, isAgent).get(f)?.[0] ?? f } : {}) })
-  }
-  assert.deepEqual(route([cam], ask), { go: 'skip', why: 'probably said to cameron.stream' })
+  assert.equal(peopleOf([cam], VOID, isAgent).get(CAMERON)?.[0], 'cameron.stream')
   // Not when: no "you", the message before is an agent's or the author's own, or it's too old.
   assert.equal(followsPerson([cam], msg(SCHROMP, 'anyone know how routines work?'), VOID, isAgent), undefined)
   assert.equal(followsPerson([msg(SCOUT, 'Done.', { at: T0 - 60_000 })], ask, VOID, isAgent), undefined)
   assert.equal(followsPerson([msg(SCHROMP, 'hi', { at: T0 - 60_000 })], ask, VOID, isAgent), undefined)
   assert.equal(followsPerson([msg(CAMERON, 'hi', { at: T0 - FOLLOWS_MS - 1 })], ask, VOID, isAgent), undefined)
-  // Void answered Schromp a minute ago: its follow-up is still Void's.
-  const answered = msg(VOID, 'Yes.', { at: T0 - 60_000, parent: { author: SCHROMP } })
-  assert.deepEqual(route([cam, msg(SCHROMP, 'void, is it in?', { at: T0 - 2 * 60_000 }), answered], ask), { go: 'answer', addressed: 'none' })
 })
 
-test('end to end: a "you" question right after a person, on All, wakes no agent', async () => {
-  const starts: string[] = []
-  const inbound = new Inbound<ColibriEntry>({ send: async (e) => (starts.push(e.agent), { run: 'r', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+test('end to end on All: a "you" question right after a person wakes the agent, told it looks addressed to them', async () => {
+  const texts: string[] = []
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (texts.push(input.text), { run: 'r', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
   const cam = msg(CAMERON, 'Mostly stored for others', { at: T0 - 3 * 3600_000 })
   const ask = msg(SCHROMP, 'are you planning on integrating colibri further like how you did for discord?')
   const view = (x: ColibriMsg) => ({ uri: x.uri, rkey: x.rkey, author: x.author, text: x.text, createdAt: new Date(x.at).toISOString() })
-  const w: WakeAgent = {
+  let reads = 0
+  const w = (level: 'all' | 'mentions'): WakeAgent => ({
     agent: 'void',
     did: VOID,
     names: me(VOID).names,
     owner: { did: CAMERON, handle: 'cameron.stream', name: 'Cameron' },
-    settings: { spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'all' } } } },
+    settings: { spaces: { [COMMUNITY]: { channels: { [CHANNEL]: level } } } },
     agents: new Map(),
     routes: { get: () => undefined, set: () => undefined },
     threads: { owns: () => false, own: () => undefined, channelOf: () => undefined },
-    call: async (nsid) => (nsid === COLIBRI.listMessages ? { messages: [view(ask), view(cam)] } : nsid === SYNC.getChannel ? { channel: { name: 'General' } } : {}),
+    call: async (nsid) => (reads++, nsid === COLIBRI.listMessages ? { messages: [view(ask), view(cam)] } : nsid === SYNC.getChannel ? { channel: { name: 'General' } } : {}),
     shown: { get: () => undefined, set: () => undefined },
     note: () => undefined,
-  }
+  })
   const sig: WakeSignals = { othersActive: () => false, claim: () => true, wait: async () => undefined }
-  const got = await colibriWake(inbound, w, { kind: 'message', message: ask, community: COMMUNITY }, sig)
-  assert.deepEqual(got, { taken: false, why: 'probably said to Cameron' })
-  assert.deepEqual(starts, [])
-  // A reply to Cameron is skipped before the channel is even read.
-  let reads = 0
-  const w2: WakeAgent = { ...w, call: async (nsid, o) => (reads++, w.call(nsid, o)) }
+  const got = await colibriWake(inbound, w('all'), { kind: 'message', message: ask, community: COMMUNITY }, sig)
+  assert.equal(got.taken, true)
+  assert.match(texts[0], /addressed="Cameron \(probably\), not you"/)
+  assert.match(texts[0], /This looks addressed to Cameron, not you\. Post only if you would add something they would want; otherwise end your turn without posting\. Silence is fine/)
+  // On Mentions, a reply to Cameron is dropped before the channel is even read.
+  reads = 0
   const reply = msg(SCHROMP, 'nice', { parent: { author: CAMERON } })
-  const got2 = await colibriWake(inbound, w2, { kind: 'message', message: reply, community: COMMUNITY }, sig)
-  assert.equal(got2.taken, false)
+  const got2 = await colibriWake(inbound, w('mentions'), { kind: 'message', message: reply, community: COMMUNITY }, sig)
+  assert.deepEqual(got2, { taken: false, why: 'not addressed to it' })
   assert.equal(reads, 0)
 })

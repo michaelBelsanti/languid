@@ -424,6 +424,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
             const saved = await customEndpoints.save(who.did, {
               name: form.get('name') ?? '',
               baseUrl: form.get('baseUrl') ?? '',
+              format: form.get('format') ?? '',
               key: form.get('key') ?? '',
               auth: form.get('auth') ?? '',
               models: form.get('models') ?? '',

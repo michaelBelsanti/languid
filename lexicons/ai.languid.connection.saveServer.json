@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Add one of the caller's own Anthropic-compatible model servers, or change one. Languid sends the server a test message before saving. When changing a server, fields left out keep their saved values; a new address needs the key again. Up to 10 servers. Owner only.",
+      "description": "Add one of the caller's own model servers that speak Anthropic's Messages API or OpenAI's Chat Completions API, or change one. Languid sends the server a test message before saving. When changing a server, fields left out keep their saved values; a new address needs the key again. Up to 10 servers. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -24,13 +24,21 @@
               "description": "The server's address, starting with https:// or http://. Needed to add one.",
               "format": "uri"
             },
+            "format": {
+              "type": "string",
+              "description": "The API the server speaks: anthropic (POST /v1/messages) or openai (POST /v1/chat/completions). Default: what the address ends in (…/chat/completions is openai), else the saved format, else anthropic.",
+              "knownValues": [
+                "anthropic",
+                "openai"
+              ]
+            },
             "key": {
               "type": "string",
-              "description": "The server's API key. Needed to add one."
+              "description": "The server's API key. Needed to add an anthropic-format server; an openai-format server may have none."
             },
             "auth": {
               "type": "string",
-              "description": "How to send the key. Default x-api-key.",
+              "description": "How to send the key. Default x-api-key. The openai format always sends Authorization: Bearer.",
               "knownValues": [
                 "x-api-key",
                 "bearer"

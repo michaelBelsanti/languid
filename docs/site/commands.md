@@ -156,7 +156,7 @@ See [Connect an account from a terminal](models.md#connect-an-account-from-a-ter
 | `languid connect server <name>` | Change a server you've saved |
 | `languid disconnect server <name>` | Remove one of your own servers |
 
-`connect server` flags: `--models a,b`, `--context <tokens>`, `--max-tokens <tokens>`, `--thinking`, `--images`, and `--bearer` to send the key in an `Authorization: Bearer` header (`--x-api-key` switches back). When changing a server, `--no-thinking` and `--no-images` turn those off, and `--new-key` asks for a new key.
+`connect server` flags: `--models a,b`, `--context <tokens>`, `--max-tokens <tokens>`, `--thinking`, `--images`, `--format openai` for a server that speaks OpenAI's Chat Completions (`--format anthropic` switches back), `--no-key` for a server without a key, and `--bearer` to send the key in an `Authorization: Bearer` header (`--x-api-key` switches back). When changing a server, `--no-thinking` and `--no-images` turn those off, and `--new-key` asks for a new key.
 
 ## Share error reports and report a problem
 
