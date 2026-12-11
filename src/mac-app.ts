@@ -17,12 +17,16 @@ export const BUNDLE_ID = 'ai.languid.app'
 
 const xml = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
-/** SNAIL's path data, read from src/web.ts, so the app's icon is the site's logo. */
+/** SNAIL's path data, read from src/web-assets.ts (or src/web.ts), so the app's icon is the site's logo. */
 export function snailPaths(root: string): string[] {
-  const web = fs.readFileSync(path.join(root, 'src/web.ts'), 'utf8')
-  const snail = /^const SNAIL = '(.*)'$/m.exec(web)?.[1]
-  if (!snail) throw new Error('could not find SNAIL in src/web.ts')
-  return [...snail.matchAll(/ d="([^"]+)"/g)].map((m) => m[1])
+  for (const rel of ['src/web-assets.ts', 'src/web.ts']) {
+    const file = path.join(root, rel)
+    if (!fs.existsSync(file)) continue
+    const web = fs.readFileSync(file, 'utf8')
+    const snail = /^(?:export )?const SNAIL = '(.*)'$/m.exec(web)?.[1]
+    if (snail) return [...snail.matchAll(/ d="([^"]+)"/g)].map((m) => m[1])
+  }
+  throw new Error('could not find SNAIL in src/web-assets.ts or src/web.ts')
 }
 
 export function infoPlist(version: string, snail: string[], sourceHash: string): string {
