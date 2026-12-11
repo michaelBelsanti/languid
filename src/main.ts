@@ -2062,6 +2062,8 @@ async function main() {
             else if (e.type === 'tool_result') console.error(e.isError ? c.red(`    ✗ ${oneLine(e.output, 120)}`) : c.dim(`    ✓ ${oneLine(e.output, 120)}`))
             else if (e.type === 'approval') console.error(c.yellow(`  ? waiting for your OK on ${e.tool}: answer in your Inbox`))
           },
+          // A Slow turn: one line while it waits (no timer), then the reply as it comes.
+          onWaiting: (w) => console.error(c.dim(`  ${w.label} · ${w.tag}`)),
         })
         console.error(c.dim(`${name} · thread ${result.thread} · via service`))
         if (result.status === 'error') throw new Error(result.error ?? 'run failed')

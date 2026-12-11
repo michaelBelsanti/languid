@@ -48,6 +48,14 @@
               "type": "integer",
               "description": "Earlier items left out.",
               "minimum": 0
+            },
+            "run": {
+              "type": "string",
+              "description": "The run going in the thread now, if one is: follow it with ai.languid.agent.getRun."
+            },
+            "waiting": {
+              "type": "ref",
+              "ref": "#waiting"
             }
           }
         }
@@ -235,6 +243,31 @@
         "output": {
           "type": "string",
           "description": "Its output, cut at 2000 characters."
+        }
+      }
+    },
+    "waiting": {
+      "type": "object",
+      "description": "A Slow turn waiting for spare compute at Sail: show the label and tag as they are, with no timer. When its answer comes, a run starts (run).",
+      "required": [
+        "label",
+        "tag",
+        "speed"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "What to show: \"Waiting for compute\"."
+        },
+        "tag": {
+          "type": "string",
+          "description": "The speed's name: \"Slow\"."
+        },
+        "speed": {
+          "type": "string",
+          "knownValues": [
+            "slow"
+          ]
         }
       }
     }

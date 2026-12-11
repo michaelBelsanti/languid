@@ -4631,7 +4631,10 @@ export function createService(opts: ServeOptions) {
       const h = await store(agent, caller.did)
       if (typeof thread !== 'string') throw invalid('thread must be a thread record key')
       requireThread(h, thread)
-      return appItems(h, thread, caller.did)
+      // A run going in it, and a Slow turn waiting at Sail (src/speed.ts): the clients say so in the service's words.
+      const live = runs.activeFor(h.entry.name, thread)
+      const slow = !live && flexWaiting(reads.view(), h.entry.name, thread).length > 0
+      return { ...appItems(h, thread, caller.did), ...(live ? { run: live.id } : {}), ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).

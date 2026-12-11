@@ -171,6 +171,8 @@ export interface RunStatus {
   next: number
   startedAt: string
   finishedAt?: string
+  /** It ended with a Slow turn waiting for spare compute (src/speed.ts): the words to show, with no timer. */
+  waiting?: { label: string; tag: string }
 }
 
 export interface ServiceModel {
@@ -600,7 +602,7 @@ export class LanguidClient {
 
   /** A thread as apps draw it (src/app-view.ts): your messages, routine starts, task results, replies with their steps. */
   async threadItems(thread: string) {
-    return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number }>('ai.languid.thread.getItems', { thread })
+    return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number; run?: string; waiting?: { label: string; tag: string; speed: 'slow' } }>('ai.languid.thread.getItems', { thread })
   }
 
   /** The model menu for apps: the agent's current model and the offered ones, grouped. */
@@ -1130,17 +1132,38 @@ export class LanguidClient {
   }
 
   /** Start a run and wait for it, calling onEvent for each event as it arrives. */
-  async runToCompletion(prompt: string, opts: Parameters<LanguidClient['run']>[1] & { onEvent?: (e: RunEvent) => void; pollMs?: number } = {}) {
-    const { onEvent, pollMs = 500, ...runOpts } = opts
-    const { run, thread, since: from } = await this.run(prompt, runOpts)
+  async runToCompletion(prompt: string, opts: Parameters<LanguidClient['run']>[1] & { onEvent?: (e: RunEvent) => void; onWaiting?: (w: { label: string; tag: string }) => void; pollMs?: number; waitPollMs?: number } = {}) {
+    const { onEvent, onWaiting, pollMs = 500, waitPollMs = 5000, ...runOpts } = opts
+    const { run: first, thread, since: from } = await this.run(prompt, runOpts)
+    if (!first) throw new Error('that message was already sent (same clientMessageId), and no run is going on its thread')
+    let run = first
     let since = from ?? 0
-    if (!run) throw new Error('that message was already sent (same clientMessageId), and no run is going on its thread')
     for (;;) {
       const st = await this.getRun(run, since)
       for (const e of st.events) onEvent?.(e)
       since = st.next
-      if (st.status !== 'running') return { ...st, thread }
-      await new Promise((r) => setTimeout(r, pollMs))
+      if (st.status === 'running') {
+        await new Promise((r) => setTimeout(r, pollMs))
+        continue
+      }
+      if (!st.waiting) return { ...st, thread }
+      // A Slow turn waits at Sail with no deadline: say so once (the service's words), then follow the run that takes
+      // the answer when it starts.
+      onWaiting?.(st.waiting)
+      let next: string | undefined
+      while (!next) {
+        await new Promise((r) => setTimeout(r, waitPollMs))
+        const items = await this.threadItems(thread)
+        if (items.run && items.run !== run) next = items.run
+        else if (!items.waiting && !items.run) {
+          // The answer came and its run ended between two looks: its replies, from the thread.
+          const lastYou = items.items.findLastIndex((i) => i.kind === 'you')
+          for (const i of items.items.slice(lastYou + 1)) if (i.kind === 'reply' && i.text) onEvent?.({ type: 'text', text: i.text } as RunEvent)
+          return { ...st, waiting: undefined, thread }
+        }
+      }
+      run = next
+      since = 0
     }
   }
 

@@ -105,6 +105,22 @@
             "finishedAt": {
               "type": "string",
               "format": "datetime"
+            },
+            "waiting": {
+              "type": "object",
+              "description": "The run ended with a Slow turn waiting for spare compute at Sail (src/speed.ts): show the label and tag, with no timer. ai.languid.thread.getItems names the run that takes the answer once it starts.",
+              "required": [
+                "label",
+                "tag"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": "string"
+                }
+              }
             }
           }
         }
