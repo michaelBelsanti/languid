@@ -101,7 +101,7 @@ const MIN_AFFORDABLE = 1024
  * OpenRouter reserves credit for max_tokens up front: on 2026-12-11 a chat on ~z-ai/glm-latest asked for
  * 933,710 tokens and was refused with a 402 though the balance covered 70K.
  */
-export function outputCap(model: { maxTokens?: number; contextWindow?: number }): number {
+export function outputCap(model: { maxTokens?: number; contextWindow?: number; [k: string]: unknown }): number {
   const listed = model.maxTokens
   if (!listed || listed <= 0) return DEFAULT_OUTPUT_TOKENS
   if (model.contextWindow && listed > DEFAULT_OUTPUT_TOKENS && listed >= model.contextWindow / 2) return DEFAULT_OUTPUT_TOKENS
