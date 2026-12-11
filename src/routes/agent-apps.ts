@@ -50,10 +50,17 @@ export function agentAppsRoutes(ctx: PageCtx, deps: AgentAppsDeps): Route[] {
   async function appsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const name = agentName(url.pathname)
-    const known = name ? reads.agent(name) : undefined
+    // These routes run before the service swaps an agent's handle for its name, so the path may name either.
+    const seg = agentName(url.pathname)
+    const h = seg.replace(/^@/, '').toLowerCase()
+    const known = seg ? (reads.agent(seg) ?? Object.values(reads.view().agents).find((a) => a.agent.handle.toLowerCase() === h)) : undefined
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const base = url.pathname.replace(/\/apps(\/bluesky-label)?\/?$/, '')
+    const name = known.name
+    const base = `/agents/${encodeURIComponent(known.agent.handle)}`
+    if (req.method === 'GET' && url.pathname.replace(/\/$/, '') !== `${base}/apps${APPS_PATH.exec(url.pathname)?.[2] ?? ''}`) {
+      res.writeHead(301, { location: `${base}/apps${APPS_PATH.exec(url.pathname)?.[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
     const appsPath = `${base}/apps`
     const labelPage = !!APPS_PATH.exec(url.pathname)?.[2]
     const zone = zoneOf(req)

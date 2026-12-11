@@ -1,8 +1,6 @@
 // An agent's memory page (`/agents/<name>/memory`): its blocks, to read and to pin or unpin. One row per
 // block, pinned ones (what the agent sees every turn) first; a row opens in place to show the text, Pin or
-// Unpin, and Correct. The agent writes its blocks itself, so the change here is pinning, and corrections
-// the owner sends, which the agent makes itself in a thread that is deleted afterward. Plain forms;
-// memory.js opens the row a link points at, adds correcting a selection and follows the run.
+// Unpin, and Edit (saving an empty file clears it). Plain forms; memory.js opens the row a link points at.
 
 import crypto from 'node:crypto'
 import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
@@ -36,7 +34,7 @@ const CSS =
   '.mem .text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.65;color:var(--fg);max-width:42rem;max-height:18rem;overflow:auto;padding-right:var(--s-2)}' +
   '.mem .text.long{padding-bottom:2.5rem;-webkit-mask-image:linear-gradient(#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(#000 calc(100% - 2.5rem),transparent)}' +
   '.mem .text.empty{color:var(--muted)}' +
-  // Actions: Pin and Correct on the left, the block's numbers on the right; Correct's form opens under the line.
+  // Actions: Pin and Edit on the left, the block's numbers on the right; Edit's form opens under the line.
   '.mem .acts{display:flow-root;margin:var(--s-4) 0 0}' +
   '.mem .acts>form{float:left;margin:0 var(--s-3) 0 0}' +
   '.mem .acts>.facts{float:right;display:flex;align-items:center;min-height:var(--control);margin-left:var(--s-3);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums}' +
@@ -204,15 +202,6 @@ export function memoryPage(v: MemoryView): Page {
   const rest = v.blocks.filter((b) => !b.pinned).sort(byLabel)
   const pinnedChars = pinned.reduce((sum, b) => sum + b.value.length, 0)
 
-  const correct = (b: Block) =>
-    `<details class="correct"><summary title="Tell ${esc(v.agent)} what's wrong in ${esc(b.label)}, and ${esc(v.agent)} fixes it now">${ICON_PEN}Correct</summary>` +
-    `<form method="post" action="${action}" data-agent="${esc(v.agent)}" data-base="${esc(base)}">${hidden('action', 'correct')}${hidden('label', b.label)}${hidden('selection', '')}` +
-    `<blockquote class="quoted" hidden></blockquote>` +
-    `<label for="correct-${esc(b.label)}">What should it say instead?</label>` +
-    `<textarea id="correct-${esc(b.label)}" name="correction" rows="3" maxlength="4000" required></textarea>` +
-    `<p class="go"><button class="k-primary">Send correction</button><span class="status" role="status"></span></p>` +
-    `</form></details>`
-
   // Edit: the owner changes the text directly; the file keeps the text before as a revision (via web).
   const edit = (b: Block) =>
     `<details class="edit"><summary>${ICON_PEN}Edit</summary>` +
@@ -249,7 +238,7 @@ export function memoryPage(v: MemoryView): Page {
         : `<button title="${esc(v.agent)} sees ${esc(b.label)} in full at the start of every turn">${ICON_PIN}Pin</button>`) +
       `</form>` +
       `<span class="facts">${dots([`${n(b.value.length)} of ${n(b.limit)}`, updated ? `Updated ${esc(updated)}` : ''])}</span>` +
-      (b.readOnly ? '' : edit(b) + correct(b)) +
+      (b.readOnly ? '' : edit(b)) +
       `</div></div></details></li>`
     )
   }

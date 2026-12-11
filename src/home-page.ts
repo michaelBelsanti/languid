@@ -129,9 +129,12 @@ export const HOME_STYLE =
   '.home .sugg .t{flex:1;min-width:0;font-size:var(--t-sm);line-height:1.45;overflow-wrap:anywhere}.home .sugg small{display:block;font-size:var(--t-xs);color:var(--muted)}' +
   // Setup: one faint line at the foot that opens into the steps.
   '.setup{margin:var(--s-6) 0 0}' +
-  '.setup>summary{display:flex;align-items:center;justify-content:center;gap:var(--s-3);padding:var(--s-2) 0;cursor:pointer;list-style:none;font-size:var(--t-xs);color:var(--faint)}.setup>summary::-webkit-details-marker{display:none}' +
-  '.setup>summary:hover{color:var(--fg)}.setup>summary .chev{display:none}' +
-  '.setup .meter{display:flex;gap:3px;flex:none}.setup .meter i{width:1rem;height:3px;border-radius:2px;background:var(--line)}.setup .meter i.f{background:var(--muted)}' +
+  // Each step named with its check; the next one in ink. Show opens the steps.
+  '.setup>summary{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--s-2) var(--s-4);padding:var(--s-2) 0;cursor:pointer;list-style:none;font-size:var(--t-xs);color:var(--muted)}.setup>summary::-webkit-details-marker{display:none}' +
+  '.setup>summary .lbl{color:var(--faint)}.setup>summary .of{font-variant-numeric:tabular-nums}' +
+  '.setup .ss{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--s-1) var(--s-4)}.setup .s{display:inline-flex;align-items:center;gap:var(--s-2)}.setup .s.next{color:var(--fg)}.setup .s.done{color:var(--faint)}' +
+  '.setup .s .ck{flex:none;display:grid;place-items:center;width:.85rem;height:.85rem;border-radius:50%;border:1.2px solid var(--line);box-sizing:border-box}.setup .s .ck svg{width:.55rem;height:.55rem}.setup .s.done .ck{background:var(--muted);border-color:var(--muted);color:var(--bg)}' +
+  '.setup>summary .chev{text-decoration:underline;text-underline-offset:2px;color:var(--muted)}.setup>summary:hover .chev{color:var(--fg)}.setup[open]>summary .chev{display:none}' +
   '.setup[open]{border:1px solid var(--line);border-radius:var(--r-block);overflow:hidden}.setup[open]>summary{padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--hair);color:var(--muted)}' +
   '.setup .hide{display:flex;justify-content:flex-end;margin:0;padding:var(--s-2) var(--s-4);border-top:1px solid var(--hair)}' +
   '.setup .hide button:not([data-control]):not([data-control]){all:unset;cursor:pointer;font-size:var(--t-xs);color:var(--muted)}.setup .hide button:hover{color:var(--fg)}' +
@@ -465,11 +468,12 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const doneCount = Number(steps.computer) + Number(steps.tools)
   const openStep = nextSetupStep(steps, v.plain)
   const showSetup = openStep !== undefined && (!v.setupHidden || o.showSetup)
-  const next = openStep ? SETUP_STEP_LABEL[openStep] : ''
+  const order: SetupStep[] = v.plain ? ['tools', 'computer'] : ['computer', 'tools']
   const setup = showSetup
     ? `<details class="setup"${o.showSetup ? ' open' : ''}><summary aria-label="Set up Languid">` +
-      `<span class="meter" aria-hidden="true">${[0, 1].map((i) => `<i${i < doneCount ? ' class="f"' : ''}></i>`).join('')}</span>` +
-      `<span>Setup: <span class="of">${doneCount} of 2</span> · ${esc(next)}</span><span class="chev">Show</span></summary>` +
+      `<span class="lbl">Setup <span class="of">${doneCount} of 2</span></span>` +
+      `<span class="ss">${order.map((k) => `<span class="s${steps[k] ? ' done' : ''}${k === openStep ? ' next' : ''}"><span class="ck">${steps[k] ? CHECK : ''}</span>${esc(SETUP_STEP_LABEL[k])}</span>`).join('')}</span>` +
+      `<span class="chev">Show</span></summary>` +
       (v.plain
         ? toolsStep(v, openStep === 'tools', steps.tools) + computerStep(v, openStep === 'computer', steps.computer)
         : computerStep(v, openStep === 'computer', steps.computer) + toolsStep(v, openStep === 'tools', steps.tools)) +

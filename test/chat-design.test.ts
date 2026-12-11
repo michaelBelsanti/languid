@@ -315,8 +315,8 @@ test('the account circle opens the credit, Notifications, Send feedback, Docs an
 
 test('Settings has one sub-nav in groups, the next setup step by name while setup is not done, and Admin only for admins', () => {
   const nav = settingsNav('/computers', { news: true, setup: 'computer' })
-  assert.match(settingsNav('/usage', { setup: 'tools' }), /<a class="finish" href="\/\?setup=show">Connect your tools<\/a>/)
-  assert.match(nav, /^<nav class="set-nav" aria-label="Settings"><a class="finish" href="\/\?setup=show">Connect this computer<\/a><h2>Account<\/h2><a href="\/profile">About you<\/a><a href="\/settings\/notifications">Notifications<\/a><h2>Connections<\/h2><a href="\/settings\/models">Models<\/a><a href="\/computers" aria-current="page">Computers<\/a><a href="\/settings\/apps">Apps<\/a><a href="\/settings\/api-keys">API keys<\/a><a href="\/analytics">Languid Analytics<\/a><h2>Money<\/h2><a href="\/usage">Usage<\/a><a href="\/billing">Billing<\/a><h2>Languid<\/h2><a href="\/whats-new">What’s new<span class="dot"/)
+  assert.match(settingsNav('/usage', { setup: 'tools' }), /<h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect your tools<\/a>/)
+  assert.match(nav, /^<nav class="set-nav" aria-label="Settings"><h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect this computer<\/a><h2>Account<\/h2><a href="\/profile">About you<\/a><a href="\/settings\/notifications">Notifications<\/a><h2>Connections<\/h2><a href="\/settings\/models">Models<\/a><a href="\/computers" aria-current="page">Computers<\/a><a href="\/settings\/apps">Apps<\/a><a href="\/settings\/api-keys">API keys<\/a><a href="\/analytics">Languid Analytics<\/a><h2>Money<\/h2><a href="\/usage">Usage<\/a><a href="\/billing">Billing<\/a><h2>Languid<\/h2><a href="\/whats-new">What’s new<span class="dot"/)
   assert.doesNotMatch(nav, /\/admin/)
   assert.match(settingsNav('/admin', { admin: true }), /<a href="\/admin" aria-current="page">Admin<\/a>/)
   assert.doesNotMatch(settingsNav('/usage'), /class="finish"/)

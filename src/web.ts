@@ -283,7 +283,7 @@ function settingsLinks(path: string, o: { admin?: boolean; news?: boolean }, cls
 
 /** The account Settings sub-nav, in groups; the page this is marked. The next setup step, named, while setup isn't done. A column left of the page on a computer, a row over it on a phone. */
 export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: SetupStep } = {}): string {
-  return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<a class="finish" href="/?setup=show">${SETUP_STEP_LABEL[o.setup]}</a>` : ''}${settingsLinks(path, o)}</nav>`
+  return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<h2>Setup</h2><a class="finish" href="/?setup=show">${SETUP_STEP_LABEL[o.setup]}</a>` : ''}${settingsLinks(path, o)}</nav>`
 }
 
 
