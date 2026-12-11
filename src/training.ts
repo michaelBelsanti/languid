@@ -574,8 +574,12 @@ export class Training {
     await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...c, promotion }))
   }
 
-  /** Keep a history run's built examples in its space, a blob per part under `partChars`, and their counts on the run. */
-  async setDataset(owner: string, key: string, examples: unknown[], counts: Omit<DatasetRef, 'blobs' | 'builtAt'>, partChars = 8_000_000) {
+  /**
+   * Keep a history run's built examples in its space, a blob per part under `partBytes` (the PDS refuses an upload over
+   * its blob limit, 5 MB by default: a run's 8 MB part failed with 413 PayloadTooLarge, 2026-12-11), and their counts
+   * on the run. Readers put the parts back together (dataset).
+   */
+  async setDataset(owner: string, key: string, examples: unknown[], counts: Omit<DatasetRef, 'blobs' | 'builtAt'>, partChars = DATA_PART_BYTES) {
     return this.serial(key, () => this.setDatasetNow(owner, key, examples, counts, partChars))
   }
 
@@ -593,7 +597,8 @@ export class Training {
       size = 0
     }
     for (const e of examples) {
-      const n = JSON.stringify(e).length
+      // Bytes, not characters: text outside ASCII takes more than one byte each.
+      const n = Buffer.byteLength(JSON.stringify(e)) + 1
       if (size + n > partChars) await upload()
       part.push(e)
       size += n
@@ -637,6 +642,9 @@ export class Training {
     return this.reportNow(owner, key, { status: 'stopped' })
   }
 }
+
+/** A training data part's most bytes: well under the PDS's default 5 MB blob upload limit, with room for the wrapper. */
+export const DATA_PART_BYTES = 3_500_000
 
 /** One replay that failed an exact check: what woke it, what it did, what it said. */
 export interface CheckFailure {

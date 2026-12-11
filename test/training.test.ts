@@ -141,6 +141,8 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
         return { uri: 'u', cid: 'c', value: v }
       }
       if (nsid === 'com.atproto.repo.uploadBlob') {
+        // Like the PDS: an upload over its blob limit (5 MB by default) is refused.
+        if (Buffer.byteLength(JSON.stringify(opts.body)) > 5 * 1024 * 1024) throw new XrpcError('x', 413, 'PayloadTooLarge', 'request entity too large')
         const cid = `bafy${blobs.size}`
         blobs.set(cid, structuredClone(opts.body))
         return { blob: { $type: 'blob', ref: { $link: cid }, mimeType: 'application/json', size: 1 } }
@@ -182,6 +184,12 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   await t.setDataset('did:plc:owner', hk, examples, { threads: 2, examples: 5, turns: 5, heldOut: 3, tokens: 100, excluded: { 'held-out': 3 } }, 200)
   assert.equal((await t.get('did:plc:owner', hk))?.run.data.dataset?.blobs.length, 3, 'in parts under the size')
   assert.deepEqual(await t.dataset('did:plc:owner', hk), examples)
+  // Over the PDS's blob limit, in text that takes more than a byte a character: parts under it, read back whole.
+  const big = Array.from({ length: 400 }, (_, i) => ({ messages: [{ role: 'user', content: `q${i} ${'é漢'.repeat(8_000)}` }], tools: [] }))
+  const bk = await t.create({ ...input, name: 'big', data: { source: 'history' } })
+  await t.setDataset('did:plc:owner', bk, big, { threads: 1, examples: 400, turns: 400, heldOut: 0, tokens: 1, excluded: {} })
+  assert.ok(((await t.get('did:plc:owner', bk))?.run.data.dataset?.blobs.length ?? 0) >= 4, 'in parts')
+  assert.deepEqual(await t.dataset('did:plc:owner', bk), big)
   await assert.rejects(t.dataset('did:plc:someone-else', hk), /no such run/)
   assert.equal(await t.claim('did:plc:owner', 'old-mac'), undefined, 'a worker that only trains on files')
   assert.equal((await t.claim('did:plc:owner', 'mac', true))?.key, hk)
