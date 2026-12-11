@@ -30,7 +30,7 @@ export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]
 
 /** What happened, broadly: a filter on /admin/logs. */
-export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'stall', 'client-retry', 'run-failures', 'work-index', 'mcp', 'tool', 'model-auth', 'inbound', 'eval-breach', 'sends', 'run', 'model', 'wakeup', 'cli', 'xrpc', 'job', 'docs-search', 'other'] as const
+export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'stall', 'client-retry', 'run-failures', 'work-index', 'mcp', 'tool', 'model-auth', 'inbound', 'eval-breach', 'sends', 'run', 'model', 'wakeup', 'cli', 'xrpc', 'job', 'docs-search', 'billing', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
 /** ai.languid.ops.event: one thing the service did or hit. */
@@ -337,7 +337,7 @@ export class OpsLog {
 /** What the `ops_log` tool asks for (src/tools.ts): events by level, kind and age, or the funnel. */
 export interface OpsLogQuery {
   /** errors: the error stream, grouped by signature (src/error-stream.ts). */
-  mode?: 'events' | 'funnel' | 'reports' | 'errors'
+  mode?: 'events' | 'funnel' | 'reports' | 'errors' | 'traffic'
   level?: string
   kind?: string
   /** mode errors: filters, or one group's occurrences by its signature. */

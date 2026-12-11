@@ -16,7 +16,7 @@
 //     compare-and-swap, so a single writer is what keeps block edits from
 //     overwriting each other.
 
-import { setBreachHandler, withEvalRun } from './eval-guard.ts'
+import { evalRun, setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
 import { correctRoutes } from './routes/correct.ts'
 import { agentPagesHandlers } from './routes/agent-pages.ts'
@@ -180,10 +180,11 @@ import { failedSignups, firstSessionOf, Funnel, type FunnelEvent, type FunnelSte
 import { computerEvent, errorEvent, type Kind, OpsLog, type OpsEvent, opsLogText, opsSince, OpsSpace, reportEvent, RETENTION_DAYS } from './ops.ts'
 import { checkQuery, durationHours, ERROR_STATUS_COLLECTION, ERROR_STATUSES, errorDetailText, errorListText, getError, listErrors, type ErrorQuery, type ErrorStatusRecord } from './error-stream.ts'
 import { Analytics } from './analytics/index.ts'
-import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, } from './analytics-events.ts'
+import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, RUN_VIAS } from './analytics-events.ts'
 import { analyticsRoutes } from './routes/analytics.ts'
 import { productAnalyticsRoutes } from './routes/product-analytics.ts'
 import { analyticsReport, Projects } from './analytics-projects.ts'
+import { isBot, referrerOf, SITE_DAY_COLLECTION, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, type StripeEventLike, trafficReport, trafficText } from './site-traffic.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
@@ -741,6 +742,54 @@ export function createService(opts: ServeOptions) {
     writer: process.env.FLY_MACHINE_ID ?? 'service',
     log,
   })
+  /** Unique visitors and referrer domains of the public pages, per day (src/site-traffic.ts). */
+  const siteVisitors = new SiteVisitors({ store: () => opsSpace.open(), log })
+  /** Count an anonymous view of a public page once it answered 200 with HTML. Cheap; never throws. */
+  const noteSiteView = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ip: string) => {
+    if (!opts.ops || req.method !== 'GET') return
+    const path = sitePath(url.pathname)
+    if (!path) return
+    const ua = String(req.headers['user-agent'] ?? '')
+    if (isBot(ua) || !String(req.headers.accept ?? '').includes('text/html')) return
+    const purpose = String(req.headers['sec-purpose'] ?? req.headers.purpose ?? '')
+    if (purpose.includes('prefetch')) return
+    if (webSession(req.headers.cookie)) return
+    res.once('finish', () => {
+      // writeHead's headers aren't readable with getHeader; the header block sent is.
+      const head = String(res.getHeader('content-type') ?? (res as unknown as { _header?: string })._header ?? '')
+      if (res.statusCode !== 200 || !/text\/html/i.test(head)) return
+      let self: string[] = [String(req.headers.host ?? ''), 'languid.ai']
+      try {
+        self = [...self, new URL(serviceOrigin()).host]
+      } catch (e: unknown) {
+        log(`site traffic: no service origin: ${errMsg(e)}`)
+      }
+      const ref = referrerOf(typeof req.headers.referer === 'string' ? req.headers.referer : undefined, self)
+      analytics.track('site.page_viewed', undefined, { path, ref: ref.bucket })
+      if (ref.bucket !== 'internal') siteVisitors.note(ip, ua, ref)
+    })
+  }
+  /** The launch numbers for the last `days` days (ops_log mode traffic, ai.languid.ops.getTraffic, /admin/analytics). */
+  async function traffic(days: number) {
+    const { dayRange } = await import('./analytics/index.ts')
+    const range = dayRange(new Date().toISOString().slice(0, 10), Math.min(90, Math.max(1, Math.floor(days) || 7)))
+    let rollups: import('./analytics/index.ts').Rollup[] = []
+    let siteDays: SiteDay[] = []
+    try {
+      await Promise.all([analytics.flush({ rollup: true }), siteVisitors.flush()])
+      const store = await analytics.store()
+      rollups = (await store.list<import('./analytics/index.ts').Rollup>(analytics.nsid.rollup)).map((r) => r.value).filter((r) => r.day >= range[0]!)
+      siteDays = (await store.list<SiteDay>(SITE_DAY_COLLECTION)).map((r) => r.value).filter((d) => d.day >= range[0]!)
+    } catch (e: unknown) {
+      // The ops space is down: what state and usage hold still answers.
+      log(`site traffic: ops space unreadable: ${errMsg(e)}`)
+    }
+    const state = reads.view()
+    const purchases = Object.values(state.creditGrants ?? {}).filter((g) => g.source === 'stripe' && g.usd > 0)
+    const usage = usageBook()?.all() ?? state.usage ?? {}
+    const today = siteVisitors.today()
+    return trafficReport({ rollups, siteDays, usage, purchases, billing: (state.billing ?? {}) as Record<string, Record<string, unknown>>, ...(today ? { today } : {}) }, range)
+  }
   /** Product analytics for owners' own apps (src/analytics-projects.ts): each project a private space of its owner's, written by the ops account. */
   const projects = new Projects({
     ops: () => opsSpace.open(),
@@ -1101,6 +1150,10 @@ export function createService(opts: ServeOptions) {
     if (hours !== undefined) query = { ...query, since: hours }
     if (query.mode === 'funnel') return opsLogText(query, { events: [], fromMemory: false }, await funnel.list())
     if (query.mode === 'errors') return errorsText({ ...query })
+    if (query.mode === 'traffic') {
+      const since = opsSince(query.since, Date.now(), 24 * 7)
+      return trafficText(await traffic(Math.ceil((Date.now() - Date.parse(since)) / 86_400_000)))
+    }
     return opsLogText(query, await ops.list(), undefined)
   }
   /**
@@ -3032,6 +3085,11 @@ export function createService(opts: ServeOptions) {
 
   function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
     void h.writeRun(rec).catch((e: unknown) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${errMsg(e)}`))
+    // Counted with nobody attached (src/site-traffic.ts); an evaluation's runs aren't real use.
+    if (!evalRun()) {
+      const via = (RUN_VIAS as readonly string[]).includes(rec.via ?? '') ? rec.via : 'other'
+      analytics.track('run.finished', undefined, { kind: rec.kind, via, outcome: rec.status, ownKey: rec.ownKey === true, durationMs: Math.max(0, Math.round(rec.durationMs || 0)) })
+    }
     meterRunEnd(h, rec, tally)
     queueGrade(h, rec)
     // A run that says a lot outside Languid may be looping: visible in the ops log, never stopped for it.
@@ -5334,6 +5392,10 @@ export function createService(opts: ServeOptions) {
     const q = errorQueryOf(input)
     const { events, statuses, fromMemory, label } = await errorStreamInput()
     return { ...listErrors(events, statuses, q, label), since: q.since, fromMemory }
+  }
+  queries['ai.languid.ops.getTraffic'] = async ({ days }, caller) => {
+    requireInstallOwner(caller)
+    return traffic(Number(days) || 7)
   }
   queries['ai.languid.ops.getError'] = async ({ signature, limit }, caller) => {
     requireInstallOwner(caller)
@@ -13493,7 +13555,13 @@ export function createService(opts: ServeOptions) {
       sandboxStarting,
       sandboxHours,
     }),
-    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn, pausedOf: (did) => pausedOf(did), withLock, afterBilling }),
+    ...billingRoutes(pageCtx, {
+      sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn, pausedOf: (did) => pausedOf(did), withLock, afterBilling,
+      onStripe: (event, outcome) => {
+        for (const e of stripeAnalytics(event as StripeEventLike, outcome, Object.keys(PLANS))) analytics.track(e.type, undefined, e.props)
+        if (!/^(ignored|nothing|waiting)/.test(outcome)) ops.event({ level: 'info', kind: 'billing', message: `stripe ${String((event as { type?: unknown })?.type ?? '?').slice(0, 60)}: ${outcome}` })
+      },
+    }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),
@@ -13584,7 +13652,7 @@ export function createService(opts: ServeOptions) {
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
     ...adminEmailRoutes(pageCtx, { accountMail: accountMailDeps, serviceOrigin }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
-    ...analyticsRoutes(pageCtx, { analytics }),
+    ...analyticsRoutes(pageCtx, { analytics, traffic }),
     ...productAnalyticsRoutes(pageCtx, {
       projects,
       bearerOwner: (req) => {
@@ -13748,6 +13816,7 @@ export function createService(opts: ServeOptions) {
     // The commit too, so a deploy's smoke check (scripts/smoke.ts) knows the new release took over.
     if (url.pathname === '/xrpc/_health') return send(200, { ok: true, version: languidVersion() })
     const ip = limiter?.client(req) ?? ''
+    noteSiteView(req, res, url, ip)
     // A page an owner who shares usage opened: counted by its route template (src/visits.ts).
     const route = logins ? routeTemplate(req.method ?? '', url.pathname, req.headers.accept ?? '') : undefined
     if (route) {
@@ -14356,6 +14425,7 @@ export function createService(opts: ServeOptions) {
       if (opts.ops) {
         ops.start()
         analytics.start()
+        siteVisitors.start()
         void analytics.seed()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         const prior = runMarker?.start(languidVersion())
@@ -14489,7 +14559,7 @@ export function createService(opts: ServeOptions) {
           })
           .catch((e) => log(`evaluation jobs not marked stopped: ${errMsg(e)}`))
       const evalWrites = import('./evals.ts').then((evals) => evals.interruptEvalRuns(reason)).catch((e) => log(`eval runs not marked stopped: ${errMsg(e)}`))
-      const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), projects.flushAll()]) : Promise.resolve()
+      const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), siteVisitors.flush(), projects.flushAll()]) : Promise.resolve()
       // No error report per run (it was RunLost, 84 of them by 2026-12-11): a stop is an interruption, not a result.
       // A run that can't be picked up is reported by the next process (recoverChat).
       for (const r of going) log(`run ${r.id} for ${r.agent} cut off: ${reason}; it resumes after the restart`)
@@ -14509,6 +14579,7 @@ export function createService(opts: ServeOptions) {
       if (chatRecoveryTimer) clearTimeout(chatRecoveryTimer)
       ops.stop()
       analytics.stop()
+      siteVisitors.stop()
       health.stop()
       siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)

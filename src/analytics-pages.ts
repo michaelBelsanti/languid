@@ -5,6 +5,7 @@
 import { ADMIN_CSS } from './admin.ts'
 import type { EventType, FunnelCohort, Series } from './analytics/index.ts'
 import type { Page } from './oauth.ts'
+import type { TrafficReport } from './site-traffic.ts'
 import { esc, toast, page } from './web.ts'
 
 const STYLE =
@@ -19,6 +20,11 @@ const STYLE =
   '.an-steps label{white-space:nowrap}.an-steps input{flex:none;width:auto;height:auto;padding:0;margin:0;accent-color:var(--fg)}' +
   '@media (max-width:700px){.owners.an-grid thead{display:table-header-group}.owners.an-grid tr{display:table-row}.owners.an-grid td{display:table-cell;padding:.5rem;border-bottom:1px solid var(--line)}.owners.an-grid tr{padding:0}}' +
   '.owners.an-grid td,.owners.an-grid th{white-space:nowrap}.owners .pct{color:var(--muted);font-size:var(--t-xs);margin-left:var(--s-1)}.owners th.val{text-transform:none;letter-spacing:0}.owners td.kind{white-space:nowrap}' +
+  '.an-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-top:var(--hairline) solid var(--fg);margin:0 0 var(--s-5)}' +
+  '.an-stat{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-3) var(--s-3) var(--s-3) 0;min-width:0}.an-stat+.an-stat{padding-left:var(--s-3);border-left:var(--hairline) solid var(--hair)}' +
+  '.an-stat .label{font-size:var(--t-sm);color:var(--muted);white-space:nowrap}.an-stat .num{font-size:var(--d-sm,1.5rem);line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}.an-stat small{font-size:var(--t-xs);color:var(--muted);white-space:nowrap}' +
+  '.an-two{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-5);margin:0 0 var(--s-5)}.an-two h2{margin-top:0}' +
+  '@media (max-width:700px){.an-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.an-stat:nth-child(4){padding-left:0;border-left:0}.an-two{grid-template-columns:1fr}}' +
   '</style>'
 
 const nav = (current: 'explorer' | 'funnel') =>
@@ -42,6 +48,34 @@ export interface ExplorerView {
   totals: Record<string, number>
   updatedAt?: string
   notice?: { text: string; error?: boolean }
+  /** The last 7 days' launch numbers (src/site-traffic.ts). */
+  traffic?: TrafficReport
+}
+
+/** Today and the last 7 days at a glance, with the week's top pages and referrers. */
+export function trafficPanel(t: TrafficReport): string {
+  const today = t.days[t.days.length - 1]
+  if (!today) return ''
+  const stat = (label: string, now: string, week: string) => `<div class="an-stat"><span class="label">${label}</span><span class="num">${now}</span><small>${week} in 7 days</small></div>`
+  const n = (x: number) => x.toLocaleString('en-US')
+  const usd = (x: number) => `$${x.toFixed(2)}`
+  const table = (title: string, head: string, rows: { k: string; v: number }[]) =>
+    `<div><h2>${title}</h2><div class="owners-wrap"><table class="owners"><thead><tr><th>${head}</th><th>Views</th></tr></thead><tbody>` +
+    (rows.length ? rows.map((r) => `<tr><td>${esc(r.k)}</td><td>${num(r.v)}</td></tr>`).join('') : '<tr><td class="muted">None yet</td><td></td></tr>') +
+    `</tbody></table></div></div>`
+  return (
+    `<h2>Today (UTC)</h2><section class="an-stats" aria-label="Today and the last 7 days">` +
+    stat('Views', n(today.views), n(t.totals.views)) +
+    stat('Visitors', n(today.uniques), n(t.totals.uniques)) +
+    stat('Sign-ups', n(today.signups), n(t.totals.signups)) +
+    stat('Runs', n(today.runs), n(t.totals.runs)) +
+    stat('Chats', n(today.chats), n(t.totals.chats)) +
+    stat('Purchases', usd(today.purchasedUsd), usd(t.totals.purchasedUsd)) +
+    `</section><div class="an-two">` +
+    table('Top pages, 7 days', 'Page', t.paths.map((p) => ({ k: p.path, v: p.views }))) +
+    table('Top referrers, 7 days', 'Site', t.referrers.map((p) => ({ k: p.domain, v: p.views }))) +
+    `</div>`
+  )
 }
 
 /** `/admin/analytics`: one event type's counts per day, split by a prop, and every type's total. */
@@ -79,7 +113,7 @@ export function adminAnalyticsPage(v: ExplorerView): Page {
     'Analytics · Languid',
     ADMIN_CSS + STYLE + `<h1>Analytics</h1>` + nav('explorer') + notice(v.notice) +
       `<p class="muted">Daily counts from the ops space, updated hourly${v.updatedAt ? `; last at ${esc(v.updatedAt.replace('T', ' ').slice(0, 16))} UTC` : ''}. Usage events count only owners who share usage.</p>` +
-      pick + table + list + actions,
+      (v.traffic ? trafficPanel(v.traffic) : '') + pick + table + list + actions,
     { path: '/admin', app: true },
   )
 }
@@ -147,7 +181,10 @@ export function whatWeCollectPage(types: EventType[]): Page {
       `<h1>What we collect</h1>` +
       `<p>This is every event Languid saves about how people use it, generated from the same list the service checks before saving anything. No event can hold your messages, your agents' names or anything you typed: each detail is a number, yes or no, a page pattern, or a word from a fixed list.</p>` +
       `<p>Languid keeps these in a private space on its own server that only the people running Languid can read. Daily totals stay after the details are deleted, and they hold counts only.</p>` +
-      section('essential', 'Always saved', 'How far people get when they start with Languid, so we can fix the steps where they get stuck.') +
+      section('essential', 'Always saved', 'How far people get when they start with Languid, so we can fix the steps where they get stuck, and counts with nobody attached: visits to the public pages, finished runs and purchases.') +
+      `<h2 id="visits">Visits to the public pages</h2>` +
+      `<p>When someone who isn't signed in opens a public page, like the home page or the docs, Languid counts the page's path (without anything after a <code>?</code>) and the name of the site that linked to it, like bsky.app. It sets no cookie, uses no outside analytics service, and doesn't keep your IP address or browser.</p>` +
+      `<p>To count each visitor once a day, the service mixes your IP address and browser with a random value made for that day and keeps only a short code from the result. At the end of the day the random value and the codes are deleted, so a visit can't be linked to you or to another day. Only the day's totals stay.</p>` +
       section('usage', 'Only when you share usage', 'Saved only after you turn on <b>Share usage with Languid</b> in <a href="/profile#sharing">About you</a>. Turn it off there at any time and nothing more is saved.'),
     { path: '/what-we-collect' },
   )

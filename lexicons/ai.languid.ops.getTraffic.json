@@ -1,0 +1,32 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.ops.getTraffic",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The launch numbers per UTC day: anonymous page views and unique visitors of the public pages, top pages and referrer domains, sign-ups, first chats, runs and chats, model calls and active owners, credit purchases and plans. Counts only. Installation owner or an admin only, signed in on the web or with languid login (not an API key).",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "days": { "type": "integer", "minimum": 1, "maximum": 90, "description": "Days back, today included. Default 7." }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["days", "totals", "paths", "referrers", "runs", "plans", "since"],
+          "properties": {
+            "days": { "type": "array", "items": { "type": "unknown" }, "description": "One entry per day, oldest first: day, views, uniques, signups, firstChats, runs, chats, failedRuns, modelCalls, activeOwners, purchases, purchasedUsd." },
+            "totals": { "type": "unknown" },
+            "paths": { "type": "array", "items": { "type": "unknown" }, "description": "The most viewed pages: path, views." },
+            "referrers": { "type": "array", "items": { "type": "unknown" }, "description": "The external referrer domains with the most views: domain, views." },
+            "runs": { "type": "unknown", "description": "Runs by kind, via and outcome." },
+            "plans": { "type": "unknown", "description": "Active plans by plan, and plan changes." },
+            "since": { "type": "unknown", "description": "When views and runs began to be counted." }
+          }
+        }
+      }
+    }
+  }
+}

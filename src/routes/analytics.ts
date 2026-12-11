@@ -10,6 +10,8 @@ import { isAdmin } from '../admins.ts'
 
 export interface AnalyticsDeps {
   analytics: Analytics
+  /** The launch numbers for the last `days` days (server.ts). */
+  traffic?: (days: number) => Promise<import('../site-traffic.ts').TrafficReport>
 }
 
 export function analyticsRoutes(ctx: PageCtx, deps: AnalyticsDeps): Route[] {
@@ -68,12 +70,14 @@ export function analyticsRoutes(ctx: PageCtx, deps: AnalyticsDeps): Route[] {
     } catch (e: unknown) {
       readError = `The ops space couldn't be read: ${errText(e)}`
     }
+    const traffic = await deps.traffic?.(7).catch((e: unknown) => void log(`analytics: traffic unreadable: ${errText(e)}`))
     const totals: Record<string, number> = {}
     for (const r of rollups) totals[r.type] = (totals[r.type] ?? 0) + r.total
     const done = takeNotice(who.did, '/admin/analytics', 'done', url.searchParams.get('done'), req.method === 'GET')
     return writePage(req, res, adminAnalyticsPage({
       types, type: type.name, splits, ...(split ? { split } : {}), days, series: series(rollups, type.name, range, split), totals,
       ...(updatedAt ? { updatedAt } : {}),
+      ...(traffic ? { traffic } : {}),
       ...(readError ? { notice: { text: readError, error: true } } : done ? { notice: { text: done } } : {}),
     }))
   }

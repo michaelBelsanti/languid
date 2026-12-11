@@ -2317,6 +2317,12 @@ async function main() {
 
     case 'feedback':
       return feedbackCommand(state, rest, values)
+    case 'stats': {
+      if (!(await serviceUp(state))) throw new UsageError('stats needs a running languid service', 'stats')
+      const r = await clientFromState(state, '').getTraffic(values.days ? Number(values.days) : undefined)
+      if (values.json) return console.log(JSON.stringify(r, null, 2))
+      return console.log((await import('./site-traffic.ts')).trafficText(r))
+    }
     case 'report':
       return reportCommand(state, rest, values)
 

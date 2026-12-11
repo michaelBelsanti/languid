@@ -7,6 +7,7 @@
 
 import type { EventType } from './analytics/index.ts'
 import type { FunnelEvent, FunnelStep } from './funnel.ts'
+import { PLAN_CHANGES, REFERRERS } from './site-traffic.ts'
 
 export const ANALYTICS_NS = 'ai.languid.analytics'
 
@@ -57,6 +58,45 @@ export const LANGUID_EVENTS: EventType[] = [
     since: '2026-12-03T00:00:00Z',
   },
 ]
+
+/** The clients run.finished names; any other is "other". */
+export const RUN_VIAS = ['web', 'cli', 'api', 'mcp', 'app', 'discord', 'telegram', 'colibri', 'tangled', 'email', 'group', 'task', 'memory', 'agent', 'desktop'] as const
+
+const TRAFFIC_SINCE = '2026-12-11T23:30:00Z'
+const PLAN_NAMES = ['sandbox', 'volume', 'familiar', 'support']
+const counted = (name: string, description: string, props: EventType['props'], extra: Partial<EventType> = {}): EventType => ({
+  name, description, class: 'essential', subject: 'none', props, retentionDays: 400, since: TRAFFIC_SINCE, ...extra,
+})
+
+// Launch numbers (src/site-traffic.ts): counts with nobody attached.
+LANGUID_EVENTS.push(
+  counted('site.page_viewed', 'Someone without a Languid session opened a public page, like the home page or the docs. Only the page\'s path (with no query) and which site linked to it, by a short list of names (bsky.app, github.com, other, direct), are saved. No cookie, no address.', {
+    path: { type: 'route' },
+    ref: { type: 'enum', values: [...REFERRERS] },
+  }, { fold: true, retentionDays: 90 }),
+  counted('run.finished', 'An agent finished a run. Only its kind (chat, routine, helper), which app started it, how it ended and how long it took are saved, with no agent, owner or content.', {
+    kind: { type: 'enum', values: ['chat', 'helper', 'machine', 'wakeup'] },
+    via: { type: 'enum', values: [...RUN_VIAS, 'other'] },
+    outcome: { type: 'enum', values: ['done', 'error', 'stopped', 'waiting'] },
+    ownKey: { type: 'bool' },
+    durationMs: { type: 'duration' },
+  }, { retentionDays: 90 }),
+  counted('credit.purchased', 'Someone bought model credit. Only the amount and currency are saved, with no card or person.', {
+    cents: { type: 'int' },
+    currency: { type: 'enum', values: ['usd', 'eur', 'gbp', 'cad', 'aud', 'other'] },
+  }),
+  counted('credit.refunded', 'A credit purchase was refunded or disputed. Only the amount is saved.', {
+    cents: { type: 'int' },
+    reason: { type: 'enum', values: ['refund', 'dispute'] },
+  }),
+  counted('plan.changed', 'A plan was bought, renewed, canceled or ended. Only the plan, the change and the amount are saved, with no card or person.', {
+    plan: { type: 'enum', values: PLAN_NAMES },
+    change: { type: 'enum', values: [...PLAN_CHANGES] },
+    pair: { type: 'enum', values: PLAN_NAMES.flatMap((p) => PLAN_CHANGES.map((c) => `${p}.${c}`)) },
+    cents: { type: 'int' },
+    currency: { type: 'enum', values: ['usd', 'eur', 'gbp', 'cad', 'aud', 'other'] },
+  }),
+)
 
 /** The funnel /admin/analytics/funnel shows unless asked for others. */
 export const DEFAULT_FUNNEL = ['signup.completed', 'signin.completed', 'onboarding.completed', 'first_agent.created', 'first_chat.sent']

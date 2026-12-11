@@ -32,6 +32,8 @@ export interface BillingDeps {
   withLock: <T>(name: string, fn: () => Promise<T>) => Promise<T>
   /** What follows a plan change for an owner: paused or resumed agents, seats. */
   afterBilling: (did: string) => Promise<unknown>
+  /** Each applied webhook event and what it did, for analytics and the ops log (src/site-traffic.ts). */
+  onStripe?: (event: unknown, outcome: string) => void
 }
 
 export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
@@ -282,6 +284,11 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
       return what
     })
     log(`stripe ${event?.type} ${event?.id}: ${outcome}`)
+    try {
+      deps.onStripe?.(event, outcome)
+    } catch (e: unknown) {
+      log(`stripe ${event?.type}: not counted: ${e instanceof Error ? e.message : String(e)}`)
+    }
     const subscriber = subscriptionEventOwner(event)
     if (subscriber) await deps.afterBilling(subscriber.did).catch((e) => log(`after billing for ${subscriber.did}: ${e?.message ?? e}`))
     return send(200, { received: true })

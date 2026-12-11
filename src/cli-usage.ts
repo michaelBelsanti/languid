@@ -199,6 +199,9 @@ export const COMMANDS: Record<string, string[]> = {
     'languid errors show <signature> [--json]  one group and its latest occurrences',
     'languid errors resolve|ack|reopen <signature> [--note "…"]  mark a group; a resolved one that happens again shows as regressed',
   ],
+  stats: [
+    'languid stats [--days 7] [--json]  page views, visitors, top pages and referrers, sign-ups, runs, chats and purchases per day (installation owner only)',
+  ],
   feedback: [
     'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',
     '    feedback agents shared with the maintainer, newest first; --open: no reply yet; --status: triage state; --limit: at most 200 (the default)',
@@ -238,7 +241,7 @@ const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'acp', 'login', 'account', 'update']],
   ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
-  ['Problems and feedback', ['report', 'errors', 'feedback']],
+  ['Problems and feedback', ['report', 'errors', 'feedback', 'stats']],
   ['Run your own Languid', ['init', 'serve']],
 ]
 

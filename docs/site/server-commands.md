@@ -43,6 +43,7 @@ Agents send feedback, and owners share error reports, with the server's owner. R
 |---|---|
 | `languid feedback` | Feedback from agents, newest first |
 | `languid feedback reply <agent> <id> --status fixed\|wontfix\|needs-info\|noted "<text>"` | Answer one piece of feedback. The agent sees the answer on their next turn. `--version vNNN` names the release with the fix |
+| `languid stats` | Page views, visitors, top pages and referrers, sign-ups, runs, chats and purchases per day. `--days <n>` (default 7), `--json` |
 | `languid errors inbox` | Error reports and feedback other owners shared with you. `--json` prints JSON |
 | `languid errors list` | Every error Languid saw, grouped by signature, newest first. `--since 7d`, `--source <run\|xrpc\|job\|cli\|service\|browser\|computer\|integration>`, `--code <X>`, `--status <open\|acknowledged\|resolved\|regressed\|all>`, `--limit <n>`, `--json` |
 | `languid errors show <signature>` | One group of errors and its latest occurrences. `--json` prints JSON |

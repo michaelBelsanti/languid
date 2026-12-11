@@ -392,6 +392,11 @@ export class LanguidClient {
     return xrpc<{ rkey: string; reply: FeedbackReply }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers, ledger: this.ledger })
   }
 
+  /** The launch numbers per day (src/site-traffic.ts). The installation owner only. */
+  getTraffic(days?: number) {
+    return xrpc<import('./site-traffic.ts').TrafficReport>(this.url, 'ai.languid.ops.getTraffic', { params: days ? { days } : {}, headers: this.headers, ledger: this.ledger })
+  }
+
   /** The error stream (src/error-stream.ts): error groups by signature. The installation owner only. */
   listErrors(params: { since?: string; source?: string; code?: string; subject?: string; status?: string; limit?: number; warn?: boolean } = {}) {
     return xrpc<{ groups: ErrorGroup[]; total: number; since: string; fromMemory: boolean }>(this.url, 'ai.languid.ops.listErrors', { params, headers: this.headers, ledger: this.ledger })

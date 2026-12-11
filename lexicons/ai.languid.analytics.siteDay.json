@@ -1,0 +1,26 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.siteDay",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One UTC day of anonymous views of the public pages, keyed by the day (YYYY-MM-DD). While the day is open it holds the day's random salt and the visitors' hashes, sha256(salt, address, browser) cut to 16 hex characters, so a restart counts nobody twice; once the day ends both are deleted and only counts stay.",
+      "record": {
+        "type": "object",
+        "required": ["day", "views", "uniques", "updatedAt"],
+        "properties": {
+          "day": { "type": "string", "maxLength": 10 },
+          "views": { "type": "integer", "minimum": 0 },
+          "uniques": { "type": "integer", "minimum": 0 },
+          "direct": { "type": "integer", "minimum": 0, "description": "Views with no referrer." },
+          "referrers": { "type": "unknown", "description": "Views by external referrer domain: an object of domain to count, at most 200 domains." },
+          "salt": { "type": "string", "maxLength": 64, "description": "The day's salt; only while the day is open." },
+          "visitors": { "type": "array", "maxLength": 20000, "items": { "type": "string", "maxLength": 16 }, "description": "The day's visitor hashes; only while the day is open." },
+          "closed": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}
