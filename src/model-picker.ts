@@ -49,19 +49,28 @@ export const MODEL_PICKER_JS = String.raw`
       if (!box) return
       const p = anchor.getBoundingClientRect()
       const left = Math.max(8, Math.min(p.left - box.left, box.width - list.offsetWidth - 8))
-      const below = window.innerHeight - p.bottom - 16
-      const above = p.top - 16
-      const tallest = Math.min(416, window.innerHeight * 0.6)
+      // Room above ends under a fixed or sticky header, so the menu's top is never off screen or under it.
+      let topBound = 12
+      for (const h of document.querySelectorAll('header')) {
+        const pos = getComputedStyle(h).position
+        const r = h.getBoundingClientRect()
+        if ((pos === 'fixed' || pos === 'sticky') && r.bottom <= p.top) topBound = Math.max(topBound, r.bottom + 8)
+      }
+      const below = window.innerHeight - p.bottom - 18
+      const above = p.top - topBound - 6
+      // Its own height, uncapped: it opens below when that fits or there's more room there, and is capped to the room.
+      list.style.maxHeight = 'none'
+      const natural = Math.min(list.offsetHeight, 560)
       list.style.left = left + 'px'
-      if (below >= Math.min(tallest, 300) || below > above) {
+      if (below >= natural || below >= above) {
         list.style.top = (p.bottom - box.top + 6) + 'px'
         list.style.bottom = 'auto'
-        list.style.maxHeight = Math.min(tallest, below) + 'px'
+        list.style.maxHeight = Math.max(160, Math.min(natural, below)) + 'px'
         list.dataset.side = 'below'
       } else {
         list.style.top = 'auto'
         list.style.bottom = (box.bottom - p.top + 6) + 'px'
-        list.style.maxHeight = Math.min(tallest, above) + 'px'
+        list.style.maxHeight = Math.min(natural, above) + 'px'
         list.dataset.side = 'above'
       }
     }

@@ -100,6 +100,8 @@ export interface ChatView {
   models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection; /** It takes images. */ image?: boolean; /** Reasoning levels it supports, for models that reason. */ levels?: string[]; /** Its price on Slow (src/speed.ts), when it can run slow. */ slow?: { input: number; output: number }; /** Languid's Slow pick: listed only on Slow. */ slowOnly?: boolean }[]
   /** How hard the shown model reasons in this thread (pi's thinking level). */
   reasoning?: string
+  /** Languid's Slow picks (owners.ts SLOW_HOUSE), listed up top only under Slow. */
+  slowPicks?: string[]
   /** Fast or Slow (src/speed.ts): the thread's, or on Home the agent's. */
   speed?: 'fast' | 'slow'
   /** A Slow turn waits at Sail for compute: what the thread shows (src/speed.ts WAITING_SHOWN). */
@@ -814,7 +816,7 @@ export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModel
 }
 
 /** What the model picker shows: the models this owner can pick for this agent, and the choices around them. */
-export type ModelPickerView = Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'recentModels' | 'reasoning' | 'speed'>
+export type ModelPickerView = Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'recentModels' | 'reasoning' | 'speed' | 'slowPicks'>
 
 /**
  * The model picker: its pill and its menu, the same on the chat and on Home (setupModelMenu in model-picker.ts runs it).
@@ -850,7 +852,9 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   const recentTop = recent.filter((x) => !upTop.has(x)).slice(0, RECENT_SHOWN)
   for (const x of recentTop) upTop.add(x)
   const favoriteRows = options.filter((m) => favorites.has(valueOf(m)) && !upTop.has(valueOf(m))).map((m) => modelRow(m)).join('')
-  const houseRows = house.map((x) => modelRow(byValue.get(x)!)).join('')
+  // Languid's Slow picks list under Slow only, at their slow price, whoever's key runs them.
+  const slowPicks = new Set(v.slowPicks ?? [])
+  const houseRows = house.map((x) => modelRow(slowPicks.has(x) ? { ...byValue.get(x)!, slowOnly: true } : byValue.get(x)!)).join('')
   const recentRows = recentTop.map((x) => modelRow(byValue.get(x)!)).join('')
   // Every model under the account that pays for it, its first few here (modelMenuModels); the rest
   // (modelMenuRest) chat.js fetches from data-rest when the menu first opens.
@@ -881,6 +885,8 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
       return `<button type="button" class="level" data-level="${k}" aria-pressed="${k === (v.reasoning ?? 'off')}"${on ? '' : ' hidden'}>${label}</button>`
     }).join('') +
     `</span></div>` +
+    // The models scroll under a header that stays: the speed, the reasoning and the search.
+    `<div class="menu-list">` +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
     (houseRows ? `<div role="group" aria-label="${esc(HOUSE_LABEL)}" class="house" data-top data-house><div class="menu-label">${esc(HOUSE_LABEL)}</div>${houseRows}</div>` : '') +
     group('Recent', recentRows, 'data-top data-recent') +
@@ -888,6 +894,7 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
     connectionGroups +
     // Last, quietly: where plans and keys are connected for more models.
     `<a class="menu-connect" href="/settings/models">Connect models</a>` +
+    `</div>` +
     `</div>`
   return { pill: modelPill, menu: modelMenu, currentName, byValue }
 }

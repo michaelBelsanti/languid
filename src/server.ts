@@ -10513,6 +10513,7 @@ export function createService(opts: ServeOptions) {
         favoriteModels: canonicalModelIds(state.preferences?.[did]?.favoriteModels),
         recentModels: canonicalModelIds(state.preferences?.[did]?.recentModels),
         houseModels: [...houseModels(), ...slowHouseModels()],
+        slowPicks: slowHouseModels(),
       }
       approval = permissionsOf(h)
     } catch (e: unknown) {
@@ -12245,6 +12246,7 @@ export function createService(opts: ServeOptions) {
       favoriteModels: canonicalModelIds(state.preferences?.[caller.did]?.favoriteModels),
       recentModels: canonicalModelIds(state.preferences?.[caller.did]?.recentModels),
       houseModels: [...houseModels(), ...slowHouseModels()],
+      slowPicks: slowHouseModels(),
       voice: canTranscribe(),
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
       alwaysAllowed: h.alwaysAllowed(),
