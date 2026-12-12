@@ -515,6 +515,9 @@ export function modelName(id: string): string {
   return id
 }
 
+/** What the Model menu's map of checkpoints says for a text-only one (a base model's, src/training.ts TrainRun.format): no agent's name, so none is offered it. */
+export const TEXT_ONLY_AGENT = ' text only'
+
 /**
  * The agent a checkpoint was trained for: the one a training run of it names (`runs`, sampler path →
  * agent), else the agent whose name starts the checkpoint's name (`void-neutral-v0-step150` → void).

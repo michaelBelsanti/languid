@@ -44,9 +44,18 @@ export const READY_METHODS: Method[] = ['sft']
 
 /** Base models a run can start from. Tinker's free tier covers Inkling 2 Mini; Tinker bills for the rest. */
 export const BASES = [
-  { id: 'thinkingmachines/Inkling-2-Mini:peft:65536:free', name: 'Inkling 2 Mini', free: true },
-  { id: 'thinkingmachines/Inkling-2-Small', name: 'Inkling 2 Small', free: false },
+  { id: 'thinkingmachines/Inkling-2-Mini:peft:65536:free', name: 'Inkling 2 Mini', free: true, text: false },
+  { id: 'thinkingmachines/Inkling-2-Small', name: 'Inkling 2 Small', free: false, text: false },
+  // A pretrained base, not a chat model (Cameron, 2026-12-11): it writes the role colon text format and takes no tools,
+  // so it learns a character from the agent's words (src/train-character.ts) and can't run an agent (TrainRun.format).
+  { id: 'thinkingmachines/Inkling-2-Mini-Base', name: 'Inkling 2 Mini Base', free: false, text: true },
 ] as const
+
+/** A base model that writes text only (no tool calls): a run from it trains in the character format. */
+export const isTextBase = (base: string) => BASES.some((b) => b.text && b.id === base.split(':')[0])
+
+/** Why a text-only checkpoint has no Use or Evaluate: what the page and the methods say. */
+export const TEXT_ONLY = "Text only: a base-model checkpoint can't call tools, so it can't run an agent yet"
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped'
 
@@ -74,6 +83,11 @@ export interface TrainRun {
   /** A Tinker base model id, or a tinker:// sampler path to continue from. */
   base: string
   method: Method
+  /**
+   * text: trained from a base model (isTextBase), or from a checkpoint of such a run, in the character format
+   * (src/train-character.ts). Its checkpoints write text only: no Evaluate, no Use, not in the Model menu.
+   */
+  format?: 'text'
   /** Where the examples come from: a JSONL file of chat examples on the computer that trains. */
   data: {
     file?: string
@@ -1094,5 +1108,5 @@ export function runFromForm(form: URLSearchParams, agents: { name: string; did?:
   const checkEvery = n('every', 50)
   if (!Number.isInteger(checkEvery) || checkEvery < 0 || checkEvery > 100_000) throw new Error('Check every 0 or more steps.')
   const name = (form.get('name') ?? '').trim().slice(0, 60) || `${(agent.handle ?? agent.name).split('.')[0]}-${new Date().toISOString().slice(0, 10)}`
-  return { owner, agent: agent.name, ...(agent.did ? { agentDid: agent.did } : {}), name, base, method, data: history ? { source: 'history' } : { source: 'file', file }, settings, checkEvery }
+  return { owner, agent: agent.name, ...(agent.did ? { agentDid: agent.did } : {}), name, base, method, ...(isTextBase(base) ? { format: 'text' as const } : {}), data: history ? { source: 'history' } : { source: 'file', file }, settings, checkEvery }
 }

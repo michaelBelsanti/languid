@@ -6,6 +6,10 @@ chat format wrong: it samples noise, and the loss starts near 10 nats a token). 
   cd ~/code/languid && just secrets run -- tvenv/bin/python \
       scripts/blip-ft/tinker_sft.py <data dir>/sft.jsonl --name blip-v0 [--epochs 2] [--dry-run]
 
+A base model (thinkingmachines/Inkling-2-Mini-Base) renders the role colon text format, which takes no tools:
+its data must be text-only (src/train-character.ts makes it so for runs from such a base), and the script
+refuses an example with tool calls rather than drop them.
+
 `--dry-run` renders and counts tokens without calling Tinker. The base id must stay the free one:
 the script refuses any other unless --base is given explicitly.
 """
@@ -72,8 +76,13 @@ def main():
 
     base_name = a.base.split(":", 1)[0]
     tok = get_tokenizer(base_name)
-    renderer = renderers.get_renderer(model_info.get_recommended_renderer_name(base_name), tok)
+    renderer_name = model_info.get_recommended_renderer_name(base_name)
+    renderer = renderers.get_renderer(renderer_name, tok)
     rows = [json.loads(l) for l in open(a.data) if l.strip()]
+    if "role_colon" in renderer_name:
+        bad = sum(1 for r in rows if r.get("tools") or any(m.get("role") == "tool" or m.get("tool_calls") for m in r["messages"]))
+        if bad:
+            sys.exit(f"{base_name} writes text only ({renderer_name}): {bad} examples have tools or tool calls")
     data, tokens, skipped = [], 0, 0
     for r in rows:
         _, specs, system, msgs = to_messages(r, renderers)

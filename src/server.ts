@@ -64,7 +64,7 @@ import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { CustomEndpoints, EndpointError, type EndpointView, formatOf, isCustomProvider, isTuned, localCustomCalls, tunedFor } from './custom-endpoints.ts'
+import { CustomEndpoints, EndpointError, type EndpointView, formatOf, isCustomProvider, isTuned, localCustomCalls, TEXT_ONLY_AGENT, tunedFor } from './custom-endpoints.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
@@ -1789,9 +1789,11 @@ export function createService(opts: ServeOptions) {
       const out = new Map<string, string>()
       if (!(reads.view().trainingRuns?.[did] ?? []).length) return out
       for (const { key, run } of await training.list(did)) {
-        if (run.base.startsWith('tinker://')) out.set(run.base, run.agent)
-        if (run.sampler) out.set(run.sampler, run.agent)
-        for (const c of (await training.get(did, key))?.checkpoints ?? []) out.set(c.sampler, run.agent)
+        // A text-only run's checkpoints (a base model's) can't run an agent: offered to none (TEXT_ONLY_AGENT).
+        const to = run.format === 'text' ? TEXT_ONLY_AGENT : run.agent
+        if (run.base.startsWith('tinker://')) out.set(run.base, to)
+        if (run.sampler) out.set(run.sampler, to)
+        for (const c of (await training.get(did, key))?.checkpoints ?? []) out.set(c.sampler, to)
       }
       return out
     })().catch((e: unknown) => {
@@ -6606,6 +6608,7 @@ export function createService(opts: ServeOptions) {
     const view = await training.get(caller.did, key)
     if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
     if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
+    if (view.run.format === 'text') throw new Error(`${(await import('./training.ts')).TEXT_ONLY}.`)
     if (evaluating.has(key)) throw new Error('This run is being evaluated already.')
     const [te, ej] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts')])
     const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
@@ -7079,7 +7082,8 @@ export function createService(opts: ServeOptions) {
     const against = base?.scores?.status === 'done' ? base.scores : base ? undefined : cut(view.run.current)
     for (const c of view.checkpoints) {
       const s = cut(c.scores)
-      if (!model) gates[c.step] = { open: false, label: 'Checking' }
+      if (view.run.format === 'text') gates[c.step] = { open: false, label: 'Text only' }
+      else if (!model) gates[c.step] = { open: false, label: 'Checking' }
       // Without baselines: fixed bars on the checkpoint's own scores.
       else if (!on) gates[c.step] = absoluteGate({ ...c, scores: s })
       else if (!against && s?.status === 'done' && base?.status === 'needs-credit') gates[c.step] = { open: false, label: 'Baseline needs credit' }
@@ -7234,7 +7238,8 @@ export function createService(opts: ServeOptions) {
     const c = view?.checkpoints.find((x) => x.step === step)
     if (!view || !c) throw new Error('No such checkpoint.')
     if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
-    const { gateFor } = await import('./training.ts')
+    const { gateFor, TEXT_ONLY } = await import('./training.ts')
+    if (view.run.format === 'text') throw new Error(`Locked: ${TEXT_ONLY}.`)
     const h = await store(view.run.agent, caller.did)
     const from = agentModelOf(h)
     const { absoluteGate } = await import('./training.ts')
@@ -8136,6 +8141,14 @@ export function createService(opts: ServeOptions) {
         for (const ex of shared) got.examples.push(ex)
         got.stats.community = shared.length
         log(`training: ${shared.length} community suite examples in ${h.entry.name}'s data`)
+      }
+      // A run from a base model (training.ts isTextBase) trains on the agent's words, with what it did as notes
+      // before them: the role colon format takes no tools (src/train-character.ts).
+      if (run?.format === 'text') {
+        const ch = await import('./train-character.ts')
+        const before = got.examples.length
+        got.examples = got.examples.map(ch.characterExample).filter((e): e is NonNullable<typeof e> => !!e)
+        log(`training: ${h.entry.name}'s data in the character format for run ${key}: ${got.examples.length} of ${before} examples`)
       }
       got.stats.examples = got.examples.length
       if (corrected) log(`training: ${corrected} of ${h.entry.name}'s ${train.length} training corrections in its data`)

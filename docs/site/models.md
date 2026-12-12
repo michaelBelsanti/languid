@@ -260,6 +260,16 @@ The Training page shows training runs and their checkpoints, with each checkpoin
 
 A checkpoint's first call can take a minute while Tinker loads it. Tinker says this endpoint is for testing and light use only.
 
+### Train a character from a base model
+
+Inkling 2 Mini Base (`thinkingmachines/Inkling-2-Mini-Base`) is a pretrained model, not a chat model: it continues text and has no assistant habits. Pick it under **Start from** on a new training run to train your agent's voice from its own history. Tinker bills for it ($0.75 per million tokens trained, $0.50 sampled, at Tinker's prices on 2026-12-11); there is no free id.
+
+It writes plain text in a `System:`, `User:`, `Assistant:` format and can't call tools. So a run from it trains on what your agent said to people: the text of each post or message it sent, or its answer in your chat. What it did before answering, each tool call and its result, comes before the answer as a note, so the model learns to say it found something only when the finding is in front of it.
+
+Training from it hasn't been tried live on Tinker yet (2026-12-12): the format comes from Tinker's renderer for it, and the first run is the first test.
+
+Its checkpoints can't run an agent yet. They show **Text only** on the run's page, with no **Evaluate** or **Use**, and the Model menu doesn't offer them.
+
 ### Train on your agent's own history
 
 A new run on the Training page trains on **History** unless you pick **File**. Languid turns your agent's own threads into training examples. Each example holds the system prompt and tools your agent had, each message, and every tool call with its result, ending at your agent's reply. A computer running `languid train work` downloads the examples when it picks the run up.

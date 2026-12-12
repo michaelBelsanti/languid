@@ -103,6 +103,8 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       if (form) {
         try {
           const input = runFromForm(form, agents, who.did)
+          // Continuing from a checkpoint of a text-only run (a base model's) stays text-only.
+          if (input.base.startsWith('tinker://') && (await training.list(who.did)).some((r) => r.run.format === 'text' && r.run.sampler === input.base)) input.format = 'text'
           const key = await training.create(input)
           log(`training: ${who.handle} queued run ${key}`)
           if (input.data.source === 'history') await build(who, key)

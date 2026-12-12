@@ -274,7 +274,7 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
   const agents = `<select name="agent" id="tr-agent">${v.agents.map((a) => opt(a.name, a.handle ?? a.name, a.name === agent)).join('')}</select>`
   const bases =
     `<select name="base" id="tr-base">` +
-    BASES.map((b) => opt(b.id, b.free ? `${b.name} · free` : b.name, b.id === base)).join('') +
+    BASES.map((b) => opt(b.id, b.free ? `${b.name} · free` : b.text ? `${b.name} · text only` : b.name, b.id === base)).join('') +
     (v.checkpoints.length ? `<optgroup label="Your checkpoints">${v.checkpoints.map((c) => opt(c.sampler, c.label, c.sampler === base)).join('')}</optgroup>` : '') +
     `</select>`
   // Only methods that run are offered: with one, no Method row (Cameron, 2026-12-09); with more, a segmented control.
