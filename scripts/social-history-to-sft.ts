@@ -1,7 +1,7 @@
 // An agent's past social replies as SFT examples in Languid's current format (src/social-sft.ts has the format and
 // the input rows' schema):
 //
-//   just social-sft <in.jsonl> <outdir> --context <thread.atif.json> [--owner-did did] [--owner-handle h]… [--score <meta key> [--min-score 0.7]] [--final "…"]
+//   just social-sft <in.jsonl> <outdir> --context <thread.atif.json> [--owner-did did] [--owner-handle h]… [--score <meta key> [--min-score 0.7]] [--final "…"] [--train-final]
 //
 // --context is a thread of the agent's own, exported with `languid thread export <agent> <thread> --format atif`
 // (or a line of an SFT file): its system prompt and tools are the examples'. Writes <outdir>/train.jsonl and
@@ -23,6 +23,7 @@ const { values, positionals } = parseArgs({
     'owner-handle': { type: 'string', multiple: true },
     'agent-did': { type: 'string' },
     final: { type: 'string' },
+    'train-final': { type: 'boolean', default: false },
     parents: { type: 'string' },
     score: { type: 'string' },
     'min-score': { type: 'string' },
@@ -31,7 +32,7 @@ const { values, positionals } = parseArgs({
 })
 const [input, outdir] = positionals
 if (!input || !outdir || !values.context) {
-  console.error('use: just social-sft <in.jsonl> <outdir> --context <thread.atif.json> [--owner-did did] [--owner-handle h]… [--agent-did did] [--score key [--min-score n]] [--final "…"] [--parents 40] [--show]')
+  console.error('use: just social-sft <in.jsonl> <outdir> --context <thread.atif.json> [--owner-did did] [--owner-handle h]… [--agent-did did] [--score key [--min-score n]] [--final "…"] [--train-final] [--parents 40] [--show]')
   process.exit(2)
 }
 
@@ -55,6 +56,7 @@ const { examples, stats } = socialDataset(rows(), ctx, {
   ...(values['owner-did'] ? { ownerDid: values['owner-did'] } : {}),
   ...(values['owner-handle']?.length ? { ownerHandles: values['owner-handle'] } : {}),
   ...(values.final !== undefined ? { final: values.final } : {}),
+  ...(values['train-final'] ? { trainFinal: true } : {}),
   ...(parents !== undefined && Number.isInteger(parents) && parents >= 0 ? { maxParents: parents } : {}),
   ...(values.score ? { minScore: { key: values.score, ...(values['min-score'] !== undefined ? { min: Number(values['min-score']) } : {}) } } : {}),
 })

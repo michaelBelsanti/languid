@@ -11,13 +11,17 @@
 //   assistant  one xrpc call per reply post, com.atproto.repo.createRecord of an app.bsky.feed.post (town.delve.feed.post)
 //              in the agent's public repo, each with the PDS's answer as its tool result; a multi-post answer is a
 //              self-thread, each later post replying to the one before it under the same root;
-//   assistant  "Posted." (as Void's own Languid turns end after a post), weight 0: the format needs a final text reply,
-//              but made-up words are never trained on (src/atif-chat.ts weight).
+//              A post the app refused as too long (`refused`) comes before the post that replaced it: the call (weight 0,
+//              so the too-long text isn't learnt) and the error the live path returns (bsky-post.ts checkPostLength, as a
+//              script error), then the shorter retry, which is trained;
+//   assistant  "Posted." (as Void's own Languid turns end after a post), weight 0 unless trainFinal: the format needs a
+//              final text reply, and stopping there is what the agent should learn once the posts are done.
 // The system prompt and tools are the agent's own, from a thread of its own (the context file: an ATIF export).
 //
 // Input rows (JSONL), oldest post first in `thread`, the last one the post being answered:
 //   { id, app: 'bluesky'|'delve', at (ISO, the reply's time), split?: 'train'|'validation', agent: { handle, did? },
-//     thread: [{ handle, name?, did?, uri?, cid?, at?, text, embed? }], reply: [post text, …], reasoning?, reason?, meta? }
+//     thread: [{ handle, name?, did?, uri?, cid?, at?, text, embed? }], reply: [post text, …],
+//     refused?: [{ text, before }], reasoning?, reason?, meta? }
 // `embed` is the listener's parts (bsky-listen.ts PostEmbedPart[]) or a one-line summary: "[image: alt] [link: title /
 // description] [quoting @handle: text]". What a row leaves out is made up deterministically from the post itself (its
 // author and text): DIDs from the handle, URIs and CIDs from the post, so one post is the same in every row; times
@@ -26,7 +30,7 @@
 import { createHash } from 'node:crypto'
 import type { ChatMessage } from './atif-chat.ts'
 import { bskyTurn, PARENT_HEIGHT, SOCIAL_APPS, type BskyNotification, type BskyPost, type BskyReason, type PostEmbedPart, type SocialApp, type StrongRef } from './bsky-listen.ts'
-import { graphemes } from './bsky-post.ts'
+import { checkPostLength, graphemes } from './bsky-post.ts'
 import { MAX_EXAMPLE_TOKENS, toolNames } from './train-dataset.ts'
 
 export interface SocialPost {
@@ -48,6 +52,8 @@ export interface SocialRow {
   agent: { handle: string; did?: string }
   thread: SocialPost[]
   reply: string[]
+  /** Posts the app refused as over its length, each tried just before reply[before], the post that replaced it. */
+  refused?: { text: string; before: number }[]
   reasoning?: string
   /** Why the agent was woken; else 'reply' when the post answers one of the agent's, 'mention' otherwise. */
   reason?: BskyReason
@@ -69,8 +75,10 @@ export interface SocialOptions {
   ownerHandles?: readonly string[]
   /** Earlier posts read, as the listener reads them (getPostThread parentHeight); the renderer then cuts to its budget. */
   maxParents?: number
-  /** The final plain-text message after each answer (weight 0). */
+  /** The final plain-text message after each answer. */
   final?: string
+  /** Train on the final message (weight 1): the agent learns to stop after its posts. Default: weight 0. */
+  trainFinal?: boolean
   /** A score in each row's meta (a style score, say): counted at 0.5, 0.7 and 0.9; with min, rows under it (or without it) are left out. */
   minScore?: { key: string; min?: number }
 }
@@ -160,6 +168,13 @@ function rowProblem(row: SocialRow): { skip: SocialSkip; detail?: string } | und
   const max = SOCIAL_APPS[row.app].maxLen
   const long = max ? reply.findIndex((t) => graphemes(t) > max) : -1
   if (long >= 0) return { skip: 'over-length', detail: `post ${long + 1} is ${graphemes(reply[long])} graphemes, over ${max}` }
+  if (row.refused !== undefined) {
+    if (!Array.isArray(row.refused)) return { skip: 'malformed', detail: 'refused is not a list' }
+    for (const r of row.refused) {
+      if (typeof r?.text !== 'string' || !r.text.trim() || !Number.isInteger(r.before) || r.before < 0 || r.before >= reply.length) return { skip: 'malformed', detail: 'a refused post needs text and the index of the post that replaced it' }
+      if (!max || graphemes(r.text.trim()) <= max) return { skip: 'malformed', detail: `a refused post is within ${row.app}'s length` }
+    }
+  }
   if (!Number.isFinite(Date.parse(row.at))) return { skip: 'malformed', detail: 'at is not a time' }
   if (row.thread.at(-1)!.handle.toLowerCase() === row.agent.handle.toLowerCase()) return { skip: 'own-post' }
   return undefined
@@ -216,6 +231,17 @@ function turnOf(row: SocialRow, ctx: SocialContext, o: SocialOptions, known: Kno
   let replyTo: StrongRef = { uri: last.uri, cid: last.cid }
   const reply = row.reply.map((t) => t.trim())
   for (const [i, text] of reply.entries()) {
+    const intention = reply.length === 1 ? `Reply to ${last.author.handle} on ${app.name}` : `Post part ${i + 1} of ${reply.length} of the reply on ${app.name}`
+    // Refused tries of this post first: the call, untrained, and the error the agent sees today.
+    for (const [j, r] of (row.refused ?? []).entries()) {
+      if (r.before !== i) continue
+      const t = r.text.trim()
+      const time = Math.max(at + i * 1000, last.at + 1000 * (i + 1)) - 500
+      const args = { repo: self, collection: app.post, record: { text: t, createdAt: new Date(time).toISOString(), reply: { root: answerRoot, parent: replyTo } } }
+      const id = `call_${digest(`${row.id}:refused:${j}`, 24)}`
+      messages.push({ ...callMessage(id, intention, args, i === 0 && j === 0 ? row.reasoning : undefined), weight: 0 })
+      messages.push({ role: 'tool', tool_call_id: id, content: `script error: Error: ${lengthError(t)}` })
+    }
     const time = Math.max(at + i * 1000, last.at + 1000 * (i + 1))
     const key = postKey(row.agent.handle, text)
     const rkey = tidAt(time, key)
@@ -224,19 +250,34 @@ function turnOf(row: SocialRow, ctx: SocialContext, o: SocialOptions, known: Kno
     known.set(key, { ...made, at: time })
     const args = { repo: self, collection: app.post, record: { text, createdAt: new Date(time).toISOString(), reply: { root: answerRoot, parent: replyTo } } }
     const id = `call_${digest(`${row.id}:call:${i}`, 24)}`
-    const intention = reply.length === 1 ? `Reply to ${last.author.handle} on ${app.name}` : `Post part ${i + 1} of ${reply.length} of the reply on ${app.name}`
-    messages.push({
-      role: 'assistant',
-      content: null,
-      ...(i === 0 && row.reasoning ? { reasoning_content: row.reasoning } : {}),
-      tool_calls: [{ id, type: 'function', function: { name: 'xrpc', arguments: JSON.stringify({ call_intention: intention, code: `return await tools.com_atproto_repo_createRecord(${JSON.stringify(args, null, 2)})` }) } }],
-    })
+    const tried = (row.refused ?? []).some((r) => r.before === 0)
+    messages.push(callMessage(id, intention, args, i === 0 && !tried ? row.reasoning : undefined))
     // The PDS's answer, as the script returns it.
     messages.push({ role: 'tool', tool_call_id: id, content: JSON.stringify({ ...made, commit: { cid: syntheticCid(`${key}:commit`), rev: rkey }, validationStatus: 'valid' }) })
     replyTo = made
   }
-  messages.push({ role: 'assistant', content: o.final ?? DEFAULT_FINAL, weight: 0 })
+  messages.push({ role: 'assistant', content: o.final ?? DEFAULT_FINAL, ...(o.trainFinal ? {} : { weight: 0 as const }) })
   return messages
+}
+
+/** One createRecord call through the xrpc tool, as the agent writes it. */
+function callMessage(id: string, intention: string, args: unknown, reasoning?: string): ChatMessage {
+  return {
+    role: 'assistant',
+    content: null,
+    ...(reasoning ? { reasoning_content: reasoning } : {}),
+    tool_calls: [{ id, type: 'function', function: { name: 'xrpc', arguments: JSON.stringify({ call_intention: intention, code: `return await tools.com_atproto_repo_createRecord(${JSON.stringify(args, null, 2)})` }) } }],
+  }
+}
+
+/** What the post path says of a post over the limit (bsky-post.ts checkPostLength). */
+function lengthError(text: string): string {
+  try {
+    checkPostLength(text)
+  } catch (e) {
+    return (e as Error).message
+  }
+  throw new Error('not over the limit')
 }
 
 /** A conversation's rows (same app, agent and first post) in time order, as examples: one, or several past the trainer's context. */
@@ -297,6 +338,8 @@ export interface SocialStats {
   postsPerReply: Record<string, number>
   withEmbeds: number
   withReasoning: number
+  /** Posts refused as too long and then retried shorter. */
+  refused: number
   /** Rows at or over each score, when minScore names a meta key. */
   atScore?: Record<string, number>
   /** About how many tokens, at four characters a token, messages and tools. */
@@ -305,7 +348,7 @@ export interface SocialStats {
 
 /** Every row, grouped into conversations, as examples and counts. */
 export function socialDataset(rows: Iterable<SocialRow | undefined>, ctx: SocialContext, o: SocialOptions = {}): { examples: SocialExample[]; stats: SocialStats } {
-  const stats: SocialStats = { rows: 0, turns: 0, conversations: 0, examples: { train: 0, validation: 0 }, turnsPerExample: {}, skipped: {}, skippedRows: [], postsPerReply: {}, withEmbeds: 0, withReasoning: 0, tokens: 0 }
+  const stats: SocialStats = { rows: 0, turns: 0, conversations: 0, examples: { train: 0, validation: 0 }, turnsPerExample: {}, skipped: {}, skippedRows: [], postsPerReply: {}, withEmbeds: 0, withReasoning: 0, refused: 0, tokens: 0 }
   const skip = (id: string, why: SocialSkip, detail?: string) => {
     stats.skipped[why] = (stats.skipped[why] ?? 0) + 1
     if (stats.skippedRows.length < 50) stats.skippedRows.push({ id, why, ...(detail ? { detail } : {}) })
@@ -333,6 +376,7 @@ export function socialDataset(rows: Iterable<SocialRow | undefined>, ctx: Social
     stats.postsPerReply[r.reply.length] = (stats.postsPerReply[r.reply.length] ?? 0) + 1
     if (r.thread.some((p) => embedOf(p.embed))) stats.withEmbeds++
     if (r.reasoning) stats.withReasoning++
+    stats.refused += r.refused?.length ?? 0
   }
   if (o.minScore) stats.atScore = Object.fromEntries([0.5, 0.7, 0.9].map((t) => [String(t), scores.filter((v) => v >= t).length]))
   const examples: SocialExample[] = []

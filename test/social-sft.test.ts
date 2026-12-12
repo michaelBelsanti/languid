@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bskyTurn } from '../src/bsky-listen.ts'
 import { replyTargetOfCall, sendsOf } from '../src/outbound-sends.ts'
+import { checkPostLength } from '../src/bsky-post.ts'
 import { parseEmbedLine, socialContext, socialDataset, syntheticCid, syntheticDid, tidAt, type SocialRow } from '../src/social-sft.ts'
 
 const TOOLS = [{ type: 'function', function: { name: 'xrpc', description: 'Run JavaScript', parameters: { type: 'object', properties: { call_intention: { type: 'string' }, code: { type: 'string' } } } } }]
@@ -82,4 +83,39 @@ test('skips, score filter and counts', () => {
 test('embed summaries parse into the listener’s parts', () => {
   assert.deepEqual(parseEmbedLine('[image]'), [{ kind: 'image' }])
   assert.deepEqual(parseEmbedLine('[link: A title / Its description] [quoting @a.example.com: a [bracketed] word]'), [{ kind: 'link', title: 'A title', description: 'Its description' }, { kind: 'quote', handle: 'a.example.com', text: 'a [bracketed] word' }])
+})
+
+test('a post refused as too long: the untrained call, the error the live path returns, then the shorter retry', () => {
+  const long = `${'Fog is slow weather. '.repeat(16)}It lifts.`
+  const row: SocialRow = { id: 'row-long', app: 'bluesky', at: '2026-01-04T10:00:00.000Z', split: 'train', agent: AGENT, thread: [ANA], reply: ['Fog lifts by noon.'], refused: [{ text: long, before: 0 }], reasoning: 'Answer briefly.' }
+  const { examples, stats } = socialDataset([row], socialContext(ATIF), { ...opts, trainFinal: true })
+  assert.equal(stats.refused, 1)
+  const m = examples[0].messages
+  assert.deepEqual(m.map((x) => x.role), ['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'assistant'])
+  const code = (i: number) => JSON.parse(m[i].tool_calls![0].function.arguments).code as string
+  assert.ok(code(2).includes(JSON.stringify(long)))
+  assert.equal(m[2].weight, 0, 'the too-long text is never learnt')
+  assert.equal(m[2].reasoning_content, 'Answer briefly.')
+  let said = ''
+  try {
+    checkPostLength(long)
+  } catch (e) {
+    said = (e as Error).message
+  }
+  assert.equal(m[3].content, `script error: Error: ${said}`)
+  assert.match(m[3].content!, /at most 300 graphemes; this one is \d+\. Cut at least \d+ and try again\. Nothing was posted\./)
+  assert.ok(code(4).includes('"Fog lifts by noon."'))
+  assert.equal(m[4].weight, undefined, 'the retry is trained')
+  assert.equal(m[4].reasoning_content, undefined)
+  assert.deepEqual(m[6], { role: 'assistant', content: 'Posted.' }, 'trainFinal trains the closing line')
+  // Both calls answer the same post.
+  assert.deepEqual(replyTargetOfCall('xrpc', JSON.parse(m[2].tool_calls![0].function.arguments)), replyTargetOfCall('xrpc', JSON.parse(m[4].tool_calls![0].function.arguments)))
+})
+
+test('a refused post must be over the limit and come before a post of the reply', () => {
+  const base: SocialRow = { id: 'row-bad', app: 'bluesky', at: '2026-01-04T10:00:00.000Z', agent: AGENT, thread: [ANA], reply: ['Short.'] }
+  for (const refused of [[{ text: 'Also short.', before: 0 }], [{ text: 'x'.repeat(320), before: 1 }]]) {
+    const { stats } = socialDataset([{ ...base, refused }], socialContext(ATIF), opts)
+    assert.equal(stats.skipped.malformed, 1)
+  }
 })
