@@ -207,12 +207,13 @@ Your agent's [memory files](#memory-files) carry across all threads.
 ## Use the browser chat
 
 - **Speak:** tap the mic in the message box. Your words appear as text you can edit before you send.
-- **Copy:** use the button beside 👍 and 👎 on any reply, or **Copy** on a code block.
+- **Copy:** use the button beside 👍 and 👎 on any reply, or **Copy** above a code block.
+- **Read long lines:** choose **Wrap** above wide code to fit the lines on screen. **Copy** keeps the original line breaks. You can also use the arrow keys to scroll wide code and tables sideways.
 - **Bluesky posts:** a Bluesky post link on a line of its own in a reply shows as the post, with its author, text, images and counts. Its time opens the post on Bluesky.
 - **Scrolling:** a message you send moves to the top, with its reply coming in under it. When you scroll up to read back, the page stays where you are. The round arrow over the message box takes you to the latest.
 - **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
 - **Background tabs:** the tab's title says **Done**, **Waiting for approval**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
-- **Keyboard:** `/` goes to the message box, `⌘K` (`Ctrl+K`) searches threads, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. On a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies.
+- **Keyboard:** `/` goes to the message box, `⌘K` (`Ctrl+K`) searches threads, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. In the message box or on a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies. An open menu or dialog takes those keys first.
 
 ## Send images to your agent
 

@@ -1381,9 +1381,37 @@ export const CHAT_JS = String.raw`(() => {
     else scan(text, rules, (cls, s) => code.appendChild(cls ? el('span', 'tk-' + cls, s) : document.createTextNode(s)))
     return code
   }
+  // Only a region that scrolls needs a tab stop. Recheck when the column changes width
+  // (including opening the details panel). A wrapped block keeps its Unwrap button.
+  const fitBlock = (node) => {
+    const wide = node.scrollWidth > node.clientWidth
+    if (wide) node.setAttribute('tabindex', '0')
+    else node.removeAttribute('tabindex')
+    if (node.tagName === 'PRE') {
+      const wrap = node.parentElement.querySelector('.code-wrap')
+      wrap.hidden = !wide && !node.classList.contains('wrapped') && document.activeElement !== wrap
+    }
+  }
+  const blockSizes = window.ResizeObserver && new ResizeObserver((entries) => {
+    for (const entry of entries) fitBlock(entry.target)
+  })
   const codeBlock = (text, lang) => {
     const block = el('div', 'code-block')
     const toolbar = block.appendChild(el('div', 'code-toolbar'))
+    if (/^[a-z0-9][a-z0-9.+#_-]{0,23}$/i.test(lang || '')) toolbar.appendChild(el('span', 'code-lang', lang))
+    const pre = block.appendChild(el('pre'))
+    pre.appendChild(codeText(text, lang))
+    pre.setAttribute('aria-label', 'Code')
+    const wrap = toolbar.appendChild(el('button', 'code-wrap', 'Wrap'))
+    wrap.type = 'button'
+    wrap.hidden = !!blockSizes
+    wrap.addEventListener('click', () => {
+      const on = pre.classList.toggle('wrapped')
+      wrap.textContent = on ? 'Unwrap' : 'Wrap'
+      fitBlock(pre)
+    })
+    wrap.addEventListener('blur', () => fitBlock(pre))
+    if (blockSizes) blockSizes.observe(pre)
     const button = toolbar.appendChild(el('button', 'code-copy'))
     button.insertAdjacentHTML('afterbegin', ${JSON.stringify(COPY_INNER)})
     button.type = 'button'
@@ -1410,7 +1438,6 @@ export const CHAT_JS = String.raw`(() => {
         }, 2000)
       }
     })
-    block.appendChild(el('pre')).appendChild(codeText(text, lang))
     return block
   }
   // Markdown, the subset models write: paragraphs, headings, lists, fences, quotes, tables, rules,
@@ -1538,14 +1565,22 @@ export const CHAT_JS = String.raw`(() => {
         out.appendChild(list(body))
       } else if (ROW.test(l) && i + 1 < ls.length && DIVIDER.test(ls[i + 1]) && ls[i + 1].includes('-')) {
         const wrap = el('div', 'table')
+        wrap.setAttribute('role', 'group')
+        wrap.setAttribute('aria-label', 'Table')
+        if (blockSizes) blockSizes.observe(wrap)
+        else wrap.setAttribute('tabindex', '0')
         const table = wrap.appendChild(el('table'))
-        const head = table.appendChild(el('thead')).appendChild(el('tr'))
-        for (const c of cells(l)) head.appendChild(inline(el('th'), c))
-        const tbody = table.appendChild(el('tbody'))
-        for (i += 2; i < ls.length && ls[i].trim() && ls[i].includes('|'); i++) {
-          const tr = tbody.appendChild(el('tr'))
-          for (const c of cells(ls[i])) tr.appendChild(inline(el('td'), c))
+        const align = cells(ls[i + 1]).map((s) => s.endsWith(':') ? (s.startsWith(':') ? 'align-center' : 'align-right') : '')
+        const row = (group, line, tag) => {
+          const tr = group.appendChild(el('tr'))
+          cells(line).forEach((c, col) => {
+            const cell = tr.appendChild(inline(el(tag, align[col]), c))
+            if (tag === 'th') cell.setAttribute('scope', 'col')
+          })
         }
+        row(table.appendChild(el('thead')), l, 'th')
+        const tbody = table.appendChild(el('tbody'))
+        for (i += 2; i < ls.length && ls[i].trim() && ls[i].includes('|'); i++) row(tbody, ls[i], 'td')
         out.appendChild(wrap)
       } else {
         const body = []
@@ -2837,7 +2872,8 @@ ${ATTACHMENTS_JS}
       waitingSlow = true
     }
     attention(st.status === 'error' ? 'Failed' : st.stopped ? 'Stopped' : st.waiting ? st.waiting.label : 'Done')
-    input.focus()
+    // A reply can finish while the owner is renaming the thread or reading earlier work.
+    if (document.activeElement === document.body && matchMedia('(pointer: fine)').matches && atBottom()) input.focus({ preventScroll: true })
     watchTasks()
   }
 
@@ -3467,9 +3503,14 @@ ${ATTACHMENTS_JS}
   // The open question: ⌘↵ (Ctrl+Enter) allows it, Esc denies it. Plain Enter only ever sends.
   const openQuestion = () => [...log.querySelectorAll('.approval')].find((b) => b.querySelector('.buttons button:not(:disabled)'))
   document.addEventListener('keydown', (ev) => {
-    if (ev.isComposing) return
+    if (ev.defaultPrevented || ev.isComposing || ev.repeat) return
+    if (ev.key !== 'Escape' && !(ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey))) return
     const box = openQuestion()
     if (!box) return
+    // This listener runs before fields and menus see the key. Only the composer, the
+    // page itself and the question being answered own these shortcuts.
+    if (ev.target !== input && ev.target !== document.body && !box.contains(ev.target)) return
+    if (document.querySelector('dialog[open], #nav-open:checked, #agent-switch[open], .fb-pop, #thread-menu:not([hidden]), form.composer .menu:not([hidden])')) return
     if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
       ev.preventDefault()
       ev.stopImmediatePropagation()
@@ -3478,7 +3519,7 @@ ${ATTACHMENTS_JS}
       // Editing a Machine card: Esc leaves the fields as the agent wrote them.
       ev.preventDefault()
       box.querySelector('button[data-machine-cancel]')?.click()
-    } else if (ev.key === 'Escape' && !document.querySelector('form.composer .menu:not([hidden])') && !(document.activeElement === input && input.value)) {
+    } else if (ev.key === 'Escape' && !(ev.target === input && input.value)) {
       ev.preventDefault()
       box.querySelector('button[data-approve=no]')?.click()
     }

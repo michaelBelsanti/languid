@@ -64,7 +64,9 @@ test('fenced code gets a keyboard-accessible copy button; copies literal code on
   const rendered = h.md('```text\n' + text + '```') as Element
   const block = rendered.children[0]
   const [toolbar, pre] = block.children
-  const [button, feedback] = toolbar.children
+  const [label, wrap, button, feedback] = toolbar.children
+  assert.equal(label.textContent, 'text')
+  assert.equal(wrap.textContent, 'Wrap')
   assert.equal(block.className, 'code-block')
   assert.equal(button.tag, 'button')
   assert.equal(button.type, 'button')
@@ -102,7 +104,7 @@ test('code in a fence naming a known language is highlighted; the copy is still 
 test('clipboard fallback copies exact text and restores focus, including permission denial', async () => {
   for (const clipboard of [undefined, { writeText: async () => { throw new Error('denied') } }]) {
     const h = harness({ clipboard })
-    const button = h.codeBlock('  code\n').children[0].children[0] as Element
+    const button = h.codeBlock('  code\n').children[0].children.find((c: Element) => c.className === 'code-copy') as Element
     await button.listeners.click()
     assert.equal(h.body.children[0].value, '  code\n')
     assert.equal(h.body.children[0].selected, true)
@@ -114,7 +116,7 @@ test('clipboard fallback copies exact text and restores focus, including permiss
 
 test('copy failures are visible, announced, and retryable', async () => {
   const h = harness({ fallback: false })
-  const [button, feedback] = h.codeBlock('code').children[0].children as Element[]
+  const [, button, feedback] = h.codeBlock('code').children[0].children as Element[]
   await button.listeners.click()
   assert.equal(button.textContent, 'Copy failed')
   assert.match(feedback.textContent, /copy manually/)

@@ -28,3 +28,39 @@ test('Allow removes the card and notes the answer on the call, with no decision 
   assert.match((await page.locator('#log details.tool[data-id=c1] .tool-name').textContent()) ?? '', /you allowed/)
   await page.close()
 })
+
+for (const [key, approved] of [['Escape', false], ['Control+Enter', true], ['Meta+Enter', true]] as const) {
+  test(`${key} answers the question in chat but never from a menu, dialog or title field`, { skip }, async () => {
+    browser ??= await chromium.launch({ executablePath: process.env.CHROME })
+    const call = { id: 'a1', tool: 'bash', arguments: '{"command":"pwd"}', computer: 'box' }
+    const fx = await openChat(browser, {
+      width: 1100, height: 760, items: historyItems(2), run: true,
+      polls: [[{ type: 'tool_call', ...call }, { type: 'approval', ...call }], ...Array.from({ length: 80 }, () => [])],
+    })
+    const { page } = fx
+    page.setDefaultTimeout(4000)
+    const question = '#log .approval[data-id=a1]'
+    await page.waitForSelector(question + ' .yes')
+    await page.click('#thread-menu-btn')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#thread-menu', { state: 'hidden' })
+    await page.click('#thread-menu-btn')
+    await page.click('#thread-menu [data-rename]')
+    await page.keyboard.press(key)
+    if (key !== 'Escape') await page.keyboard.press('Escape')
+    await page.waitForSelector('.title-input', { state: 'detached' })
+    await page.evaluate(() => document.body.appendChild(document.createElement('dialog')).showModal())
+    await page.keyboard.press(key)
+    await page.evaluate(() => document.querySelector('dialog[open]')?.remove())
+    const input = page.locator('textarea[name=text]')
+    await input.fill('Unsent draft')
+    await page.keyboard.press('Escape')
+    assert.deepEqual(fx.answers, [])
+    assert.ok(await page.locator(question + ' .yes').isEnabled())
+    await input.fill('')
+    await input.press(key)
+    await page.waitForSelector(question, { state: 'detached' })
+    assert.deepEqual(fx.answers, [{ id: 'a1', approved }])
+    await page.close()
+  })
+}

@@ -102,6 +102,61 @@ test('with reduced motion nothing fades', { skip }, async () => {
   await page.close()
 })
 
+for (const [width, mobile, dark] of [[320, true, false], [390, true, true], [1100, false, false], [1100, false, true]] as const) {
+  test(`code and tables at ${width}px, ${dark ? 'dark' : 'light'}: controls stay clear of the text and only wide blocks scroll`, { skip }, async () => {
+    const code = 'const value = "' + 'abc'.repeat(42) + '"'
+    const text = ['```ts', code, '```', '', '```', 'pwd', '```', '', '| Stage | Change | Time |', '| --- | :---: | ---: |', '| Build | faster | 8 s |', '',
+      '| A | B | C | D | E | F |', '| - | - | - | - | - | - |', '| 1 | 2 | 3 | 4 | 5 | 6 |'].join('\n')
+    const { page } = await openChat(await launch(), { width, height: 850, mobile, dark, items: [{ role: 'assistant', at: '2026-12-01T00:00:00Z', calls: [], text }] })
+    page.setDefaultTimeout(4000)
+    const blocks = page.locator('#log .code-block')
+    const block = blocks.first()
+    const pre = block.locator('pre')
+    const wrap = block.locator('.code-wrap')
+    await wrap.waitFor({ state: 'visible' })
+    assert.equal(await block.locator('.code-lang').textContent(), 'ts')
+    assert.equal(await blocks.last().locator('.code-wrap').isVisible(), false)
+    assert.ok(await blocks.evaluateAll((nodes) => nodes.every((n) => {
+      const copy = n.querySelector('.code-copy')!.getBoundingClientRect()
+      return copy.bottom <= n.querySelector('pre')!.getBoundingClientRect().top && copy.right <= n.getBoundingClientRect().right
+    })))
+    assert.equal(await pre.getAttribute('tabindex'), '0')
+    await wrap.press('Enter')
+    assert.equal(await wrap.textContent(), 'Unwrap')
+    assert.ok(await pre.evaluate((n) => n.scrollWidth <= n.clientWidth))
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText(text: string) { document.body.dataset.copied = text } } }) && undefined)
+    await block.locator('.code-copy').click()
+    assert.equal(await page.locator('body').getAttribute('data-copied'), code)
+    await wrap.click()
+    assert.ok(await pre.evaluate((n) => n.scrollWidth > n.clientWidth))
+    const tables = page.locator('#log .table')
+    assert.deepEqual(await tables.first().locator('td').evaluateAll((cells) => cells.map((c) => getComputedStyle(c).textAlign)), ['left', 'center', 'right'])
+    assert.equal(await tables.first().getAttribute('tabindex'), null)
+    assert.equal(await tables.last().getAttribute('tabindex'), mobile ? '0' : null)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    if (mobile) {
+      await tables.last().press('ArrowRight')
+      await page.waitForFunction(() => document.querySelectorAll('#log .table')[1].scrollLeft > 0)
+      await page.setViewportSize({ width: 1100, height: 850 })
+      await page.waitForFunction(() => !document.querySelector('#log .table[tabindex]'))
+    }
+    await page.close()
+  })
+}
+
+test('a reply finishing while the thread name is being edited leaves focus in the field', { skip }, async () => {
+  const fx = await openChat(await launch(), { width: 1100, height: 760, items: historyItems(3), run: true, polls: Array.from({ length: 60 }, () => []) })
+  const { page } = fx
+  await page.click('#thread-menu-btn')
+  await page.click('#thread-menu [data-rename]')
+  await page.fill('.title-input', 'A draft title')
+  fx.polls.splice(0, fx.polls.length, reply('Done.'))
+  await runDone(fx)
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Thread name')
+  assert.equal(await page.inputValue('.title-input'), 'A draft title')
+  await page.close()
+})
+
 test('code in a reply is highlighted, and Copy takes only the code', { skip }, async () => {
   const fx = await openChat(await launch(), { width: 1280, height: 800, items: historyItems(3) })
   const { page } = fx
