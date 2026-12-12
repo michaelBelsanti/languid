@@ -67,6 +67,9 @@ function memoryStore(name: string, did: string, hold?: (call: number) => Promise
   return { store: store as unknown as ImportStore, records }
 }
 
+/** A time as hhmm prints it: HH:MM today, or YYYY-MM-DD HH:MM on another day (a pause that ends after midnight). */
+const WHEN = String.raw`(?:\d{4}-\d\d-\d\d )?\d\d:\d\d`
+
 async function until(what: string, ok: () => boolean, ms = 10_000) {
   const end = Date.now() + ms
   while (!ok()) {
@@ -97,8 +100,8 @@ test('a job paused for its account’s write budget gives up its slot, and says 
   assert.equal(st.status, 'queued')
   assert.match(st.waiting ?? '', /^imports may use only part of fern's PDS write budget/)
   assert.ok(Date.parse(st.pausedUntil!) > Date.now() + 30_000, 'paused for most of an hour')
-  assert.match(waitingLine(st)!, / until \d\d:\d\d$/)
-  assert.match(statusLine(st), /^queued \(imports may use only part of fern's PDS write budget, and it's spent for now until \d\d:\d\d/)
+  assert.match(waitingLine(st)!, new RegExp(String.raw` until ${WHEN}$`))
+  assert.match(statusLine(st), new RegExp(String.raw`^queued \(imports may use only part of fern's PDS write budget, and it's spent for now until ${WHEN}`))
   r.stop()
 })
 
@@ -150,5 +153,5 @@ test('a queued job says how many imports are ahead of it; an older service’s p
   r.stop()
 
   const old = { id: 'x', status: 'running', source: 'codex', agent: 'fern', chunks: 1, bytes: 1, counts: {}, skipped: {}, errors: [], pausedUntil: new Date(Date.now() + 3600_000).toISOString() } as ImportStatus
-  assert.match(waitingLine(old)!, /^paused for the PDS rate limit until \d\d:\d\d$/)
+  assert.match(waitingLine(old)!, new RegExp(String.raw`^paused for the PDS rate limit until ${WHEN}$`))
 })

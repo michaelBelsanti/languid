@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
-import { dryRunTranscripts, statusLine, type ImportStatus, type LocalTranscript } from '../src/import-cli.ts'
+import { dryRunTranscripts, hhmm, statusLine, type ImportStatus, type LocalTranscript } from '../src/import-cli.ts'
 import { loadImportJob, saveImportJob, sweepImports } from '../src/import-jobs.ts'
 import { createImportRunner, type ImportStore } from '../src/import-run.ts'
 import { STRIP_RULES, checkRules } from '../src/import/strip.ts'
@@ -31,6 +31,8 @@ afterEach(() => {
   else process.env.LANGUID_HOME = saved
 })
 
+/** A time as hhmm prints it: HH:MM today, or YYYY-MM-DD HH:MM on another day (a pause that ends after midnight). */
+const WHEN = String.raw`(?:\d{4}-\d\d-\d\d )?\d\d:\d\d`
 const T = (s: number) => new Date(Date.UTC(2026, 0, 2, 3, 4, s)).toISOString()
 const jsonl = (rows: unknown[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n'
 
@@ -221,14 +223,21 @@ test('checkImport: conversations already there, partly there (fewer messages) an
   r.stop()
 })
 
+test('hhmm: the time on the same day, the date and time on another (pinned clock)', () => {
+  const now = new Date(2026, 11, 11, 23, 30)
+  assert.equal(hhmm(new Date(2026, 11, 11, 23, 45).toISOString(), now), '23:45')
+  assert.equal(hhmm(new Date(2026, 11, 12, 0, 4).toISOString(), now), '2026-12-12 00:04')
+  assert.match(hhmm(new Date(2026, 11, 12, 0, 4).toISOString(), now), new RegExp(`^${WHEN}$`))
+})
+
 test('status: the last write, not the last save; a pause shown with its end; OpenCode counts sessions', () => {
   const base: ImportStatus = { id: 'j', status: 'running', source: 'claude-code', agent: 'fern', chunks: 1, bytes: 1, counts: { transcripts: 2, sessions: 5, threads: 2, subagents: 3, messages: 40, calls: 10, written: 30, unchanged: 0, records: 70 }, skipped: {}, errors: [] }
   const later = new Date(Date.now() + 3600_000).toISOString()
   const line = statusLine({ ...base, pausedUntil: later, movedAt: new Date(Date.now() - 600_000).toISOString(), updatedAt: new Date().toISOString() })
-  assert.match(line, /^running \(paused for the PDS rate limit until \S+; last wrote \S+\): 2 files, 5 conversations \(2 threads, 3 subagent runs inside them\): 40 messages, 10 tool calls; 30 records saved of 70, 0 already there$/)
+  assert.match(line, new RegExp(String.raw`^running \(paused for the PDS rate limit until ${WHEN}; last wrote ${WHEN}\): 2 files, 5 conversations \(2 threads, 3 subagent runs inside them\): 40 messages, 10 tool calls; 30 records saved of 70, 0 already there$`))
   assert.match(statusLine({ ...base, source: 'opencode' }), /: 2 OpenCode sessions, /)
   // An older service: no subagents, no movedAt.
-  assert.match(statusLine({ ...base, counts: { transcripts: 1, sessions: 1, messages: 2, calls: 0 }, updatedAt: new Date().toISOString() }), /^running \(updated \S+\): 1 file, 1 conversation: 2 messages, 0 tool calls/)
+  assert.match(statusLine({ ...base, counts: { transcripts: 1, sessions: 1, messages: 2, calls: 0 }, updatedAt: new Date().toISOString() }), new RegExp(String.raw`^running \(updated ${WHEN}\): 1 file, 1 conversation: 2 messages, 0 tool calls`))
 })
 
 test('an upload is given up after an hour with no call and no write, not while its worker still writes or waits', () => {

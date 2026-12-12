@@ -764,10 +764,10 @@ export function leftOut(n: number, what: string): string {
 }
 
 /** A time on this computer's clock: HH:MM today, else the date too. */
-export function hhmm(iso: string): string {
+export function hhmm(iso: string, now = new Date()): string {
   const d = new Date(iso)
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-CA')} ${time}`
+  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString('en-CA')} ${time}`
 }
 
 /** What an import would bring, read on this computer with the same adapters and counts the service uses: nothing is uploaded. */
