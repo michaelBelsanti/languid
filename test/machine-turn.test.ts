@@ -21,6 +21,7 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { Harness } = await import('../src/harness.ts')
+  const { estimateContext } = await import('../src/compaction.ts')
   const { NSID } = await import('../src/records.ts')
   const { DEFAULT_POLICY } = await import('../src/policy.ts')
   const { MAX_STEPS, machinePolicy, permissionsFrom } = await import('../src/machines.ts')
@@ -65,6 +66,17 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
   const asks = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true, askMemory: true }) })
   const free = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })
 
+  // A summary is the same request plus one question, not an ordinary chat with extra tools.
+  const checkCompaction = (thread: string, policy: typeof asks) => {
+    const expected = h.compileTranscript(thread, h.machineAgentTools(policy), h.turn(thread).options)
+    // The provider's count for the final reply is a floor even when the estimate is smaller.
+    const final = expected.findLast((m) => m.role === 'assistant')
+    assert.equal(h.contextTokens(thread), Math.max(estimateContext(expected), final?.usage.totalTokens ?? 0), 'only count the prompt and tools the routine gets')
+    const summary = h.summaryRequestMessages(thread, { role: 'assistant', at: '2026-11-26T00:00:00.000Z', opening: 'Keep this.' }, false)
+    const contents = (messages: typeof expected) => messages.map(({ timestamp, ...m }) => m)
+    assert.deepEqual(contents(summary.slice(0, -1)), contents(expected), 'no chat-only tools or spurious tool updates in a routine summary')
+  }
+
   // Asks before editing memory, through the conversation's approve hook; allowed, the edit runs.
   {
     const { thread, wakeup } = await wakeupIn('Keep notes.')
@@ -84,6 +96,7 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
     assert.match(bash!.value.output, /Tool bash not found/, 'a tool it is not given is refused, as in any conversation')
     assert.equal(named(thread, wakeup).length, 1, 'only the reply that calls nothing names the wakeup')
     assert.match(JSON.stringify(named(thread, wakeup)[0].value.parts), /Noted/)
+    checkCompaction(thread, asks)
   }
 
   // Denied by the owner: the call gets an error result, and the run goes on to finish.
@@ -119,7 +132,9 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
       assert.ok(!(context.messages[0]?.toolsAdded ?? context.tools ?? []).length)
       return fauxAssistantMessage([fauxText('Hi.')])
     }])
-    await h.turn(thread).run({}, { machine: { wakeup, policy: machinePolicy(DEFAULT_POLICY, {}), maxSteps: MAX_STEPS } })
+    const policy = machinePolicy(DEFAULT_POLICY, {})
+    await h.turn(thread).run({}, { machine: { wakeup, policy, maxSteps: MAX_STEPS } })
+    checkCompaction(thread, policy)
     assert.equal(maxTokens, 1024)
     assert.equal(named(thread, wakeup).length, 1)
   }

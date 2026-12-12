@@ -430,13 +430,21 @@ export class Harness extends AgentStore {
     }
   }
 
+  /** Count and summarize the same request the turn sends. A routine's tools can be empty:
+   * falling back to chat tools inflates the estimate and announces new tools to the summarizer. */
+  private compactionTranscript(thread: string) {
+    const session = this.turns.get(thread)?.options ?? {}
+    const tools = session.machine ? this.machineAgentTools(session.machine.policy) : undefined
+    return this.compileTranscript(thread, tools, session)
+  }
+
   /**
    * Estimated tokens of the thread's next request. Uses the larger of a chars/4 estimate and the
    * provider's own count from the latest assistant turn (plus anything after it), when that turn
    * came after the latest summary (earlier counts include messages since compacted away).
    */
   contextTokens(thread: string): number {
-    const transcript = this.compileTranscript(thread)
+    const transcript = this.compactionTranscript(thread)
     const estimate = estimateContext(transcript)
     const since = Date.parse(this.latestSummary(thread)?.value.createdAt ?? '1970-01-01')
     for (let i = transcript.length - 1; i > 0; i--) {
@@ -478,7 +486,7 @@ export class Harness extends AgentStore {
     const groups = live.map((m) => this.compileRecord(m))
     // Keep at most half the room the system prompt (blocks, tools) and a summary leave under the threshold,
     // so the compacted context fits with space to grow.
-    const fixed = estimateContext(this.compileTranscript(thread).slice(0, 1)) + SUMMARY_TOKENS
+    const fixed = estimateContext(this.compactionTranscript(thread).slice(0, 1)) + SUMMARY_TOKENS
     const keep = Math.max(0, Math.min(limits.keepRecent, Math.floor((limits.threshold - fixed) / 2)))
     const cut = findCut(
       groups.map((g) => estimateContext(g)),
@@ -543,7 +551,7 @@ export class Harness extends AgentStore {
       createdAt: now(),
     })
     this.summaries.push(rec)
-    const tokensAfter = estimateContext(this.compileTranscript(thread))
+    const tokensAfter = estimateContext(this.compactionTranscript(thread))
     try {
       this.onCompacted?.({ thread, trigger: rec.value.trigger, via, provider: model.provider, model: model.id, tokensBefore, tokensAfter, messages: cut, usage })
     } catch {}
@@ -586,10 +594,8 @@ export class Harness extends AgentStore {
 
   /** The messages of a cache-friendly summary request: the turn's own transcript, then the ask. */
   summaryRequestMessages(thread: string, firstKept: Parameters<typeof cachedSummaryPrompt>[0], hasPrevious: boolean, instructions?: string) {
-    // The options of the thread's latest run (its computer, its sender), so the system prompt matches what was cached.
-    const session = this.turns.get(thread)?.options ?? {}
     return [
-      ...this.compileTranscript(thread, undefined, session),
+      ...this.compactionTranscript(thread),
       { role: 'user' as const, content: cachedSummaryPrompt(firstKept, hasPrevious, instructions), timestamp: Date.now() },
     ]
   }

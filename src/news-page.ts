@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 477, date: '2026-12-12', title: 'More room for routine results', body: 'Languid could summarize a routine too early because it counted tools the routine couldn’t use. It now counts only the prompt and tools the routine gets.', href: '/docs/turn#building-the-prompt' },
   { n: 476, date: '2026-12-12', title: 'Continue a long reply', body: 'If your agent needs more than 40 steps to answer, the chat now shows why they stopped. Choose Retry to continue from the last saved result.', href: '/docs/turn' },
   { n: 475, date: '2026-12-12', title: 'Replies resume after a command finishes', body: 'If the model connection dropped just after a command finished, your agent could stop without an answer. Languid now retries the model request with the saved result, without running the command again.', href: '/docs/turn#calling-the-model' },
   { n: 474, date: '2026-12-12', title: 'A wider model menu', body: 'The model menu under the message box is now as wide as the box, on Home and in a thread, so every reasoning level fits.', href: '/docs/models#change-your-agents-model' },

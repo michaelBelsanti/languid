@@ -63,7 +63,7 @@ Computer, group and Colibri tools still come in on their own:
 - group tools once your agent joins a group
 - Colibri tools in a Colibri Space or a thread with an invite link
 
-Near the context window, the turn loop compacts first. One extra model call writes an `ai.languid.conversation.summary` that stands in for older messages. That call is sent with the same context, so the provider's prompt cache answers it. A quiet [long thread](agents.md#what-happens-when-a-thread-gets-long) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
+Near the context window, the turn loop compacts first. One extra model call writes an `ai.languid.conversation.summary` that stands in for older messages. That call uses the same context so the provider can reuse its prompt cache. For a routine, Languid counts and summarizes the routine's own prompt and tools, not the full set from a chat. A quiet [long thread](agents.md#what-happens-when-a-thread-gets-long) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
 
 ### Calling the model
 
