@@ -1543,7 +1543,7 @@ export class AgentStore {
     const base = t?.parent ? HELPER_EXCLUDED : undefined
     // Someone outside wrote in this thread (a chat-app guest, a Bluesky mention, a Colibri or group member): what
     // everyone shared with the maintainer, and the owner's product analytics, are never read out to them.
-    if (outsideThread(this.messages, thread, { owner: this.entry.owner, self: this.entry.agent.did })) return new Set([...(base ?? []), ...OUTSIDE_EXCLUDED])
+    if (this.entry?.agent && outsideThread(this.messages ?? [], thread, { owner: this.entry.owner, self: this.entry.agent.did })) return new Set([...(base ?? []), ...OUTSIDE_EXCLUDED])
     return base
   }
 
