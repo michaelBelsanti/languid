@@ -119,3 +119,16 @@ test('a refused post must be over the limit and come before a post of the reply'
     assert.equal(stats.skipped.malformed, 1)
   }
 })
+
+test('a wake left unanswered: the wake, then the agent’s own note on why, trained, with no call', () => {
+  const row: SocialRow = { id: 'row-quiet', app: 'bluesky', at: '2026-01-05T10:00:00.000Z', split: 'train', agent: AGENT, thread: [ANA, { handle: 'echo.example.com', text: 'It lingers.' }, { handle: 'ana.example.com', text: 'thanks!' }], reply: [], quiet: 'A thanks that closes the exchange; nothing to add.' }
+  const { examples, stats } = socialDataset([row], socialContext(ATIF), { ...opts, trainFinal: true })
+  assert.equal(stats.turns, 1)
+  const m = examples[0].messages
+  assert.deepEqual(m.map((x) => x.role), ['system', 'user'].concat(['assistant']))
+  assert.deepEqual(m[2], { role: 'assistant', content: 'A thanks that closes the exchange; nothing to add.' })
+  assert.ok(!m.some((x) => x.tool_calls), 'no post is made')
+  // Neither a reply and a note, nor a row with neither.
+  assert.equal(socialDataset([{ ...row, reply: ['Hi.'] }], socialContext(ATIF), opts).stats.skipped.malformed, 1)
+  assert.equal(socialDataset([{ ...row, quiet: ' ' }], socialContext(ATIF), opts).stats.skipped['no-reply'], 1)
+})

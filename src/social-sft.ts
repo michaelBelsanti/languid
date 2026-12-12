@@ -16,6 +16,8 @@
 //              script error), then the shorter retry, which is trained;
 //   assistant  "Posted." (as Void's own Languid turns end after a post), weight 0 unless trainFinal: the format needs a
 //              final text reply, and stopping there is what the agent should learn once the posts are done.
+// A wake the agent saw and chose not to answer (`quiet`, with `reply` empty) is the wake and one plain-text turn: the
+// agent's own note on why it isn't posting, trained, as a live no-post turn ends (no call, nothing sent).
 // The system prompt and tools are the agent's own, from a thread of its own (the context file: an ATIF export).
 //
 // Input rows (JSONL), oldest post first in `thread`, the last one the post being answered:
@@ -52,6 +54,8 @@ export interface SocialRow {
   agent: { handle: string; did?: string }
   thread: SocialPost[]
   reply: string[]
+  /** The agent's note on why it didn't answer, for a wake it chose to leave (reply empty). */
+  quiet?: string
   /** Posts the app refused as over its length, each tried just before reply[before], the post that replaced it. */
   refused?: { text: string; before: number }[]
   reasoning?: string
@@ -164,7 +168,9 @@ function rowProblem(row: SocialRow): { skip: SocialSkip; detail?: string } | und
   const thread = row.thread.filter((p) => p && typeof p.handle === 'string' && typeof p.text === 'string')
   if (!thread.length || thread.length !== row.thread.length) return { skip: thread.length ? 'malformed' : 'no-thread' }
   const reply = row.reply.map((t) => (typeof t === 'string' ? t.trim() : ''))
-  if (!reply.length || reply.some((t) => !t)) return { skip: 'no-reply' }
+  if (reply.some((t) => !t)) return { skip: 'no-reply' }
+  if (!reply.length && !(typeof row.quiet === 'string' && row.quiet.trim())) return { skip: 'no-reply' }
+  if (reply.length && row.quiet !== undefined) return { skip: 'malformed', detail: 'a row is either a reply or quiet' }
   const max = SOCIAL_APPS[row.app].maxLen
   const long = max ? reply.findIndex((t) => graphemes(t) > max) : -1
   if (long >= 0) return { skip: 'over-length', detail: `post ${long + 1} is ${graphemes(reply[long])} graphemes, over ${max}` }
@@ -256,7 +262,9 @@ function turnOf(row: SocialRow, ctx: SocialContext, o: SocialOptions, known: Kno
     messages.push({ role: 'tool', tool_call_id: id, content: JSON.stringify({ ...made, commit: { cid: syntheticCid(`${key}:commit`), rev: rkey }, validationStatus: 'valid' }) })
     replyTo = made
   }
-  messages.push({ role: 'assistant', content: o.final ?? DEFAULT_FINAL, ...(o.trainFinal ? {} : { weight: 0 as const }) })
+  // A wake left unanswered ends in the agent's own note; posts end in the closing line.
+  if (!reply.length) messages.push({ role: 'assistant', content: row.quiet!.trim(), ...(row.reasoning ? { reasoning_content: row.reasoning } : {}) })
+  else messages.push({ role: 'assistant', content: o.final ?? DEFAULT_FINAL, ...(o.trainFinal ? {} : { weight: 0 as const }) })
   return messages
 }
 
