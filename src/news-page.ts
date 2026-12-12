@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 484, date: '2026-12-12', title: 'Empty pages sit in the middle', body: 'On a wide window, Inbox zero and other empty pages now sit in the middle of the page instead of off to the left.', href: '/inbox' },
   { n: 483, date: '2026-12-12', title: 'Read long lines of code', body: 'Choose Wrap above a code block to see the whole line. Copy keeps the original line breaks. Tables now follow the alignment in the reply and scroll sideways with the arrow keys.', href: '/docs/agents#use-the-browser-chat' },
   { n: 482, date: '2026-12-12', title: 'Keep typing when a reply arrives', body: 'You can finish renaming a thread while your agent replies. Closing a menu or editing a title leaves pending approvals alone.', href: '/docs/agents#use-the-browser-chat' },
   { n: 481, date: '2026-12-12', title: 'The cloud sandbox on Plans', body: 'The Plans page now lists the cloud sandbox: $10 a month for 100 hours, with a volume for $3. Subscribe from there, or sign in first.', href: '/plans#sandbox' },

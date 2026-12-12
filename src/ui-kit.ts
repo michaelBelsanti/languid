@@ -142,6 +142,11 @@ export function emptyState(o: { icon: string; title: string; line: string; actio
   )
 }
 const EMPTY_CSS =
+  // A full-page empty state centres in the whole space right of the rail, not in the page's left-aligned 72rem column
+  // (Cameron, 2026-12-08, 12-09 and 12-12: "off center again" on a wide window). Main loses its cap; everything else in it
+  // (the title, notices) keeps the column's width, so only the empty state moves.
+  'body.app .app-body>main:has(.k-zero.fill){max-width:none}' +
+  'body.app .app-body>main:has(.k-zero.fill)>:not(:has(.k-zero.fill)):not(.k-zero){max-width:calc(var(--page-max,72rem) - 5rem)}' +
   '.k-zero{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:var(--s-2);max-width:24rem;margin:var(--s-7) auto;padding:var(--s-4) 0}.k-zero.fill{min-height:min(60vh,32rem);margin:0 auto}' +
   '.k-zero .ic{display:grid;place-items:center;width:3.5rem;height:3.5rem;margin-bottom:var(--s-2);border-radius:50%;background:var(--tint);color:var(--fg)}.k-zero .ic svg{width:1.5rem;height:1.5rem}' +
   '.k-zero .art{display:block;width:160px;margin-bottom:var(--s-3);color:var(--fg)}.k-zero .art svg{display:block;width:100%;height:auto}' +

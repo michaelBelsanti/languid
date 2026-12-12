@@ -1448,7 +1448,8 @@ const STYLE = [
   'body.app{display:block;padding-left:64px}',
   'body.app .app-top{position:sticky;top:0;z-index:20;height:64px;padding:0 20px 0 24px;border:0;background:var(--bg)}',
   `body.app .app-top .app-crumb{font-family:${DISPLAY};font-size:15px;font-weight:var(--w-regular);color:var(--fg)}`,
-  'body.app .app-body>main{max-width:72rem;padding:var(--s-6) 2.5rem 4rem}',
+  // --page-max: the app page's column, left-aligned beside the rail. A full-page empty state (ui-kit emptyState fill) lifts it to centre in the whole space.
+  'body.app{--page-max:72rem}body.app .app-body>main{max-width:var(--page-max);padding:var(--s-6) 2.5rem 4rem}',
   // A header with nothing to say (its name is the page's own heading, or Home) and no actions isn't drawn on a computer, so
   // the page starts under the top edge rather than under a blank band. On a phone it stays: it holds the menu.
   '@media(min-width:48rem){body.app .app-top:is(.titled,:has(.app-crumb.is-home)):not(:has(nav)):not(:has(.agent-switch)){display:none}}',
