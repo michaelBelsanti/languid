@@ -1,5 +1,6 @@
 // Memory files, full-text/frontmatter search, revisions, and legacy block compatibility for AgentStore.
 
+import { gateText } from './redact.ts'
 import type { SpaceRepo } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
@@ -223,6 +224,9 @@ export class AgentMemory {
   }
 
   async putFile(next: FileRecord, prev: Rec<FileRecord> | undefined, how: FileChange = {}): Promise<Rec<FileRecord>> {
+    // Memory is in every prompt: no key goes into it, whoever writes (src/redact.ts gateSecrets).
+    if (next.text) next = { ...next, text: gateText(next.text) }
+    if (next.description) next = { ...next, description: gateText(next.description) }
     if (!next.blob) {
       const len = (next.text ?? '').length
       const limit = limitOf(next)

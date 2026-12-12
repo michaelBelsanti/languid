@@ -114,3 +114,124 @@ export function installConsoleRedaction() {
     console[level] = (...args: unknown[]) => orig(redactSecrets(util.formatWithOptions({ colors: false }, ...args)))
   }
 }
+
+// ---- the ingress gate -------------------------------------------------------------------------
+// Keys never reach an agent (Cameron, 2026-12-12: "gate them before they ever make it to any
+// Languid stuff unless it's a blessed path"). Everything an agent can read is gated as it comes in:
+// owner and guest messages, tool results (built-in, MCP, bash, web pages), imported transcripts,
+// memory writes. Each key becomes `[secret removed: <kind>]`, so neither the model, the thread's
+// records nor anything built from them (traces, ATIF, eval cases) ever holds it. Keys reach
+// Languid only by the blessed paths, none of which put the value in a thread: Settings → Models
+// (BYOK), custom model servers, Connections and MCP sign-in, app passwords, sealed credentials and
+// a computer's own environment.
+//
+// Only shapes that are almost never anything but a key: provider prefixes with a digit somewhere
+// in the body, JWTs, PEM blocks, bot tokens, app passwords with a digit. Bare hex or alphanumeric
+// keys with no prefix (Together, Mistral) can't be told from hashes and ids, so they pass.
+
+/** A key's body: long enough, and with a digit (real keys have one; words and CSS classes don't). */
+const body = (min: number, chars = 'A-Za-z0-9_-') => `(?=[${chars}]*\\d)[${chars}]{${min},}`
+
+const GATE: [RegExp, string][] = [
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, 'private key'],
+  [new RegExp(`\\bsk-ant-${body(20)}`, 'g'), 'Anthropic key'],
+  [new RegExp(`\\bsk-or-${body(20)}`, 'g'), 'OpenRouter key'],
+  [new RegExp(`\\b(?:sk|rk)_(?:live|test)_${body(16, 'A-Za-z0-9')}`, 'g'), 'Stripe key'],
+  [new RegExp(`\\bwhsec_${body(16, 'A-Za-z0-9')}`, 'g'), 'Stripe webhook secret'],
+  [new RegExp(`\\bsk-${body(20)}`, 'g'), 'API key'],
+  [new RegExp(`\\bgsk_${body(20)}`, 'g'), 'Groq key'],
+  [new RegExp(`\\bxai-${body(20)}`, 'g'), 'xAI key'],
+  [new RegExp(`\\bhf_${body(20)}`, 'g'), 'Hugging Face token'],
+  [new RegExp(`\\br8_${body(20)}`, 'g'), 'Replicate token'],
+  [new RegExp(`\\bfw_${body(16)}`, 'g'), 'Fireworks key'],
+  [new RegExp(`\\bpplx-${body(20)}`, 'g'), 'Perplexity key'],
+  [new RegExp(`\\bnvapi-${body(20)}`, 'g'), 'NVIDIA key'],
+  [new RegExp(`\\bcsk-${body(20, 'A-Za-z0-9')}`, 'g'), 'Cerebras key'],
+  [new RegExp(`\\b(?:ak|as)-${body(16, 'A-Za-z0-9')}`, 'g'), 'Modal token'],
+  [new RegExp(`\\btml-${body(16, 'A-Za-z0-9')}`, 'g'), 'Tinker key'],
+  [new RegExp(`\\b(?:ghp|gho|ghs|ghu|ghr)_${body(20, 'A-Za-z0-9')}`, 'g'), 'GitHub token'],
+  [new RegExp(`\\bgithub_pat_${body(20)}`, 'g'), 'GitHub token'],
+  [new RegExp(`\\bglpat-${body(16)}`, 'g'), 'GitLab token'],
+  [/\b(?:AKIA|ASIA)[A-Z2-7]{16}\b/g, 'AWS key'],
+  [/\bAIza[A-Za-z0-9_-]{35}\b/g, 'Google key'],
+  [/\bya29\.[A-Za-z0-9_.-]{20,}/g, 'Google token'],
+  [/\b1\/\/0[A-Za-z0-9_-]{30,}/g, 'Google token'],
+  [new RegExp(`\\blgs_${body(20)}`, 'g'), 'Languid API key'],
+  [/\bxox[abprs]-[A-Za-z0-9-]{20,}/g, 'Slack token'],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, 'access token'],
+  [/(\bbot|\b)\d{6,}:[A-Za-z0-9_-]{35}\b/g, 'Telegram bot token'],
+  [/\b[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}\b/g, 'Discord bot token'],
+  [/\b(?=[a-z2-7-]*\d)[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}\b/g, 'app password'],
+]
+
+export interface Gated {
+  text: string
+  /** What was removed, one entry per key, in order. Empty when nothing was. */
+  removed: string[]
+}
+
+/** `text` with every key replaced by `[secret removed: <kind>]` (see GATE). */
+export function gateSecrets(text: string): Gated {
+  const removed: string[] = []
+  let s = String(text)
+  for (const v of secretValues()) {
+    if (!s.includes(v)) continue
+    const parts = s.split(v)
+    for (let i = 1; i < parts.length; i++) removed.push('Languid secret')
+    s = parts.join('[secret removed: Languid secret]')
+  }
+  for (const [re, kind] of GATE) {
+    s = s.replace(re, (_m, pre?: string) => {
+      removed.push(kind)
+      return `${typeof pre === 'string' ? pre : ''}[secret removed: ${kind}]`
+    })
+  }
+  return { text: s, removed }
+}
+
+/** gateSecrets for text alone. */
+export const gateText = (text: string): string => gateSecrets(text).text
+
+/** The note added under an owner's message a key was removed from: where keys go instead. */
+export function removedNote(removed: string[]): string {
+  const kinds = [...new Set(removed)]
+  const what = removed.length === 1 ? `${/^[AEIOU]/i.test(kinds[0]) ? 'an' : 'a'} ${kinds[0]}` : `${removed.length} secrets (${kinds.join(', ')})`
+  return `[Languid removed ${what} from this message before your agent saw it: agents never see keys. To let Languid use a key, add it in Settings → Models (/settings/models) or Settings → Apps (/settings/apps).]`
+}
+
+type Part = { type?: string; text?: unknown; thinking?: unknown }
+type ModelMessage = { content?: unknown }
+
+/**
+ * Model messages with every text and thinking part gated: the last stop before a model call, for
+ * what was stored before the gate existed (old memory, old threads) and anything that never passed
+ * one. Deterministic, so the prompt stays steady for provider caching. Tool call arguments are left
+ * as the model wrote them.
+ */
+export function gateMessages<M extends ModelMessage>(messages: M[]): M[] {
+  return messages.map((m) => {
+    if (typeof m.content === 'string') {
+      const text = gateText(m.content)
+      return text === m.content ? m : { ...m, content: text }
+    }
+    if (!Array.isArray(m.content)) return m
+    let changed = false
+    const content = (m.content as Part[]).map((p) => {
+      if (p?.type === 'text' && typeof p.text === 'string') {
+        const text = gateText(p.text)
+        if (text !== p.text) {
+          changed = true
+          return { ...p, text }
+        }
+      } else if (p?.type === 'thinking' && typeof p.thinking === 'string') {
+        const thinking = gateText(p.thinking)
+        if (thinking !== p.thinking) {
+          changed = true
+          return { ...p, thinking }
+        }
+      }
+      return p
+    })
+    return changed ? { ...m, content } : m
+  })
+}

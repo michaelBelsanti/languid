@@ -54,6 +54,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 ## Secrets
 
 - Security first for secrets and credentials (for example, encrypt tokens at rest).
+- No key reaches an agent (Cameron, 2026-12-12: "gate them before they ever make it to any Languid stuff unless it's a blessed path"). `gateSecrets` (src/redact.ts) replaces keys with `[secret removed: <kind>]` in owner and guest messages (persistUser, with a note telling the owner where keys go), tool results (persistToolResult), memory writes (putFile), transcript and Letta imports, and once more on every compiled model request (gateMessages). Keys come in only through Settings → Models, custom model servers, Apps/MCP sign-in, app passwords, sealed credentials and a computer's own environment. Only high-confidence shapes are gated; bare hex keys with no prefix pass.
 - No key reaches a log (PostHog, 2026-12: an attacker searched internal logs for customers' AI keys). Every sink someone other than the key's owner can read goes through `src/redact.ts`: console output of `languid serve`, `scrub` (ops log, error reports, feedback, run errors), ops events on read, and every ATIF trajectory (exports, training data, eval cases). A new sink (a log, a dump, a dataset) calls `redactSecrets` or `redactDeep` too; a new key format goes in its shapes and test/redact.test.ts.
 - Run anything that needs secrets through `just secrets run -- <cmd>` ([../hosting.md](../hosting.md#secrets)). Never print secret values or ask Cameron to paste keys into a chat.
 

@@ -7,6 +7,7 @@
 // the same transcript makes the same keys (and lands on the same records), a session that grew since keeps its
 // earlier keys, and history sorts as it happened.
 
+import { gateText } from '../redact.ts'
 import { createHash } from 'node:crypto'
 import { NSID, type ImportOrigin, type Message, type MessagePart, type Summary, type Thread, type ToolCall, type ToolResult } from '../records.ts'
 import { sessionTitle, type ImportedSession, type TranscriptSource } from './types.ts'
@@ -66,7 +67,11 @@ export class SessionClock {
   }
 }
 
-const cut = (s: string, n = TEXT_MAX) => (s.length > n ? `${s.slice(0, n)}\n[cut at ${n.toLocaleString('en-US')} characters on import]` : s)
+// Imported text is gated like live text (src/redact.ts): a key in an old transcript never reaches the agent.
+const cut = (raw: string, n = TEXT_MAX) => {
+  const s = gateText(raw)
+  return s.length > n ? `${s.slice(0, n)}\n[cut at ${n.toLocaleString('en-US')} characters on import]` : s
+}
 const prune = <T extends Record<string, unknown>>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as T
 
 export interface SessionWrites {

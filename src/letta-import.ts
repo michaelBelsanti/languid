@@ -14,6 +14,7 @@
 // - Letta's system prompt describes Letta's own tools, so it becomes an unpinned, read-only block
 //   (`letta_system_prompt`) rather than the agent's instructions.
 
+import { gateText } from './redact.ts'
 import { NSID, type Block, type ImportOrigin, type Message, type MessagePart, type Passage, type Thread, type ToolCall, type ToolResult } from './records.ts'
 
 export interface ImportWrite {
@@ -99,6 +100,11 @@ export interface LettaRow extends LettaReturn {
 
 /** Text out of Letta's content: a string, or a list of {type:'text', text} parts (others are named, not kept). */
 export function contentText(content: unknown): string {
+  // Imported text is gated like live text (src/redact.ts): a key in an old Letta thread never reaches the agent.
+  return gateText(rawContentText(content))
+}
+
+function rawContentText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content
@@ -116,7 +122,7 @@ const returnsOf = (m: LettaRow): { tool_call_id: string; status: string; output:
   const one = (r: LettaReturn) => {
     const out = typeof r.tool_return === 'string' ? r.tool_return : r.tool_return == null ? '' : JSON.stringify(r.tool_return)
     const extra = [r.stdout, r.stderr].flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).map(String).filter(Boolean)
-    return { tool_call_id: String(r.tool_call_id), status: String(r.status ?? 'success'), output: out || extra.join('\n') }
+    return { tool_call_id: String(r.tool_call_id), status: String(r.status ?? 'success'), output: gateText(out || extra.join('\n')) }
   }
   if (Array.isArray(m.tool_returns) && m.tool_returns.length) return m.tool_returns.filter((r) => r?.tool_call_id).map(one)
   return m.tool_call_id ? [one(m)] : []
@@ -253,7 +259,7 @@ export class LettaConverter {
         this.open = { key, rkey: this.msgClock.at(date), thread, at: date, parts: [], sendMessages: [], calls: 0, origin: this.origin(m), last: date }
       }
       const g = this.open
-      if (type === 'reasoning_message' && typeof m.reasoning === 'string' && m.reasoning) g.parts.push({ type: 'thinking', thinking: m.reasoning })
+      if (type === 'reasoning_message' && typeof m.reasoning === 'string' && m.reasoning) g.parts.push({ type: 'thinking', thinking: gateText(m.reasoning) })
       else if (type === 'hidden_reasoning_message') g.parts.push({ type: 'thinking', thinking: '', redacted: true })
       else if (type === 'assistant_message') {
         const text = contentText(m.content)

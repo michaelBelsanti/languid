@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 485, date: '2026-12-12', title: 'Agents never see API keys', body: 'If you paste an API key, token or password into a chat, Languid removes it before your agent sees it and tells you where to save it instead. Keys in command output, web pages, MCP results, imported conversations and memory are removed the same way. Keys you add in Settings still work as before.', href: '/docs/models' },
   { n: 484, date: '2026-12-12', title: 'Empty pages sit in the middle', body: 'On a wide window, Inbox zero and other empty pages now sit in the middle of the page instead of off to the left.', href: '/inbox' },
   { n: 483, date: '2026-12-12', title: 'Read long lines of code', body: 'Choose Wrap above a code block to see the whole line. Copy keeps the original line breaks. Tables now follow the alignment in the reply and scroll sideways with the arrow keys.', href: '/docs/agents#use-the-browser-chat' },
   { n: 482, date: '2026-12-12', title: 'Keep typing when a reply arrives', body: 'You can finish renaming a thread while your agent replies. Closing a menu or editing a title leaves pending approvals alone.', href: '/docs/agents#use-the-browser-chat' },

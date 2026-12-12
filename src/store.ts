@@ -86,6 +86,7 @@ import { runSpaceRead } from './space-read.ts'
 import { appViewCall, channelRef, COLIBRI, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, COLIBRI_REQUEST, runColibri, SENT_WINDOW_MS, sentUris, type ColibriRooms, type SentPost } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, } from './messaging.ts'
 import { outsideThread } from './thread-origin.ts'
+import { gateMessages, gateSecrets, gateText, removedNote } from './redact.ts'
 import { HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
 import { snapshotBytes, SnapshotCache, toolDeclaration, usdMicros, type CallOutcome, type SnapshotKind, type Snapshot, type StepContext, type StepEnv } from './trace.ts'
@@ -2726,10 +2727,13 @@ export class AgentStore {
   }
 
   async persistUser(thread: string, msg: UserMessage, from: Sender = { did: this.entry.owner, via: 'cli' }, clientMessageId?: string, extra: { task?: string; chat?: Omit<ChatIntent, 'message' | 'serviceProof'> } = {}) {
-    const text =
+    const rawText =
       typeof msg.content === 'string'
         ? msg.content
         : msg.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n')
+    // Keys never reach the agent (src/redact.ts gateSecrets): the owner who pasted one is told where keys go instead.
+    const gated = gateSecrets(rawText)
+    const text = gated.removed.length && from.did === this.entry.owner && !from.guest ? `${gated.text}\n\n${removedNote(gated.removed)}` : gated.text
     // Images go to the agent's PDS as blobs, referenced only from this space record, so they're as private as the space.
     const images: MessagePart[] = []
     for (const c of typeof msg.content === 'string' ? [] : msg.content) {
@@ -3070,7 +3074,8 @@ export class AgentStore {
 
   async persistToolResult(thread: string, msg: ToolResultMessage) {
     const call = this.callsById.get(msg.toolCallId)
-    const output = msg.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n')
+    // Keys in what a tool brought back (a file, a page, a command's output, an MCP server's answer) never reach the agent.
+    const output = gateText(msg.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n'))
     const result: ToolResult = {
       thread,
       call: call?.rkey ?? '',
@@ -3087,7 +3092,7 @@ export class AgentStore {
       result.content = []
       let images = 0
       for (const c of msg.content) {
-        if (c.type === 'text') result.content.push({ type: 'text', text: c.text })
+        if (c.type === 'text') result.content.push({ type: 'text', text: gateText(c.text) })
         else {
           // Runner/client output is untrusted. Bound decoding, storage and model payloads;
           // unsupported images become explicit text rather than breaking the whole result.
@@ -3249,7 +3254,9 @@ export class AgentStore {
 
   /** The messages and tools the next model request sees, held steady for provider caching. */
   compileRequest(thread: string, tools = piTools(), session: SessionOptions = {}): { messages: (SystemMessage | PiMessage)[]; tools: ToolDef[]; prompt: PromptRequest } {
-    return compileStoreRequest(this.contextHost(), thread, tools, session)
+    const out = compileStoreRequest(this.contextHost(), thread, tools, session)
+    // No key reaches the model, whatever was stored before the ingress gate (src/redact.ts).
+    return { ...out, messages: gateMessages(out.messages) }
   }
 
   /** Restore this thread's held prompt and updates from its recorded snapshots. */
