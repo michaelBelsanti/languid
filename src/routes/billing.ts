@@ -240,6 +240,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
       stripe: !!stripe,
       signedIn: !!who,
       ...(plan ? { plan } : {}),
+      ...(sandboxes ? { sandbox: { hours: INCLUDED_HOURS, ...(who && view.billing?.[who.did]?.sandbox ? { live: view.billing[who.did].sandbox } : {}) } } : {}),
       ...(isSupportTier(pick) ? { pick } : {}),
       notice: error ? { text: error, error: true } : done ? { text: done } : isSupportTier(subscribed) && who ? { text: 'Thank you. Your plan and its credit show here once Stripe confirms them, usually within a few seconds.' } : undefined,
       markupPct: Math.round(MANAGED_MARKUP * 100),

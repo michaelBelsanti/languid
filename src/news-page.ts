@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 481, date: '2026-12-12', title: 'The cloud sandbox on Plans', body: 'The Plans page now lists the cloud sandbox: $10 a month for 100 hours, with a volume for $3. Subscribe from there, or sign in first.', href: '/plans#sandbox' },
   { n: 480, date: '2026-12-12', title: 'Security fixes', body: 'Languid now removes API keys, tokens and passwords from its logs, error reports and exported conversations. We also closed a way to reach internal addresses through published sites, and stopped guests in chat apps from asking an agent for private reports.', href: '/docs/trajectories' },
   { n: 479, date: '2026-12-12', title: 'Agents read web pages without asking', body: 'Your agent now opens ordinary web pages right away, in chats and routines, instead of asking you first. Only a link with a query string still asks, unless it came from a search, from you or from a site you allowed.', href: '/docs/agents#web-search' },
   { n: 478, date: '2026-12-12', title: 'Every reply carries on after a restart', body: 'When Languid restarts for an update, every reply it cut off now picks up on its own, including ones a finished task started and ones you continued before. You no longer need to press Continue.', href: '/docs/turn' },

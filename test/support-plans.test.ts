@@ -2,8 +2,9 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyStripeEvent, createSubscriptionCheckout, grantSupportCredit, grantsOf, isPlan, setSupportTier, supportCredit, SUPPORT_TIERS } from '../src/billing.ts'
+import { applyStripeEvent, createSubscriptionCheckout, grantSupportCredit, grantsOf, INCLUDED, isPlan, PLANS, setSupportTier, supportCredit, SUPPORT_TIERS } from '../src/billing.ts'
 import { plansPage } from '../src/plans-page.ts'
+import { INCLUDED_HOURS } from '../src/sandboxes.ts'
 
 type S = Parameters<typeof applyStripeEvent>[0]
 const owner = () => ({ owners: { 'did:x': { handle: 'x', createdAt: '', budgetUsd: 5, spentUsd: 0 } } }) as unknown as S
@@ -113,6 +114,23 @@ test('/plans shows every tier with its credit, marks the owner\'s own, and offer
   const picked = plansPage({ stripe: true, signedIn: true, markupPct: 5, pick: 10 }).body
   assert.match(picked, /Continue to checkout/)
   assert.match(plansPage({ stripe: false, signedIn: false, markupPct: 5 }).body, /Opens soon/)
+})
+
+test('/plans shows the cloud sandbox as Billing sells it: signed out through sign-in to Billing, signed in subscribes on Billing', () => {
+  const out = plansPage({ stripe: true, signedIn: false, markupPct: 5, sandbox: { hours: INCLUDED_HOURS } }).body
+  assert.match(out, /<h2>Cloud sandbox<\/h2>/)
+  assert.match(out, new RegExp(`<span class="pl-usd">\\$${PLANS.sandbox.usd}</span>`))
+  assert.ok(out.includes(PLANS.sandbox.description))
+  assert.match(out, new RegExp(`${INCLUDED_HOURS} hours a month`))
+  assert.match(out, new RegExp(`Volume for files, \\$${PLANS.volume.usd} a month`))
+  assert.match(out, /href="\/\?next=%2Fbilling#sign-in">Sign in to subscribe</)
+  const signedIn = plansPage({ stripe: true, signedIn: true, markupPct: 5, sandbox: { hours: INCLUDED_HOURS } }).body
+  assert.match(signedIn, /action="\/billing"><input type="hidden" name="action" value="subscribe"><input type="hidden" name="plan" value="sandbox"><button class="small">Subscribe · \$10\/month</)
+  const mine = plansPage({ stripe: true, signedIn: true, markupPct: 5, sandbox: { hours: INCLUDED_HOURS, live: { id: 'sub_x', status: 'active' } } }).body
+  assert.match(mine, /Your plan<\/span><a class="pl-btn" href="\/billing">Manage</)
+  const included = plansPage({ stripe: true, signedIn: true, markupPct: 5, sandbox: { hours: INCLUDED_HOURS, live: { id: INCLUDED, status: 'active' } } }).body
+  assert.match(included, /With your supporter plan/)
+  assert.doesNotMatch(plansPage({ stripe: true, signedIn: false, markupPct: 5 }).body, /Cloud sandbox<\/h2>/)
 })
 
 test('perks follow the tier: no fee from $10, a sandbox and volume from $20, agent accounts by tier, and all end with the plan', async () => {

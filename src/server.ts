@@ -11096,9 +11096,9 @@ export function createService(opts: ServeOptions) {
     }
     const landingQuery = req.method === 'GET' ? new URL(req.url ?? '/', 'http://x').searchParams : undefined
     const note = landingQuery?.get('signin') === 'cancelled' ? 'Sign-in cancelled.' : landingQuery?.get('reset') === 'done' ? 'Password changed. Sign in with your new password.' : undefined
-    // From /plans: back there once signed in.
+    // From /plans: back there, or on to /billing for the cloud sandbox, once signed in.
     const next = returnPath(landingQuery?.get('next'))
-    const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next?.startsWith('/plans') ? { next } : {}) })
+    const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next && /^\/(plans|billing)(?![\w-])/.test(next) ? { next } : {}) })
     // Signed out, the front page is the same for everyone at one URL: cacheable at the edge like the docs (a Cloudflare
     // cache rule for / without any languid_ cookie), and revalidated by ETag.
     if (req.method === 'GET' && signedOut(req) && !req.headers.authorization && edgeCached(req, res, page)) return

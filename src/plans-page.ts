@@ -1,8 +1,9 @@
 // `/plans`: the supporter plans, $5, $10 and $20 (Cameron, 2026-12-09: "people have a way to support me"; $100 and $200
 // dropped 2026-12-11). Public, so the launch post can link it: signed out, Choose goes through sign-in and back. Each tier
-// says what it costs and the model credit it brings each month. Plain forms, no script.
+// says what it costs and the model credit it brings each month. Under them, the cloud sandbox as Billing sells it (2026-12-12,
+// a visitor couldn't find it signed out): its button signs in on to Billing, or subscribes there. Plain forms, no script.
 
-import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, type Subscription } from './billing.ts'
+import { INCLUDED, isActive, isComp, PLANS, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, type Subscription } from './billing.ts'
 import { esc, toast, page, type Page } from './web.ts'
 
 export interface PlansView {
@@ -21,6 +22,8 @@ export interface PlansView {
   listing?: 'name' | 'anonymous'
   /** Supporters who chose to be listed: handles, and how many chose anonymous. */
   supporters?: { handles: string[]; anonymous: number }
+  /** The cloud sandbox plan as Billing sells it: the hours it includes each month, and the owner's own. Unset when this service offers none. */
+  sandbox?: { hours: number; live?: Subscription }
 }
 
 /** One thing a plan includes, with what each tier gets of it: a value, true for included, or false. */
@@ -86,8 +89,17 @@ const CSS =
   '.pl-every ul{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
   '.pl-every li{margin:0;padding:var(--s-3) var(--s-2);border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-md);color:var(--ink2);text-indent:0}.pl-every li::before{content:none}' +
   '.pl-every ul.pl-wall{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);border:0;padding:var(--s-2) 0}.pl-every ul.pl-wall li{border:0;padding:0}.pl-wall .pl-anon{color:var(--muted)}' +
+  // The cloud sandbox: one row under the tiers, price, what it includes, and its button.
+  '.pl-sbx{margin:var(--s-7) 0 0}' +
+  '.pl-sbx h2{margin:0 0 var(--s-2);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.pl-sbx-row{display:grid;grid-template-columns:10rem minmax(0,1fr) auto;align-items:center;gap:var(--s-4) var(--s-5);padding:var(--s-5) var(--s-3);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair)}.pl-sbx-row>p{margin:0}' +
+  '.pl-sbx-row.pl-mine{box-shadow:inset 0 0 0 1px var(--fg);border-color:transparent}' +
+  '.pl-sbx ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-2)}.pl-sbx ul li{margin:0;padding:0;text-indent:0;display:flex;align-items:center;gap:var(--s-2);font-size:var(--t-md);color:var(--ink2)}.pl-sbx ul li::before{content:none}.pl-sbx ul li svg{flex:none}' +
+  '.pl-sbx-act{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s-3)}.pl-sbx-act form{margin:0}' +
+  // A link that looks like the small buttons beside it.
+  '.pl a.pl-btn{display:inline-flex;align-items:center;justify-content:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--muted);border-radius:var(--r-pill);color:var(--fg);font-size:var(--t-sm);line-height:1;text-decoration:none;white-space:nowrap}.pl a.pl-btn:hover{border-color:var(--fg)}' +
   '@media(max-width:69.99rem){.pl-grid col.pl-lab{width:18.5rem}}' +
-  '@media(max-width:55.99rem){.pl{padding-top:var(--s-4)}.pl-grid{display:none}.pl-cards{display:block}.pl-every li{padding:var(--s-3) var(--s-1)}}'
+  '@media(max-width:55.99rem){.pl-sbx-row{grid-template-columns:minmax(0,1fr);gap:var(--s-3);padding:var(--s-5) var(--s-1)}.pl-sbx .pl-usd{display:inline;font-size:var(--d-md)}.pl-sbx .pl-per{display:inline;margin-left:var(--s-1)}.pl-sbx-act{justify-content:flex-start}.pl{padding-top:var(--s-4)}.pl-grid{display:none}.pl-cards{display:block}.pl-every li{padding:var(--s-3) var(--s-1)}}'
 
 const dollars = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)
 
@@ -145,6 +157,23 @@ export function plansPage(v: PlansView): Page {
         `</ul></div>`
       : ''
 
+  // The cloud sandbox, named and priced as on Billing (PLANS, INCLUDED_HOURS) and bought there: signed out, through sign-in.
+  const sb = v.sandbox
+  const sbLive = sb?.live && isActive(sb.live) ? sb.live : undefined
+  const sbAction = !v.stripe
+    ? `<span class="pl-off">Opens soon</span>`
+    : !v.signedIn
+      ? `<a class="pl-btn" href="/?${esc(new URLSearchParams({ next: '/billing' }).toString())}#sign-in">Sign in to subscribe</a>`
+      : sbLive
+        ? `<span class="k-tag"><i aria-hidden="true"></i>${isComp(sbLive) && sbLive.id === INCLUDED ? 'With your supporter plan' : sbLive.cancelAtPeriodEnd ? `Ends ${esc(date(sbLive.periodEnd))}` : 'Your plan'}</span><a class="pl-btn" href="/billing">Manage</a>`
+        : `<form method="post" action="/billing"><input type="hidden" name="action" value="subscribe"><input type="hidden" name="plan" value="sandbox"><button class="small">Subscribe · ${dollars(PLANS.sandbox.usd)}/month</button></form>`
+  const sandbox = sb
+    ? `<section class="pl-sbx" id="sandbox" aria-label="Cloud sandbox"><h2>Cloud sandbox</h2><div class="pl-sbx-row${sbLive ? ' pl-mine' : ''}">` +
+      `<p>${price(PLANS.sandbox.usd)}</p><ul>` +
+      [PLANS.sandbox.description, `${sb.hours} hours a month`, `Volume for files, ${dollars(PLANS.volume.usd)} a month`, `Included with the ${dollars(SUPPORT_SANDBOX_FROM)} plan`].map((t) => `<li>${CHECK}${esc(t)}</li>`).join('') +
+      `</ul><div class="pl-sbx-act">${sbAction}</div></div></section>`
+    : ''
+
   // Picked before signing in: one box to confirm and go to checkout.
   const next =
     v.signedIn && v.stripe && v.pick && !live
@@ -162,6 +191,7 @@ export function plansPage(v: PlansView): Page {
       next +
       grid +
       cards +
+      sandbox +
       `<div class="pl-every"><h2>Every plan</h2><ul>` +
       `<li>Switch plans here, or cancel any time from <a href="/billing">Billing</a>.</li>` +
       `<li>Credit you don’t use carries over.</li>` +
