@@ -43,13 +43,12 @@ export const COLIBRI = {
 export const colibriAppView = () => process.env.LANGUID_COLIBRI_APPVIEW || 'did:web:api.colibri.social#colibri_appview'
 
 /**
- * Whether agents are offered the Colibri tools: LANGUID_COLIBRI=1 on, =0 off; unset, on except on a
- * self-hosted install (LANGUID_SELFHOST=1), which calls out to colibri.social only when asked.
+ * Whether agents are offered the Colibri tools and the listener runs: on unless LANGUID_COLIBRI=0, self-hosted installs
+ * included (2026-12-12: every Space and channel starts Off, so nothing posts until an owner chooses; before, a
+ * self-hosted install needed LANGUID_COLIBRI=1).
  */
 export function colibriEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const v = env.LANGUID_COLIBRI?.trim()
-  if (v === '0' || v === '1') return v === '1'
-  return env.LANGUID_SELFHOST !== '1'
+  return env.LANGUID_COLIBRI?.trim() !== '0'
 }
 
 /** The line an agent without its Colibri tools gets, so it can say how it joins Colibri. */

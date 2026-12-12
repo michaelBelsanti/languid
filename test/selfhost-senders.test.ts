@@ -30,9 +30,10 @@ test('a self-hosted install on 127.0.0.1 sends no email without COMAIL_FROM, and
   }
 })
 
-test('Colibri: on by default, off by default on a self-hosted install, and LANGUID_COLIBRI decides either way', () => {
+test('Colibri: on by default, self-hosted installs included, and LANGUID_COLIBRI=0 turns it off', () => {
   assert.equal(colibriEnabled({}), true)
   assert.equal(colibriEnabled({ LANGUID_COLIBRI: '0' }), false)
-  assert.equal(colibriEnabled({ LANGUID_SELFHOST: '1' }), false)
+  assert.equal(colibriEnabled({ LANGUID_SELFHOST: '1' }), true)
+  assert.equal(colibriEnabled({ LANGUID_SELFHOST: '1', LANGUID_COLIBRI: '0' }), false)
   assert.equal(colibriEnabled({ LANGUID_SELFHOST: '1', LANGUID_COLIBRI: '1' }), true)
 })

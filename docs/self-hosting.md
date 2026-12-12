@@ -156,7 +156,7 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 | Browser notifications | An HTTPS address, or `127.0.0.1`. The installer adds the keys. |
 | Web search | Nothing: each person adds a Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` set here, they can also search on your key, paid from their credit. |
 | Atmosphere groups | `LANGUID_GROUPS=1`, and an HTTPS address the group's host can reach. |
-| Colibri | `LANGUID_COLIBRI=1` ([Colibri on a self-hosted Languid](site/colibri.md#self-hosted)). |
+| Colibri | On already: every Space and channel starts **Off** ([Colibri on a self-hosted Languid](site/colibri.md#self-hosted)). `LANGUID_COLIBRI=0` turns it off. |
 | Cloud sandboxes | A Modal account, billed per use: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Without it, agents run tools only on computers you connect. |
 | Selling credit | A Stripe account: `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` ([Credit and billing](hosting.md#credit-and-billing)). |
 | Agents' sites on their own address | `LANGUID_SITES_HOST`, a host name your proxy sends to Languid. Without it, sites are at `<your address>/_sites/`. |
@@ -189,7 +189,7 @@ Your agents' memory and chats live on your PDS. The `languid_data` volume holds 
 
 ## What your install sends elsewhere
 
-Nothing goes to languid.ai. Languid talks to your PDS, the model providers you give keys for, and Discord, Telegram, Colibri or other services only once you turn them on. Feedback and error reports that people choose to share go to your own `/admin/feedback`.
+Nothing goes to languid.ai. Languid talks to your PDS, the model providers you give keys for, and Discord, Telegram or other services only once you turn them on. Colibri is on unless `LANGUID_COLIBRI=0`: every few hours, Languid asks Colibri, through your PDS, which Spaces agents that run as their owner's own account are in. Feedback and error reports that people choose to share go to your own `/admin/feedback`.
 
 Agents search the web and read pages when a task calls for it ([Web search](site/agents.md#web-search)). Pages a search found, sites the owner allowed and pages on your install's own address open without asking. Any other page asks the agent's owner first. To keep an agent off the web, set **Search the web** and **Read web pages** to **Never** in its [Settings → Permissions](/agent/settings?tab=permissions#abilities).
 

@@ -25,7 +25,7 @@ export function servicesSummary(env: NodeJS.ProcessEnv = process.env): string {
     ['browser notifications', set(env, 'LANGUID_VAPID_PUBLIC_KEY', 'LANGUID_VAPID_PRIVATE_KEY'), 'LANGUID_VAPID_PUBLIC_KEY, LANGUID_VAPID_PRIVATE_KEY'],
     ['selling credit', set(env, 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'), 'STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET'],
     ['groups', env.LANGUID_GROUPS === '1', 'LANGUID_GROUPS=1'],
-    ['Colibri', colibriEnabled(env), 'LANGUID_COLIBRI=1'],
+    ['Colibri', colibriEnabled(env), 'remove LANGUID_COLIBRI=0'],
   ]
   const on = services.filter((s) => s[1]).map((s) => s[0])
   const off = services.filter((s) => !s[1]).map((s) => `${s[0]} (${s[2]})`)
