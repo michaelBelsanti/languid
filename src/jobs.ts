@@ -35,7 +35,7 @@ const MAX_DRAIN_CHUNKS = 8
 /** A job whose output passes this is stopped, so a runaway command can't fill the disk. */
 export const MAX_LOG_BYTES = 2 * 1024 ** 3
 /** The runner's own secrets, never handed to the commands it runs. */
-const PRIVATE_ENV = ['LANGUID_RUNNER_TOKEN', 'LANGUID_SERVER_TOKEN']
+const PRIVATE_ENV = ['LANGUID_RUNNER_TOKEN', 'LANGUID_SERVER_TOKEN', 'LANGUID_SECRET_KEY']
 
 export type JobStatus = 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
 

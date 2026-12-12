@@ -10,6 +10,7 @@
 
 import type http from 'node:http'
 import zlib from 'node:zlib'
+import { safeFetch } from './net-guard.ts'
 
 export const SITE_NSID = 'place.wisp.fs'
 
@@ -301,6 +302,15 @@ class Lru<V> {
 const hosts = new Set<SiteHost>()
 export const siteChanged = (did: string, site: string) => hosts.forEach((h) => h.forget(did, site))
 
+/** The origin of the service's own PDS, the one place site fetches skip the guard. */
+function trustedOrigin(pds: string): string[] {
+  try {
+    return [new URL(pds).origin]
+  } catch {
+    return []
+  }
+}
+
 export class SiteHost {
   private records = new Lru<{ at: number; record: SiteRecord | null }>(Infinity, MAX_RECORDS)
   private blobs = new Lru<Buffer>(MAX_CACHED_BYTES, 10_000)
@@ -308,7 +318,10 @@ export class SiteHost {
   private opts: SitesOptions
   constructor(opts: SitesOptions) {
     this.opts = opts
-    this.fetch = opts.fetch ?? fetch
+    // An owner's agent may live on their own PDS: what it answers is outside input. Every fetch is
+    // guarded (no private, loopback or Fly-internal addresses, no redirects) except to this
+    // service's own PDS.
+    this.fetch = opts.fetch ?? (((u: string | URL, init?: RequestInit) => safeFetch(u, { trusted: trustedOrigin(opts.pds()), signal: init?.signal ?? undefined })) as typeof fetch)
     hosts.add(this)
   }
 
@@ -345,7 +358,9 @@ export class SiteHost {
   }
 
   private async blob(did: string, cid: string): Promise<Buffer> {
-    const hit = this.blobs.get(cid)
+    // Keyed by whose blob it is: another site naming the same CID gets its own PDS's bytes, never these.
+    const key = `${did}/${cid}`
+    const hit = this.blobs.get(key)
     if (hit) return hit
     const u = new URL('/xrpc/com.atproto.sync.getBlob', this.pdsOf(did))
     u.search = new URLSearchParams({ did, cid }).toString()
@@ -362,7 +377,7 @@ export class SiteHost {
       chunks.push(Buffer.from(chunk))
     }
     const data = Buffer.concat(chunks)
-    this.blobs.set(cid, data, data.length)
+    this.blobs.set(key, data, data.length)
     return data
   }
 

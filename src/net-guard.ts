@@ -117,9 +117,14 @@ export async function safeFetch(input: string | URL, init: SafeFetchInit = {}): 
   let method = (init.method ?? 'GET').toUpperCase()
   let body = init.body
   let headers = { ...init.headers }
+  // A trusted origin is trusted only when reached from the start or from another trusted hop: an
+  // outside server can't redirect the service into its own PDS (with the PDS's bypass key attached).
+  let fromTrusted = true
   for (let hop = 0; ; hop++) {
     let res: Response
-    if (trusted.includes(u.origin)) {
+    const isTrusted: boolean = fromTrusted && trusted.includes(u.origin)
+    fromTrusted = isTrusted
+    if (isTrusted) {
       res = await fetch(u, { method, headers, body, signal: init.signal, redirect: 'manual' })
     } else {
       checkUrl(u, { allowHttp: init.allowHttp, error })

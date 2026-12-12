@@ -205,7 +205,10 @@ export class StdioMcpClient {
   private start(): Promise<void> {
     if (this.ready) return this.ready
     const ready = (this.ready = (async () => {
-      const proc = spawn(this.command, this.args, { env: { ...process.env, ...this.env }, stdio: ['pipe', 'pipe', 'pipe'], ...(this.cwd ? { cwd: this.cwd } : {}) })
+      // A third-party MCP server never gets the runner's own credentials (as bash jobs don't, src/jobs.ts).
+      const env: NodeJS.ProcessEnv = { ...process.env }
+      for (const k of ['LANGUID_RUNNER_TOKEN', 'LANGUID_SERVER_TOKEN', 'LANGUID_SECRET_KEY']) delete env[k]
+      const proc = spawn(this.command, this.args, { env: { ...env, ...this.env }, stdio: ['pipe', 'pipe', 'pipe'], ...(this.cwd ? { cwd: this.cwd } : {}) })
       this.proc = proc
       this.stderrTail = ''
       let buf = ''

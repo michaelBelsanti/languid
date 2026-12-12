@@ -323,3 +323,23 @@ test('a site on an account whose repo is on another PDS is read from that PDS', 
   assert.equal(await res.text(), '<h1>hi</h1>')
   assert.deepEqual([...new Set(asked)], ['http://account.invalid'])
 })
+
+test("by default the sites host fetches only through the guard: an owner's own PDS can't point it at private addresses", async (t) => {
+  const inside = http.createServer((_req, res) => res.end('internal'))
+  await new Promise<void>((r) => inside.listen(0, '127.0.0.1', r))
+  let hits = 0
+  inside.on('request', () => hits++)
+  t.after(() => new Promise((r) => inside.close(r)))
+  const internal = `http://127.0.0.1:${(inside.address() as import('node:net').AddressInfo).port}`
+  for (const pds of [internal, 'https://169.254.169.254', 'https://[fdaa::3]', 'https://languid-pds.internal']) {
+    const host = new SiteHost({ pds: () => 'https://install.invalid', lookup: () => 'did:plc:me', pdsFor: () => pds })
+    const server = http.createServer((req, res) => void host.serve(req, res, new URL(req.url!, 'http://x').pathname))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const res = await fetch(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/me.test/game/`)
+    assert.notEqual(res.status, 200, pds)
+    assert.doesNotMatch(await res.text(), /internal/, pds)
+    host.close()
+    await new Promise((r) => server.close(r))
+  }
+  assert.equal(hits, 0, 'nothing reached the private server')
+})
