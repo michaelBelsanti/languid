@@ -1,6 +1,6 @@
-// /billing: model credit and the monthly plans (cloud sandbox, volume), bought through Stripe.
+// /billing: model credit and the monthly plans (cloud sandbox with its volume, agent accounts), bought through Stripe.
 import type http from 'node:http'
-import { applyStripeEvent, createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, applySubscription, type BillingEntry } from '../billing.ts'
+import { applyStripeEvent, forSale, createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, applySubscription, type BillingEntry } from '../billing.ts'
 import { hostedAgentsOf } from '../agent-tier.ts'
 import { billingPage } from '../billing-page.ts'
 import { plansPage } from '../plans-page.ts'
@@ -42,7 +42,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
   const { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn } = deps
 
   /**
-   * `/billing`: model credit and the monthly plans (cloud sandbox, volume). Credit and subscriptions
+   * `/billing`: model credit and the monthly plans (cloud sandbox with its volume, agent accounts). Credit and subscriptions
    * change only when Stripe's webhook says so, so coming back from Stripe just says it's on its way.
    */
   async function billingRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -103,7 +103,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           }
           if (!sandboxes) return back("Cloud sandboxes aren't offered here.", true)
           if (isActive(live)) return back(`You already have ${PLANS[plan].name.replace(/^Languid /, 'a ')}.`, true)
-          if (plan === 'volume' && !isActive(b?.sandbox)) return back('A volume needs a cloud sandbox.', true)
+          if (!forSale(plan)) return back('The cloud sandbox includes its volume.', true)
           const session = await createSubscriptionCheckout(stripe, { did: who.did, handle: who.handle, plan, origin, customer: customerOf(state, who.did) })
           log(`${who.handle} started a ${plan} subscription checkout (${session.id})`)
           return checkout(session.url)

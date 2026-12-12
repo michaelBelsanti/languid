@@ -1,7 +1,7 @@
 // /admin (owners, invites, credit, test onboarding) and /admin/owners/<owner>: the installation owner's only.
 import type http from 'node:http'
 import { adminOwnerPage, adminPage, type AdminView, COHORTS, inviteQr } from '../admin.ts'
-import { COMP, COMP_MONTH_MS, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
+import { COMP, COMP_MONTH_MS, forSale, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
 import { failedSignups, firstSessionOf, type Funnel, type FunnelEvent, funnelRows } from '../funnel.ts'
 import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerLastSeen, ownerSpent, ownerSummary, parseDollars } from '../owners.ts'
 import { saveState } from '../state.ts'
@@ -136,7 +136,7 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         const live = b[plan]
         if (action === 'give') {
           if (isActive(live)) return back(`${state.owners![did].handle} already has one.`, true)
-          if (plan === 'volume' && !isActive(b.sandbox)) return back('Give a sandbox first.', true)
+          if (!forSale(plan)) return back('The sandbox includes its volume.', true)
           const month = plan === 'sandbox' && form.get('for') === 'month'
           b[plan] = { id: COMP, status: 'active', ...(month ? { periodEnd: new Date(Date.now() + COMP_MONTH_MS).toISOString() } : {}) } as any
         } else {

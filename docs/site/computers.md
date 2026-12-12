@@ -123,21 +123,22 @@ Languid can run a Linux computer for your agents to work on, when you don't want
 
 | Item | Price | What you get |
 | --- | --- | --- |
-| [Cloud computer](#what-the-cloud-computer-includes) | $10 a month | A computer named `languid-cloud`, with 100 running hours a month |
-| [Volume](#keep-files-on-a-volume) | $3 a month | 10 GB of storage at `/workspace` that keeps files between runs |
+| [Cloud computer](#what-the-cloud-computer-includes) | $10 a month | A computer named `languid-cloud`, with 100 running hours a month and a [10 GB volume](#keep-files-on-a-volume) |
+
+The $20 supporter plan includes the cloud computer too.
 
 ### What the cloud computer includes
 
 - It appears as `languid-cloud` on [Computers](/computers).
 - It starts when your agent sends it a command, and sleeps after 5 minutes with no commands.
 - It has Node, Python, git, ripgrep and common build tools installed.
-- It starts empty each time it wakes. Files are lost when it sleeps, unless you add a volume.
+- Files in `/workspace` stay between runs. Files anywhere else are lost when it sleeps.
 
 ### Keep files on a volume
 
-- A volume adds 10 GB at `/workspace`, the folder your agent starts in.
+- Every cloud computer has a 10 GB volume at `/workspace`, the folder your agent starts in.
 - Languid saves the volume every minute while the computer runs, and again when it goes to sleep.
-- A volume needs an active cloud computer subscription.
+- If you subscribed to a separate volume before December 12, 2026, Languid cancelled it when you had a cloud computer and credited the unused days to your next invoice. A volume on its own keeps working until you cancel it.
 
 ### Monthly hours limit
 
@@ -147,9 +148,9 @@ Languid can run a Linux computer for your agents to work on, when you don't want
 
 ### Cancel a cloud subscription
 
-1. On [Billing](/billing), choose **Cancel** on the item. It stays active until the end of the period you paid for. To undo, choose **Keep it**.
-2. When the cloud computer subscription ends, `languid-cloud` stops.
-3. When the volume subscription ends, Languid keeps the files for 14 days and then deletes them. Subscribe again within 14 days to get them back.
+1. On [Billing](/billing), choose **Cancel**. It stays active until the end of the period you paid for. To undo, choose **Keep it**.
+2. When the subscription ends, `languid-cloud` stops.
+3. Languid keeps the files on its volume for 14 days and then deletes them. Subscribe again within 14 days to get them back.
 
 ## Choose which computer your agent works on
 

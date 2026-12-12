@@ -32,7 +32,7 @@ export interface AdminOwner {
   /** What those calls cost at the provider; spentUsd less this is Languid's margin. */
   providerCostUsd?: number
   agents: { name: string; handle: string }[]
-  /** Their cloud sandbox and volume: paid (through Stripe), given (by the installation owner), or none. */
+  /** Their cloud sandbox, and a volume from before the sandbox included one: paid (through Stripe), given (by the installation owner), or none. */
   sandbox?: 'paid' | 'given'
   /** When a given sandbox ends; unset when it doesn't. */
   sandboxUntil?: string
@@ -175,7 +175,8 @@ function plans(o: AdminOwner, form: (action: string, body: string) => string): s
     if (s === 'paid') return `<div>${label}: paid</div>`
     const until = plan === 'sandbox' && o.sandboxUntil ? ` until ${esc(o.sandboxUntil.slice(0, 10))}` : ''
     if (s === 'given') return form('take', `<input type="hidden" name="plan" value="${plan}"><span>${label}: given${until}</span> <button class="small">Take back</button>`)
-    if (plan === 'volume' && !o.sandbox) return ''
+    // The sandbox includes its volume: only a volume from before shows, to take back.
+    if (plan === 'volume') return ''
     const give = form('give', `<input type="hidden" name="plan" value="${plan}"><button class="small">Give ${label.toLowerCase()}</button>`)
     return plan === 'sandbox' ? give + form('give', `<input type="hidden" name="plan" value="sandbox"><input type="hidden" name="for" value="month"><button class="small">Give 1 month</button>`) : give
   }

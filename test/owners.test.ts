@@ -585,7 +585,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal(loadState().owners![made.did].budgetUsd, 13)
     assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /<span>Payment<\/span><span class="num">\$10\.00/)
     // A cloud sandbox: on sale, and a paid subscription registers the computer for its owner.
-    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month[\s\S]*Needs a cloud sandbox/)
+    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month/)
     const signed = async (body: string) => {
       const ts = Math.floor(Date.now() / 1000)
       const v1 = (await import('node:crypto')).createHmac('sha256', 'whsec_x').update(`${ts}.${body}`).digest('hex')
@@ -598,12 +598,13 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const billingHtml = await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text()
     assert.match(billingHtml, /0\.0 of 100 hours<\/span><span class="k-note">languid-cloud · Asleep/)
     assert.match(billingHtml, />Cancel<\/button>/)
-    assert.match(billingHtml, /Subscribe · \$3\/month/, 'a volume can be added now')
+    assert.doesNotMatch(billingHtml, /Subscribe · \$3\/month/, 'no volume to buy')
+    assert.match(billingHtml, /<span>10 GB<\/span><span class="k-note">Included/)
     assert.equal((await signed(sub('canceled'))).status, 200)
     assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month/)
     // The installation owner can give a sandbox from /admin, and take it back; Stripe isn't involved.
     assert.match(await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text(), /<th>Cloud<\/th>[\s\S]*Give sandbox/)
-    assert.equal((await adminPost(aliceCookie, { action: 'give', owner: made.did, plan: 'volume' })).headers.get('location')!.includes('error='), true, 'a volume needs a sandbox')
+    assert.equal((await adminPost(aliceCookie, { action: 'give', owner: made.did, plan: 'volume' })).headers.get('location')!.includes('error='), true, 'the sandbox includes its volume')
     assert.equal((await adminPost(aliceCookie, { action: 'give', owner: made.did, plan: 'sandbox' })).status, 303)
     assert.equal(loadState().billing![made.did].sandbox!.id, 'comp')
     assert.match(await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text(), /Sandbox: given<\/span> <button class="small">Take back/)

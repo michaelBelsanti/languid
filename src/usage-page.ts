@@ -73,8 +73,8 @@ export interface UsageView {
   machineNames?: Record<string, string>
   /** The owner's time zone, for run times. */
   zone?: string
-  /** The cloud sandbox and volume, when the owner has either. */
-  sandbox?: { active: boolean; usd: number; hours: number; included: number; volume?: { active: boolean; usd: number } }
+  /** The cloud sandbox, when the owner has one, and whether it keeps files on a volume (included with it). */
+  sandbox?: { active: boolean; usd: number; hours: number; included: number; volume?: boolean }
 }
 
 const CSS =
@@ -331,13 +331,13 @@ function costliest(v: UsageView): string {
   )
 }
 
-/** The cloud sandbox and volume: monthly plans, paid by card, not from credit. */
+/** The cloud sandbox and its volume: a monthly plan, paid by card, not from credit. */
 function sandbox(v: UsageView): string {
   const sb = v.sandbox
   if (!sb) return ''
   const rows = [
     `<tr><td class="name"><b>Cloud sandbox</b><small>${sb.active ? `${usd(sb.usd)} a month by card, spends no credit` : 'Not subscribed now'}</small></td><td class="n">${sb.hours < 0.1 && sb.hours > 0 ? 'under 0.1' : sb.hours.toFixed(1)} of ${sb.included} hours</td><td class="n hide-sm">this month</td></tr>`,
-    ...(sb.volume ? [`<tr><td class="name"><b>Sandbox volume</b><small>${sb.volume.active ? `${usd(sb.volume.usd)} a month by card, spends no credit` : 'Not subscribed now'}</small></td><td class="n">10 GB</td><td class="n hide-sm"></td></tr>`] : []),
+    ...(sb.volume ? [`<tr><td class="name"><b>Volume</b><small>Included with the sandbox</small></td><td class="n">10 GB</td><td class="n hide-sm"></td></tr>`] : []),
   ]
   return `<h2>Cloud sandbox<span><a href="/billing">Billing</a></span></h2><table><tbody>${rows.join('')}</tbody></table>`
 }

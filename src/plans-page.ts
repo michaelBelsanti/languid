@@ -170,7 +170,7 @@ export function plansPage(v: PlansView): Page {
   const sandbox = sb
     ? `<section class="pl-sbx" id="sandbox" aria-label="Cloud sandbox"><h2>Cloud sandbox</h2><div class="pl-sbx-row${sbLive ? ' pl-mine' : ''}">` +
       `<p>${price(PLANS.sandbox.usd)}</p><ul>` +
-      [PLANS.sandbox.description, `${sb.hours} hours a month`, `Volume for files, ${dollars(PLANS.volume.usd)} a month`, `Included with the ${dollars(SUPPORT_SANDBOX_FROM)} plan`].map((t) => `<li>${CHECK}${esc(t)}</li>`).join('') +
+      ['A Linux computer for your agents', `${sb.hours} hours a month`, '10 GB volume that keeps your files', `Included with the ${dollars(SUPPORT_SANDBOX_FROM)} plan`].map((t) => `<li>${CHECK}${esc(t)}</li>`).join('') +
       `</ul><div class="pl-sbx-act">${sbAction}</div></div></section>`
     : ''
 

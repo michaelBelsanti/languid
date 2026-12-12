@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { JobManager } from '../src/jobs.ts'
 import { connect } from '../src/runner.ts'
-import { applyStripeEvent, applySubscription, createSubscriptionCheckout, isActive } from '../src/billing.ts'
+import { applyStripeEvent, applySubscription, cancelNow, createSubscriptionCheckout, duplicateVolume, hasVolume, isActive, volumeExpired } from '../src/billing.ts'
 import { imageCommands, sandboxName, volumeName } from '../src/sandboxes.ts'
 
 test('an asleep computer wakes for a call, runs it, and stops when idle', async () => {
@@ -94,14 +94,46 @@ test('subscriptions: checkout, Stripe updates, cancellation and the end', () => 
 test('a subscription checkout is monthly, for the owner, and says which plan', async () => {
   let sent: URLSearchParams | undefined
   const fake = (async (_u: string, init: any) => ((sent = init.body), new Response(JSON.stringify({ id: 'cs', url: 'https://checkout.stripe.com/x' })))) as typeof fetch
-  await createSubscriptionCheckout({ secretKey: 'k', webhookSecret: 'w' }, { did: 'did:x', handle: 'x', plan: 'volume', origin: 'https://languid.ai', customer: 'cus_1' }, fake)
+  await createSubscriptionCheckout({ secretKey: 'k', webhookSecret: 'w' }, { did: 'did:x', handle: 'x', plan: 'sandbox', origin: 'https://languid.ai', customer: 'cus_1' }, fake)
   assert.equal(sent!.get('mode'), 'subscription')
   assert.equal(sent!.get('line_items[0][price_data][recurring][interval]'), 'month')
-  assert.equal(sent!.get('line_items[0][price_data][unit_amount]'), '300')
-  assert.equal(sent!.get('subscription_data[metadata][kind]'), 'volume')
+  assert.equal(sent!.get('line_items[0][price_data][unit_amount]'), '1000')
+  assert.match(sent!.get('line_items[0][price_data][product_data][description]')!, /10 GB/)
+  assert.equal(sent!.get('subscription_data[metadata][kind]'), 'sandbox')
   assert.equal(sent!.get('subscription_data[metadata][did]'), 'did:x')
   assert.equal(sent!.get('customer'), 'cus_1')
-  assert.equal(sent!.get('success_url'), 'https://languid.ai/billing?subscribed=volume')
+  assert.equal(sent!.get('success_url'), 'https://languid.ai/billing?subscribed=sandbox')
+  sent = undefined
+  await assert.rejects(createSubscriptionCheckout({ secretKey: 'k', webhookSecret: 'w' }, { did: 'did:x', handle: 'x', plan: 'volume', origin: 'https://languid.ai' }, fake), /includes its volume/)
+  assert.equal(sent, undefined, 'a volume alone is no longer sold')
+})
+
+test('the sandbox includes its volume; a paid volume beside it is the one to cancel, and files go 14 days after both end', async () => {
+  const day = 86_400_000
+  const now = Date.parse('2026-12-20T00:00:00Z')
+  assert.equal(hasVolume({ sandbox: { id: 'sub_s', status: 'active' } }), true)
+  assert.equal(hasVolume({ sandbox: { id: 'comp', status: 'active' } }), true)
+  assert.equal(hasVolume({ volume: { id: 'sub_v', status: 'active' } }), true, 'a volume from before keeps working')
+  assert.equal(hasVolume({ sandbox: { id: 'sub_s', status: 'canceled' } }), false)
+  assert.equal(duplicateVolume({ sandbox: { id: 'sub_s', status: 'active' }, volume: { id: 'sub_v', status: 'active' } })?.id, 'sub_v')
+  assert.equal(duplicateVolume({ sandbox: { id: 'comp', status: 'active' }, volume: { id: 'sub_v', status: 'past_due' } })?.id, 'sub_v')
+  assert.equal(duplicateVolume({ volume: { id: 'sub_v', status: 'active' } }), undefined, 'a volume alone is kept until they cancel')
+  const month = new Date(Date.now() + 10 * 86_400_000).toISOString()
+  assert.equal(duplicateVolume({ sandbox: { id: 'comp', status: 'active', periodEnd: month }, volume: { id: 'sub_v', status: 'active' } }), undefined, 'a gifted month ends before the volume they pay for')
+  assert.equal(duplicateVolume({ sandbox: { id: 'sub_s', status: 'active' }, volume: { id: 'comp', status: 'active' } }), undefined, 'a given volume costs nothing')
+  assert.equal(duplicateVolume({ sandbox: { id: 'sub_s', status: 'active' }, volume: { id: 'sub_v', status: 'canceled' } }), undefined)
+  const ended = (at: number) => ({ id: 'sub_s', status: 'canceled', endedAt: new Date(at).toISOString() })
+  assert.equal(volumeExpired({ sandbox: ended(now - 13 * day) }, now), false)
+  assert.equal(volumeExpired({ sandbox: ended(now - 15 * day) }, now), true)
+  assert.equal(volumeExpired({ sandbox: ended(now - 15 * day), volume: { id: 'sub_v', status: 'active' } }, now), false)
+  assert.equal(volumeExpired({ sandbox: ended(now - 15 * day), volume: { ...ended(now - 2 * day), id: 'sub_v' } }, now), false, 'the later end counts')
+  assert.equal(volumeExpired({ sandbox: ended(now - 15 * day), volumeDeletedAt: new Date(now - day).toISOString() }, now), false, 'deleted once')
+  assert.equal(volumeExpired({ sandbox: ended(now - 30 * day), volumeDeletedAt: new Date(now - 60 * day).toISOString() }, now), true, 'a later sandbox ended again')
+  let call: { url: string; method?: string } | undefined
+  const fake = (async (url: string, init: RequestInit) => ((call = { url, method: init.method }), new Response(JSON.stringify({ id: 'sub_v', status: 'canceled' })))) as typeof fetch
+  assert.equal((await cancelNow({ secretKey: 'k', webhookSecret: 'w' }, 'sub_v', fake)).status, 'canceled')
+  assert.equal(call!.method, 'DELETE')
+  assert.equal(call!.url, 'https://api.stripe.com/v1/subscriptions/sub_v?prorate=true&invoice_now=true')
 })
 
 test('Modal names come from the DID without showing it', () => {

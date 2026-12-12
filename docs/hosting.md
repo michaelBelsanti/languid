@@ -195,7 +195,7 @@ languid admin budget alice.<domain> 20                      # set someone's cred
 - The service keeps only a hash of each code. If making the account fails (a taken handle, a PDS outage), the link still works.
 - Password reset by email (`/forgot-password`) needs comail (`COMAIL_API_KEY`, `COMAIL_DID`, `COMAIL_FROM`). Without it, `com.atproto.admin.updateAccountPassword` on the PDS is the way back in.
 
-`/admin` lists every owner with what they've spent and their credit, and can add credit, set it, make it unlimited, and give or take back a cloud sandbox and volume. It also shows the sign-up funnel.
+`/admin` lists every owner with what they've spent and their credit, and can add credit, set it, make it unlimited, and give or take back a cloud sandbox (its volume included). It also shows the sign-up funnel.
 
 ### Credit and billing
 
@@ -203,7 +203,7 @@ Each model call on your keys costs the provider's price plus 5%, and the service
 
 To let owners buy credit on `/billing`, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and point a Stripe webhook at `https://<host>/stripe/webhook` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`, and `customer.subscription.created`, `.updated` and `.deleted`. Credit comes in packs of $10, $25 and $50, or any amount from $10 to $500. `STRIPE_TAX=on` adds Stripe Tax, once you've set it up in Stripe. Without the Stripe keys, `/billing` shows credit and says buying isn't open yet. [payments.md](payments.md) has the full setup.
 
-With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set too, `/billing` sells a cloud sandbox ($10 a month, 100 hours) and a volume for it ($3 a month, 10 GB).
+With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set too, `/billing` sells a cloud sandbox ($10 a month, 100 hours, with a 10 GB volume).
 
 ## What has to stay running
 

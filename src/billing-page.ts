@@ -1,5 +1,5 @@
 // `/billing`: what an owner pays for. Model credit (packs through Stripe Checkout), and the monthly
-// plans: a cloud sandbox and a volume for it. Built on the page kit (src/ui-kit.ts): label/value rows,
+// plans: a cloud sandbox, its volume included. Built on the page kit (src/ui-kit.ts): label/value rows,
 // one next-step box when something needs paying, and payments as a log. Plain forms, no script.
 
 import { INCLUDED, CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, FAMILIAR_CREDIT_USD, isActive, isComp, PLANS, supportCredit, type CreditGrant, type Plan, type Subscription } from './billing.ts'
@@ -19,6 +19,7 @@ export interface BillingView {
   /** Cloud sandboxes are offered (Modal is configured). */
   sandboxes: boolean
   sandbox?: Subscription & { hoursUsed: number; hoursIncluded: number; state: 'running' | 'starting' | 'asleep' }
+  /** A volume subscription from before the sandbox included one. */
   volume?: Subscription
   /** Familiars: their subscription (seats), how many Familiars they have, and how many of those are free from before. */
   familiars?: { plan?: Subscription & { seats?: number }; used: number; free: number; paused?: string[] }
@@ -118,8 +119,12 @@ export function billingPage(v: BillingView): Page {
               ],
             ] as [string, string][])
           : []),
-        ['Volume', planRow(v, 'volume', v.volume, sandboxOn ? undefined : 'Needs a cloud sandbox.')],
-      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month. Without a volume, files are lost after 5 idle minutes.</p>`
+        ...(sandboxOn
+          ? ([['Volume', `<span>10 GB</span>${note('Included')}`]] as [string, string][])
+          : v.volume && isActive(v.volume)
+            ? ([['Volume', planRow(v, 'volume', v.volume)]] as [string, string][])
+            : []),
+      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month.</p>`
 
   // Familiars: seats on one subscription, each with its monthly credit. Shown once there's something to show.
   const f = v.familiars

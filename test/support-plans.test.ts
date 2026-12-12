@@ -120,9 +120,10 @@ test('/plans shows the cloud sandbox as Billing sells it: signed out through sig
   const out = plansPage({ stripe: true, signedIn: false, markupPct: 5, sandbox: { hours: INCLUDED_HOURS } }).body
   assert.match(out, /<h2>Cloud sandbox<\/h2>/)
   assert.match(out, new RegExp(`<span class="pl-usd">\\$${PLANS.sandbox.usd}</span>`))
-  assert.ok(out.includes(PLANS.sandbox.description))
+  assert.match(out, /A Linux computer for your agents/)
   assert.match(out, new RegExp(`${INCLUDED_HOURS} hours a month`))
-  assert.match(out, new RegExp(`Volume for files, \\$${PLANS.volume.usd} a month`))
+  assert.match(out, /10 GB volume that keeps your files/)
+  assert.doesNotMatch(out, /\$3/, 'the volume has no price of its own')
   assert.match(out, /href="\/\?next=%2Fbilling#sign-in">Sign in to subscribe</)
   const signedIn = plansPage({ stripe: true, signedIn: true, markupPct: 5, sandbox: { hours: INCLUDED_HOURS } }).body
   assert.match(signedIn, /action="\/billing"><input type="hidden" name="action" value="subscribe"><input type="hidden" name="plan" value="sandbox"><button class="small">Subscribe · \$10\/month</)
@@ -133,9 +134,9 @@ test('/plans shows the cloud sandbox as Billing sells it: signed out through sig
   assert.doesNotMatch(plansPage({ stripe: true, signedIn: false, markupPct: 5 }).body, /Cloud sandbox<\/h2>/)
 })
 
-test('perks follow the tier: no fee from $10, a sandbox and volume from $20, agent accounts by tier, and all end with the plan', async () => {
+test('perks follow the tier: no fee from $10, a sandbox with its volume from $20, agent accounts by tier, and all end with the plan', async () => {
   const { managedPrice } = await import('../src/owners.ts')
-  const { supportAgentAccounts, isComp } = await import('../src/billing.ts')
+  const { supportAgentAccounts, isComp, hasVolume } = await import('../src/billing.ts')
   const state = owner()
   const now = new Date('2026-12-10T00:00:00Z')
   applyStripeEvent(state, sub(5, '2027-01-10T00:00:00Z'), now)
@@ -147,12 +148,13 @@ test('perks follow the tier: no fee from $10, a sandbox and volume from $20, age
   assert.equal(managedPrice(1, state.owners!['did:x']), 1)
   assert.equal(managedPrice(1), 1.05)
   assert.equal(state.billing!['did:x'].sandbox!.status, 'active')
-  assert.equal(state.billing!['did:x'].volume!.status, 'active')
+  assert.equal(state.billing!['did:x'].volume, undefined, 'the sandbox includes the volume')
+  assert.equal(hasVolume(state.billing!['did:x']), true)
   assert.ok(isComp(state.billing!['did:x'].sandbox))
   assert.equal(supportAgentAccounts(state, 'did:x'), 2)
   applyStripeEvent(state, sub(10, '2027-01-10T00:00:00Z'), now)
   assert.equal(state.billing!['did:x'].sandbox!.status, 'canceled')
-  assert.equal(state.billing!['did:x'].volume!.status, 'canceled')
+  assert.equal(hasVolume(state.billing!['did:x']), false)
   assert.equal(state.owners!['did:x'].noMarkup, true)
   applyStripeEvent(state, { type: 'customer.subscription.deleted', data: { object: { ...sub(10, '2027-01-10T00:00:00Z').data.object, status: 'canceled' } } }, now)
   assert.equal(state.owners!['did:x'].noMarkup, undefined)

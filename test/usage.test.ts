@@ -190,11 +190,11 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   recordUsage(quiet, 'did:x', call(at, 'scout', 'm', 0.2, { source: 'chat' }))
   // Nothing ran with nobody chatting: no box at all; the table says what spent.
   assert.doesNotMatch(usagePage({ range: 7, summary: summarizeUsage(quiet, 'did:x', 7, new Date(), []), agentNames: {}, markupPct: 5 }).body, /class="alone"|Nothing ran/)
-  const sb = view(30, { sandbox: { active: true, usd: 10, hours: 3.25, included: 100, volume: { active: false, usd: 3 } } })
+  const sb = view(30, { sandbox: { active: true, usd: 10, hours: 3.25, included: 100, volume: true } })
   assert.match(sb, /Cloud sandbox<span>/)
   assert.match(sb, /3\.3 of 100 hours/)
   assert.match(sb, /\$10\.00 a month by card, spends no credit/)
-  assert.match(sb, /Sandbox volume<\/b><small>Not subscribed now/)
+  assert.match(sb, /Volume<\/b><small>Included with the sandbox/)
 })
 
 test('with a usage book open, calls go to usage.sqlite, survive a reopen, and state.json saves without usage', async () => {

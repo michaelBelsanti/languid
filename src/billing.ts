@@ -22,12 +22,17 @@ import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
 
 /**
- * Monthly subscriptions: a cloud sandbox, a volume that keeps its files, and Familiars. A Familiar is an agent with an
- * account of its own on Languid's PDS (Cameron, 2026-12-03: "Familiar is kinda cool"): one seat each, $10 a month with
- * FAMILIAR_CREDIT_USD of model credit each month. An agent on the owner's own account stays free.
+ * Monthly subscriptions: a cloud sandbox, and Familiars. A Familiar is an agent with an account of its own on Languid's PDS
+ * (Cameron, 2026-12-03: "Familiar is kinda cool"): one seat each, $10 a month with FAMILIAR_CREDIT_USD of model credit
+ * each month. An agent on the owner's own account stays free.
+ *
+ * The sandbox includes its volume (Cameron, 2026-12-12: buying storage apart from compute was "a bad purchasing
+ * experience"). `volume` is no longer sold: it stays so subscriptions from before still apply from Stripe's webhook, and
+ * a paid one is cancelled once the owner has a sandbox (duplicateVolume).
  */
 export const PLANS = {
-  sandbox: { usd: 10, name: 'Languid cloud sandbox', description: 'A Linux computer for your agents that starts when they use it' },
+  sandbox: { usd: 10, name: 'Languid cloud sandbox', description: 'A Linux computer for your agents, with 10 GB that keeps files in /workspace' },
+  /** Not sold since 2026-12-12: the sandbox includes it. Kept for subscriptions from before. */
   volume: { usd: 3, name: 'Languid sandbox volume', description: '10 GB that keeps files in /workspace between runs' },
   familiar: { usd: 10, name: 'Languid agent account', description: 'An agent with its own account on Languid, and $4 of model credit each month' },
   /** A supporter plan: its price is the tier picked on /plans (SUPPORT_TIERS), so `usd` here is the smallest. */
@@ -51,9 +56,9 @@ export const SUPPORT_AGENT_ACCOUNTS: Record<number, number> = { 5: 0, 10: 1, 20:
 /** From this tier up: no markup on credit, and early access (Cameron, 2026-12-09). */
 export const SUPPORT_NO_MARKUP_FROM = 10
 export const SUPPORT_EARLY_FROM = 10
-/** From this tier up: a cloud sandbox with a volume, sold together (Cameron, 2026-12-09: "just easier to explain"). */
+/** From this tier up: a cloud sandbox, with its volume (Cameron, 2026-12-09: "just easier to explain"). */
 export const SUPPORT_SANDBOX_FROM = 20
-/** The subscription id of a sandbox or volume a supporter plan includes: like a comp, nothing to cancel in Stripe. */
+/** The subscription id of a sandbox a supporter plan includes: like a comp, nothing to cancel in Stripe. */
 export const INCLUDED = 'support'
 export const isSupportTier = (v: unknown): v is number => typeof v === 'number' && (SUPPORT_TIERS as readonly number[]).includes(v)
 /** The model credit a supporter tier brings each month, in US dollars. */
@@ -82,7 +87,7 @@ export type BillingEntry = {
   support?: Subscription & { usd?: number }
   /** How /plans lists them under Supporters while their plan is live: by handle, or as anonymous. Unset: not listed. */
   supportListing?: 'name' | 'anonymous'
-  /** When the volume's files were deleted, 14 days after its subscription ended. */
+  /** When the volume's files were deleted, VOLUME_KEEP_MS after the owner's sandbox (or volume from before) ended. */
   volumeDeletedAt?: string
 }
 
@@ -99,6 +104,37 @@ export const compExpired = (s?: Subscription, now = Date.now()) => s?.id === COM
 
 /** A subscription that's paid for, or in Stripe's retries after a failed payment. A given plan past its end date isn't. */
 export const isActive = (s?: Subscription, now = Date.now()) => !!s && ['active', 'trialing', 'past_due'].includes(s.status) && !compExpired(s, now)
+
+/** Plans on sale. A volume comes with the sandbox. */
+export const forSale = (plan: Plan) => plan !== 'volume'
+
+/** Whether the owner's sandbox keeps its files: any live sandbox, or a volume subscription from before the sandbox included one. */
+export const hasVolume = (b?: BillingEntry) => isActive(b?.sandbox) || isActive(b?.volume)
+
+/** How long a volume's files are kept after the owner's last sandbox or volume ended. */
+export const VOLUME_KEEP_MS = 14 * 86_400_000
+
+/**
+ * Whether the owner's volume is due to be deleted: neither a sandbox nor a volume is live, the later of the two ended over
+ * VOLUME_KEEP_MS ago, and the files weren't deleted since.
+ */
+export function volumeExpired(b: BillingEntry | undefined, now = Date.now()): boolean {
+  if (!b || hasVolume(b)) return false
+  const ended = [b.sandbox?.endedAt, b.volume?.endedAt].filter((t): t is string => !!t).sort().at(-1)
+  if (!ended || (b.volumeDeletedAt && b.volumeDeletedAt >= ended)) return false
+  return now - Date.parse(ended) >= VOLUME_KEEP_MS
+}
+
+/**
+ * A volume subscription paid in Stripe that a live sandbox makes redundant: the one to cancel, or undefined. A sandbox
+ * given for a set time (Give 1 month) doesn't count: the volume they pay for outlasts it.
+ */
+export function duplicateVolume(b?: BillingEntry): Subscription | undefined {
+  const v = b?.volume
+  const s = b?.sandbox
+  const lasting = isActive(s) && !(s!.id === COMP && s!.periodEnd)
+  return lasting && v && isActive(v) && !isComp(v) ? v : undefined
+}
 
 /** The owner's Stripe Customer, from a credit purchase or a subscription. */
 export const customerOf = (state: StateView, did: string) => state.billing?.[did]?.stripeCustomer ?? state.owners?.[did]?.stripeCustomer
@@ -216,6 +252,7 @@ export async function createSubscriptionCheckout(
 ): Promise<{ id: string; url: string }> {
   // A supporter plan is priced by its tier; every other plan by PLANS.
   if (opts.plan === 'support' && !isSupportTier(opts.usd)) throw new Error('pick one of the plans')
+  if (!forSale(opts.plan)) throw new Error('the cloud sandbox includes its volume')
   const plan = opts.plan === 'support' ? supportProduct(opts.usd!) : PLANS[opts.plan]
   const seats = Math.max(1, Math.floor(opts.seats ?? 1))
   const meta = { kind: opts.plan, did: opts.did, ...(seats > 1 ? { seats } : {}), ...(opts.plan === 'support' ? { usd: opts.usd } : {}) }
@@ -359,6 +396,17 @@ export function grantFamiliarCredit(state: State, did: string, sub: { id: string
   return granted
 }
 
+/** End a subscription now, crediting the unused part of the month to the owner's next invoice. Returns Stripe's subscription. */
+export async function cancelNow(cfg: StripeConfig, subscription: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription> {
+  const r = await fetchImpl(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}?${stripeForm({ prorate: true, invoice_now: true })}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${cfg.secretKey}` },
+  })
+  const json = (await r.json().catch(() => ({}))) as StripeSubscription
+  if (!r.ok) throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
+  return json
+}
+
 /** Cancel a subscription at the end of its paid month, or take that back. Returns Stripe's subscription. */
 export async function setCancelAtPeriodEnd(cfg: StripeConfig, subscription: string, cancel: boolean, fetchImpl: typeof fetch = fetch): Promise<any> {
   const r = await fetchImpl(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}`, {
@@ -456,8 +504,9 @@ export const supportAgentAccounts = (state: StateView, did: string) => SUPPORT_A
 
 /**
  * Keep the perks that live outside the plan in step with its tier: no markup (OwnerEntry.noMarkup), and a cloud sandbox
- * with a volume, made as INCLUDED plans when the owner has none and ended when the tier drops below SUPPORT_SANDBOX_FROM.
- * A sandbox or volume they pay for themselves is left alone. Agent accounts are counted where they're used.
+ * (its volume included), made as an INCLUDED plan when the owner has none and ended when the tier drops below
+ * SUPPORT_SANDBOX_FROM. A sandbox they pay for themselves is left alone. An INCLUDED volume from before ends with the
+ * tier too. Agent accounts are counted where they're used.
  */
 export function syncSupportPerks(state: State, did: string, now = new Date()) {
   const tier = supportTierOf(state, did)
@@ -470,7 +519,7 @@ export function syncSupportPerks(state: State, did: string, now = new Date()) {
   for (const kind of ['sandbox', 'volume'] as const) {
     const live = b[kind]
     if (tier >= SUPPORT_SANDBOX_FROM) {
-      if (!isActive(live)) b[kind] = { id: INCLUDED, status: 'active' } as never
+      if (kind === 'sandbox' && !isActive(live)) b[kind] = { id: INCLUDED, status: 'active' } as never
     } else if (live?.id === INCLUDED && isActive(live)) {
       b[kind] = { ...live, status: 'canceled', endedAt: now.toISOString() } as never
     }

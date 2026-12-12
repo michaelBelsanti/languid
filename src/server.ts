@@ -127,7 +127,7 @@ import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STE
 import { HostStore, hostStore, useHostStore } from './host-store.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, compExpired, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, cancelNow, compExpired, createSubscriptionCheckout, customerOf, duplicateVolume, hasVolume, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, volumeExpired, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -9680,7 +9680,7 @@ export function createService(opts: ServeOptions) {
           fresh.runners[key].tokenHash = hashToken(token)
           saveState(fresh)
           hub.forget(key)
-          const run = await sandboxes.start({ did, serviceUrl: (signIn as { origin: string }).origin, token, volume: isActive(fresh.billing?.[did]?.volume) })
+          const run = await sandboxes.start({ did, serviceUrl: (signIn as { origin: string }).origin, token, volume: hasVolume(fresh.billing?.[did]) })
           sandboxRunning.add(did)
           const startedAtIso = new Date(run.startedAt).toISOString()
           const startedState = readState()
@@ -9723,14 +9723,31 @@ export function createService(opts: ServeOptions) {
     } else if (sandboxes && sandboxRunning.has(did)) {
       await sandboxes.stop(did)
     }
+    await retireDuplicateVolume(did)
   }
-  /** Volumes whose subscription ended over 14 days ago are deleted. */
-  const VOLUME_KEEP_MS = 14 * 86_400_000
+  /**
+   * The sandbox includes its volume (2026-12-12): a volume the owner still pays for in Stripe beside a live sandbox ends now,
+   * its unused part credited to their next invoice. Runs after every billing change and once at start for owners from before.
+   */
+  async function retireDuplicateVolume(did: string) {
+    const stripe = stripeConfig()
+    const dup = duplicateVolume(reads.view().billing?.[did])
+    if (!stripe || !dup) return
+    const sub = await cancelNow(stripe, dup.id)
+    changeBilling((s) => applySubscription(s, sub))
+    log(`cancelled the separate volume subscription of ${did}: the sandbox includes it`)
+  }
+  if (stripeConfig()) {
+    const dups = Object.entries(reads.view().billing ?? {}).filter(([, b]) => duplicateVolume(b)).map(([did]) => did)
+    if (dups.length) log(`${dups.length} owner(s) pay for a volume beside a sandbox: cancelling those volumes`)
+    for (const did of dups) void retireDuplicateVolume(did).catch((e: unknown) => log(`cancelling the volume of ${did} failed: ${errMsg(e)}`))
+  }
+  /** Volumes are deleted VOLUME_KEEP_MS after the owner's sandbox (or volume from before) ended. */
   const volumeSweep = sandboxes
     ? setInterval(async () => {
         const state = reads.view()
         for (const [did, b] of Object.entries(state.billing ?? {})) {
-          if (!b.volume?.endedAt || b.volumeDeletedAt || isActive(b.volume) || Date.now() - Date.parse(b.volume.endedAt) < VOLUME_KEEP_MS) continue
+          if (!volumeExpired(b)) continue
           try {
             await sandboxes.deleteVolume(did)
             const after = readState()
@@ -14000,7 +14017,7 @@ export function createService(opts: ServeOptions) {
       sandbox: (state, did) => {
         const b = state.billing?.[did]
         if (!b?.sandbox && !b?.volume) return undefined
-        return { active: isActive(b.sandbox), usd: PLANS.sandbox.usd, hours: sandboxHours(b), included: INCLUDED_HOURS, ...(b.volume ? { volume: { active: isActive(b.volume), usd: PLANS.volume.usd } } : {}) }
+        return { active: isActive(b.sandbox), usd: PLANS.sandbox.usd, hours: sandboxHours(b), included: INCLUDED_HOURS, volume: hasVolume(b) }
       },
     }),
     ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),

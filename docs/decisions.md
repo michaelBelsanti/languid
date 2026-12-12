@@ -4,6 +4,7 @@ Why languid is the way it is, newest first. Add an entry when a choice would oth
 
 ## 2026-12-12
 
+- **The cloud sandbox includes its volume** (Cameron, 2026-12-12: buying storage apart from compute was "a bad purchasing experience"). One product at $10 a month with 100 hours and 10 GB at `/workspace`; the $3 volume is no longer sold or given from /admin. Volumes from before keep working; a paid one beside a sandbox is cancelled at once with the unused part credited, so nobody pays twice.
 - **Agents read plain public web pages without asking** (Cameron, 2026-12-12, after a routine's news brief asked to read a CBS News article: "the agent should have just been able to read this"). web_fetch opens any http(s) URL on a public hostname with the default port, no credentials, no query string and a path of at most 256 characters, wherever the URL came from (`plainPublicPage`, `src/methods.ts`). This narrows the earlier rule below: a query string is the easy way for a URL the model writes to carry the owner's data out, so those still ask unless they came from a search, the owner or an allowed site. A path or subdomain can still carry a little data to a site someone controls; that risk was accepted for agents that can actually read the web. The SSRF guard on the fetch itself is unchanged, and an owner's Ask or Never on **Read web pages** still wins.
 
 ## 2026-12-11
