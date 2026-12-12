@@ -67,7 +67,9 @@ Near the context window, the turn loop compacts first. One extra model call writ
 
 ### Calling the model
 
-The service streams the request. Text joins the run's partial reply, which the page shows as it polls. If the provider is overloaded or rate limited, the service retries after 2, 8, 20 and 60 seconds.
+The page shows the reply as the model writes it.
+
+If the connection drops, the provider is busy or you hit a rate limit, Languid retries the model request. Languid waits 2, 8, 20, 60, 120 and 240 seconds before successive attempts. If a command has already finished, Languid sends the saved result with the retry. The retry itself never repeats the command.
 
 ### The model asks for a tool
 

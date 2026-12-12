@@ -755,7 +755,8 @@ export class ThreadTurn {
       const notices = await this.h.turnNotices(this.thread)
       if (notices.length) this.options = { ...this.options, notices }
       if (machine) await this.settleOpenCalls()
-      while (this.h.pending(this.thread) || this.machineDue() || (resume && this.h.canContinue(this.thread))) {
+      const hasWork = (allowContinuation: boolean) => this.h.pending(this.thread) || this.machineDue() || (allowContinuation && this.h.canContinue(this.thread))
+      while (hasWork(resume)) {
         resume = false
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
@@ -764,24 +765,29 @@ export class ThreadTurn {
         if (this.aborted) this.controller.abort()
         await this.continue(this.controller.signal)
         const last = this.lastAssistant as AssistantMessage | undefined
-        // A failure that usually passes (the provider overloaded, a rate limit, a dropped connection):
-        // wait and ask again. The failed message isn't part of the thread, so it's still pending.
-        if (last?.stopReason === 'error' && !this.aborted && !this.loop && isTransientModelError(last.errorMessage) && failures < this.retryWaits.length) {
+        // Failed replies aren't in the live thread. After a tool batch it ends in toolUse, not a
+        // pending user message. Resume from the saved results, but never skip an unfinished batch.
+        const canRetry = last?.stopReason === 'error' && !this.aborted && !this.loop && hasWork(true)
+        if (canRetry && isTransientModelError(last.errorMessage) && failures < this.retryWaits.length) {
           const wait = this.retryWaits[failures++]
           ;(this.h.hooksFor(this.thread) as HarnessHooks).onRetry?.(failures, last.errorMessage ?? 'unknown error', wait)
           for (const until = Date.now() + wait; Date.now() < until && !this.aborted; ) await new Promise((r) => setTimeout(r, Math.min(250, until - Date.now())))
           if (this.aborted) throw new Error('model aborted: the run was stopped')
+          resume = true
           continue
         }
         // The prompt didn't fit the model's window (one it didn't know, or a big tool result): summarize the
         // thread to fit the window the refusal names, once a run, and ask again. The failed reply isn't kept.
-        if (last?.stopReason === 'error' && !this.aborted && !this.loop && !overflowed && isContextOverflow(last.errorMessage)) {
+        if (canRetry && !overflowed && isContextOverflow(last.errorMessage)) {
           overflowed = true
           const window = overflowWindow(last.errorMessage)
           const m = this.h.model(this.thread)
           if (window) learnWindow(m.provider, m.id, window)
           const r = await this.h.compact(this.thread, { trigger: 'overflow', signal: this.controller.signal, ...(window ? { contextWindow: window } : {}) }).catch((e: unknown) => ({ compacted: false, reason: e instanceof Error ? e.message : String(e) }))
-          if (r.compacted) continue
+          if (r.compacted) {
+            resume = true
+            continue
+          }
         }
         if (this.deferred) return true
         if (last?.stopReason !== 'error') failures = 0

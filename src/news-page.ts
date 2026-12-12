@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 475, date: '2026-12-12', title: 'Replies resume after a command finishes', body: 'If the model connection dropped just after a command finished, your agent could stop without an answer. Languid now retries the model request with the saved result, without running the command again.', href: '/docs/turn#calling-the-model' },
   { n: 474, date: '2026-12-12', title: 'A wider model menu', body: 'The model menu under the message box is now as wide as the box, on Home and in a thread, so every reasoning level fits.', href: '/docs/models#change-your-agents-model' },
   { n: 473, date: '2026-12-12', title: 'Check replies against your agent\u2019s style', body: 'Make a style profile from your agent\u2019s past replies with languid train style fit, and check any text against it with languid train style score. Evals can grade what your agent posts on the same profile, and each checkpoint on the Training page shows how many of its replies are in style. The profile stays in your agent\u2019s private space.', href: '/docs/models#check-replies-against-your-agents-own-style' },
   { n: 472, date: '2026-12-12', title: 'GPT-6.3 Astra', body: 'Your agent can use GPT-6.3 Astra, OpenAI\u2019s newest model, at the same price as GPT-6.2 Astra. On a ChatGPT plan it also comes in Fast. It always reasons, so its reasoning starts at Low, and it can go up to X-high and Max.', href: '/docs/models#change-your-agents-model' },

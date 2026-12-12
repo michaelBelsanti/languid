@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { isConnectionError, isTransientModelError, runFailureText } from '../src/harness.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -72,4 +72,43 @@ test('an overloaded model is tried again, and the thread gets the answer', { ski
   h.turn(thread).retryWaits = [10]
   await assert.rejects(h.prompt(thread, 'again?'), /overloaded/)
   assert.equal(h.liveMessages(thread).at(-1)?.value.role, 'user')
+
+  const read = () => fauxAssistantMessage([fauxToolCall('memory', { call_intention: 'List memory files', command: 'view', path: 'ai.languid.file/' })], { stopReason: 'toolUse' })
+  const dropped = fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'UND_ERR_SOCKET error' })
+  await t.test('a dropped connection after a tool retries the model with the saved result', async (t) => {
+    const th = (await h.newThread('post-tool retry')).rkey
+    h.turn(th).retryWaits = [0]
+    const executed = t.mock.method(h, 'executeTool')
+    faux.setResponses([read(), dropped, ({ messages }) => {
+      const results = messages.filter((m) => m.role === 'toolResult')
+      assert.equal(results.length, 1)
+      assert.ok(!results[0].isError)
+      return fauxAssistantMessage('Recovered')
+    }])
+    await h.prompt(th, 'list files')
+    assert.equal(h.liveMessages(th).at(-1)?.value.stopReason, 'stop')
+    assert.equal(faux.getPendingResponseCount(), 0)
+    assert.equal(executed.mock.callCount(), 1)
+  })
+
+  await t.test('exhausting retries after a tool reports the error and leaves a resumable thread', async () => {
+    const th = (await h.newThread('retry limit')).rkey
+    h.turn(th).retryWaits = [0]
+    faux.setResponses([read(), dropped, dropped])
+    await assert.rejects(h.prompt(th, 'list files'), /UND_ERR_SOCKET/)
+    assert.equal(faux.getPendingResponseCount(), 0)
+    assert.ok(h.canContinue(th))
+  })
+
+  await t.test('overflow recovery also resumes after a tool', async () => {
+    const th = (await h.newThread('post-tool overflow')).rkey
+    faux.setResponses([fauxAssistantMessage('Earlier answer')])
+    await h.prompt(th, 'earlier request')
+    h.config.compaction = { ...h.config.compaction, keepRecentTokens: 1 }
+    faux.setResponses([read(), fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'prompt is too long' }), fauxAssistantMessage('Summary'), fauxAssistantMessage('Answer after summary')])
+    await h.prompt(th, 'list files')
+    assert.equal(h.latestSummary(th)?.value.trigger, 'overflow')
+    assert.equal(h.liveMessages(th).at(-1)?.value.stopReason, 'stop')
+    assert.equal(faux.getPendingResponseCount(), 0)
+  })
 })
