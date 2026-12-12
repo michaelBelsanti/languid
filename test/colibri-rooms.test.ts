@@ -45,7 +45,11 @@ test('Colibri rooms: the owner sets them in words; an agent asks, and only the o
   marked.agents[entry.name].colibri = true
   saveState(marked)
 
-  const colibriCall = async (_who: { did: string }, nsid: string) => {
+  // An agent in no Space, whose settings never reach Colibri.
+  const other = await createAgent(loadState(), `o${sfx}`)
+  const colibriAsked: string[] = []
+  const colibriCall = async (who: { did: string }, nsid: string) => {
+    colibriAsked.push(who.did)
     if (nsid === 'social.colibri.beta.actor.listCommunities') return { communities: [{ did: COMMUNITY, name: 'The Ring' }] }
     if (nsid === 'social.colibri.beta.community.listChannels')
       return { channels: [{ space: GENERAL, type: 'social.colibri.beta.channel.text', name: 'general' }, { space: NEWS, type: 'social.colibri.beta.channel.text', name: 'news' }] }
@@ -62,12 +66,18 @@ test('Colibri rooms: the owner sets them in words; an agent asks, and only the o
   t.after(async () => {
     await svc.close()
     delete process.env.LANGUID_COLIBRI_LISTEN
-    await Promise.all([entry.agent.did, state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => undefined)))
+    await Promise.all([entry.agent.did, other.agent.did, state.owner!.did].map((did) => deleteAccount(pds, did).catch(() => undefined)))
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const client = new LanguidClient(url, token, entry.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
   const levels = async () => Object.fromEntries((await client.getColibriSettings()).spaces[0].channels.map((c) => [c.name, c.level ?? 'new']))
+
+  // ---- an agent in no Space: no Colibri call, nothing to set ----
+  const outsider = new LanguidClient(url, token, other.name)
+  assert.deepEqual((await outsider.getColibriSettings()).spaces, [])
+  await assert.rejects(outsider.setColibriSetting({ target: 'general', value: 'all' }), /Not in a Colibri Space/)
+  assert.ok(!colibriAsked.includes(other.agent.did), 'Colibri is never asked about an agent in no Space')
 
   // ---- every room starts Off; the owner sets one in words ----
   const first = await client.getColibriSettings()

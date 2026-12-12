@@ -13105,7 +13105,9 @@ export function createService(opts: ServeOptions) {
 
   function colibriRoomsFor(h: AgentStore): ColibriRooms {
     const call = () => colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
-    const spaces = () => readColibriSpaces(call(), h.colibriSettings())
+    // Colibri is asked only about an agent in a Space (AgentEntry.colibri) or on its owner's own account (which may be in one
+    // already, as the listener checks): nobody else is in one, and asking would reach colibri.social for every agent.
+    const spaces = async () => (h.entry.colibri || h.entry.self ? readColibriSpaces(call(), h.colibriSettings()) : [])
     const plan = async (c: RoomInput) => {
       const r = roomChange(await spaces(), h.colibriSettings(), c)
       return 'error' in r ? r : { words: r.words, same: r.same }
