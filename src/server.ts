@@ -1449,6 +1449,8 @@ export function createService(opts: ServeOptions) {
   let lastPurge = 0
   /** Machine runs going on in the background (src/machines.ts). */
   const machineRuns = new Set<Promise<void>>()
+  /** pi's model calls streaming now (ai.languid.model.stream): a deploy's drain waits for them as for runs, since a cut-off reply is lost. */
+  let modelStreams = 0
   /** Machine runs started by the sweep, by run id (a hand-ticked sweep waits for them). */
   const machineRunIds = new Set<string>()
   /** Resolves once the run has ended or is waiting on the owner's answer. */
@@ -9078,6 +9080,8 @@ export function createService(opts: ServeOptions) {
    */
   async function streamModel(req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, caller: Caller) {
     let input: Record<string, unknown>
+    // Stopping for a deploy: a reply started now would be cut off. The client waits out the restart and asks the next process.
+    if (threadState.draining) return send(503, { error: 'ShuttingDown', message: 'Languid is restarting; try again in a few seconds' })
     try {
       input = await readJson(req, MAX_BODY.owner)
     } catch (e: unknown) {
@@ -9177,26 +9181,31 @@ export function createService(opts: ServeOptions) {
     const started = Date.now()
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
     let stop = ''
-    for await (const event of stream) {
-      if (res.destroyed) break
-      const out: Record<string, unknown> = { ...event }
-      if (event.type === 'text_delta' || event.type === 'thinking_delta') delete out.partial
-      if (event.type === 'done' || event.type === 'error') stop = event.type === 'done' ? event.reason : `${event.reason}: ${event.error.errorMessage ?? ''}`
-      // Held before the client hears the reply is done, so its record finds the context (store.takeStepContext).
-      if ((event.type === 'done' || event.type === 'error') && contextOf && heldThread) {
-        const final = event.type === 'done' ? event.message : event.error
-        const context = await contextOf
-        if (context) {
-          const requested = `${model.provider}/${model.id}`
-          if (final.provider && final.model && `${final.provider}/${final.model}` !== requested) context.env = { ...context.env, requested }
-          s.holdStepContext(heldThread, final.timestamp, { context, requestAt, latencyMs: Date.now() - requestAt })
+    modelStreams++
+    try {
+      for await (const event of stream) {
+        if (res.destroyed) break
+        const out: Record<string, unknown> = { ...event }
+        if (event.type === 'text_delta' || event.type === 'thinking_delta') delete out.partial
+        if (event.type === 'done' || event.type === 'error') stop = event.type === 'done' ? event.reason : `${event.reason}: ${event.error.errorMessage ?? ''}`
+        // Held before the client hears the reply is done, so its record finds the context (store.takeStepContext).
+        if ((event.type === 'done' || event.type === 'error') && contextOf && heldThread) {
+          const final = event.type === 'done' ? event.message : event.error
+          const context = await contextOf
+          if (context) {
+            const requested = `${model.provider}/${model.id}`
+            if (final.provider && final.model && `${final.provider}/${final.model}` !== requested) context.env = { ...context.env, requested }
+            s.holdStepContext(heldThread, final.timestamp, { context, requestAt, latencyMs: Date.now() - requestAt })
+          }
         }
+        if (event.type === 'error' && event.reason === 'error') {
+          const err = Object.assign(new Error(event.error.errorMessage ?? 'the model call failed'), { name: 'ModelError', stack: undefined })
+          reportError(s.entry.name, 'model', err, { method: 'ai.languid.model.stream', provider: model.provider, model: model.id })
+        }
+        res.write(JSON.stringify(out) + '\n')
       }
-      if (event.type === 'error' && event.reason === 'error') {
-        const err = Object.assign(new Error(event.error.errorMessage ?? 'the model call failed'), { name: 'ModelError', stack: undefined })
-        reportError(s.entry.name, 'model', err, { method: 'ai.languid.model.stream', provider: model.provider, model: model.id })
-      }
-      res.write(JSON.stringify(out) + '\n')
+    } finally {
+      modelStreams--
     }
     res.end()
     log(`ai.languid.model.stream ${s.entry.name} ${model.provider}/${model.id} ${stop} ${Date.now() - started}ms`)
@@ -14606,7 +14615,7 @@ export function createService(opts: ServeOptions) {
       resolve(server)
     })),
     /**
-     * A stop's first step: give the runs going (and eval runs) up to `ms` to finish on their own, so a
+     * A stop's first step: give the runs going (eval runs, and pi's model calls) up to `ms` to finish on their own, so a
      * deploy cuts off as few as it can. Pages, sends and streams keep working meanwhile; Machine wakeups
      * wait for the next process. Runs waiting on the owner's approval don't hold it up: they resume
      * after the restart anyway. Returns how many were still going when it gave up.
@@ -14616,7 +14625,7 @@ export function createService(opts: ServeOptions) {
       const until = Date.now() + ms
       const evals = await import('./evals.ts')
       const busy = () =>
-        runs.list().filter((r) => r.status === 'running' && !(runs.approvalsWaiting(r.id) > 0 && r.events.at(-1)?.type === 'approval')).length + machineRuns.size + evals.evalRunsGoing()
+        runs.list().filter((r) => r.status === 'running' && !(runs.approvalsWaiting(r.id) > 0 && r.events.at(-1)?.type === 'approval')).length + machineRuns.size + modelStreams + evals.evalRunsGoing()
       let left = busy()
       if (left) log(`stopping: waiting up to ${Math.round(ms / 1000)}s for ${left} run(s) to finish`)
       while (left && Date.now() < until) {

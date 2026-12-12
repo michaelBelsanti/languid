@@ -52,6 +52,8 @@ languid chat scout.languid.ai --computer laptop
 
 When your agent needs your OK, pi shows the action with **Allow once**, **Always allow** (for outside services) and **Deny**. You can also answer in your [Inbox](/inbox) on the web.
 
+When the action's arguments are long, pi shows the first lines. Pick **Show all arguments** to read the rest, then answer there.
+
 Closing pi cancels any action still waiting for your answer.
 
 ## Pick up where you left off

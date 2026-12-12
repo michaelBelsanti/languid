@@ -378,3 +378,51 @@ test('a graceful stop lets a run going finish, then gives up on one that would n
   const stopped = (await svc.ops.list()).events.find((e) => e.kind === 'boot' && e.message.startsWith('stopping: a test stop'))
   assert.match(stopped?.message ?? '', /\(1 run\(s\) going, to resume after the restart\)/)
 })
+
+test('a graceful stop waits for a pi model call streaming, and turns new ones away to the next process', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-drain-stream-'))
+  process.env.LANGUID_HOME = home
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const owner = await ensureOwner(loadState(), `drs${sfx}.test`)
+  const entry = await createAgent(loadState(), `s${sfx}`, { model: { provider: model.provider, model: model.id } })
+  const token = crypto.randomBytes(16).toString('hex')
+  let svc: Awaited<ReturnType<typeof createService>> | undefined
+  t.after(async () => {
+    await svc?.close().catch(() => undefined)
+    for (const did of [entry.agent.did, ...Object.values(loadState().authorities ?? {}).map((a) => a.did), owner.did]) await deleteAccount(pds, did)
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+
+  let asked!: () => void
+  const reached = new Promise<void>((r) => (asked = r))
+  faux.setResponses([() => { asked(); return new Promise((r) => setTimeout(() => r(fauxAssistantMessage('streamed in time')), 1000)) }])
+  svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => models, discord: false, wakeups: false, telemetry: false, limits: false })
+  const port = ((await svc.listen()).address() as import('node:net').AddressInfo).port
+  const client = new LanguidClient(`http://127.0.0.1:${port}`, token, entry.name)
+  const thread = await client.createThread('pi')
+  const stream = client.streamModel(model, thread)
+  await reached
+  const started = Date.now()
+  assert.equal(await svc.drain(10_000, 50), 0, 'nothing left going once the reply is sent')
+  assert.ok(Date.now() - started >= 500, 'the stop waited for the model call')
+  const result = await stream.result()
+  assert.equal(result.stopReason, 'stop')
+  assert.deepEqual(result.content, [{ type: 'text', text: 'streamed in time' }])
+
+  // While stopping, a new call is a restart's 503, which the client waits out and sends to the next process.
+  const res = await fetch(`http://127.0.0.1:${port}/xrpc/ai.languid.model.stream`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agent: entry.name, thread }),
+  })
+  assert.equal(res.status, 503)
+  assert.equal((await res.json()).error, 'ShuttingDown')
+})

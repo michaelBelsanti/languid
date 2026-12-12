@@ -34,7 +34,7 @@ import { SNAIL_BRAILLE } from '../../src/banner.ts'
 import { LanguidClient, type ApprovalMode, type RecordedCall, type ServiceModel, type ThreadInfo } from '../../src/client.ts'
 import { CONNECTION_IDS, connectDevice, connectHint, connectionId, connectionLine, KEY_PAGES } from '../../src/connect.ts'
 import { createAssistantMessageEventStream, type AssistantMessageEventStream } from '@earendil-works/pi-ai'
-import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
+import { formatApprovalPrompt, formatStreamToolApprovalPrompt, previewApprovalPrompt } from '../../src/pi-approval.ts'
 import { recordWhenFree } from '../../src/pi-busy.ts'
 import { WakeWatcher } from '../../src/pi-wake.ts'
 import { languidFlag, saveModels, savedModels } from '../../src/pi-models.ts'
@@ -270,15 +270,9 @@ export default function languid(pi: ExtensionAPI) {
           ? c.streamTool(toolCallId, recorded, (question, waiting) => {
               const turn = asking.then(async () => {
                 if (waiting.aborted || c !== client) return false
-                const timeout = Date.parse(question.expiresAt) - Date.now()
-                if (timeout <= 0) return undefined
                 // JSON escapes terminal control characters except some Unicode formatting controls.
                 // Escape those too, so model-supplied arguments cannot disguise the question.
                 const args = question.arguments.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`)
-                if (args.length > 900) {
-                  ctx.ui.notify(`languid: ${question.tool} has long arguments. Review and answer in ${new URL('/inbox', c.url)}.`, 'info')
-                  return undefined
-                }
                 // An XRPC call: Always lets the agent call that method without asking. Older services offered its service.
                 const nsid = question.always?.xrpc
                 const service = question.always?.service
@@ -287,7 +281,19 @@ export default function languid(pi: ExtensionAPI) {
                 const site = question.always?.domain
                 const alwaysChoice = nsid ? `Always allow ${nsid}` : serviceName ? `Always allow ${serviceName}` : site ? `Always allow ${site}` : undefined
                 const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
-                const picked = await ctx.ui.select(formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args }), choices, { signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
+                // Long arguments: the first rows here, and a choice that shows them all (answered here or in the Inbox, whichever is first).
+                const prompt = formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args })
+                const preview = previewApprovalPrompt(prompt, { width: (process.stdout.columns || 100) - 4 })
+                let full = false
+                let picked: string | undefined
+                for (;;) {
+                  const timeout = Date.parse(question.expiresAt) - Date.now()
+                  if (timeout <= 0 || waiting.aborted) return undefined
+                  const toggle = preview.hidden ? (full ? 'Show less' : `Show all arguments (${preview.hidden} more line${preview.hidden === 1 ? '' : 's'})`) : undefined
+                  picked = await ctx.ui.select(full ? prompt : preview.text, toggle ? [...choices, toggle] : choices, { signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
+                  if (!toggle || picked !== toggle) break
+                  full = !full
+                }
                 if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }
                 return picked === 'Allow once'
               })
