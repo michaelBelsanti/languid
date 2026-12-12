@@ -41,6 +41,9 @@ def to_messages(example, renderers):
             if m.get("content"):
                 content.append({"type": "text", "text": m["content"]})
             msg = {"role": "assistant", "content": content or ""}
+            # weight 0: context only, never trained on (an assistant message the data made up, src/atif-chat.ts).
+            if "weight" in m:
+                msg["trainable"] = m["weight"] != 0
             if m.get("tool_calls"):
                 msg["tool_calls"] = [ToolCall(id=c["id"], function=ToolCall.FunctionBody(name=c["function"]["name"], arguments=c["function"]["arguments"] or "{}")) for c in m["tool_calls"]]
                 for c in m["tool_calls"]:
@@ -87,7 +90,14 @@ def main():
     for r in rows:
         _, specs, system, msgs = to_messages(r, renderers)
         conv = renderer.create_conversation_prefix_with_tools(specs, system) + msgs
-        for model_input, weights in renderer.build_supervised_examples(conv, train_on_what=TrainOnWhat.ALL_ASSISTANT_MESSAGES):
+        # Assistant messages are trained on unless marked weight 0; with none marked, as before.
+        custom = any(m.get("weight") == 0 for m in r["messages"])
+        if custom and not hasattr(TrainOnWhat, "CUSTOMIZED"):
+            sys.exit("messages marked weight 0 need a tinker-cookbook with TrainOnWhat.CUSTOMIZED")
+        if custom:
+            for m in conv:
+                m.setdefault("trainable", m.get("role") == "assistant")
+        for model_input, weights in renderer.build_supervised_examples(conv, train_on_what=TrainOnWhat.CUSTOMIZED if custom else TrainOnWhat.ALL_ASSISTANT_MESSAGES):
             if model_input.length > MAX_LEN:
                 skipped += 1
                 continue

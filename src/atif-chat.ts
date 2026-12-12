@@ -8,6 +8,8 @@ export interface ChatMessage {
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]
   tool_call_id?: string
   reasoning_content?: string
+  /** 0: in the context, not trained on (an assistant message the data had to make up); trainers honour it (scripts/blip-ft/tinker_sft.py). */
+  weight?: 0 | 1
 }
 
 export interface AtifStep { source: string; message?: string; reasoning_content?: string; model_name?: string; tool_calls?: { tool_call_id: string; function_name: string; arguments: unknown }[]; observation?: { results?: { source_call_id?: string; content?: unknown }[] }; extra?: Record<string, unknown> }

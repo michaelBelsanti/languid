@@ -90,7 +90,7 @@ import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { TileReader } from './tiles.ts'
-import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost, type SocialApp } from './bsky-listen.ts'
+import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, PARENT_HEIGHT, parentsOf, rootOf, withViewEmbed, type BskyPost, type SocialApp } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, parsePolicy, serviceRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -11723,7 +11723,8 @@ export function createService(opts: ServeOptions) {
       const r = (await bskyCall(agent, 'app.bsky.notification.listNotifications', { limit: 30, reasons: [...BSKY_WAKE_REASONS] })) as { notifications?: unknown[] }
       return Array.isArray(r?.notifications) ? r.notifications : []
     },
-    wake: async (agent, n) => {
+    wake: async (agent, woke) => {
+      let n = woke
       const h = await store(agent, null)
       if (!h.bskyWakeReasons().has(n.reason)) return false
       const owner = h.entry.owner ?? reads.installOwner()
@@ -11731,7 +11732,12 @@ export function createService(opts: ServeOptions) {
       const self = h.entry.agent.did
       // The conversation so far, for context; a post with no readable thread still wakes it.
       let parents: BskyPost[] = []
-      if (n.reply) parents = parentsOf(await bskyCall(agent, 'app.bsky.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: 8 }).catch((e: unknown) => log(`bsky ${agent}: thread not read: ${e instanceof Error ? e.message : e}`)))
+      // The thread view: its earlier posts, and the post's own embed as the AppView shows it (a quote's text).
+      if (n.reply || n.embed?.length) {
+        const thread = await bskyCall(agent, 'app.bsky.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: PARENT_HEIGHT }).catch((e: unknown) => log(`bsky ${agent}: thread not read: ${e instanceof Error ? e.message : e}`))
+        parents = parentsOf(thread)
+        n = withViewEmbed(n, thread)
+      }
       const members = h.members()
       const turn = bskyTurn(n, { self, parents, owner, members })
       const root = rootOf(n).uri
@@ -11771,14 +11777,20 @@ export function createService(opts: ServeOptions) {
       const r = (await bskyCall(agent, 'town.delve.notification.listNotifications', { limit: 30, reasons: [...BSKY_WAKE_REASONS] }, DELVE_APPVIEW)) as { notifications?: unknown[] }
       return Array.isArray(r?.notifications) ? r.notifications : []
     },
-    wake: async (agent, n) => {
+    wake: async (agent, woke) => {
+      let n = woke
       const h = await store(agent, null)
       if (!h.entry.delve?.listen) return false
       const owner = h.entry.owner ?? reads.installOwner()
       if (!owner) throw new Error('the agent has no owner')
       const self = h.entry.agent.did
       let parents: BskyPost[] = []
-      if (n.reply) parents = parentsOf(await bskyCall(agent, 'town.delve.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: 8 }, DELVE_APPVIEW).catch((e: unknown) => log(`delve ${agent}: thread not read: ${e instanceof Error ? e.message : e}`)))
+      // The thread view: its earlier posts, and the post's own embed as the AppView shows it (a quote's text).
+      if (n.reply || n.embed?.length) {
+        const thread = await bskyCall(agent, 'town.delve.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: PARENT_HEIGHT }, DELVE_APPVIEW).catch((e: unknown) => log(`delve ${agent}: thread not read: ${e instanceof Error ? e.message : e}`))
+        parents = parentsOf(thread)
+        n = withViewEmbed(n, thread)
+      }
       const members = h.members()
       const turn = bskyTurn(n, { self, parents, owner, members, app: 'delve' })
       const root = rootOf(n).uri

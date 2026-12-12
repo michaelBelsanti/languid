@@ -173,3 +173,41 @@ test("a member's mention says member and skips the guest caps", () => {
   assert.equal(bskyMessage(n, 'void', SELF, 'did:plc:owner', ['did:plc:alt']).sender.relation, 'member')
   assert.equal(bskyMessage(n, 'void', SELF, 'did:plc:owner').sender.relation, 'guest')
 })
+
+test('embeds: quotes, links, images and video from a thread view or a record, rendered after the text and escaped', async () => {
+  const { embedParts, withViewEmbed, embedXml } = await import('../src/bsky-listen.ts')
+  const quoteView = { $type: 'app.bsky.embed.record#view', record: { $type: 'app.bsky.embed.record#viewRecord', uri: 'at://did:plc:q/app.bsky.feed.post/1', author: { did: 'did:plc:q', handle: 'q.test', displayName: 'Q' }, value: { $type: 'app.bsky.feed.post', text: 'quoted <words>' } } }
+  const media = { $type: 'app.bsky.embed.recordWithMedia#view', record: quoteView, media: { $type: 'app.bsky.embed.images#view', images: [{ thumb: 'x', alt: 'a "cat"' }] } }
+  assert.deepEqual(embedParts(media), [{ kind: 'quote', uri: 'at://did:plc:q/app.bsky.feed.post/1', handle: 'q.test', name: 'Q', text: 'quoted <words>' }, { kind: 'image', alt: 'a "cat"' }])
+  assert.deepEqual(embedParts({ $type: 'app.bsky.embed.external', external: { uri: 'https://x.test', title: 'T', description: 'D' } }), [{ kind: 'link', url: 'https://x.test', title: 'T', description: 'D' }])
+  assert.deepEqual(embedParts({ $type: 'app.bsky.embed.video', alt: 'v' }), [{ kind: 'video', alt: 'v' }])
+  assert.deepEqual(embedParts({ $type: 'app.bsky.embed.record', record: { uri: 'at://did:plc:q/app.bsky.feed.post/1', cid: 'c' } }), [{ kind: 'quote', uri: 'at://did:plc:q/app.bsky.feed.post/1' }])
+  // A quoted feed or list has no text to show.
+  assert.deepEqual(embedParts({ $type: 'app.bsky.embed.record#view', record: { $type: 'app.bsky.feed.defs#generatorView', uri: 'at://x', value: { $type: 'app.bsky.feed.generator' } } }), [])
+
+  // The record names the quote; the thread view fills in its text.
+  const raw = notif({ text: 'look' })
+  ;(raw.record as Record<string, unknown>).embed = { $type: 'app.bsky.embed.record', record: { uri: 'at://did:plc:q/app.bsky.feed.post/1', cid: 'c' } }
+  const n = parseNotification(raw)!
+  assert.equal(n.embed?.[0].kind, 'quote')
+  const full = withViewEmbed(n, { thread: { post: { uri: n.uri, embed: quoteView } } })
+  const turn = bskyTurn(full, { self: SELF, parents: [], owner: SELF })
+  assert.match(turn, /<text>look<\/text>\n<quote handle="q.test" name="Q" uri="at:\/\/did:plc:q\/app.bsky.feed.post\/1">quoted &lt;words&gt;<\/quote>\n<\/channel_message>/)
+  assert.equal(embedXml([{ kind: 'image', alt: 'a "cat"' }]), '<image alt="a &quot;cat&quot;"/>')
+  // A view of another post changes nothing.
+  assert.equal(withViewEmbed(n, { thread: { post: { uri: 'at://other', embed: quoteView } } }), n)
+})
+
+test('earlier posts: the first post and the newest that fit, with how many were left out', async () => {
+  const { earlierShown, EARLIER_CHARS } = await import('../src/bsky-listen.ts')
+  const posts = Array.from({ length: 30 }, (_, i) => ({ text: `${i}`.padEnd(1000, '.') }))
+  const { shown, skipped } = earlierShown(posts)
+  assert.equal(shown[0], posts[0])
+  assert.equal(shown.at(-1), posts[29])
+  assert.equal(shown.length, Math.floor(EARLIER_CHARS / 1000))
+  assert.equal(skipped, 30 - shown.length)
+  assert.deepEqual(earlierShown(posts.slice(0, 3)), { shown: posts.slice(0, 3), skipped: 0 })
+  const parents = posts.map((p, i) => ({ uri: `at://did:plc:a/app.bsky.feed.post/${i}`, author: { did: 'did:plc:a', handle: 'a.test', isBot: false }, text: p.text, at: NOW }))
+  const turn = bskyTurn(parseNotification(notif({ reply: true }))!, { self: SELF, parents, owner: SELF })
+  assert.match(turn, new RegExp(`<earlier skipped="${skipped}">`))
+})

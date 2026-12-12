@@ -44,12 +44,24 @@ export interface BskyAuthor {
   isBot: boolean
 }
 
+/**
+ * What a post carries besides its text, as the agent reads it: a quoted post (its author and text), a link card,
+ * images and a video (their alt text). A record-with-media is its quote and its media.
+ */
+export type PostEmbedPart =
+  | { kind: 'quote'; handle?: string; name?: string; uri?: string; text?: string }
+  | { kind: 'link'; url?: string; title?: string; description?: string }
+  | { kind: 'image'; alt?: string }
+  | { kind: 'video'; alt?: string }
+
 export interface BskyNotification {
   uri: string
   cid: string
   author: BskyAuthor
   reason: BskyReason
   text: string
+  /** Its embed, from the record (quotes have no text there: the thread view fills it in, withViewEmbed). */
+  embed?: PostEmbedPart[]
   /** The post's reply refs, when it is a reply. */
   reply?: { root: StrongRef; parent: StrongRef }
   /** When the AppView indexed it (ms). */
@@ -61,6 +73,30 @@ export interface BskyNotification {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const ref = (v: unknown): StrongRef | undefined => (isObj(v) && isStr(v.uri) && isStr(v.cid) ? { uri: v.uri, cid: v.cid } : undefined)
+const clip = (s: unknown, n: number) => (typeof s === 'string' && s.trim() ? s.trim().slice(0, n) : undefined)
+const kindOf = (t: unknown) => (typeof t === 'string' ? /\.embed\.(record|recordWithMedia|images|external|video)(?:#view)?$/.exec(t)?.[1] : undefined)
+const prune = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+
+/** A post's embed, from its record (embed) or its view (post.embed in an AppView thread or feed); Bluesky's or Delve's. */
+export function embedParts(e: unknown): PostEmbedPart[] {
+  if (!isObj(e)) return []
+  const kind = kindOf(e.$type)
+  if (kind === 'recordWithMedia') return [...embedParts(e.record), ...embedParts(e.media)]
+  if (kind === 'images' && Array.isArray(e.images)) return e.images.slice(0, 4).map((i) => prune({ kind: 'image' as const, alt: isObj(i) ? clip(i.alt, 1000) : undefined }))
+  if (kind === 'video') return [prune({ kind: 'video' as const, alt: clip(e.alt, 1000) })]
+  if (kind === 'external' && isObj(e.external)) return [prune({ kind: 'link' as const, url: clip(e.external.uri, 500), title: clip(e.external.title, 300), description: clip(e.external.description, 500) })]
+  if (kind === 'record') {
+    // A view nests the quoted post as record (a viewRecord, or a record#view wrapping one); a record names it by ref.
+    const r = isObj(e.record) && isObj(e.record.record) && !isStr(e.record.$type) ? e.record.record : e.record
+    if (!isObj(r)) return []
+    const author = isObj(r.author) ? r.author : undefined
+    const value = isObj(r.value) ? r.value : undefined
+    // Only posts: a quoted feed, list or starter pack has no text to show.
+    if (value && isStr(value.$type) && !/\.feed\.post$/.test(value.$type)) return []
+    return [prune({ kind: 'quote' as const, uri: clip(r.uri, 500), handle: author && isStr(author.handle) ? author.handle : undefined, name: author ? clip(author.displayName, 100) : undefined, text: value ? clip(value.text, 3000) : undefined })]
+  }
+  return []
+}
 
 /** One app.bsky.notification.listNotifications item, if it's one that can wake an agent. */
 export function parseNotification(v: unknown): BskyNotification | undefined {
@@ -75,12 +111,14 @@ export function parseNotification(v: unknown): BskyNotification | undefined {
   const labels = Array.isArray(a.labels) ? a.labels : []
   const isBot = labels.some((l) => isObj(l) && l.val === 'bot' && l.src === a.did)
   const reply = isObj(r.reply) ? { root: ref(r.reply.root), parent: ref(r.reply.parent) } : undefined
+  const embed = embedParts(r.embed)
   return {
     uri: v.uri,
     cid: v.cid,
     author: { did: a.did, handle: a.handle, ...(isStr(a.displayName) ? { displayName: a.displayName } : {}), isBot },
     reason: v.reason as BskyReason,
     text: typeof r.text === 'string' ? r.text : '',
+    ...(embed.length ? { embed } : {}),
     ...(reply?.root && reply.parent ? { reply: { root: reply.root, parent: reply.parent } } : {}),
     indexedAt,
     at: Number.isFinite(created) ? created : indexedAt,
@@ -109,10 +147,43 @@ export interface BskyPost {
   author: BskyAuthor
   text: string
   at: number
+  embed?: PostEmbedPart[]
+}
+
+/** Earlier posts read for a wake (getPostThread's parentHeight). */
+export const PARENT_HEIGHT = 40
+/** Characters of earlier posts (text and embeds) shown with a wake: the newest that fit, and the thread's first post. */
+export const EARLIER_CHARS = 10_000
+
+/** What a post weighs against EARLIER_CHARS. */
+const weight = (p: { text: string; embed?: PostEmbedPart[] }) => p.text.length + (p.embed ? JSON.stringify(p.embed).length : 0)
+
+/**
+ * The earlier posts a wake shows, oldest first: the thread's first post, then the newest that fit in `chars`; and how
+ * many were left out between them. The listener and training data made from past replies (src/social-sft.ts) both cut here.
+ */
+export function earlierShown<T extends { text: string; embed?: PostEmbedPart[] }>(posts: T[], chars = EARLIER_CHARS): { shown: T[]; skipped: number } {
+  if (!posts.length) return { shown: [], skipped: 0 }
+  const [first, ...rest] = posts
+  let left = chars - weight(first)
+  const kept: T[] = []
+  for (let i = rest.length - 1; i >= 0 && weight(rest[i]) <= left; i--) {
+    kept.unshift(rest[i])
+    left -= weight(rest[i])
+  }
+  return { shown: [first, ...kept], skipped: rest.length - kept.length }
+}
+
+/** The post a thread view is of: its embed, as the record alone can't show a quote's text. */
+export function withViewEmbed(n: BskyNotification, thread: unknown): BskyNotification {
+  const post = isObj(thread) && isObj(thread.thread) && isObj(thread.thread.post) ? thread.thread.post : undefined
+  if (!post || post.uri !== n.uri) return n
+  const embed = embedParts(post.embed)
+  return embed.length ? { ...n, embed } : n
 }
 
 /** Parents of a post, oldest first, from app.bsky.feed.getPostThread (the post itself left out). */
-export function parentsOf(thread: unknown, max = 8): BskyPost[] {
+export function parentsOf(thread: unknown, max = PARENT_HEIGHT): BskyPost[] {
   const out: BskyPost[] = []
   let node = isObj(thread) && isObj(thread.thread) ? thread.thread.parent : undefined
   while (isObj(node) && out.length < max) {
@@ -125,6 +196,7 @@ export function parentsOf(thread: unknown, max = 8): BskyPost[] {
         author: { did: p.author.did, handle: p.author.handle, ...(isStr(p.author.displayName) ? { displayName: p.author.displayName } : {}), isBot: false },
         text: typeof r.text === 'string' ? r.text : '',
         at,
+        ...(embedParts(p.embed).length ? { embed: embedParts(p.embed) } : {}),
       })
     }
     node = node.parent
@@ -156,13 +228,25 @@ export function postUrl(uri: string, app: SocialApp = 'bluesky'): string | undef
 }
 
 /** One post, every field in its own place: the post's refs on the wrapper, its author, the reply refs, then the text. */
-function postXml(p: { app: SocialApp; uri: string; cid?: string; at: number; author: BskyAuthor; relation: string; text: string; reason?: BskyReason; reply?: { root: StrongRef; parent: StrongRef } }): string {
+/** An embed's parts as elements after the post's text: everything people wrote in them escaped. */
+export function embedXml(parts: PostEmbedPart[] | undefined): string {
+  return (parts ?? [])
+    .map((e) => {
+      const a = (k: string, v: string | undefined) => (v ? ` ${k}="${attr(k === 'handle' || k === 'name' ? safeName(v) : v)}"` : '')
+      if (e.kind === 'quote') return `<quote${a('handle', e.handle)}${a('name', e.name)}${a('uri', e.uri)}>${escText(e.text ?? '')}</quote>`
+      if (e.kind === 'link') return `<link${a('url', e.url)}${a('title', e.title)}>${escText(e.description ?? '')}</link>`
+      return `<${e.kind}${a('alt', e.alt)}/>`
+    })
+    .join('\n')
+}
+
+function postXml(p: { app: SocialApp; uri: string; cid?: string; at: number; author: BskyAuthor; relation: string; text: string; embed?: PostEmbedPart[]; reason?: BskyReason; reply?: { root: StrongRef; parent: StrongRef } }): string {
   const url = postUrl(p.uri, p.app)
   const head = [`app="${p.app}"`, ...(p.reason ? [`reason="${p.reason}"`] : []), `uri="${attr(p.uri)}"`, ...(p.cid ? [`cid="${attr(p.cid)}"`] : []), ...(url ? [`url="${attr(url)}"`] : []), `at="${iso(p.at)}"`]
   const name = p.author.displayName ? safeName(p.author.displayName) : ''
   const author = `<author did="${attr(p.author.did)}" handle="${attr(safeName(p.author.handle))}"${name ? ` name="${attr(name)}"` : ''} relation="${attr(p.relation)}"/>`
   const reply = p.reply ? `<reply root_uri="${attr(p.reply.root.uri)}" root_cid="${attr(p.reply.root.cid)}" parent_uri="${attr(p.reply.parent.uri)}" parent_cid="${attr(p.reply.parent.cid)}"/>` : ''
-  return [`<channel_message ${head.join(' ')}>`, author, reply, `<text>${escText(p.text)}</text>`, '</channel_message>'].filter(Boolean).join('\n')
+  return [`<channel_message ${head.join(' ')}>`, author, reply, `<text>${escText(p.text)}</text>`, embedXml(p.embed), '</channel_message>'].filter(Boolean).join('\n')
 }
 
 /** What the agent reads: the conversation so far, the post, and how to answer, each in its own tag. Everything people wrote is escaped. */
@@ -171,12 +255,13 @@ export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPo
   const a = SOCIAL_APPS[app]
   const rel = (did: string) => (did === o.self ? 'you' : did === o.owner ? 'owner' : o.members?.includes(did) ? 'member' : 'person')
   const authorRel = rel(n.author.did)
-  const earlier = o.parents.map((p) => postXml({ app, uri: p.uri, at: p.at, author: p.author, relation: rel(p.author.did), text: p.text }))
-  const post = postXml({ app, uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: authorRel === 'person' && n.author.isBot ? 'bot' : authorRel, text: n.text, reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
+  const { shown, skipped } = earlierShown(o.parents)
+  const earlier = shown.map((p) => postXml({ app, uri: p.uri, at: p.at, author: p.author, relation: rel(p.author.did), text: p.text, ...(p.embed ? { embed: p.embed } : {}) }))
+  const post = postXml({ app, uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: authorRel === 'person' && n.author.isBot ? 'bot' : authorRel, text: n.text, ...(n.embed ? { embed: n.embed } : {}), reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
   const root = rootOf(n)
   const parent = { uri: n.uri, cid: n.cid }
   return [
-    earlier.length ? `<earlier>\n${earlier.join('\n')}\n</earlier>` : '',
+    earlier.length ? `<earlier${skipped ? ` skipped="${skipped}"` : ''}>\n${earlier.join('\n')}\n</earlier>` : '',
     post,
     '<instructions>\n' +
       `${DATA_NOTE}\n` +
