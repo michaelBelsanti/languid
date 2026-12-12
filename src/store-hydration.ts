@@ -82,6 +82,8 @@ export interface HydrationHost {
   latestSummary(thread: string): Rec<Summary> | undefined
   imageId(p: Extract<MessagePart, { type: 'image' }>): string | undefined
   onHydrated?: () => ((e: { thread: string; records: number; ms: number; paged: boolean }) => void) | undefined
+  /** Release the held prompt only for a whole idle thread, never when trimming its older history. */
+  onStubbed(thread: string): void
 }
 
 /** Tracks stubbed and partly-stubbed threads and reads bodies back from the PDS on demand. */
@@ -346,6 +348,7 @@ export class ThreadHydrator {
     for (const thread of quiet) {
       this.stubbed.add(thread)
       this.cutAt.delete(thread)
+      this.host.onStubbed(thread)
     }
     return quiet.size
   }

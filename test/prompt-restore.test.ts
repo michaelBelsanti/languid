@@ -107,4 +107,18 @@ test('after a restart, a thread sends the same prompt and updates it sent before
   const restoredMid = restored.filter((m, idx) => idx > 0 && m.role === 'system' && (m.toolsAdded?.length ?? 0) > 0)
   assert.equal(restoredMid.length, 1)
   assert.deepEqual(restoredMid[0].toolsAdded!.map((t) => t.name), midAdded[0].toolsAdded!.map((t) => t.name))
+
+  // An active agent can have many idle threads. Drop their prompts with their bodies, then
+  // restore the exact prefix and tool updates when a thread is used again.
+  const before = h.compileTranscript(packThread)
+  assert.ok(h.promptContexts.has(packThread))
+  h.stubIdle(60_000, (t) => t === thread, Date.now() + 120_000)
+  assert.ok(h.promptContexts.has(thread), 'busy thread keeps its prompt')
+  assert.ok(h.isStubbed(packThread))
+  assert.ok(!h.promptContexts.has(packThread), 'idle thread releases its prompt')
+  await h.prepareThread(packThread)
+  await h.restorePrompt(packThread)
+  assert.deepEqual(h.compileTranscript(packThread), before)
+  await h.deleteThread(packThread)
+  assert.ok(!h.promptContexts.has(packThread), 'deleting an active thread releases its prompt too')
 })

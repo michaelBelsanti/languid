@@ -341,6 +341,7 @@ export class AgentStore {
         latestSummary: (t) => self.latestSummary(t),
         imageId: (p) => AgentStore.imageId(p),
         onHydrated: () => self.onHydrated,
+        onStubbed: (thread) => self.promptContexts.reset(thread),
       })
     }
     return this._hydrator
@@ -1619,6 +1620,7 @@ export class AgentStore {
     for (const [id, j] of this.jobs) if (gone.has(j.uri)) this.jobs.delete(id)
     for (const [id, c] of this.callsById) if (gone.has(c.uri)) this.callsById.delete(id)
     this.threads = this.threads.filter((t) => t.rkey !== rkey)
+    this.promptContexts.reset(rkey)
     // Again at the end: a listing that overlapped the deletion is stale too.
     this.removed++
   }
