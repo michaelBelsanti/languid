@@ -113,7 +113,7 @@ pi's own sign-in, from `/login` outside a Languid session, stays on your compute
 
 Your plan's usage limits apply.
 
-GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
+GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`, and GPT-6.3 Astra in a Fast version, `gpt-6.3-astra-fast` (OpenAI offers no Ultrafast for it). They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
 
 #### If the ChatGPT sign-in fails
 
