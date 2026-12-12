@@ -7,6 +7,7 @@
 // Run: node src/job-worker.ts. It stops once it has had nothing to do for IDLE_MS, so the container scales to zero.
 // Env: LANGUID_STEP_HOST (the service's origin), LANGUID_STEP_SECRET (the shared worker secret).
 
+import type { StyleProfile } from './style-profile.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -41,6 +42,8 @@ export interface TrialPayload {
   judge?: { model: { provider: string; id: string } } | { decision: string }
   /** Models the service has beyond pi's catalog (its aliases, house models): looked up by provider and id. */
   models: Model<Api>[]
+  /** The agent's style profile (src/style-profile.ts), for styleChecks. */
+  style?: StyleProfile
 }
 
 /** A score job: one replay of one episode on one model. */
@@ -159,7 +162,7 @@ export async function runTrialJob(p: TrialPayload, call: Call): Promise<TrialOut
   let judge: Model<Api> | { spec: string; askAll: (q: string[], step: string) => Promise<('yes' | 'no' | 'unclear')[]> } | undefined
   if (p.judge && 'decision' in p.judge) judge = { spec: p.judge.decision, askAll: async (questions, step) => (await call('judge', { questions, step })) as ('yes' | 'no' | 'unclear')[] }
   else if (p.judge) judge = models.getModel(p.judge.model.provider as never, p.judge.model.id as never)
-  return runTrial(h, p.case, { ...(judge ? { judge } : {}), untrustedScripts: p.untrustedScripts === true, overrideModel: p.overrideModel === true })
+  return runTrial(h, p.case, { ...(judge ? { judge } : {}), untrustedScripts: p.untrustedScripts === true, overrideModel: p.overrideModel === true, ...(p.style ? { style: p.style } : {}) })
 }
 
 /** Run one replay of one episode. */

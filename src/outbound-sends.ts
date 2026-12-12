@@ -130,3 +130,32 @@ export function sameTarget(sent: ReplyTarget | null, expected: ReplyTarget): boo
   const same = (a?: PostRef, b?: PostRef) => !!a && !!b && a.uri === b.uri && (!a.cid || !b.cid || a.cid === b.cid)
   return same(sent.parent, expected.parent) && (!expected.root || same(sent.root, expected.root))
 }
+
+/**
+ * The words a run's calls sent, in order: each Bluesky or Delve post's text (an xrpc script's createRecord, or the
+ * createRecord method called directly), and the text of colibri_send, send_message and group_post. Style checks
+ * (src/style-profile.ts) read these as what the agent said.
+ */
+export function sendTexts(calls: { name: string; args: Record<string, unknown> | string | undefined; isError?: boolean }[]): string[] {
+  const out: string[] = []
+  for (const c of calls) {
+    if (c.isError) continue
+    const a: Record<string, unknown> = typeof c.args === 'string' ? parse(c.args) : (c.args ?? {})
+    if (c.name === 'xrpc' && typeof a.code === 'string') {
+      if (!xrpcSends(a.code)) continue
+      // String literals given as a record's text: "text": "…", text: '…' or text: `…` (no ${} in it).
+      for (const m of a.code.matchAll(/["']?text["']?\s*:\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.)*`)/g)) {
+        const lit = m[1]
+        try {
+          out.push(lit.startsWith('"') ? JSON.parse(lit) : JSON.parse(`"${lit.slice(1, -1).replace(/\\(['`])/g, '$1').replace(/"/g, '\\"')}"`))
+        } catch {
+          out.push(lit.slice(1, -1))
+        }
+      }
+    } else if (/^com\.atproto\.repo\.(createRecord|putRecord)$/.test(c.name) && OUTBOUND_COLLECTIONS.some((o) => o.collection.test(String(a.collection ?? '')))) {
+      const text = (a.record as { text?: unknown } | undefined)?.text
+      if (typeof text === 'string') out.push(text)
+    } else if (sendsOf(c.name, a) > 0 && typeof a.text === 'string') out.push(a.text)
+  }
+  return out.filter((t) => t.trim())
+}

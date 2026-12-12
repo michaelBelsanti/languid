@@ -114,6 +114,9 @@ These commands train and score models on an agent's own history. They run on the
 | `languid train log <agent> <run>` | Log any trainer's steps and checkpoints to a run on the Training page. `--metrics`, `--rollouts`, `--checkpoint name=tinker://…@step`, `--cost`, `--status`, `--base`, `--method sft\|rl`, `--batch-size`, `--remove-checkpoint <step>` |
 | `languid train show <agent\|run>` | A run's checkpoints and scores; for an agent, its newest run. `--failures` shows the replays that failed an exact check. `--json` |
 | `languid train evaluate <run>` | Score its checkpoints on held-out evals and episodes. `--step`, `--trials`, `--max-cost <usd>`; `--current` also scores the agent's own model, after showing the estimate |
+| `languid train style fit <agent>` | Make the agent's style profile from the agent's texts and others' (`{"text": …, "contrast": true}` a line). Kept in the agent's private space. `--from texts.jsonl`, `--label <name>` |
+| `languid train style score <agent> <file>` | Check texts against the profile: each text's checks and score, and the batch checks. `--json` |
+| `languid train style show <agent>` | Show what the agent's style profile holds. `--json` |
 | `languid train dataset <agent>` | Count the training data from the agent's own history, with held-out turns left out. `--json` |
 | `languid train episodes generate\|list\|export <agent>` | Episodes from the agent's own threads. `export` prints the training split. `--channel <name>` |
 | `languid train episodes import <agent>` | Add hand-made episodes, all held out. `--cases cases.jsonl --context context.atif.json` |

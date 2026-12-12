@@ -218,6 +218,12 @@ export interface Scores {
   checks?: Record<string, [number, number]>
   /** Checks whose validation fell short when these scores were made: left out of the gate. */
   flagged?: string[]
+  /**
+   * What the replays said, against the agent's style profile (src/style-profile.ts), when it has one: shown, never in
+   * the gate. Replies passing every per-reply check, of those scored; the batch checks passed, of the profile's; and the
+   * mean classifier score, per mille (records take no floats).
+   */
+  style?: { replies: [number, number]; batch: [number, number]; score: number }
   /** The episode sets scored, by CID, so two scores compare only on the same episodes. */
   episodes?: string
   /** What the evaluation cost, in US dollars. */

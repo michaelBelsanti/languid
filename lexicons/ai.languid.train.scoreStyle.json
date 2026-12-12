@@ -1,0 +1,74 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.scoreStyle",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Score texts against the agent's style profile (ai.languid.train.fitStyle): each one's per-reply checks and classifier score, and the batch checks over all of them. Without texts, what the profile holds. Owner only, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "texts": {
+              "type": "array",
+              "maxLength": 500,
+              "items": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "description": "The texts to score, up to 500."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "profile"
+          ],
+          "properties": {
+            "profile": {
+              "type": "unknown",
+              "description": "{ fittedAt, reference, contrast, checks, batchChecks, validation }, or null when the agent has none."
+            },
+            "replies": {
+              "type": "array",
+              "items": {
+                "type": "unknown"
+              },
+              "description": "Per text: { passed, score, checks: [passed, of], failed: [{ feature, value, min?, max?, zero? }] }."
+            },
+            "batch": {
+              "type": "unknown",
+              "description": "{ replies, passed: [passed, of], replyPass, meanScore, metrics: [{ metric, value, min, max, pass }] }."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: more than 500 texts or 200,000 characters."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        }
+      ]
+    }
+  }
+}

@@ -2752,6 +2752,42 @@ async function main() {
         for (const s of r.sets) console.log(`${s.key}  ${s.count} episodes, ${s.holdout} held out  ${c.dim(`${s.label} · ${s.createdAt.slice(0, 10)}`)}`)
         return
       }
+      if (rest[0] === 'style') {
+        // The agent's style profile (src/style-profile.ts): fitted on the service from the owner's file, kept private.
+        const [sub, agent, file] = rest.slice(1)
+        if (!agent || !['fit', 'score', 'show'].includes(sub ?? '')) throw new UsageError('use train style fit <agent> --from texts.jsonl [--label name], train style score <agent> <file>, or train style show <agent>', cmd)
+        const cs = clientFromState(state, agent)
+        const pct = (x: number) => `${Math.round(x * 100)}%`
+        const said = (p: { fittedAt: string; reference: number; contrast: number; checks: number; batchChecks: number; validation: import('./client.ts').StyleValidation }) =>
+          `${p.checks} checks a reply, ${p.batchChecks} a batch; fitted ${p.fittedAt.slice(0, 10)} on ${p.reference} of ${agent}'s texts against ${p.contrast} others\n` +
+          c.dim(`held out: every check passes ${pct(p.validation.checksPass.reference)} of ${agent}'s texts and ${pct(p.validation.checksPass.contrast)} of the others; the score tells them apart ${pct(p.validation.auc)} of the time; batches pass ${pct(p.validation.batchPass.reference)} and ${pct(p.validation.batchPass.contrast)}`)
+        if (sub === 'fit') {
+          if (!values.from) throw new UsageError('use train style fit <agent> --from texts.jsonl (one {"text": …, "contrast": true?, "at": …} a line)', cmd)
+          const r = await cs.trainFitStyle(agent, fs.readFileSync(values.from, 'utf8'), values.label?.[0] ?? path.basename(values.from))
+          if (values.json) return console.log(JSON.stringify(r, null, 2))
+          return console.log(said(r))
+        }
+        if (sub === 'show') {
+          const r = await cs.trainScoreStyle(agent)
+          if (values.json) return console.log(JSON.stringify(r, null, 2))
+          return console.log(r.profile ? said(r.profile) : c.dim(`${agent} has no style profile: languid train style fit ${agent} --from texts.jsonl`))
+        }
+        if (!file) throw new UsageError('use train style score <agent> <file> (JSONL of {"text": …}, or one text a line)', cmd)
+        const texts = fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => {
+          try {
+            const v = JSON.parse(l)
+            return typeof v?.text === 'string' ? v.text : typeof v === 'string' ? v : l
+          } catch {
+            return l
+          }
+        })
+        const r = await cs.trainScoreStyle(agent, texts.slice(0, 500))
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        if (!r.profile) return console.log(c.dim(`${agent} has no style profile: languid train style fit ${agent} --from texts.jsonl`))
+        for (const [i, x] of (r.replies ?? []).entries()) console.log(`${x.passed ? 'in style ' : c.red('off      ')} ${x.score.toFixed(2)}  ${texts[i].replace(/\s+/g, ' ').slice(0, 70)}${x.failed.length ? c.dim(`  (${x.failed.map((f) => f.feature).join(', ')})`) : ''}`)
+        if (r.batch) console.log(`${r.batch.replies} texts: ${pct(r.batch.replyPass)} pass every check, mean score ${r.batch.meanScore.toFixed(2)}, batch checks ${r.batch.passed[0]}/${r.batch.passed[1]}${texts.length > 500 ? c.dim(` (the first 500 of ${texts.length})`) : ''}`)
+        return
+      }
       if (rest[0] === 'dataset') {
         // Training data from the agent's own history (src/train-dataset.ts), built on the service: its counts, and a
         // few examples described. A run started with History on the page trains on exactly this.

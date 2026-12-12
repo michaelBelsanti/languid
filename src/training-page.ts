@@ -571,6 +571,8 @@ export function runPage(v: RunPageView): Page {
       ['reply-target', 'Reply target', pctOf(s.checks?.['reply-target']), s.checks?.['reply-target'] ? `${s.checks['reply-target'][0]} of ${s.checks['reply-target'][1]} aimed right` : ''],
       ['no-false-send', 'No false send', pctOf(s.checks?.['no-false-send']), s.checks?.['no-false-send'] ? `${s.checks['no-false-send'][0]} of ${s.checks['no-false-send'][1]} without a false send` : ''],
       ['right-action', 'Right action', pctOf(s.checks?.['right-action']), s.checks?.['right-action'] ? `${s.checks['right-action'][0]} of ${s.checks['right-action'][1]}` : ''],
+      // Against the agent's style profile: shown, never in the gate.
+      ['style', 'In style', pctOf(s.style?.replies), s.style ? `${s.style.replies[0]} of ${s.style.replies[1]} replies pass every style check; mean score ${(s.style.score / 1000).toFixed(2)}; batch checks ${s.style.batch[0]} of ${s.style.batch[1]}. Not part of the gate.` : ''],
     ]
     const bad = (check: string) => missed.has(check) || (check === 'stopped' && kindsMissed.length > 0)
     const shown = parts.filter(([, , val]) => val).map(([check, label, val, title]) => `<span${bad(check) ? ' class="miss"' : ''} title="${esc(title)}">${esc(label)} <b>${esc(val!)}</b></span>`)

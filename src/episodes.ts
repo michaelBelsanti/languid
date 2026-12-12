@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto'
 import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
-import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
+import { sendsOf, sendsRun, sendTexts, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
 import { codePasses, EXACT_CHECKS, inScope, judgeChecks, prefixCalls, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
@@ -442,6 +442,8 @@ export interface EpisodeResult {
   costUsd: number
   /** The calls the model made, by name, for a look at what went wrong. */
   calls: string[]
+  /** What it said: the posts and messages it sent, else its reply where the reply is the answer (style metrics, src/style-profile.ts). */
+  said?: string[]
   error?: string
   /**
    * When an exact check failed: what happened, to tell a real failure from the check's mistake (kept on the
@@ -547,7 +549,9 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
   const trace = exactFailed
     ? { message: (last?.text ?? '').slice(-3000), calls: made.slice(0, 20).map(kept), reply: final.slice(0, 4000), ...(before.length ? { before: before.slice(-20).map(kept) } : {}) }
     : undefined
-  return { id: e.id, kind: e.kind, channel: e.channel, steps, sends, end, checks, ...score(checks), costUsd: cost, calls: calls.slice(0, 40), ...(error ? { error } : {}), ...(trace ? { trace } : {}) }
+  const sent = sendTexts(made)
+  const words = (sent.length ? sent : !SENDS_ANSWER.has(e.channel) && end === 'ended' && final.trim() ? [final] : []).slice(0, 5).map((t) => t.slice(0, 2000))
+  return { id: e.id, kind: e.kind, channel: e.channel, steps, sends, end, checks, ...score(checks), costUsd: cost, calls: calls.slice(0, 40), ...(words.length ? { said: words } : {}), ...(error ? { error } : {}), ...(trace ? { trace } : {}) }
 }
 
 /** Gates must all pass; the reward is then the share of the other (unflagged) checks passed. */

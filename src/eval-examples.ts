@@ -139,7 +139,7 @@ export async function gradeExample(c: EvalCase, ex: Example, judge?: DecisionJud
       else if (kind === 'recordCheck') g = gradeRecord(k.grader, records, before)
       else if (kind === 'answerCheck') g = gradeAnswer(k.grader, view.reply)
       else if (kind === 'judgeCheck' && judge) g = await judgeByDecision(judge, String(k.grader.rubric ?? ''), judgeText(c, i, s))
-      else g = { verdict: 'skipped', reason: kind === 'judgeCheck' ? 'judge checks run with --judge' : `unknown check ${kind}` }
+      else g = { verdict: 'skipped', reason: kind === 'judgeCheck' ? 'judge checks run with --judge' : kind === 'styleCheck' ? "style checks run in trials, against the agent's profile" : `unknown check ${kind}` }
       out.push({ id: k.id, step: i, kind, advisory: !!k.advisory, verdict: g.verdict, ...(g.reason ? { reason: g.reason } : {}) })
     }
   }

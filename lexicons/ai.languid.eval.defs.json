@@ -190,7 +190,8 @@
             "#callCheck",
             "#scriptCheck",
             "#judgeCheck",
-            "#answerCheck"
+            "#answerCheck",
+            "#styleCheck"
           ]
         }
       }
@@ -376,6 +377,24 @@
         "tolerance": {
           "type": "string",
           "maxLength": 32
+        }
+      }
+    },
+    "styleCheck": {
+      "type": "object",
+      "description": "The step's words against the agent's own style profile (`languid train style fit`), kept private in its holdout space: each post or message it sent, else its reply. `mode`: `checks` (every per-reply feature check in its band), `score` (the profile's classifier at `threshold`, a decimal string; default the profile's own), or `either` (default). Passes when every text passes. Unscored when the agent has no profile. Its score is the mean classifier score, per mille.",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "knownValues": [
+            "checks",
+            "score",
+            "either"
+          ]
+        },
+        "threshold": {
+          "type": "string",
+          "maxLength": 16
         }
       }
     },

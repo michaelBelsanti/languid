@@ -6729,6 +6729,11 @@ export function createService(opts: ServeOptions) {
     const cs = await import('./community-suite.ts')
     const allCases = cs.communityOn(h.config) ? [...ownCases, ...cs.communityCases('holdout')] : ownCases
     const eps = await te.loadEpisodes(owner, space)
+    // The agent's style profile, if it has one: what the replays said is measured against it (shown, never gated).
+    const style = await (await import('./style-store.ts')).loadStyle(owner, space).catch((e: unknown) => {
+      log(`training: ${agent}'s style profile not read, no style line on its scores: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
     const sample = job.full ? undefined : te.sampleFor(eps?.set, allCases, { price: priceOf(h, agentModelOf(h)), cap: te.BASELINE_CAP })
     const inSample = sample ? new Set(sample.cases) : undefined
     const cases = inSample ? allCases.filter((c) => inSample.has(c.uri)) : allCases
@@ -6755,6 +6760,7 @@ export function createService(opts: ServeOptions) {
         record,
         spend,
         ...(checks ? { checks } : {}),
+        ...(style ? { style } : {}),
         episodes: async () => set,
         step: (m: string) => te.stepOn(h.models as never, m, undefined, { free: o.free === true, onWait: waited(m) }),
         remote: (m: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: m, ...(checks ? { checks } : {}) }),
@@ -7855,6 +7861,61 @@ export function createService(opts: ServeOptions) {
   }
   // Episodes (src/episodes.ts), kept private in the agent's holdout space: cut from its own threads (generate), or a
   // hand-made file under one ATIF file's prompt and tools (import). Building them calls no model.
+  /** The agent's style profile, in words and integers for the CLI. */
+  const styleSummary = (p: import('./style-profile.ts').StyleProfile) => ({
+    fittedAt: p.fittedAt,
+    reference: p.counts.reference,
+    contrast: p.counts.contrast,
+    checks: p.checks.length,
+    batchChecks: p.batch.checks.length,
+    validation: p.validation,
+  })
+  // An agent's style profile (src/style-profile.ts): fitted here from the texts the owner sends, kept private in the
+  // holdout space (src/style-store.ts). A fit of 16,000 texts takes about 3 s of CPU: it waits for room first.
+  procedures['ai.languid.train.fitStyle'] = async (input, caller) => {
+    trainingCaller(caller)
+    const text = typeof input?.texts === 'string' ? input.texts : ''
+    if (!text || text.length > 8_000_000) throw invalid('texts is JSONL of {text, contrast?, at?}, up to 8 MB')
+    const lines = text.split('\n').filter((l) => l.trim())
+    if (lines.length > 50_000) throw invalid('at most 50,000 lines')
+    const sp = await import('./style-profile.ts')
+    const rows: (import('./style-profile.ts').StyleText & { contrast?: true })[] = []
+    for (let i = 0; i < lines.length; i++) {
+      let v: { text?: unknown; contrast?: unknown; at?: unknown }
+      try {
+        v = JSON.parse(lines[i])
+      } catch {
+        throw invalid(`line ${i + 1} isn't JSON`)
+      }
+      if (typeof v?.text !== 'string' || !v.text.trim()) throw invalid(`line ${i + 1} has no text`)
+      rows.push({ text: v.text.slice(0, 10_000), ...(v.contrast === true ? { contrast: true } : {}), ...(typeof v.at === 'string' ? { at: v.at } : {}) })
+    }
+    const reference = rows.filter((r) => !r.contrast)
+    const contrast = rows.filter((r) => r.contrast)
+    if (reference.length < 100 || contrast.length < 100) throw invalid(`a fit needs at least 100 of the agent's texts and 100 contrast texts (got ${reference.length} and ${contrast.length})`)
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const { cpuRoom } = await import('./cpu-room.ts')
+    await cpuRoom()
+    const profile = sp.fitProfile(reference, contrast)
+    const { saveStyle } = await import('./style-store.ts')
+    const label = typeof input?.label === 'string' && input.label.trim() ? input.label.trim().slice(0, 80) : 'style'
+    await holdoutWrite(owner.did, h, () => saveStyle(owner, space, profile, label))
+    log(`training: ${caller.handle ?? caller.did} fitted ${h.entry.name}'s style profile (${reference.length} texts against ${contrast.length}, ${profile.checks.length} checks)`)
+    return styleSummary(profile)
+  }
+  procedures['ai.languid.train.scoreStyle'] = async (input, caller) => {
+    trainingCaller(caller)
+    const texts = Array.isArray(input?.texts) ? (input.texts as unknown[]).filter((t): t is string => typeof t === 'string') : []
+    if (texts.length > 500 || texts.reduce((n, t) => n + t.length, 0) > 200_000) throw invalid('at most 500 texts and 200,000 characters')
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const profile = await (await import('./style-store.ts')).loadStyle(owner, space)
+    if (!profile) return { profile: null }
+    if (!texts.length) return { profile: styleSummary(profile) }
+    const sp = await import('./style-profile.ts')
+    return { profile: styleSummary(profile), replies: texts.map((t) => sp.scoreReply(profile, t)), batch: sp.scoreBatch(profile, texts) }
+  }
   procedures['ai.languid.train.putEpisodes'] = async (input, caller) => {
     trainingCaller(caller)
     // Cutting episodes from every thread takes minutes (Cloudflare gives a request 100 s): a job, followed with getJob.

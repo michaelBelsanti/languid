@@ -6,6 +6,7 @@
 // pointing at a blob with the set's JSON. `generated` holds the episodes cut from the agent's own threads;
 // `import-<tid>` each hand-made file. Only held-out episodes are scored; the rest are for training.
 
+import { scoreBatch, scoreReply, type StyleProfile } from './style-profile.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,6 +18,7 @@ import { tid } from './atproto/tid.ts'
 import { PRICE_PER_M_INPUT } from './auto-approve.ts'
 import { managedPrice } from './owners.ts'
 import { NSID } from './records.ts'
+import { STYLE_KEY } from './style-store.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { ALWAYS_HELD, runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
 import type { RemoteJobs } from './remote-jobs.ts'
@@ -30,10 +32,10 @@ export const EPISODES_NSID = NSID.trainEpisodes
 
 /** An agent's episodes by source, and how many are held out, from its sets' records (no blobs read). */
 export async function episodeCounts(owner: Actor, space: string): Promise<{ sources: Record<string, number>; count: number; holdout: number }> {
-  const records = await new SpaceRepo(owner, space, owner.did).list<EpisodesRecord>(EPISODES_NSID).catch((e) => {
+  const records = (await new SpaceRepo(owner, space, owner.did).list<EpisodesRecord>(EPISODES_NSID).catch((e) => {
     if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
     throw e
-  })
+  })).filter((r) => r.rkey !== STYLE_KEY)
   const sources: Record<string, number> = {}
   let count = 0
   let holdout = 0
@@ -212,10 +214,11 @@ const blobCache = new Map<string, EpisodeSet>()
 /** Every episode set of the agent's, merged, and a version naming exactly which sets (by CID). Undefined when there are none. */
 export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: EpisodeSet; version: string; records: { rkey: string; value: EpisodesRecord }[] } | undefined> {
   const repo = new SpaceRepo(owner, space, owner.did)
-  const records = await repo.list<EpisodesRecord>(EPISODES_NSID).catch((e) => {
+  // The style profile (src/style-store.ts) shares the collection: not an episode set.
+  const records = (await repo.list<EpisodesRecord>(EPISODES_NSID).catch((e) => {
     if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
     throw e
-  })
+  })).filter((r) => r.rkey !== STYLE_KEY)
   if (!records.length) return undefined
   const set: EpisodeSet = { contexts: {}, episodes: [] }
   for (const r of records) {
@@ -334,6 +337,8 @@ export interface ScoreDeps {
   checks?: CheckOptions
   /** What this evaluation may still spend, shared by every model it scores: no new replay starts once it is spent. */
   spend?: Spend
+  /** The agent's style profile: what the replays said is measured against it, shown and not gated. */
+  style?: StyleProfile
   /** Replays of `model` on a job worker (remoteEpisodes), when the service has them. */
   remote?: (model: string) => ((e: Episode, ctx: EpContext) => Promise<EpisodeResult | undefined>) | undefined
   now?: () => string
@@ -424,6 +429,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       ...(evals ? { evals } : {}),
       ...(eps && t.trials ? { stopping: { passed: t.passed, trials: t.trials, kinds: t.kinds }, episodes: eps.version } : {}),
       ...(Object.keys(t.checks).length ? { checks: t.checks } : {}),
+      ...styleScores(deps.style, results),
       ...(deps.checks?.validation ? { flagged: Object.entries(deps.checks.validation).filter(([k, v]) => v.flagged && !EXACT_CHECKS.has(k)).map(([k]) => k) } : {}),
       cost: before + tally.cost,
       at: at(),
@@ -444,6 +450,15 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   if (spend) spend.spent += before + tally.cost
   await record(scores)
   return { scores, results }
+}
+
+/** What a checkpoint's replays said, against the agent's style profile: integers for the record. */
+export function styleScores(p: StyleProfile | undefined, results: EpisodeResult[]): Pick<Scores, 'style'> {
+  const texts = results.flatMap((r) => r.said ?? [])
+  if (!p || !texts.length) return {}
+  const b = scoreBatch(p, texts)
+  const passed = texts.filter((t) => t.trim() && scoreReply(p, t).passed).length
+  return { style: { replies: [passed, b.replies], batch: b.passed, score: Math.round(b.meanScore * 1000) } }
 }
 
 /**

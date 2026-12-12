@@ -31,6 +31,8 @@ import type { ErrorReport, FeedbackItem, FeedbackReply, ReplyStatus, Sharing, Te
 import type { ErrorGroup, ErrorOccurrence } from './error-stream.ts'
 
 /** An open approval request, as ai.languid.approval.list returns it. */
+/** How a style profile did on its held-out fifth (src/style-profile.ts). */
+export type StyleValidation = { checksPass: { reference: number; contrast: number }; scorePass: { reference: number; contrast: number }; batchPass: { reference: number; contrast: number }; auc: number }
 export interface ApprovalRequestView {
   uri: string
   cid: string
@@ -765,6 +767,17 @@ export class LanguidClient {
   /** Make episodes for an agent: cut from its threads (generate), or hand-made cases under an ATIF file's prompt and tools (import). */
   async trainPutEpisodes(input: { agent: string; mode: 'generate'; channels?: string[] } | { agent: string; mode: 'import'; cases: string; context: unknown; label?: string; maxSteps?: number }) {
     return this.post<{ job?: string; count?: number; holdout?: number; kinds?: Record<string, number> }>('ai.languid.train.putEpisodes', input)
+  }
+
+  /** Fit the agent's style profile from JSONL of {text, contrast?, at?}, kept private on the service. */
+  async trainFitStyle(agent: string, texts: string, label?: string) {
+    return this.post<{ fittedAt: string; reference: number; contrast: number; checks: number; batchChecks: number; validation: StyleValidation }>('ai.languid.train.fitStyle', { agent, texts, ...(label ? { label } : {}) })
+  }
+
+  /** Score texts against the agent's style profile; without texts, what the profile holds. */
+  async trainScoreStyle(agent: string, texts: string[] = []) {
+    type Summary = { fittedAt: string; reference: number; contrast: number; checks: number; batchChecks: number; validation: StyleValidation }
+    return this.post<{ profile: Summary | null; replies?: { passed: boolean; score: number; checks: [number, number]; failed: { feature: string; value: number }[] }[]; batch?: { replies: number; passed: [number, number]; replyPass: number; meanScore: number; metrics: { metric: string; value: number; min: number; max: number; pass: boolean }[] } }>('ai.languid.train.scoreStyle', { agent, texts })
   }
 
   /** Validate the agent's episode checks again now: each check's agreement on what the agent really did, and whether it is flagged. */

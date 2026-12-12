@@ -40,7 +40,9 @@ import type { StateView } from './state-access.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { budgetRefusal } from './owners.ts'
 import { AUTO_MODEL } from './auto-approve.ts'
-import { NOT_RUN, sendsOf } from './outbound-sends.ts'
+import { NOT_RUN, sendsOf, sendTexts } from './outbound-sends.ts'
+import { scoreReply, type StyleProfile } from './style-profile.ts'
+import { loadStyle } from './style-store.ts'
 import { FixtureRun, historyMessages, renderInbound, type Fixtures, type HistorySpec, type InboundTurn } from './eval-fixtures.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 
@@ -305,6 +307,30 @@ export function stepCalls(store: AgentStore, run: StepRun): CallSeen[] {
   return out
 }
 
+/**
+ * The step's words against the agent's style profile: what it posted or sent (each post on its own), else its reply.
+ * `mode`: `checks` (every per-reply check), `score` (the profile's score at `threshold`, default the profile's), or
+ * `either` (the default). Every text must pass.
+ */
+export function gradeStyle(g: { $type?: string; mode?: unknown; threshold?: unknown }, profile: StyleProfile | undefined, seen: CallSeen[], reply: string): Graded {
+  if (!profile) return unscored('the agent has no style profile: languid train style fit <agent>')
+  // Methods a script called carry the post exactly; the script's own text only when there are none.
+  const direct = sendTexts(seen.filter((c) => c.name !== 'xrpc'))
+  const texts = direct.length ? direct : sendTexts(seen)
+  const said = texts.length ? texts : reply.trim() ? [reply] : []
+  if (!said.length) return fail('nothing said to check')
+  const threshold = Number.isFinite(Number(g.threshold)) && g.threshold !== undefined ? Number(g.threshold) : profile.threshold
+  const mode = g.mode === 'checks' || g.mode === 'score' ? g.mode : 'either'
+  const graded = said.map((t) => ({ t, r: scoreReply(profile, t) }))
+  const ok = (r: ReturnType<typeof scoreReply>) => (mode === 'checks' ? r.passed : mode === 'score' ? r.score >= threshold : r.passed || r.score >= threshold)
+  const bad = graded.filter((x) => !ok(x.r))
+  const why = (x: (typeof graded)[number]) => `score ${x.r.score.toFixed(2)}, checks ${x.r.checks[0]}/${x.r.checks[1]}${x.r.failed.length ? ` (off: ${x.r.failed.map((f) => `${f.feature} ${f.value}`).join(', ')})` : ''}`
+  const evidence = graded.slice(0, 3).map((x) => ({ collection: 'text', rkey: 'said', excerpt: show(`${why(x)}: ${x.t}`, 500) }))
+  const reason = `${said.length - bad.length} of ${said.length} in the agent's style (${mode}${mode !== 'checks' ? `, score at ${threshold}` : ''})${bad.length ? `; ${why(bad[0])}` : ''}`
+  const out = bad.length ? fail(reason, evidence) : pass(reason, evidence)
+  return { ...out, score: Math.round((1000 * graded.reduce((a, x) => a + x.r.score, 0)) / graded.length) }
+}
+
 export function gradeCall(g: any, seen: CallSeen[]): Graded {
   const args = g.args && typeof g.args === 'object' ? Object.entries(g.args).filter(([k]) => k !== '$type') : []
   const hits = seen.filter((c) => c.name === g.name && args.every(([k, v]) => same(c.args[k], v)))
@@ -464,6 +490,8 @@ export interface TrialOptions {
   overrideModel?: boolean
   /** Run on a harness with a real session (tests on a dev stack only; refused on the hosted service). */
   realSpace?: boolean
+  /** The agent's style profile (src/style-store.ts), for styleChecks. */
+  style?: StyleProfile
 }
 
 export const TRIAL_NOT_IN_MEMORY = "a trial runs only on an in-memory copy of the agent, never with a real session"
@@ -700,6 +728,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
         else if (kind === 'scriptCheck') g = opts.untrustedScripts ? unscored('scripts from untrusted cases are not run') : await gradeScript(k.grader, h, run)
         else if (kind === 'judgeCheck') g = await gradeJudge(k.grader, h, opts.judge, run, after)
         else if (kind === 'answerCheck') g = gradeAnswer(k.grader, run.reply)
+        else if (kind === 'styleCheck') g = gradeStyle(k.grader, opts.style, seen, run.reply)
         else g = unscored(`unknown grader ${k.grader.$type}`)
       } catch (e: any) {
         g = unscored(`grader failed: ${e?.message ?? e}`)
@@ -1288,6 +1317,8 @@ interface RemoteTrialInput {
   overrideModel: boolean
   agent: AgentSession
   slowDown: (why: string) => void
+  /** The agent's style profile, when a case has a styleCheck. */
+  style?: StyleProfile
 }
 
 /**
@@ -1345,6 +1376,7 @@ export function trialJob(i: RemoteTrialInput): { payload: TrialPayload; host: Jo
     untrustedScripts: i.untrustedScripts,
     ...(i.judge ? { judge: 'askAll' in i.judge ? { decision: i.judgeSpec ?? i.judge.spec } : { model: { provider: i.judge.provider, id: i.judge.id } } } : {}),
     models,
+    ...(i.style ? { style: i.style } : {}),
   }
   const judge = i.judge
   const host: JobHost = {
@@ -1522,6 +1554,15 @@ async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], a
     throw new Error(`these cases need a judge model: set one with \`languid eval judge ${entry.name} <provider/model>\` or pass --judge`)
   }
 
+  // The agent's style profile, private in its holdout space, when any case grades style (src/style-store.ts).
+  const wantsStyle = cases.some((c) => c.value.steps.some((s) => (s.checks ?? []).some((k) => k.grader.$type === `${DEFS}#styleCheck`)))
+  const style = wantsStyle
+    ? await loadStyle(actors.authority, holdoutSpace(entry)).catch((e: unknown) => {
+        console.error(`evals: ${entry.name}'s style profile not read, its styleChecks unscored: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
+    : undefined
+
   const visible = cases.filter((c) => c.author !== 'holdout')
   const held = cases.filter((c) => c.author === 'holdout')
   const holdoutRepo = held.length ? new SpaceRepo(actors.authority, holdoutSpace(entry)) : undefined
@@ -1591,7 +1632,7 @@ async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], a
       if (jobs?.available()) {
         try {
           forked ??= forkedOf(actors.agent, entry)
-          outcome = await remoteTrial(jobs, { state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown })
+          outcome = await remoteTrial(jobs, { state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown, style })
         } catch (e: unknown) {
           outcome = { status: 'error', error: show(e instanceof Error ? e.message : String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         }
@@ -1602,7 +1643,7 @@ async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], a
         // Here too on an in-memory copy, never a scratch space with the agent's own session.
         try {
           forked ??= forkedOf(actors.agent, entry)
-          outcome = await memoryTrial({ state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown })
+          outcome = await memoryTrial({ state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown, style })
         } catch (e: unknown) {
           outcome = { status: 'error', error: show(e instanceof Error ? e.message : String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         }
