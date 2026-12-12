@@ -93,6 +93,7 @@ Connect your own account with a model provider, such as your ChatGPT plan or an 
 - Only you can use your connections.
 - Languid stores them encrypted and shows only a key's last four characters.
 - Removing a connection leaves the key valid at the provider. Revoke it there too.
+- Add keys here, never in a chat. Your agent never sees API keys: Languid removes any key you paste into a message, and any key in a command's output, a web page or a tool result, before your agent sees it.
 
 ### Connect an account from a terminal
 
