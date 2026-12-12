@@ -14,6 +14,7 @@
 // Everything Languid knows beyond ATIF (decisions, approvals, runs, cost charged, hashes, env)
 // goes in `extra`.
 
+import { redactDeep } from './redact.ts'
 import type { ApprovalRequest, Message, Summary, Thread, ToolApproval, ToolCall, ToolResult, Wakeup } from './records.ts'
 import type { RunRecord } from './runs.ts'
 import type { SpaceRecord } from './atproto/space.ts'
@@ -115,7 +116,9 @@ export function toAtif(src: AtifSource, thread: string): AtifTrajectory {
   }
   walk(root)
   if (flat.length) root.subagent_trajectories = flat
-  return root
+  // Trajectories leave the owner's space (exports, training datasets sent to a trainer, eval
+  // cases): no key pasted into a chat or echoed by a tool goes with them (src/redact.ts).
+  return redactDeep(root)
 }
 
 function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajectory {

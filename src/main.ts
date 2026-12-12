@@ -2138,6 +2138,9 @@ async function main() {
       return acpCommand(rest[0])
 
     case 'serve': {
+      // Nothing the service prints carries a key: Fly's logs are a sink like any other (src/redact.ts).
+      const { installConsoleRedaction } = await import('./redact.ts')
+      installConsoleRedaction()
       const port = Number(values.port ?? 2590)
       // --tailnet: listen on this node's tailnet address, so runners on other computers can register.
       const ts = values.tailnet ? await tailnetSelf() : undefined

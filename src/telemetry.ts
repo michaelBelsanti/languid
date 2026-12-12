@@ -19,6 +19,7 @@
 // replaced, home directories are shortened, and every field is capped. Callers pass errors, never
 // prompts, arguments or message text.
 
+import { redactSecrets } from './redact.ts'
 import { execFileSync } from 'node:child_process'
 import os from 'node:os'
 import { installedClient } from './client-update.ts'
@@ -184,7 +185,7 @@ const SECRETS: [RegExp, string][] = [
 ]
 
 export function scrub(text: string, limit: number): string {
-  let s = String(text)
+  let s = redactSecrets(String(text))
   for (const [re, to] of SECRETS) s = s.replace(re, to)
   const home = os.homedir()
   if (home && home.length > 1) s = s.split(home).join('~')

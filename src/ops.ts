@@ -18,6 +18,7 @@ import { SpaceRepo, type Actor } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { languidVersion, scrub } from './telemetry.ts'
+import { redactSecrets } from './redact.ts'
 import { formatSpaceUri } from './space-uri.ts'
 
 export const OPS_SPACE_TYPE = 'ai.languid.space.ops'
@@ -208,6 +209,16 @@ export function errorEvent(level: Level, kind: Kind, error: unknown, extra: { su
 }
 
 /** The ops log: events buffered, deduplicated, and written to the ops space. */
+/** An event with every text field put through redactSecrets (src/redact.ts). */
+function redactEvent(ev: OpsEvent): OpsEvent {
+  const out: OpsEvent = { ...ev }
+  for (const k of ['message', 'stack', 'detail', 'name', 'subject', 'method', 'client'] as const) {
+    const v = out[k]
+    if (typeof v === 'string') (out as unknown as Record<string, string>)[k] = redactSecrets(v)
+  }
+  return out
+}
+
 export class OpsLog {
   private pending: OpsEvent[] = []
   /** Recent events by dedupe key, so a repeat bumps a count instead of writing again. */
@@ -311,7 +322,8 @@ export class OpsLog {
     try {
       const repo = await this.space()
       const records = await repo.list<OpsEvent>(EVENT_COLLECTION)
-      return { events: records.map((r) => r.value).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), fromMemory: false }
+      // Redacted again on the way out: events written before a key shape was known stay unreadable to it.
+      return { events: records.map((r) => redactEvent(r.value)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), fromMemory: false }
     } catch (e: any) {
       this.log(`ops: couldn't read events: ${e?.message ?? e}`)
       return { events: [...this.ring].reverse(), fromMemory: true }
