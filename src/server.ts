@@ -144,6 +144,7 @@ import { type AboutState } from './about-page.ts'
 import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
+import { MAX_AUTO_RESUMES, nextResumes, OPEN_RUNS_NS, pickUpDecision, type OpenRun } from './open-runs.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
 import { GroupIndex, groupsEnabled } from './groups.ts'
@@ -3194,7 +3195,7 @@ export function createService(opts: ServeOptions) {
     h: Harness,
     caller: Caller,
     th: string,
-    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean; machine?: { run: MachineRun; key: string; record?: SpaceRecord<Machine> } },
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean; machine?: { run: MachineRun; key: string; record?: SpaceRecord<Machine> }; resumes?: number },
   ): Run {
     const { model, auth, via, runSession } = o
     // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below), and
@@ -3214,6 +3215,9 @@ export function createService(opts: ServeOptions) {
     run.via = typeof via === 'string' && via ? via : 'api'
     runs.start(run)
     runs.prune(MAX_RUNS_KEPT)
+    // Noted in host.sqlite until it ends, so the next process picks it up if a restart cuts it off (src/open-runs.ts).
+    // A Machine run's open wakeup does that for it.
+    const openNote = o.machine ? undefined : noteOpenRun(h, caller, th, o, runSession)
     for (const r of runs.list()) {
       if (r.trimmed || r.status === 'running' || !r.finishedAt || Date.now() - Date.parse(r.finishedAt) < RUN_TRIM_AFTER_MS) continue
       trimRunEvents(r.events)
@@ -3235,6 +3239,8 @@ export function createService(opts: ServeOptions) {
         stopped = true
         run.stopped = true
         tally.note('stopped')
+        // The owner stopped it: a restart before it winds down doesn't pick it up again.
+        if (openNote) dropOpenRun(key, openNote)
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
         turn.abort()
         if (o.durable) await (lockHeld ? h.retireChatIntent(th) : withLock(name, () => h.retireChatIntent(th)))
@@ -3522,6 +3528,8 @@ export function createService(opts: ServeOptions) {
       } finally {
         stream?.()
         stream = undefined
+        // Ended (answered, failed or stopped by the owner): nothing to pick up. Cut off by the service stopping: kept.
+        if (openNote && !threadState.stopping) dropOpenRun(key, openNote)
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runs.dropControls(run.id)
@@ -3589,9 +3597,11 @@ export function createService(opts: ServeOptions) {
     const th = requireThread(h, thread)
     const active = runs.activeFor(name, th)
     if (active) return { run: active.id, thread: th, accepted: 'queued' as const, since: active.events.length }
+    // The page following a pick-up the service means to do anyway counts as automatic; Continue starts the count over.
+    const auto = autoResuming(runKey(name, th))
     const intent = h.chatIntent(th)
     if (intent) {
-      const recovered = await recoverChat(h, intent)
+      const recovered = await recoverChat(h, intent, !auto)
       const live = recovered ?? runs.activeFor(name, th)
       if (!live) {
         if (!h.chatIntent(th)) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
@@ -3600,6 +3610,8 @@ export function createService(opts: ServeOptions) {
       return { run: live.id, thread: th, accepted: 'started' as const, since: 0 }
     }
     if (threadDriver(h, th) !== 'chat') throw recoveringThread(th)
+    // The boot sweep is starting it right now (pickUpOpenRuns): the page asks again and follows that run.
+    if (pickingUp.has(runKey(name, th))) throw new XrpcHttpError(503, 'RecoveryPending', 'the previous run is still waiting to resume')
     // Calls a restart cut off, or a run that failed with its thread still open (Retry after a dropped connection).
     const resumable = () => h.interruptedCalls(th, bootedAt).length || h.pending(th) || h.canContinue(th)
     if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
@@ -3615,13 +3627,163 @@ export function createService(opts: ServeOptions) {
         const runSession = { ...sessionOf(h, { computer }), from: senderOf(caller, via) }
         const closed = await h.closeInterrupted(th, bootedAt)
         if (closed) log(`${name}/${th}: ${closed} interrupted call(s) closed to pick the thread up`)
-        const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release, resume: true, computer })
+        const prior = auto ? openRun(runKey(name, th)) : undefined
+        const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release, resume: true, computer, resumes: prior ? nextResumes(prior) : 0 })
         launched = true
         return { run: run.id, thread: th, accepted: 'started' as const, since: 0 }
       })
     } finally {
       if (!launched) release()
     }
+  }
+
+  // ---- runs a restart cuts off, picked up on boot (src/open-runs.ts) ----
+
+  const openRun = (key: string) => hostStore()?.getKv<OpenRun>(OPEN_RUNS_NS, key)
+  /** Note a run as going; returns its note's id, which drops it when the run ends. */
+  function noteOpenRun(h: Harness, caller: Caller, th: string, o: { approval: ApprovalMode; via: unknown; resumes?: number }, runSession: SessionOptions): string | undefined {
+    const hs = hostStore()
+    if (!hs) return undefined
+    const id = crypto.randomUUID()
+    const rec: OpenRun = {
+      agent: h.entry.name,
+      thread: th,
+      caller: { did: caller.did, via: caller.via },
+      approval: o.approval,
+      via: typeof o.via === 'string' && o.via ? o.via : 'api',
+      ...(runSession.from ? { from: { ...runSession.from } } : {}),
+      ...(typeof runSession.computer === 'string' ? { computer: runSession.computer } : {}),
+      ...(runSession.cwd ? { cwd: runSession.cwd } : {}),
+      resumes: o.resumes ?? 0,
+      id,
+      startedAt: new Date().toISOString(),
+    }
+    try {
+      hs.setKv(OPEN_RUNS_NS, runKey(h.entry.name, th), rec)
+      return id
+    } catch (e: unknown) {
+      log(`${h.entry.name}/${th}: could not note the run for pick-up after a restart: ${errMsg(e)}`)
+      return undefined
+    }
+  }
+  function dropOpenRun(key: string, id?: string) {
+    const hs = hostStore()
+    if (!hs || (id && hs.getKv<OpenRun>(OPEN_RUNS_NS, key)?.id !== id)) return
+    try {
+      hs.deleteKv(OPEN_RUNS_NS, key)
+    } catch (e: unknown) {
+      log(`${key}: could not drop the run's pick-up note: ${errMsg(e)}`)
+    }
+  }
+  /** A stop on purpose (a deploy): the runs it cuts off don't count toward their automatic-resume cap. */
+  function markOpenRunsClean() {
+    const hs = hostStore()
+    if (!hs) return
+    for (const [key, rec] of Object.entries(hs.allKv<OpenRun>(OPEN_RUNS_NS))) if (!rec.clean) hs.setKv(OPEN_RUNS_NS, key, { ...rec, clean: true })
+  }
+  /** Notes the last process left, that this one is still to pick up (the chat shows "picking up from there"). */
+  const pickUpKeys = new Set<string>()
+  let pickUpTimer: NodeJS.Timeout | undefined
+  /**
+   * Pick up every run the last process left going, as Continue would, without anyone opening the chat (Cameron,
+   * 2026-12-12: "this should always restart"). Chats with a chat intent are recoverChat's; this does the rest, and those
+   * recoverChat let go. Tried again every 30 seconds, about 10 minutes, for those it couldn't start yet (no credit, a
+   * model stream limit, the agent still loading); after that the chat offers Continue.
+   */
+  async function pickUpOpenRuns(tries = 20) {
+    const hs = hostStore()
+    if (!hs) return
+    if (tries === 20) for (const [key, rec] of Object.entries(hs.allKv<OpenRun>(OPEN_RUNS_NS))) if (Date.parse(rec.startedAt) < bootedAt) pickUpKeys.add(key)
+    for (const key of [...pickUpKeys]) {
+      if (threadState.stopping) return
+      const rec = openRun(key)
+      // Gone, or written by a run of this process (recoverChat's, an owner's Continue): not the sweep's any more.
+      if (!rec || Date.parse(rec.startedAt) >= bootedAt) {
+        pickUpKeys.delete(key)
+        continue
+      }
+      try {
+        const exists = !!reads.agent(rec.agent)
+        const h = exists ? await store(rec.agent, null) : undefined
+        if (h) await h.hydrate(rec.thread)
+        const th = rec.thread
+        const decision = pickUpDecision(rec, {
+          agentExists: !!h && h.threads.some((t) => t.rkey === th),
+          busy: runs.busy(rec.agent, th) || pickingUp.has(key),
+          chatIntent: !!h?.chatIntent(th),
+          driver: h ? threadDriver(h, th) : 'chat',
+          parked: !!h && h.parkedCalls(th).length > 0,
+          resumable: !!h && !!(h.interruptedCalls(th, bootedAt).length || h.pending(th) || h.canContinue(th)),
+        })
+        if (decision.do === 'wait') continue
+        pickUpKeys.delete(key)
+        if (decision.do === 'drop') {
+          dropOpenRun(key, rec.id)
+          if (decision.capped) {
+            log(`${key}: not picked up after the restart: ${decision.why}; the chat offers Continue`)
+            ops.event({ level: 'warn', kind: 'run', subject: rec.agent, message: `a run was not resumed after the restart (thread ${th}): ${decision.why}` })
+          }
+          continue
+        }
+        const run = await resumeOpenRun(h!, rec, decision.resumes)
+        if (run) {
+          log(`picked up ${key} after the restart (run ${run.id}${decision.resumes ? `, ${decision.resumes} crash(es) in a row` : ''})`)
+          ops.event({ level: 'info', kind: 'run', subject: rec.agent, message: `resumed a run a restart cut off (thread ${th})` })
+        }
+      } catch (e: unknown) {
+        // Tried again on the next pass; the last one gives up and leaves Continue.
+        pickUpKeys.add(key)
+        log(`${key}: picking the run up after the restart failed: ${errMsg(e)}`)
+        if (tries <= 1) {
+          pickUpKeys.delete(key)
+          ops.event({ level: 'warn', kind: 'run', subject: rec.agent, message: `a run a restart cut off couldn't resume (thread ${rec.thread}): ${errMsg(e)}` })
+        }
+      }
+    }
+    if (!threadState.stopping && pickUpKeys.size && tries > 1) pickUpTimer = setTimeout(() => void pickUpOpenRuns(tries - 1), 30_000).unref()
+  }
+  /** Continue, for a noted run: interrupted calls closed, then the ordinary turn loop, as the run's caller. */
+  async function resumeOpenRun(h: Harness, rec: OpenRun, resumes: number): Promise<Run | undefined> {
+    const name = h.entry.name
+    const th = rec.thread
+    const key = runKey(name, th)
+    if (threadState.stopping || runs.busy(name, th) || !pickingUp.claim(key)) return undefined
+    let release: (() => void) | undefined
+    try {
+      const caller: Caller = { did: rec.caller.did, via: rec.caller.via }
+      const { model, auth, end } = await reserveModel(caller, h, th)
+      release = end
+      return await withLock(name, async () => {
+        if (threadState.stopping || runs.busy(name, th) || h.chatIntent(th)) return undefined
+        if (!(h.interruptedCalls(th, bootedAt).length || h.pending(th) || h.canContinue(th))) {
+          dropOpenRun(key, rec.id)
+          return undefined
+        }
+        let session: SessionOptions
+        try {
+          session = sessionOf(h, { computer: rec.computer, cwd: rec.cwd })
+        } catch {
+          // The computer it ran on is gone: any computer, as a new message would.
+          session = sessionOf(h, {})
+        }
+        const runSession = { ...session, ...(rec.from ? { from: rec.from as Sender } : {}) }
+        const closed = await h.closeInterrupted(th, bootedAt)
+        if (closed) log(`${key}: ${closed} interrupted call(s) closed to pick the thread up`)
+        const approval = (['allow', 'auto', 'ask', 'deny'] as const).includes(rec.approval as ApprovalMode) ? (rec.approval as ApprovalMode) : 'ask'
+        const run = launchRun(h, caller, th, { model, auth, approval, via: rec.via, runSession, release: end, resume: !h.pending(th), computer: session.computer, resumes })
+        release = undefined
+        return run
+      })
+    } finally {
+      release?.()
+      pickingUp.release(key)
+    }
+  }
+  /** The chat shows a noted thread as being picked up (no Continue) while the sweep still means to. */
+  const autoResuming = (key: string) => {
+    if (!pickUpKeys.has(key)) return false
+    const rec = openRun(key)
+    return !!rec && nextResumes(rec) <= MAX_AUTO_RESUMES
   }
 
   /**
@@ -3771,10 +3933,14 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  async function recoverChat(h: Harness, intent: SpaceRecord<ChatIntent>) {
+  async function recoverChat(h: Harness, intent: SpaceRecord<ChatIntent>, manual = false) {
     const name = h.entry.name
     const th = intent.rkey
     const key = runKey(name, th)
+    // Crashes in a row behind this run (src/open-runs.ts); the owner's Continue starts the count over.
+    const prior = openRun(key)
+    const resumes = manual || !prior || Date.parse(prior.startedAt) >= bootedAt ? 0 : nextResumes(prior)
+    if (resumes > MAX_AUTO_RESUMES) throw new Error(`cut off by ${resumes} crashes in a row; waiting for the owner's Continue`)
     if (runs.busy(name, th) || threadState.stopping || !pickingUp.claim(key)) return
     let release: (() => void) | undefined
     try {
@@ -3802,7 +3968,7 @@ export function createService(opts: ServeOptions) {
         if (!current) { await h.retireChatIntent(th); return }
         if (current.toolReply) await h.closeUnknownChatCalls(th, current.toolReply)
         if (!h.pending(th) && !h.canContinue(th)) throw new Error('chat tool checkpoint is incomplete')
-        const run = launchRun(h, caller, th, { model, auth, approval: h.recoveredChatApproval(th) ?? 'deny', via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true })
+        const run = launchRun(h, caller, th, { model, auth, approval: h.recoveredChatApproval(th) ?? 'deny', via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true, resumes })
         release = undefined
         log(`picked up ${name}/${th} after the restart (run ${run.id})`)
         ops.event({ level: 'info', kind: 'run', subject: name, message: `resumed a run a restart cut off (thread ${th})` })
@@ -12531,7 +12697,7 @@ export function createService(opts: ServeOptions) {
       ...(thread ? { machineLines: await machineLinesOf(h, caller.did, thread) } : {}),
       // A Slow turn waiting at Sail is not cut off: the thread says it waits for compute.
       ...(thread && !live && flexWaiting(state, h.entry.name, thread).length ? { waiting: { ...WAITING_SHOWN } } : {}),
-      ...(thread && !live && !flexWaiting(state, h.entry.name, thread).length && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
+      ...(thread && !live && !flexWaiting(state, h.entry.name, thread).length && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) || autoResuming(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live
         ? {
             run: {
@@ -14668,6 +14834,9 @@ export function createService(opts: ServeOptions) {
       void discoverChats()
         .then(() => flushCrashQueuedMessages())
         .catch((e: unknown) => log(`chat recovery discovery failed: ${errMsg(e)}`))
+        // Then every other run the restart cut off in an owner's thread (src/open-runs.ts).
+        .then(() => pickUpOpenRuns())
+        .catch((e: unknown) => log(`picking up runs after the restart failed: ${errMsg(e)}`))
       resumeTasks()
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
@@ -14706,6 +14875,12 @@ export function createService(opts: ServeOptions) {
     interruptRuns: async (reason: string, ms = 4000) => {
       threadState.shuttingDown = true
       runMarker?.clear()
+      // A stop on purpose: the runs it cuts off resume after it without counting toward their crash cap.
+      try {
+        markOpenRunsClean()
+      } catch (e: unknown) {
+        log(`open runs not marked as cut off by a clean stop: ${errMsg(e)}`)
+      }
       const going = runs.list().filter((r) => r.status === 'running')
       // Each run resumes from its records on the next boot. Messages the owner queued that the run
       // hadn't taken yet live only in memory: write them into their threads so they aren't lost.
@@ -14764,6 +14939,7 @@ export function createService(opts: ServeOptions) {
         log(`meter writes on close failed: ${e instanceof Error ? e.message : e}`)
       }
       if (chatRecoveryTimer) clearTimeout(chatRecoveryTimer)
+      if (pickUpTimer) clearTimeout(pickUpTimer)
       ops.stop()
       analytics.stop()
       siteVisitors.stop()
