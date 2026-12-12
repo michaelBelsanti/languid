@@ -36,7 +36,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 import path from 'node:path'
-import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, isConnectionError, type MachineRun } from './harness.ts'
 import { directLane } from './step.ts'
 import { flexLane, flexPrice, flexWaiting } from './flex-lane.ts'
@@ -4841,7 +4841,7 @@ export function createService(opts: ServeOptions) {
       ].filter((g) => g.models.length)
       const cur = available.find((m) => m.provider === h.config.provider && m.id === h.config.model)
       return {
-        current: { ...(cur ? item(cur) : { provider: h.config.provider, id: h.config.model, name: h.config.model }), reasoning: h.config.reasoning ?? DEFAULT_REASONING },
+        current: { ...(cur ? item(cur) : { provider: h.config.provider, id: h.config.model, name: h.config.model }), reasoning: cur?.reasoning ? h.reasoning() : (h.config.reasoning ?? DEFAULT_REASONING) },
         groups,
       }
     },
@@ -4853,6 +4853,7 @@ export function createService(opts: ServeOptions) {
           id: m.id,
           name: m.name,
           reasoning: m.reasoning,
+          ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
           input: m.input,
           cost: m.cost,
           contextWindow: m.contextWindow,
@@ -9162,9 +9163,12 @@ export function createService(opts: ServeOptions) {
       })
       heldThread = thread
       const [m, msgs] = [model, messages]
+      // Clamp to what the model supports: models such as gpt-6.3-astra reject off/none (and minimal on openai).
+      const requestedReasoning = typeof input.reasoning === 'string' && REASONING_LEVELS.includes(input.reasoning) ? input.reasoning : 'off'
+      const clampedReasoning = m.reasoning ? clampThinkingLevel(m, requestedReasoning as Parameters<typeof clampThinkingLevel>[1]) : 'off'
       stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as unknown as import('@earendil-works/pi-ai').TranscriptContext, {
         signal: abort.signal,
-        reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
+        reasoning: clampedReasoning === 'off' ? undefined : clampedReasoning,
         identity: input.identity,
         ...s.cacheSession(thread, m),
         // A client's turn (pi in a terminal) steps here instead of through advance(): a step all the same (meter.ts).

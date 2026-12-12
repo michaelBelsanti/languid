@@ -52,6 +52,14 @@ test('speed models are listed under the ChatGPT plan next to their base model', 
   assert.equal(ultra.provider, 'openai-codex')
   assert.equal(models.getModel('openai-codex', 'gpt-6.1-sol-ultrafast'), undefined)
   assert.equal(parseSpeedId('openai', 'gpt-6.2-sol-fast'), undefined)
+  // GPT-6.3 Astra supports Fast mode, not Ultrafast.
+  const astraAt = ids.indexOf('gpt-6.3-astra')
+  assert.ok(astraAt >= 0)
+  assert.deepEqual(ids.slice(astraAt, astraAt + 2), ['gpt-6.3-astra', 'gpt-6.3-astra-fast'])
+  const astraFast = models.getModel('openai-codex', 'gpt-6.3-astra-fast')!
+  assert.equal(astraFast.name, 'GPT-6.3 Astra Fast')
+  assert.equal(models.getModel('openai-codex', 'gpt-6.3-astra-ultrafast'), undefined)
+  assert.equal(parseSpeedId('openai', 'gpt-6.3-astra-fast'), undefined)
 })
 
 test('a call to a speed model goes out as the base model with its service tier', async () => {
@@ -64,6 +72,11 @@ test('a call to a speed model goes out as the base model with its service tier',
   assert.equal(fast.service_tier, 'priority')
   const standard = await payloadFor(models.getModel('openai-codex', 'gpt-6.2-sol')!)
   assert.equal(standard.service_tier, undefined)
+  const astraFast = await payloadFor(models.getModel('openai-codex', 'gpt-6.3-astra-fast')!)
+  assert.equal(astraFast.model, 'gpt-6.3-astra')
+  assert.equal(astraFast.service_tier, 'priority')
+  const astraStandard = await payloadFor(models.getModel('openai-codex', 'gpt-6.3-astra')!)
+  assert.equal(astraStandard.service_tier, undefined)
 })
 
 test("the caller's own onPayload still runs, and wrapping twice lists each speed once", async () => {

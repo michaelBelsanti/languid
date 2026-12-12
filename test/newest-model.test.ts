@@ -14,6 +14,7 @@ const catalog = (provider: string): M[] =>
 
 test('versions come from the short numbers in an id, never a date', () => {
   assert.deepEqual(modelVersion('grok-4.7'), [4, 7])
+  assert.deepEqual(modelVersion('gpt-6.3-astra'), [6, 3])
   assert.deepEqual(modelVersion('claude-opus-4-5-20251101'), [4, 5])
   assert.deepEqual(modelVersion('anthropic/claude-opus-4.8'), [4, 8])
   assert.deepEqual(modelVersion('~anthropic/claude-sonnet-latest'), [Infinity])
@@ -25,7 +26,7 @@ test('connecting a provider picks its newest model', () => {
   assert.equal(xai[0].id, 'grok-4.3', 'the catalog lists the oldest first, which is what went wrong')
   assert.equal(newestModel(xai)?.id, 'grok-4.7')
   // Of the newest version, not a small tier, then the cheapest.
-  assert.equal(newestModel(catalog('openai-codex'))?.id, 'gpt-6.2-sol')
+  assert.equal(newestModel(catalog('openai-codex'))?.id, 'gpt-6.3-astra')
   assert.equal(newestModel(catalog('anthropic'))?.id, 'claude-sonnet-5-5')
   // OpenRouter: its first maker (Anthropic), whose "latest" aliases beat every number.
   assert.equal(newestModel(catalog('openrouter'))?.id, '~anthropic/claude-sonnet-latest')
@@ -43,7 +44,7 @@ test('models list in reverse natural order, newest first, each provider together
   const ids = (ms: { id: string }[]) => ms.map((m) => m.id)
   // Natural, not character order: 4.10 is above 4.9.
   assert.deepEqual(ids(naturalDesc([{ provider: 'xai', id: 'grok-4.9' }, { provider: 'xai', id: 'grok-4.10' }, { provider: 'xai', id: 'grok-4.7' }])), ['grok-4.10', 'grok-4.9', 'grok-4.7'])
-  assert.ok(naturalDesc(catalog('openai-codex'))[0].id.startsWith('gpt-6.2'))
+  assert.ok(naturalDesc(catalog('openai-codex'))[0].id.startsWith('gpt-6.3'))
   assert.equal(naturalDesc(catalog('openrouter'))[0].id.endsWith('-latest'), true, 'OpenRouter aliases first')
   // Providers keep their first place; only the order inside each changes.
   const mixed = [

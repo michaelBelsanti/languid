@@ -10,6 +10,7 @@ import type { Policy } from './policy.ts'
 import type { JoinToken } from './enroll.ts'
 import {
   createAssistantMessageEventStream,
+  type Api,
   type AssistantMessage,
   type AssistantMessageEvent,
   type AssistantMessageEventStream,
@@ -180,6 +181,7 @@ export interface ServiceModel {
   id: string
   name: string
   reasoning: boolean
+  thinkingLevelMap?: Model<Api>['thinkingLevelMap']
   input: ('text' | 'image')[]
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number }
   contextWindow: number

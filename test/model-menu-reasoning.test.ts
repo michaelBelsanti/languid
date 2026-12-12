@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { chromium } from 'playwright-core'
+import { agentSettingsPage } from '../src/agent-settings.ts'
+import { createModels } from '../src/models.ts'
 import { APP_RAIL, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, chatPage, modelMenuRest, type ChatView } from '../src/web.ts'
 
 const INKLING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high']
@@ -22,6 +25,58 @@ test("Languid's picks are listed once, not again under their connection", () => 
   const many: ChatView = { ...view, models: [...view.models, ...Array.from({ length: 10 }, (_, i) => ({ provider: 'faux', id: `m${i}`, name: `M${i}`, connection: 'languid' as const }))] }
   assert.match(String(chatPage(many).body), /Show all 11</)
   assert.doesNotMatch(modelMenuRest(many).languid, /inkling-2-small/)
+})
+
+test('GPT-6.3 Astra never offers thinking level off in chat picker or agent settings, and clamps off/minimal to low', async () => {
+  const catalog = await createModels()
+  for (const provider of ['openai', 'openai-codex'] as const) {
+    const m = catalog.getModel(provider, 'gpt-6.3-astra')
+    assert.ok(m, `${provider}/gpt-6.3-astra in catalog`)
+    const levels = getSupportedThinkingLevels(m)
+    assert.ok(!levels.includes('off'), `${provider}/gpt-6.3-astra must not support off`)
+    for (const incoming of ['off', 'minimal'] as const) {
+      const html = String(
+        chatPage({
+          ...view,
+          model: `${provider}/gpt-6.3-astra`,
+          reasoning: incoming,
+          houseModels: [],
+          models: [{ provider, id: m.id, name: m.name, connection: provider === 'openai-codex' ? 'chatgpt' : 'languid', cost: m.cost, levels }],
+        }).body,
+      )
+      assert.match(html, /id="model" [^>]*data-reasoning="low"/)
+      assert.match(html, /<span class="pill-note">Low<\/span>/)
+      assert.match(html, /data-level="off" aria-pressed="false" hidden>Off<\/button>/)
+      assert.match(html, /data-level="low" aria-pressed="true">Low<\/button>/)
+      assert.match(html, /data-level="xhigh" aria-pressed="false">X-high<\/button>/)
+      assert.match(html, /data-level="max" aria-pressed="false">Max<\/button>/)
+
+      const settingsHtml = String(
+        agentSettingsPage({
+          agent: 'scout',
+          handle: 'scout.test',
+          handleDomain: '.test',
+          did: 'did:plc:test',
+          model: { provider, id: m.id },
+          models: [{ provider, id: m.id, name: m.name, contextWindow: m.contextWindow, levels }],
+          reasoning: incoming,
+          systemPrompt: 'hi',
+          compaction: {},
+          wakeOnJobEnd: false,
+          computers: [],
+          rules: [],
+          blocks: [],
+          defaultPolicy: '{}',
+          writeRules: [],
+        }).body,
+      )
+      const select = settingsHtml.match(/<select name="reasoning"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? ''
+      assert.doesNotMatch(select, /value="off"/)
+      assert.match(select, /<option value="low" selected>Low reasoning<\/option>/)
+      assert.match(select, /<option value="xhigh">X-high reasoning<\/option>/)
+      assert.match(select, /<option value="max">Max reasoning<\/option>/)
+    }
+  }
 })
 
 // Run with CHROME=/path/to/chromium node --test test/model-menu-reasoning.test.ts.

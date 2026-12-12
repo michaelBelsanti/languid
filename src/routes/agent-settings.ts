@@ -1,7 +1,7 @@
 
 import { normalizeDomain, withDomain } from '../fetch-domains.ts'
 import http from 'node:http'
-import { type Api, type Model, type Models, } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model, type Models, } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, type Harness, } from '../harness.ts'
 import { IDLE_LIMITS, } from '../compaction.ts'
 import { agentSession, checkHandle, deactivateAgent, ensureBotLabel, handleDomain, hasBotLabel, isOpsAgent, knownAccounts, moveHandle, OPS_AGENT_KEPT, removeBotLabel, resolveHandle, } from '../manager.ts'
@@ -860,9 +860,10 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
           const available = await (await ownerModels(who.did)).getAvailable()
           const m = available.find((x) => x.provider === provider && x.id === model)
           if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
-          if (form.get('check')) return await checkConfirm({ kind: 'model', value, name: m.name, ...(reasoning !== undefined ? { reasoning } : {}) })
+          const savedReasoning = reasoning !== undefined && m.reasoning ? clampThinkingLevel(m, reasoning as Parameters<typeof clampThinkingLevel>[1]) : reasoning
+          if (form.get('check')) return await checkConfirm({ kind: 'model', value, name: m.name, ...(savedReasoning !== undefined ? { reasoning: savedReasoning } : {}) })
           await withLock(h.entry.name, () => h.setModel(provider, model))
-          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
+          if (savedReasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(savedReasoning))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
           noteRecentModel(who.did, value)
           return back({ text: `Saved. ${name} uses ${m.name} now.` }, 'model')
@@ -1445,8 +1446,14 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
         model: { provider: h.config.provider, id: h.config.model },
-        reasoning: h.config.reasoning ?? DEFAULT_REASONING,
-        models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
+        reasoning: (() => {
+          try {
+            return h.reasoning()
+          } catch {
+            return h.config.reasoning ?? DEFAULT_REASONING
+          }
+        })(),
+        models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m), levels: m.reasoning ? getSupportedThinkingLevels(m) : [] })),
         ...(() => {
           // Speed: shown only for a model that can run slow (src/speed.ts), at its prices as charged.
           const m = models.find((x) => x.provider === h.config.provider && x.id === h.config.model)

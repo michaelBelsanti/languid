@@ -662,9 +662,27 @@ export const FORMS_JS = String.raw`(() => {
         if (form.dataset.again) { delete form.dataset.again; autosave(form) }
       })
   }
+  const SETTINGS_LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  const SETTINGS_LEVEL_LABELS = { off: 'No reasoning', low: 'Low reasoning', medium: 'Medium reasoning', high: 'High reasoning', xhigh: 'X-high reasoning', max: 'Max reasoning' }
   document.addEventListener('change', (e) => {
-    const form = e.target && e.target.form
-    if (form instanceof HTMLFormElement && form.hasAttribute('data-autosave') && window.fetch) autosave(form)
+    const target = e.target
+    const form = target && target.form
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-autosave') || !window.fetch) return
+    // Sync the reasoning dropdown to the chosen model's supported levels before saving (e.g. gpt-6.3-astra has no Off).
+    if (target instanceof HTMLSelectElement && target.name === 'model') {
+      const levelsRaw = target.selectedOptions[0]?.dataset.levels
+      const rs = form.querySelector('select[name="reasoning"]')
+      if (levelsRaw !== undefined && rs instanceof HTMLSelectElement) {
+        const levels = levelsRaw ? levelsRaw.split(' ').filter((l) => l in SETTINGS_LEVEL_LABELS) : ['off']
+        const want = rs.value
+        const at = SETTINGS_LEVEL_ORDER.indexOf(want)
+        const next = levels.includes(want)
+          ? want
+          : (at >= 0 ? SETTINGS_LEVEL_ORDER.slice(at).find((l) => levels.includes(l)) || SETTINGS_LEVEL_ORDER.slice(0, at).reverse().find((l) => levels.includes(l)) : undefined) || levels[0]
+        rs.replaceChildren(...levels.map((l) => new Option(SETTINGS_LEVEL_LABELS[l], l, false, l === next)))
+      }
+    }
+    autosave(form)
   })
   document.addEventListener('submit', (e) => {
     const form = e.target

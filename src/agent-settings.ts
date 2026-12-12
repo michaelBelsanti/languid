@@ -43,7 +43,7 @@ export interface SettingsView {
   tab?: string
   model: { provider: string; id: string }
   /** Models the service can call for this owner. */
-  models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection }[]
+  models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection; /** Reasoning levels it supports, for models that reason; empty when it does not. */ levels?: string[] }[]
   /** How hard the agent's model reasons, for threads that pick none: pi's thinking level. */
   reasoning?: string
   /**
@@ -334,9 +334,31 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- model
   // Recent choices first, then every model under the connection that pays for it. Saving picks one value,
   // so a model listed twice is selected once: in Recent when it's there.
+  const REASONING_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  const REASONING_OPTIONS: [string, string][] = [
+    ['off', 'No reasoning'],
+    ['low', 'Low reasoning'],
+    ['medium', 'Medium reasoning'],
+    ['high', 'High reasoning'],
+    ['xhigh', 'X-high reasoning'],
+    ['max', 'Max reasoning'],
+  ]
+  const shownLevelsOf = (levels: string[] | undefined): [string, string][] => {
+    if (levels === undefined) return REASONING_OPTIONS.slice(0, 4)
+    if (!levels.length) return [REASONING_OPTIONS[0]]
+    const kept = REASONING_OPTIONS.filter(([k]) => levels.includes(k))
+    return kept.length ? kept : [REASONING_OPTIONS[0]]
+  }
+  const clampOption = (opts: [string, string][], want: string) => {
+    const keys = opts.map(([k]) => k)
+    if (keys.includes(want)) return want
+    const at = REASONING_ORDER.indexOf(want)
+    return (at >= 0 ? REASONING_ORDER.slice(at).find((l) => keys.includes(l)) ?? REASONING_ORDER.slice(0, at).reverse().find((l) => keys.includes(l)) : undefined) ?? keys[0]
+  }
   const modelOption = (m: SettingsView['models'][number], selected: boolean) => {
     const value = `${m.provider}/${m.id}`
-    return `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(m.name)} · ${esc(makerOf(m))}${m.contextWindow ? ` · ${tokenSize(m.contextWindow)}` : ''}</option>`
+    const levelsAttr = m.levels !== undefined ? ` data-levels="${esc(shownLevelsOf(m.levels).map(([k]) => k).join(' '))}"` : ''
+    return `<option value="${esc(value)}"${levelsAttr}${selected ? ' selected' : ''}>${esc(m.name)} · ${esc(makerOf(m))}${m.contextWindow ? ` · ${tokenSize(m.contextWindow)}` : ''}</option>`
   }
   const recent = (v.recentModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x)).slice(0, RECENT_SHOWN)
   const house = (v.houseModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x))
@@ -359,11 +381,13 @@ export function agentSettingsPage(v: SettingsView): Page {
         'autosave',
       )
     : ''
+  const reasoningOpts = shownLevelsOf(currentModel?.levels)
+  const selectedReasoning = clampOption(reasoningOpts, v.reasoning ?? 'medium')
   const modelCard =
     `<section class="card" id="model"><h3>Model${SAVED}</h3>` +
     form('model', `<div class="field"><select name="model" aria-label="Model" title="Model for new threads">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
-      ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
+      reasoningOpts.map(([k, label]) => `<option value="${k}"${k === selectedReasoning ? ' selected' : ''}>${label}</option>`).join('') +
       `</select></div>`, 'autosave') +
     backgroundRow +
     `</section>`

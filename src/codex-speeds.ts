@@ -26,6 +26,8 @@ const LABEL: Record<CodexSpeed, string> = { fast: 'Fast', ultrafast: 'Ultrafast'
 export const CODEX_SPEEDS: Record<string, CodexSpeed[]> = {
   'gpt-6.2-sol': ['fast', 'ultrafast'],
   'gpt-6.2-astra': ['fast', 'ultrafast'],
+  // GPT-6.3 Astra supports Fast mode, not Ultrafast.
+  'gpt-6.3-astra': ['fast'],
 }
 
 /** The base model and speed a speed model's id names, or undefined for any other id. */

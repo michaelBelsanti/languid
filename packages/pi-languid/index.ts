@@ -168,7 +168,7 @@ export default function languid(pi: ExtensionAPI) {
     if (!level) return
     applyingReasoning = true
     try {
-      pi.setThinkingLevel((level === 'max' ? 'xhigh' : level) as Parameters<typeof pi.setThinkingLevel>[0])
+      pi.setThinkingLevel(level as Parameters<typeof pi.setThinkingLevel>[0])
     } finally {
       applyingReasoning = false
     }
@@ -471,6 +471,7 @@ export default function languid(pi: ExtensionAPI) {
         id: `${m.provider}/${m.id}`,
         name: `${m.name} (languid)`,
         reasoning: m.reasoning,
+        ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
         input: m.input,
         cost: m.cost,
         contextWindow: m.contextWindow,

@@ -229,12 +229,13 @@ export const MODEL_PICKER_JS = String.raw`
     // How hard the model reasons, for models that can: saved with the model. A model that
     // can't do the level asked for gets the nearest it can, as the service does (clampThinkingLevel).
     const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+    const SHOWN_LEVELS = [...modelMenu.querySelectorAll('.levels .level')].map((b) => b.dataset.level)
     let reasoning = modelPicker.dataset.reasoning || 'off'
     let speed = modelPicker.dataset.speed || 'fast'
     const levelsOf = (value) => {
       const opt = [...modelMenu.querySelectorAll('[role=option]')].find((x) => x.dataset.value === value)
       const levels = opt?.parentElement?.dataset.levels
-      return levels ? levels.split(' ') : []
+      return levels ? levels.split(' ').filter((l) => SHOWN_LEVELS.includes(l)) : []
     }
     const clampLevel = (levels, level) => {
       if (!levels.length) return 'off'

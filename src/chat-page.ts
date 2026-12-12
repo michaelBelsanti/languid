@@ -149,6 +149,17 @@ export interface ChatView {
 
 /** pi's thinking levels, as the model picker names them. */
 const REASONING_LABEL: Record<string, string> = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X-high', max: 'Max' }
+const REASONING_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/** Clamp a thinking level to the buttons the picker renders for a model (e.g. gpt-6.3-astra has no Off). */
+function clampShownReasoning(levels: string[] | undefined, level: string | undefined): string {
+  const shown = (levels ?? []).filter((l) => l in REASONING_LABEL)
+  if (!shown.length) return 'off'
+  const want = level ?? 'off'
+  if (shown.includes(want)) return want
+  const at = REASONING_ORDER.indexOf(want)
+  return (at >= 0 ? REASONING_ORDER.slice(at).find((l) => shown.includes(l)) ?? REASONING_ORDER.slice(0, at).reverse().find((l) => shown.includes(l)) : undefined) ?? shown[0]
+}
 
 /** Tool output shown in a transcript is cut to this many characters. */
 const OUTPUT_SHOWN = 4000
@@ -835,6 +846,8 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   const { options, byValue, few, house, recentTop, cap, inConnection } = modelMenuModels(v)
   const valueOf = menuValue
   const currentName = byValue.get(current)?.name ?? current
+  const currentLevels = byValue.get(current)?.levels
+  const currentReasoning = clampShownReasoning(currentLevels, v.reasoning)
   // Fast or Slow (src/speed.ts): a row above Reasoning when any model here can run slow.
   const speed = v.speed ?? 'fast'
   const canSlow = options.some((m) => m.slow)
@@ -842,8 +855,8 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   // span is its current choice (chat.js's setChoice writes it).
   const modelPill =
     `<button type="button" class="ctx-btn" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `data-reasoning="${esc(v.reasoning ?? 'off')}" data-speed="${speed}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<span>${esc(currentName)}</span>` +
-    `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>` +
+    `data-reasoning="${esc(currentReasoning)}" data-speed="${speed}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<span>${esc(currentName)}</span>` +
+    `<span class="pill-note"${currentLevels && currentReasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[currentReasoning] ?? '')}</span>` +
     `<span class="pill-note speed-note"${speed === 'slow' ? '' : ' hidden'}>${esc(SPEEDS_SHOWN.slow.label)}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRow = (m: MenuModel) => modelRowHtml(m, current, favorites, false, speed)
@@ -879,10 +892,10 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
         (['fast', 'slow'] as const).map((k) => `<button type="button" class="speed" data-speed="${k}" data-expect="${esc(SPEEDS_SHOWN[k].expect)}" aria-pressed="${k === speed}" title="${esc(SPEEDS_SHOWN[k].expect)}">${esc(SPEEDS_SHOWN[k].label)}</button>`).join('') +
         `</span></div>`
       : '') +
-    `<div class="menu-reasoning"${byValue.get(current)?.levels ? '' : ' hidden'}><span>Reasoning</span><span class="k-seg sm levels" role="group" aria-label="Reasoning">` +
+    `<div class="menu-reasoning"${currentLevels ? '' : ' hidden'}><span>Reasoning</span><span class="k-seg sm levels" role="group" aria-label="Reasoning">` +
     Object.entries(REASONING_LABEL).map(([k, label]) => {
-      const on = (byValue.get(current)?.levels ?? []).includes(k)
-      return `<button type="button" class="level" data-level="${k}" aria-pressed="${k === (v.reasoning ?? 'off')}"${on ? '' : ' hidden'}>${label}</button>`
+      const on = (currentLevels ?? []).includes(k)
+      return `<button type="button" class="level" data-level="${k}" aria-pressed="${k === currentReasoning}"${on ? '' : ' hidden'}>${label}</button>`
     }).join('') +
     `</span></div>` +
     // The models scroll under a header that stays: the speed, the reasoning and the search.
@@ -982,7 +995,8 @@ export function chatPage(v: ChatView): Page {
     `</div></header>`
   // Thread details, at the right when the header's toggle is pressed (chat.js remembers it): rows and labels, no sentences.
   const row = (label: string, value: string, attr = '') => `<div class="kv"><dt>${esc(label)}</dt><dd${attr}>${value}</dd></div>`
-  const reasoningShown = byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? ` · ${esc(REASONING_LABEL[v.reasoning] ?? '')}` : ''
+  const currentReasoning = clampShownReasoning(byValue.get(current)?.levels, v.reasoning)
+  const reasoningShown = byValue.get(current)?.levels && currentReasoning !== 'off' ? ` · ${esc(REASONING_LABEL[currentReasoning] ?? '')}` : ''
   const memory = [...new Set(v.items.flatMap((i) => (i.role === 'assistant' ? i.calls : [])).filter((c) => c.tool === 'memory' || c.tool.startsWith('block_')).map((c) => { const a = parseArgs(c.arguments) as Record<string, unknown> | undefined; const p = a?.path ?? a?.new_path; return c.tool === 'memory' ? (typeof p === 'string' ? p.replace(/^\/?ai\.languid\.file\//, '') : undefined) : a?.label }).filter((l): l is string => typeof l === 'string' && !!l.trim()))].slice(0, 12)
   const tools = v.tools ?? []
   const details =
