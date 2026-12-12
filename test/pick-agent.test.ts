@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -103,11 +104,14 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...client, computer: { name: 'box', token: 'box-token', serviceUrl: url } }))
   // Without a terminal it says how, then goes on to pi, which isn't needed here.
   const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), 'chat', loadState().agents[`pka${sfx}`].agent.handle], { env: { ...process.env, LANGUID_HOME: clientHome }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const closed = once(child, 'close')
   let out = ''
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (out += d))
   const hint = `pka${sfx} can't use this computer ("box") yet. Allow pka${sfx} with: languid computer attach box --agent pka${sfx}`
   for (let i = 0; i < 200 && !out.includes(hint) && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 50))
   child.kill()
+  // The CLI can still write client/retries.json until it exits. Don't race the cleanup hook.
+  await closed
   assert.ok(out.includes(hint), out)
 })
