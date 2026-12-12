@@ -30,6 +30,7 @@ test('raw codes and messages map to short plain labels', () => {
     ['your credit is used up; add more on Billing', 'Out of credit', 'action'],
     ['BudgetExhausted', 'Out of credit', 'action'],
     ['stopped', 'Stopped', 'quiet'],
+    ['model error: Reached the 40-step limit', 'Reached the 40-step limit', 'quiet'],
     ['model aborted: Request was aborted', 'Stopped', 'quiet'],
     ['Languid restarted mid-reply', 'Interrupted by a restart', 'quiet'],
     ['prompt is too long: 79075 tokens > 65536 maximum', 'Too long for the model', 'quiet'],

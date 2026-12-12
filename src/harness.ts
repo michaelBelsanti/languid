@@ -722,8 +722,8 @@ export class ThreadTurn {
 
   /**
    * Run while the thread is pending: answer its latest user message, and any that arrive meanwhile.
-   * Returns whether it stopped because the thread was answered (false: it hit its step limit).
-   * Throws if a model call fails or is aborted; a message it hadn't answered stays pending.
+   * Returns whether the thread was answered or handed to a deferred lane. A failed or aborted
+   * model call or a step limit throws; unfinished work stays available to resume.
    * With `resume`, it also goes on from a reply whose calls all have results but that nothing
    * answered yet (a run cut off by a restart, once its calls are closed).
    */
@@ -758,7 +758,6 @@ export class ThreadTurn {
       const hasWork = (allowContinuation: boolean) => this.h.pending(this.thread) || this.machineDue() || (allowContinuation && this.h.canContinue(this.thread))
       while (hasWork(resume)) {
         resume = false
-        if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
         await this.h.loadImages(this.thread)
         this.controller = new AbortController()
@@ -873,6 +872,9 @@ export class ThreadTurn {
           await h.persistAssistant(this.thread, note, this.options, { wakeup: ref(m.wakeup) })
           return
         }
+        // A final answer on the last step counts. Only the need for another step hits the limit.
+        // Save a resumable failure like a tool loop, keeping the completed results and queued input.
+        if (this.steps >= MAX_TURNS_PER_RUN) throw new Error(`Reached the ${MAX_TURNS_PER_RUN}-step limit`)
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
         // The provider caches this request's prompt from now: idle compaction counts its quiet from here.
@@ -951,7 +953,8 @@ export class ThreadTurn {
         if (calls.length) await this.runCalls(message, calls, signal)
         // One call failed the same way REPEAT_STOP times: end the run rather than ask again.
         if (this.loop) throw this.loop
-        if (++this.steps >= MAX_TURNS_PER_RUN || !calls.length) return
+        this.steps++
+        if (!calls.length) return
       }
     } catch (e) {
       if (e instanceof ToolLoopError) h.onToolLoop?.({ thread: this.thread, ...e.loop, provider: model?.provider, model: model?.id })

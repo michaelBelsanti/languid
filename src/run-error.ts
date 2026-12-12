@@ -40,6 +40,8 @@ export function describeRunError(raw: string | undefined | null): RunErrorView {
   const m = String(raw ?? '').trim()
   const detail = m ? (m.length > DETAIL_CHARS ? `${m.slice(0, DETAIL_CHARS)}…` : m) : undefined
   const view = (kind: RunErrorKind, label: string, extra: Partial<RunErrorView> = {}): RunErrorView => ({ kind, label, tone: 'quiet', ...extra, ...(detail ? { detail } : {}) })
+  const limit = /^(?:model error: )?(Reached the \d+-step limit)$/.exec(m)
+  if (limit) return view('stopped', limit[1])
   if (/^(?:stopped|aborted|model aborted\b.*)$|\bAbortError\b|aborted by (?:the )?user|request was aborted|\bcancel+ed\b/i.test(m)) return view('stopped', 'Stopped')
   if (/\brestart(?:ed|ing)?\b|redeploy|shutting down|SIGTERM|draining/i.test(m)) return view('restart', 'Interrupted by a restart')
   if (/BudgetExhausted|FamiliarPaused|\bcredit\b|insufficient (?:funds|balance|credits?)|payment required|\b402\b|billing|quota/i.test(m)) return view('credit', 'Out of credit', { tone: 'action', link: { href: '/billing', text: 'Add credit' } })
