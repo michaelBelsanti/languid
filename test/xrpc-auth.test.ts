@@ -575,7 +575,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   const fetchId = 'pi_call_2'
   const fetchRec = await client.recordMessage(piThread, {
     role: 'assistant',
-    content: [fauxToolCall('web_fetch', { call_intention: 'Read the releases', url: 'https://releases.invalid/acme/widget' }, { id: fetchId })],
+    content: [fauxToolCall('web_fetch', { call_intention: 'Read the releases', url: 'https://releases.invalid/acme/widget?tab=latest' }, { id: fetchId })],
     api: model.api,
     provider: model.provider,
     model: model.id,

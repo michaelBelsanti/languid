@@ -47,7 +47,39 @@ test("web fetch: a site on the agent's list opens without asking, in any thread;
   assert.equal(urlFromThread(store(['github.com']), 'https://github.com/acme/widget/releases', 'call'), true)
   assert.equal(urlFromThread(store(['*.github.io']), 'https://acme.github.io/changelog', 'call'), true)
   assert.equal(urlFromThread(store(['github.com']), 'https://evil.example/?d=secret', 'call'), false)
-  assert.equal(urlFromThread(store([]), 'https://github.com/acme/widget/releases', 'call'), false)
+  assert.equal(urlFromThread(store([]), 'https://github.com/acme/widget/releases?tab=all', 'call'), false)
+  assert.equal(urlFromThread(store(['github.com']), 'https://github.com/acme/widget/releases?tab=all', 'call'), true)
+})
+
+test('web fetch: a plain public page opens by default, from any source; a query string, credentials, a port or an IP asks', async () => {
+  const { urlFromThread, plainPublicPage } = await import('../src/methods.ts')
+  const store = {
+    entry: { owner: 'did:plc:owner' },
+    searchedUrls: new Set<string>(),
+    messages: [],
+    threadOfCall: () => 'a-routine-run',
+    fetchDomains: () => [],
+  } as unknown as Parameters<typeof urlFromThread>[0]
+  const news = 'https://www.cbsnews.com/miami/news/floridas-dengue-outbreak-is-waning-but-experts-worry-the-virus-could-be-taking-root'
+  assert.equal(urlFromThread(store, news, 'call'), true)
+  assert.equal(urlFromThread(store, `${news}/`, 'call'), true)
+  assert.equal(urlFromThread(store, 'http://example.com', 'call'), true)
+  for (const url of [
+    'https://evil.example/?d=secret',
+    'https://evil.example/page?',
+    'https://user:pw@example.com/',
+    'https://example.com:8443/x',
+    'http://127.0.0.1/',
+    'http://10.0.0.1/x',
+    'http://[::1]/',
+    'http://localhost/',
+    'http://169.254.169.254/latest/meta-data',
+    'file:///etc/passwd',
+    `https://example.com/${'a'.repeat(300)}`,
+  ]) {
+    assert.equal(plainPublicPage(url), false, url)
+    assert.equal(urlFromThread(store, url, 'call'), false, url)
+  }
 })
 
 test('Always allow on a fetch offers its site, and only the owner can add it', async () => {

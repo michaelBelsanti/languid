@@ -78,6 +78,6 @@ test('every agent gets the languid-system block on load, and keeps their pin whe
   assert.equal(urlFromThread(updated, 'https://languid.test/llms.txt'), true)
   assert.equal(urlFromThread(updated, 'https://languid.test/docs'), true)
   assert.equal(urlFromThread(updated, 'https://languid.test/docs/machines.md?x=secret'), false)
-  assert.equal(urlFromThread(updated, 'https://languid.test/admin'), false)
-  assert.equal(urlFromThread(updated, 'https://evil.test/docs/machines.md'), false)
+  // Any plain public page opens too now (plainPublicPage); a query string on someone else's site still asks.
+  assert.equal(urlFromThread(updated, 'https://evil.test/docs/machines.md?x=secret'), false)
 })

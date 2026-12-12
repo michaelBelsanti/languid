@@ -337,13 +337,13 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   const watch = async (name: string) => {
     results.length = 0
     faux.setResponses([
-      () => fauxAssistantMessage([fauxToolCall('web_fetch', { call_intention: 'Read the releases', url: 'https://releases.invalid/acme/widget' })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage([fauxToolCall('web_fetch', { call_intention: 'Read the releases', url: 'https://releases.invalid/acme/widget?tab=latest' })], { stopReason: 'toolUse' }),
       (context) => {
         results.push(JSON.stringify(context.messages.at(-1)))
         return fauxAssistantMessage([fauxText('Done.')])
       },
     ])
-    const m = (await client.createMachine({ name, goal: 'Read https://releases.invalid/acme/widget and tell me what is new.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString(), intervalSeconds: 3600 }, permissions: { rules: [{ method: 'ai.languid.web.fetch', effect: 'allow' }] } })).machine
+    const m = (await client.createMachine({ name, goal: 'Read https://releases.invalid/acme/widget?tab=latest and tell me what is new.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString(), intervalSeconds: 3600 }, permissions: { rules: [{ method: 'ai.languid.web.fetch', effect: 'allow' }] } })).machine
     await svc.tickWakeups()
     for (let i = 0; i < 100 && !results.length; i++) await new Promise((r) => setTimeout(r, 50))
     return m

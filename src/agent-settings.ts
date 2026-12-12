@@ -889,7 +889,8 @@ export function agentSettingsPage(v: SettingsView): Page {
         (sp.groups.length ? row('Groups', `<span class="tag">Reads and writes</span>`, chips(sp.groups)) : '') +
         (sp.colibri ? row('Colibri', `<a class="k-btn" href="${base}/settings/colibri">Channels</a>`) : '')
       : ''
-  const webRows = groupHead('The web') + row('Open links', `<span class="tag">Ask</span>`, chips((v.fetchDomains ?? []).map((d) => `Always ${d}`)))
+  // Plain pages open unasked (methods.ts plainPublicPage); a link with a query string asks unless its site is listed.
+  const webRows = groupHead('The web') + row('Open links', `<span class="tag">Always</span>`, chips(v.fetchDomains ?? []))
   const computerRows = v.rules.map(
     (c) =>
       groupHead(c.computer) +

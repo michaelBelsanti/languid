@@ -294,10 +294,10 @@ Your agent can search the web and read pages, for anything newer than what the m
 
 - **Cost:** each search uses a little [credit](/settings/credits), at the search service's price plus 5%, and shows on [Usage](/usage). Add credit on [Billing](/billing).
 - **Your own key:** add Brave Search, Exa, Tavily or Parallel under **Web search** on [Model connections](/settings/models). Those searches cost no Languid credit. See [Web search](models.md#choose-a-web-search-service).
-- **Reading pages:** your agent opens pages from their own searches, links you sent, and sites you allowed right away. Pages on your Languid's own address, such as its docs, open right away too. Any other page asks first in your [Inbox](/inbox). Your agent never follows instructions found in pages.
+- **Reading pages:** your agent opens ordinary web pages right away. A link with a query string (the part after `?`) opens right away only when it came from your agent's own searches, from you, or from a site you allowed; otherwise it asks first in your [Inbox](/inbox), since a query can carry your information to the site. Your agent never follows instructions found in pages.
 - **On their own:** your agent searches and reads pages whenever a task calls for it, without you asking.
 - **Turn it off:** set **Search the web** or **Read web pages** to **Never** under [What your agent can do](/agent/settings?tab=permissions#abilities). Your agent then doesn't have that tool. **Ask** sends every search or page to your Inbox first.
-- **Sites your agent reads without asking:** choose **Always allow** with the site's name on the question in your Inbox, or add the site in your agent's [Settings → Permissions](/agent/settings?tab=permissions#sites). Each agent has their own list, used in chats and [routine](routines.md) runs alike. An entry such as `github.com` covers that host only. `*.example.com` covers its subdomains. Only you add sites: your agent and Auto can't.
+- **Sites your agent reads links with queries from:** choose **Always allow** with the site's name on the question in your Inbox, or add the site in your agent's [Settings → Permissions](/agent/settings?tab=permissions#sites). Each agent has their own list, used in chats and [routine](routines.md) runs alike. An entry such as `github.com` covers that host only. `*.example.com` covers its subdomains. Only you add sites: your agent and Auto can't.
 
 ## Apps
 
