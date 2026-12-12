@@ -266,7 +266,7 @@ Inkling 2 Mini Base (`thinkingmachines/Inkling-2-Mini-Base`) is a pretrained mod
 
 It writes plain text in a `System:`, `User:`, `Assistant:` format and can't call tools. So a run from it trains on what your agent said to people: the text of each post or message it sent, or its answer in your chat. What it did before answering, each tool call and its result, comes before the answer as a note, so the model learns to say it found something only when the finding is in front of it.
 
-Training from it hasn't been tried live on Tinker yet (2026-12-12): the format comes from Tinker's renderer for it, and the first run is the first test.
+It was tried once on Tinker on 2026-12-12: one training step on three examples, then samples. Tinker samples its checkpoints through Completions (`/v1/completions`) and refuses them on Chat Completions ("Chat input is not supported for this model"), which is one more reason they can't run an agent here yet.
 
 Its checkpoints can't run an agent yet. They show **Text only** on the run's page, with no **Evaluate** or **Use**, and the Model menu doesn't offer them.
 
