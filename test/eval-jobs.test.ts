@@ -142,3 +142,46 @@ test('a resume after a clean stop (a deploy) is not counted against MAX_RESUMES;
   const error = ej.tooManyResumes(job)
   assert.equal(failReason({ status: 'failed', model: 'm', error, at: new Date().toISOString() }), 'kept stopping the service')
 })
+
+test("checkpoint scoring: the model runs inside the eval run, the host's bookkeeping (record, save) outside it, so a lazy sign-in there isn't refused", async () => {
+  const { evalRun, breaches, EvalWriteRefused } = await import('../src/eval-guard.ts')
+  const { xrpc } = await import('../src/atproto/xrpc.ts')
+  const http = await import('node:http')
+  // A PDS that answers any sign-in.
+  const pds = http.createServer((_req, res) => void res.writeHead(200, { 'content-type': 'application/json' }).end('{"accessJwt":"a","refreshJwt":"r","did":"did:plc:t"}'))
+  await new Promise<void>((r) => pds.listen(0, '127.0.0.1', r))
+  const service = `http://127.0.0.1:${(pds.address() as import('node:net').AddressInfo).port}`
+  const seen: Record<string, (string | undefined)[]> = { record: [], save: [], evals: [], step: [] }
+  const before = breaches.length
+  const signIns: unknown[] = []
+  try {
+    const { scores } = await scoreModel('m/ck30', {
+      trials: 1,
+      record: async () => {
+        seen.record.push(evalRun()?.kind)
+        // The training store's session, signing in again after its 30 minutes.
+        signIns.push(await xrpc(service, 'com.atproto.server.createSession', { body: { identifier: 'training', password: 'x' } }).catch((e: unknown) => e))
+      },
+      save: async () => void seen.save.push(evalRun()?.kind),
+      episodes: async () => ({ set: { ...set, episodes: set.episodes.slice(0, 2) }, version: 'v1' }),
+      evals: async () => (seen.evals.push(evalRun()?.kind), { passed: 1, trials: 1 }),
+      step: () =>
+        (async () => {
+          seen.step.push(evalRun()?.kind)
+          return { text: 'ok', calls: [], costUsd: 0 }
+        }) as never,
+    })
+    assert.equal(scores.status, 'done')
+  } finally {
+    pds.close()
+  }
+  assert.ok(seen.record.length >= 2 && seen.record.every((k) => k === undefined), `record ran outside the eval run: ${seen.record}`)
+  assert.ok(seen.save.length >= 1 && seen.save.every((k) => k === undefined), `save ran outside the eval run: ${seen.save}`)
+  assert.deepEqual(seen.evals, ['checkpoint'])
+  assert.ok(seen.step.length >= 2 && seen.step.every((k) => k === 'checkpoint'), `the model ran inside the eval run: ${seen.step}`)
+  assert.ok(signIns.every((s) => !(s instanceof EvalWriteRefused) && (s as { did?: string }).did === 'did:plc:t'), 'every sign-in went through')
+  assert.equal(breaches.length, before, 'no breach reported')
+  // The guard itself is as strict as ever: a sign-in from inside the eval run is still refused.
+  const { withEvalRun } = await import('../src/eval-guard.ts')
+  await assert.rejects(withEvalRun({ kind: 'checkpoint' }, () => xrpc(service, 'com.atproto.server.createSession', { body: {} })), EvalWriteRefused)
+})

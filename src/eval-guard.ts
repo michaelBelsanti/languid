@@ -38,6 +38,13 @@ const store = new AsyncLocalStorage<EvalRun>()
 /** Run `fn` as an eval run: nothing it does may leave Languid's own private spaces. */
 export const withEvalRun = <T>(run: EvalRun, fn: () => T): T => store.run(run, fn)
 
+/**
+ * Run `fn` outside any eval run: the host's own bookkeeping for an eval (recording its scores and progress in Languid's
+ * own training space, with the host's own sessions, which may sign in again) is not part of the eval. Only the model's
+ * runs stay inside withEvalRun; the guard itself is never loosened (createSession stays refused in an eval).
+ */
+export const outsideEvalRun = <T>(fn: () => T): T => store.exit(fn)
+
 /** The eval run this code is part of, if any. */
 export const evalRun = (): EvalRun | undefined => store.getStore()
 

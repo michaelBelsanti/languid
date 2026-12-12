@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomicQuiet } from './durable.ts'
-import { evalRun, withEvalRun } from './eval-guard.ts'
+import { evalRun, outsideEvalRun, withEvalRun } from './eval-guard.ts'
 import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
@@ -373,7 +373,11 @@ const SAVE_EVERY = 5
 export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scores: Scores; results: EpisodeResult[] }> {
   if (!evalRun()) return withEvalRun({ kind: 'checkpoint' }, () => scoreModel(model, deps))
   const at = deps.now ?? (() => new Date().toISOString())
-  await deps.record({ status: 'running', model, at: at() })
+  // Recording scores and keeping progress is the host's bookkeeping, not the eval: it runs outside the eval run, so a
+  // training session that signs in again (every 30 minutes) isn't refused as an eval's createSession (2026-12-11: ~73
+  // refusals during a long checkpoint scoring, and its scores never written).
+  const record = (s: Scores) => outsideEvalRun(() => deps.record(s))
+  await record({ status: 'running', model, at: at() })
   const tally = new RunTally()
   let results: EpisodeResult[] = []
   let scores: Scores
@@ -385,7 +389,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   let evalsDone = deps.resume?.evalsDone ?? false
   let evalsTally = deps.resume?.evals
   const done: EpisodeResult[] = [...(deps.resume?.results ?? [])]
-  const keep = () => deps.save?.({ evalsDone, ...(evalsTally ? { evals: evalsTally } : {}), results: [...done], cost: before + tally.cost }).catch((e: unknown) => console.error(`training: progress for ${model} not kept: ${e instanceof Error ? e.message : e}`))
+  const keep = () => outsideEvalRun(() => deps.save?.({ evalsDone, ...(evalsTally ? { evals: evalsTally } : {}), results: [...done], cost: before + tally.cost }))?.catch((e: unknown) => console.error(`training: progress for ${model} not kept: ${e instanceof Error ? e.message : e}`))
   try {
     const { evals, eps } = await withRunTally(tally, async () => {
       if (over()) throw new Error(capped(spend!))
@@ -403,7 +407,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       const onResult = (n: number, of: number, r: EpisodeResult) => {
         done.push(r)
         if (++fresh % SAVE_EVERY === 0) void keep()
-        if (n % 10 === 0 && n < of) deps.record({ status: 'running', model, progress: [n, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
+        if (n % 10 === 0 && n < of) record({ status: 'running', model, progress: [n, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
       }
       if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult, remote: deps.remote?.(model), done: deps.resume?.results })
       if (fresh % SAVE_EVERY) await keep()
@@ -438,7 +442,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
     scores = { status: 'failed', model, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), cost: before + tally.cost, at: at() }
   }
   if (spend) spend.spent += before + tally.cost
-  await deps.record(scores)
+  await record(scores)
   return { scores, results }
 }
 
