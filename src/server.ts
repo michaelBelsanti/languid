@@ -237,7 +237,7 @@ import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn }
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, COLIBRI, COLIBRI_REQUEST, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readColibriSpaces, roomChange, spaceSettings, type AppViewCall, type ColibriAgent, type ColibriRooms, type RoomInput } from './colibri.ts'
+import { appViewCall, COLIBRI, COLIBRI_REQUEST, colibriEnabled, colibriAppView, colibriHooks, configureColibriReport, colibriLevel, readColibriSpaces, roomChange, spaceSettings, type AppViewCall, type ColibriAgent, type ColibriRooms, type RoomInput } from './colibri.ts'
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
@@ -724,6 +724,12 @@ export function createService(opts: ServeOptions) {
       log(`reply guard: ${r.message}`)
       ops.event({ level: 'warn', kind: 'sends', message: r.message })
     },
+  })
+  // A Colibri post its channel didn't show after it was written (src/colibri.ts confirmSent): kept, and told to ops.
+  configureColibriReport((u) => {
+    const m = `colibri: ${u.agent} wrote ${u.unseen.length} of ${u.parts} messages in ${u.ref} that Colibri doesn't show (${u.why})`
+    log(m)
+    ops.event({ level: 'warn', kind: 'sends', subject: u.agent, message: m })
   })
   // A tool whose schema a provider refused is sent again without strict, or without the tool (strict-tools.ts).
   configureToolSchemaReport((r) => {

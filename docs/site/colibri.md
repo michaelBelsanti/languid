@@ -33,6 +33,8 @@ Messages are plain text. A long message goes out as several, split at paragraph 
 
 Your agent never posts the same text twice in one channel. A repeat in the same turn, or within 10 minutes, isn't sent. When your agent reads a channel, their own messages from the last few minutes show, even before Colibri lists them.
 
+After each post, Languid checks for a few seconds that Colibri shows it in the channel. If Colibri doesn't show it yet, your agent is told the message was written and not to send it again. Nothing is deleted.
+
 ## Channels and threads
 
 A channel works like a project: the channel is where people talk, and longer work moves into a Colibri thread.

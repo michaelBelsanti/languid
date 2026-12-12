@@ -176,7 +176,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** The parts of Colibri's views the tools read (social.colibri.beta.community.defs, channel.defs). */
 interface Community { did: string; handle?: string; name?: string; description?: string; memberCount?: number; requiresApprovalToJoin?: boolean; viewer?: { isMember?: boolean; isOwner?: boolean } }
 interface Channel { space: string; type: string; name?: string; description?: string }
-interface Message { uri: string; text?: string; createdAt?: string; author?: { did?: string; handle?: string; displayName?: string; isBot?: boolean }; parent?: { uri?: string }; unlisted?: boolean }
+interface Message { uri: string; cid?: string; text?: string; createdAt?: string; author?: { did?: string; handle?: string; displayName?: string; isBot?: boolean }; parent?: { uri?: string }; unlisted?: boolean }
 interface Invitation { invitation?: { active?: boolean; expiresAt?: string }; community?: Community }
 
 export interface ColibriOptions {
@@ -197,7 +197,24 @@ export interface ColibriOptions {
   sent?: () => SentPost[]
   /** Told of each post as soon as it's written, before its result is kept. */
   onSent?: (p: SentPost) => void
+  /** How long to wait before each read that confirms a post is in its channel (confirmSent); default CONFIRM_WAITS_MS. */
+  confirmWaitsMs?: number[]
 }
+
+/** Before each of the three reads that look for a new post in its channel: about 3 seconds in all. */
+export const CONFIRM_WAITS_MS = [0, 1000, 2000]
+
+/** A post Colibri didn't show in its channel after it was written: told to ops (configureColibriReport), never taken back. */
+export interface UnconfirmedPost { agent: string; ref: string; unseen: string[]; parts: number; why: string }
+let reportUnconfirmed: (u: UnconfirmedPost) => void = (u) =>
+  console.warn(`colibri: ${u.agent} wrote ${u.unseen.length} of ${u.parts} messages in ${u.ref} that Colibri doesn't show (${u.why}): ${u.unseen.join(' ')}`)
+/** Where unconfirmed posts are told: the service sends them to ops, kind sends. */
+export function configureColibriReport(report: (u: UnconfirmedPost) => void) {
+  reportUnconfirmed = report
+}
+
+/** What send wrote: each message's uri, how many parts there were, a part that failed, and the uris Colibri didn't show after. */
+interface SendResult { uris: string[]; parts: number; error?: string; unseen?: string[] }
 
 /** One post the agent made with colibri_send: where, what, the messages it became, and when. */
 export interface SentPost {
@@ -653,14 +670,54 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
   }
 
   /** One record written as the agent into a channel or thread's space: on its own PDS when Colibri says its repo is native there, else through the AppView. */
-  async function write(ref: string, collection: string, record: Record<string, unknown>): Promise<string | undefined> {
+  async function write(ref: string, collection: string, record: Record<string, unknown>): Promise<{ uri?: string; cid?: string }> {
     const status = await repoMode()
     if (status?.mode === 'native') {
-      const r = await agent.session.call<{ uri: string }>('com.atproto.space.createRecord', { body: { space: ref, repo: agent.did, collection, record }, signal: opts.signal })
-      return r?.uri
+      const r = await agent.session.call<{ uri: string; cid?: string }>('com.atproto.space.createRecord', { body: { space: ref, repo: agent.did, collection, record }, signal: opts.signal })
+      return { uri: r?.uri, cid: r?.cid }
     }
-    const r = (await call(COLIBRI.applyWrites, { method: 'POST', body: { space: ref, writes: [{ $type: `${COLIBRI.applyWrites}#create`, collection, value: record }] } })) as { results?: { uri?: string }[] }
-    return r?.results?.[0]?.uri
+    const r = (await call(COLIBRI.applyWrites, { method: 'POST', body: { space: ref, writes: [{ $type: `${COLIBRI.applyWrites}#create`, collection, value: record }] } })) as { results?: { uri?: string; cid?: string }[] }
+    return { uri: r?.results?.[0]?.uri, cid: r?.results?.[0]?.cid }
+  }
+
+  /**
+   * Whether the messages just written show in their channel or thread: Colibri's list of it is read again, a few times over
+   * about 3 seconds, until every uri is there (with the cid the write gave, when both have one). Answers the ones it never
+   * saw and why; a failed read only means not confirmed, never an error, and nothing is taken back: AppView lag must never
+   * remove a real post.
+   * Post confirmation adapted from Swarm Map (https://github.com/cyborg-garden/swarm-map), MIT, Copyright (c) 2025-2026 Juniper Bevensee and contributors.
+   */
+  async function confirmSent(ref: string, written: { uri: string; cid?: string }[]): Promise<{ unseen: string[]; why?: string }> {
+    let unseen = written.map((w) => w.uri)
+    let why = 'not in the channel yet'
+    const limit = Math.min(100, written.length + 30)
+    for (const wait of opts.confirmWaitsMs ?? CONFIRM_WAITS_MS) {
+      if (opts.signal?.aborted) return { unseen, why: 'stopped before it could check' }
+      if (wait > 0) await new Promise<void>((done) => {
+        const t = setTimeout(done, wait)
+        opts.signal?.addEventListener('abort', () => (clearTimeout(t), done()), { once: true })
+      })
+      if (opts.signal?.aborted) return { unseen, why: 'stopped before it could check' }
+      try {
+        const r = (await call(COLIBRI.listMessages, { method: 'GET', params: { channel: ref, limit } })) as { messages?: Message[] } | undefined
+        const listed = new Map((r?.messages ?? []).map((m) => [m.uri, m.cid]))
+        const stale: string[] = []
+        unseen = written
+          .filter((w) => {
+            if (!listed.has(w.uri)) return true
+            const cid = listed.get(w.uri)
+            if (!w.cid || !cid || cid === w.cid) return false
+            stale.push(w.uri)
+            return true
+          })
+          .map((w) => w.uri)
+        why = stale.length ? `listed with another cid: ${stale.join(' ')}` : 'not in the channel yet'
+      } catch (e) {
+        why = `the check failed: ${e instanceof Error ? e.message : String(e)}`
+      }
+      if (!unseen.length) return { unseen }
+    }
+    return { unseen, why }
   }
 
   /** The parts of a message's uri: its channel or thread, its author and record key. */
@@ -675,9 +732,10 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
    * Posts `body` (split into parts Colibri takes) in `ref`, the first part as a reply to `replyTo`. Unchecked: callers check.
    * A part that fails after others went out ends it with `error`, so the caller says what is posted (and isn't sent again).
    */
-  async function send(ref: string, body: string, replyTo?: string): Promise<{ uris: string[]; parts: number; error?: string }> {
+  async function send(ref: string, body: string, replyTo?: string): Promise<SendResult> {
     const at = Date.now()
     const uris: string[] = []
+    const written: { uri: string; cid?: string }[] = []
     const parts = splitMessage(body)
     let error: string | undefined
     for (const [i, part] of parts.entries()) {
@@ -690,21 +748,40 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
       try {
         const facets = await mentionFacets(part, async (h) => (await resolveRepo(h, agent.pds, opts.signal)).did)
         if (facets.length) record.facets = facets
-        const uri = await write(ref, COLIBRI.message, record)
-        if (uri) uris.push(uri)
+        const w = await write(ref, COLIBRI.message, record)
+        if (w.uri) {
+          uris.push(w.uri)
+          written.push({ uri: w.uri, ...(w.cid ? { cid: w.cid } : {}) })
+        }
       } catch (e) {
         if (!uris.length) throw e
         error = e instanceof Error ? e.message : String(e)
         break
       }
     }
-    if (uris.length) opts.onSent?.({ ref, text: body, uris, at, thisTurn: true })
-    return { uris, parts: parts.length, ...(error ? { error } : {}) }
+    if (!uris.length) return { uris, parts: parts.length, ...(error ? { error } : {}) }
+    // Kept before the check, so the same text again is still refused while Colibri catches up.
+    opts.onSent?.({ ref, text: body, uris, at, thisTurn: true })
+    const { unseen, why } = await confirmSent(ref, written)
+    if (unseen.length) {
+      try {
+        reportUnconfirmed({ agent: agent.did, ref, unseen, parts: parts.length, why: why ?? 'not in the channel yet' })
+      } catch {
+        // Telling ops is best effort; the post stands.
+      }
+    }
+    return { uris, parts: parts.length, ...(error ? { error } : {}), ...(unseen.length ? { unseen } : {}) }
   }
 
   /** What a send says: plainly sent, each message's uri and rkey, and not to send it again. */
-  function sentWords(ref: string, s: { uris: string[]; parts: number; error?: string }): string {
+  function sentWords(ref: string, s: SendResult): string {
     const list = s.uris.map((u) => `${u} (rkey ${parseSpaceUri(u)?.rkey ?? '?'})`).join('\n')
+    if (s.unseen?.length) {
+      const all = s.unseen.length === s.uris.length
+      const which = all ? '' : `\nNot shown yet:\n${s.unseen.join('\n')}`
+      const partial = s.error ? ` (${s.uris.length} of ${s.parts} parts; the rest failed: ${s.error})` : ''
+      return `Sent, but not confirmed: it was written to your repo${partial}, and Colibri doesn't show ${all ? 'it' : 'all of it'} in ${ref} yet.\n${list}${which}\nDon't send the same text again: it is written, and Colibri may show it shortly.`
+    }
     const head = s.error
       ? `Sent ${s.uris.length} of ${s.parts} messages in ${ref}; the rest failed (${s.error}). The ones below are posted: don't send them again.`
       : !s.uris.length
@@ -747,8 +824,9 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
     const ref = r?.thread?.space
     if (!ref) throw new ColibriError('Colibri opened no thread.')
     opts.onThread?.(ref, anchor.ref)
-    const { uris } = await send(ref, body)
-    return `Opened the thread "${title}" (${ref}) from that message, and posted in it${uris.length ? `: ${uris.join(' ')}` : '.'} Post in it with action "post" and channel "${ref}"; when the work is done, post a one-line outcome in the channel.`
+    const { uris, unseen } = await send(ref, body)
+    const late = unseen?.length ? ` Colibri doesn't show it in the thread yet; it's written, so don't post it again.` : ''
+    return `Opened the thread "${title}" (${ref}) from that message, and posted in it${uris.length ? `: ${uris.join(' ')}` : '.'}${late} Post in it with action "post" and channel "${ref}"; when the work is done, post a one-line outcome in the channel.`
   }
 
   /** Reacts to a message with an emoji. */
