@@ -15,8 +15,10 @@ import { skipWithoutStack } from './stack.ts'
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 const root = path.resolve(import.meta.dirname, '..')
+// This is a standalone CLI, even when the test was started by Languid.app. An app runner
+// takes EOF on stdin as its parent quitting, and this test deliberately gives it no stdin.
 const cli = (home: string, args: string[]) =>
-  spawn(process.execPath, [path.join(root, 'src/cli.ts'), ...args], { env: { ...process.env, LANGUID_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+  spawn(process.execPath, [path.join(root, 'src/cli.ts'), ...args], { env: { ...process.env, LANGUID_HOME: home, LANGUID_APP: undefined }, stdio: ['ignore', 'pipe', 'pipe'] })
 
 const output = (child: ChildProcess) =>
   new Promise<{ code: number | null; out: string }>((resolve) => {
