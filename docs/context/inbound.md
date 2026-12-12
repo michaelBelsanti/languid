@@ -40,6 +40,8 @@ Approval buttons carry a 16-character token (hash of agent and call id), not an 
 
 **Parity with Discord** (checked 2026-12-11): the same waking (mentions, replies, names, All channels, threads, debounce, catch-up after restarts), replies, threads, reactions, typing, images and voice in. Gaps: posts are plain text with no images out (Discord sends Markdown and up to 4 images); no DMs; approval questions reach the owner only in Languid (Discord DMs the owner with buttons); no reminder when an addressed turn ends unanswered and no failure notice in the channel (both empty for Colibri). The agent joins as its own account; Colibri's bot SDK (`@colibri-social/sdk`, 2026-12-07) uses the same `subscribeEvents` socket and labels the account a bot.
 
+**Setup from Settings** (2026-12-12, after Schromp, a self-hoster, couldn't find how to make agents answer in Colibri on their own): Settings → Apps → Colibri (`src/colibri-page.ts`) has a **Join a Space** invite field (the same `joinFromInvite` as colibri_send) and, for an agent on its owner's own account, a **Listening** row: On, or Off with **Label as bot** / **Remove bot label** (a confirm page; `ensureBotLabel` / `removeBotLabel` in src/manager.ts write the profile's `bot` self-label, then `ColibriListener.relisten` asks again without a restart). An unlabelled own account is still marked as in its Spaces (so its tools and rows show) but never listens. The agent's colibri tool and hint carry `COLIBRI_SETUP`, so it can walk an owner through this.
+
 Known gap: Colibri writes through `ai.languid.xrpc.call` still follow policy rules rather than the Colibri settings.
 
 ## Tangled (2026-12-11)

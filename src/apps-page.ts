@@ -48,8 +48,8 @@ export interface AppsView {
     bluesky: { wake: ('mention' | 'reply' | 'quote')[]; post: Choice }
     /** Tangled wakes (src/tangled-page.ts): on, and how many repositories or accounts it watches. */
     tangled?: { on: boolean; watching: number }
-    /** Colibri is on for this service; `spaces` whether the agent has joined one. */
-    colibri?: { spaces: boolean }
+    /** Colibri is on for this service; `spaces` whether the agent has joined one; `listening` false for an agent on its owner's unlabelled account. */
+    colibri?: { spaces: boolean; listening?: boolean }
     /** Apps the agent signs in to as its own account (CONNECT_APPS): connected once added. */
     connect: { id: string; name: string; what: string; connected: boolean; status?: AppsServer['status'] }[]
     /** Connections (src/connections.ts): MCP ones are in Tools once connected, atproto ones in Apps. */
@@ -125,7 +125,7 @@ export function appsHubPage(v: AppsView): Page {
             a.tangled.on ? sub(['Wakes on mentions', a.tangled.watching ? `Watching ${a.tangled.watching}` : '']) : 'Off',
           )
         : '') +
-      (a.colibri ? linkRow(`${a.base}/settings/colibri`, 'C', a.colibri.spaces, 'Colibri', a.colibri.spaces ? 'In a Space' : 'Join a Space') : '') +
+      (a.colibri ? linkRow(`${a.base}/settings/colibri`, 'C', a.colibri.spaces, 'Colibri', a.colibri.spaces ? (a.colibri.listening === false ? 'In a Space · Not listening' : 'In a Space') : 'Join a Space') : '') +
       a.connect
         .map((c) =>
           c.connected

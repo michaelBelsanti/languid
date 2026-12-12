@@ -3,7 +3,7 @@
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
-import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, section, tag } from './ui-kit.ts'
 import { MAX_INSTRUCTIONS } from './colibri.ts'
 import { quietControl } from './inbound/debounce.ts'
 import type { ColibriLevel } from './records.ts'
@@ -33,6 +33,13 @@ export interface ColibriPageView {
   leave: boolean
   /** An agent on its owner's account whose sign-in lacks some of Colibri's access: a Sign in again row. */
   signIn?: boolean
+  /**
+   * An agent on its owner's own account: whether that account carries the bot self-label, so it listens. Absent for an
+   * agent with an account of its own, which always may.
+   */
+  botLabel?: boolean
+  /** The account's handle, for the bot-label confirm. */
+  handle?: string
   /** Colibri didn't answer: why, in a line. */
   unreachable?: string
   notice?: { text: string; error?: boolean }
@@ -54,6 +61,7 @@ const CSS =
   // Signing in: the busy button reads as muted text.
   '.app-body>main .c-acc button[aria-busy=true]{background:none;border-color:transparent;color:var(--muted);padding:0}' +
   '.c-ins{padding:var(--s-2)}.c-ins label{display:block;font-size:var(--t-md);margin-bottom:var(--s-2)}.c-ins form{margin:0}.c-ins textarea{display:block;width:100%;box-sizing:border-box;min-height:5.5rem;font:inherit;font-size:var(--t-sm)}.c-ins .c-save{display:flex;justify-content:flex-end;margin-top:var(--s-2)}' +
+  '.app-body>main form.c-join{display:flex;gap:var(--s-2);flex:1 1 18rem;min-width:0;margin:0}.app-body>main .c-join input{flex:1 1 auto;width:auto;min-width:0;max-width:none;margin:0}.c-join button{flex:none}' +
   '@media(max-width:47.99rem){.c-row,.c-ins{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
 
@@ -98,11 +106,28 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
           .join('')}</ul>`,
       )
     : ''
-  const empty = v.unreachable
-    ? `<p class="k-empty">${esc(v.unreachable)}</p>`
-    : !v.spaces.length
-      ? `<p class="k-empty">${esc(v.agent)} isn’t in a Colibri Space.</p>`
-      : ''
+  const empty = v.unreachable ? `<p class="k-empty">${esc(v.unreachable)}</p>` : ''
+  // On the owner's own account the agent hears nothing until that account is labelled as a bot (src/colibri-listen.ts).
+  const listening =
+    v.botLabel === undefined
+      ? ''
+      : section(
+          'Listening',
+          `<ul class="k-list">${row(
+            v.handle ? `@${esc(v.handle)}` : esc(v.agent),
+            `<span class="c-acc">${v.botLabel ? tag('On', 'on') : tag('Off · Not labelled as a bot')}` +
+              `<form method="post" action="${esc(action)}">${hidden('action', 'bot-label')}${hidden('value', v.botLabel ? 'off' : 'on')}` +
+              (v.botLabel ? `<button type="submit" class="k-quiet">Remove bot label</button>` : `<button type="submit" class="k-primary">Label as bot</button>`) +
+              `</form></span>`,
+          )}</ul>`,
+        )
+  // Joining a Space from an invite link, as the agent: the same join as colibri_send's.
+  const join = section(
+    v.spaces.length ? 'Join another Space' : 'Join a Space',
+    `<ul class="k-list"><li><div class="c-row"><form class="c-join" method="post" action="${esc(action)}">${hidden('action', 'join')}` +
+      `<input name="invite" type="url" inputmode="url" required placeholder="https://colibri.social/invite/…" aria-label="Invite link" autocomplete="off" spellcheck="false" maxlength="512">` +
+      `<button type="submit"${v.spaces.length ? '' : ' class="k-primary"'}>Join</button></form></div></li></ul>`,
+  )
   // The agent's sign-in lacks Colibri's newer access (threads, reactions): signing in again asks for all of it.
   const access = v.signIn
     ? section(
@@ -123,8 +148,10 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
       `<div class="k-head"><div><h1>Colibri</h1></div></div>` +
       toast(v.notice) +
       access +
+      listening +
       empty +
       spaces +
+      join +
       joining,
     { path: action, app: true },
   )
@@ -166,6 +193,23 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
       toast(v.notice) +
       channels +
       work,
+    { path: action, app: true },
+  )
+}
+
+/** The confirm before the owner's own profile gains or loses the bot self-label: it shows on their public profile. */
+export function colibriBotLabelPage(v: { agent: string; base: string; handle: string; on: boolean }): Page {
+  const action = `${v.base}/settings/colibri`
+  return page(
+    200,
+    `${v.on ? 'Label as bot' : 'Remove bot label'} · Colibri · ${v.agent} · Languid`,
+    KIT_CSS +
+      CSS +
+      `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a> / <a href="${esc(action)}">Colibri</a></p>` +
+      `<div class="k-head"><div><h1>${v.on ? `Label @${esc(v.handle)} as a bot?` : `Remove the bot label from @${esc(v.handle)}?`}</h1></div></div>` +
+      section('Profile', `<ul class="k-list">${row('Bluesky and Colibri', tag(v.on ? 'Bot' : 'Person'))}</ul>`) +
+      `<form method="post" action="${esc(action)}" class="c-acc">${hidden('action', 'bot-label')}${hidden('value', v.on ? 'on' : 'off')}${hidden('confirm', '1')}` +
+      `<button type="submit" class="k-primary">${v.on ? 'Label as bot' : 'Remove bot label'}</button><a class="k-btn" href="${esc(action)}">Cancel</a></form>`,
     { path: action, app: true },
   )
 }

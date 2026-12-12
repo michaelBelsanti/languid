@@ -12251,7 +12251,15 @@ export function createService(opts: ServeOptions) {
         base: agentBase(name),
         bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
         tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
-        ...(colibriEnabled() ? { colibri: { spaces: !!h.entry.colibri } } : {}),
+        ...(colibriEnabled()
+          ? {
+              colibri: {
+                spaces: !!h.entry.colibri,
+                // An agent on its owner's own account hears nothing in Colibri until that account carries the bot label.
+                ...(h.entry.colibri && h.entry.self && h.entry.agent.did === h.entry.owner ? { listening: await hasBotLabel(h.session).catch(() => true) } : {}),
+              },
+            }
+          : {}),
         connect: CONNECT_APPS.map((app) => {
           const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')
           return { id: app.id, name: app.name, what: 'Code hosting', connected: !!x, ...(x ? { status: x.status } : {}) }

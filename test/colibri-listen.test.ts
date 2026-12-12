@@ -356,6 +356,63 @@ test("an owner's own account listens only when it's labelled as a bot", async (t
   await until(() => bot.sockets.length === 1)
 })
 
+test("an owner's own account without the bot label is still marked as in its Space, and listens once labelled", async (t) => {
+  const o = { bot: false, member: false }
+  const h = harness(o)
+  t.after(() => h.l.stop())
+  h.l.start()
+  // Marked, so the tools, the Channels row and the Apps row show; no socket.
+  await until(() => h.joined() === 1)
+  await tick(20)
+  assert.equal(h.sockets.length, 0)
+  // Labelled on the Colibri page: the listener asks again at once, no restart.
+  o.bot = true
+  h.l.relisten('scout')
+  await until(() => h.sockets.length === 1)
+  // Label removed: the socket closes and no new one opens.
+  o.bot = false
+  h.l.relisten('scout')
+  await tick(30)
+  assert.equal(h.sockets.length, 1)
+  assert.ok(h.sockets[0].closed !== undefined)
+  assert.deepEqual(h.l.status().sockets, 0)
+})
+
+test('joinFromInvite: a link joins its Space, a bare code is looked up first, anything else is refused', async () => {
+  const { joinFromInvite, ColibriError } = await import('../src/colibri.ts')
+  const calls: string[] = []
+  const call = async (nsid: string, o: { body?: unknown; params?: Record<string, unknown> }) => {
+    calls.push(`${nsid} ${JSON.stringify(o.body ?? o.params)}`)
+    if (nsid === COLIBRI.getInvitation) return { community: { did: COMMUNITY } }
+    if (nsid === COLIBRI.join) return { status: 'joined' }
+    throw new Error(`unexpected ${nsid}`)
+  }
+  assert.deepEqual(await joinFromInvite(call, `https://colibri.social/invite/${COMMUNITY}/abcd1234`), { community: COMMUNITY, status: 'joined' })
+  assert.deepEqual(calls, [`${COLIBRI.join} ${JSON.stringify({ community: COMMUNITY, invitation: 'abcd1234' })}`])
+  calls.length = 0
+  assert.equal((await joinFromInvite(call, 'abcd1234')).community, COMMUNITY)
+  assert.equal(calls[0].split(' ')[0], COLIBRI.getInvitation)
+  await assert.rejects(joinFromInvite(call, 'not an invite at all'), ColibriError)
+})
+
+test('the Colibri page: Listening row and bot-label confirm for an own account, the invite field always', async () => {
+  const { colibriSettingsPage, colibriBotLabelPage } = await import('../src/colibri-page.ts')
+  const base = '/agents/me.test'
+  const none = colibriSettingsPage({ agent: 'Me', base, spaces: [], join: true, leave: true, botLabel: false, handle: 'me.test' }).body
+  assert.match(none, /Off · Not labelled as a bot/)
+  assert.match(none, /name="action" value="bot-label"><input type="hidden" name="value" value="on"><button type="submit" class="k-primary">Label as bot</)
+  assert.match(none, /Join a Space/)
+  assert.match(none, /name="action" value="join">.*name="invite"/)
+  assert.doesNotMatch(none, /isn’t in a Colibri Space/)
+  const on = colibriSettingsPage({ agent: 'Me', base, spaces: [], join: true, leave: true, botLabel: true, handle: 'me.test' }).body
+  assert.match(on, /Remove bot label/)
+  // An agent with an account of its own has no Listening row.
+  assert.doesNotMatch(colibriSettingsPage({ agent: 'Scout', base, spaces: [], join: true, leave: true }).body, /Listening/)
+  const confirm = colibriBotLabelPage({ agent: 'Me', base, handle: 'me.test', on: true }).body
+  assert.match(confirm, /Label @me\.test as a bot\?/)
+  assert.match(confirm, /name="confirm" value="1"/)
+})
+
 test('the settings page: one change at a time, and a page with a row per channel and the Space switches', async () => {
   const { changeColibriSettings } = await import('../src/colibri.ts')
   const { colibriSettingsPage, colibriSpacePage } = await import('../src/colibri-page.ts')
@@ -388,7 +445,7 @@ test('the settings page: one change at a time, and a page with a row per channel
   assert.match(index, /Quiet<\/span><\/span><span class="k-meta">Off</)
   assert.ok(!index.includes('#general') && !index.includes('Instructions'))
   assert.match(index, /aria-checked="false"[^]*Leave Spaces|Leave Spaces[^]*aria-checked="false"/)
-  assert.match(colibriSettingsPage({ agent: 'Void', base: '/b', spaces: [], join: true, leave: true }).body, /Void isn’t in a Colibri Space/)
+  assert.match(colibriSettingsPage({ agent: 'Void', base: '/b', spaces: [], join: true, leave: true }).body, /Join a Space.*name="invite"/s)
   // A Space's page: its channels, New channels, the switches and Instructions.
   const html = colibriSpacePage({ agent: 'Void', base: '/agents/void.comind.network', space: sp }).body
   assert.match(html, /<h1>The Ring<\/h1>/)

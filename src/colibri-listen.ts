@@ -683,8 +683,12 @@ class Conn {
     let url: string
     try {
       // A person's own account never listens: mentions of it are theirs, not an agent's.
+      // Still marked as in its Spaces, so its tools, the Channels row and the Apps row show (and the page shows Listening: Off).
       if (this.agent.ownersAccount && !(await host.isAgent?.(this.agent.name))) {
         host.log(`colibri ${this.agent.name}: runs as its owner's own account, which isn't labelled as a bot; not listening`)
+        const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did?: unknown }[] } | undefined
+        const inOne = (r?.communities ?? []).some((c) => str(c?.did))
+        if (inOne !== this.agent.member) host.member(this.agent.name, inOne)
         this.l.forget(this.agent.name)
         return
       }
@@ -1010,6 +1014,15 @@ export class ColibriListener {
       this.drain()
     }, this.o.staggerMs ?? 2000)
     this.draining.unref?.()
+  }
+
+  /** Ask again at once whether an agent listens, closing its socket first (its account's bot label changed, or it joined a Space). */
+  relisten(name: string) {
+    this.out.delete(name)
+    this.conns.get(name)?.stop()
+    this.conns.delete(name)
+    this.queue = this.queue.filter((a) => a.name !== name)
+    this.sync()
   }
 
   /** Re-read an agent's Spaces and what it listens to (a join, a new thread, a settings change). */

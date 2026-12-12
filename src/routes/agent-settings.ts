@@ -4,7 +4,7 @@ import http from 'node:http'
 import { type Api, type Model, type Models, } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, type Harness, } from '../harness.ts'
 import { IDLE_LIMITS, } from '../compaction.ts'
-import { agentSession, checkHandle, deactivateAgent, handleDomain, isOpsAgent, knownAccounts, moveHandle, OPS_AGENT_KEPT, resolveHandle, } from '../manager.ts'
+import { agentSession, checkHandle, deactivateAgent, ensureBotLabel, handleDomain, hasBotLabel, isOpsAgent, knownAccounts, moveHandle, OPS_AGENT_KEPT, removeBotLabel, resolveHandle, } from '../manager.ts'
 import type { Actor } from '../atproto/space.ts'
 import { XrpcError, } from '../atproto/xrpc.ts'
 import { flexPrice } from '../flex-lane.ts'
@@ -40,9 +40,9 @@ import { runKey, } from '../runs.ts'
 import { errorEvent, OpsLog, } from '../ops.ts'
 import { invalid, XrpcHttpError } from '../xrpc-error.ts'
 import { errMsg, errStack, type PageCtx } from './ctx.ts'
-import { changeColibriSettings, COLIBRI, colibriEnabled, readLevel, spaceSwitch, type AppViewCall, type ColibriAgent } from '../colibri.ts'
+import { changeColibriSettings, COLIBRI, colibriEnabled, ColibriError, joinFromInvite, parseInvite, readLevel, spaceSwitch, type AppViewCall, type ColibriAgent } from '../colibri.ts'
 import { ColibriListener, } from '../colibri-listen.ts'
-import { colibriSettingsPage, colibriSpacePage, colibriSpacePath, type ColibriPageView } from '../colibri-page.ts'
+import { colibriBotLabelPage, colibriSettingsPage, colibriSpacePage, colibriSpacePath, type ColibriPageView } from '../colibri-page.ts'
 import { AgentTelemetry, scrub, TelemetryError, } from '../telemetry.ts'
 import { describeScope, } from '../scope-change.ts'
 import { checkScopeChange, lexiconPublished } from '../scope-check.ts'
@@ -110,7 +110,7 @@ export interface AgentSettingsDeps {
 }
 
 export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
-  const { opts, readState, reads, log, logins, signIn, webSession, signedInPage, pageLimit, tooMany, readText, writePage, seeOther, sendJson, issueNotice, takeNotice } = ctx
+  const { opts, readState, reads, log, logins, signIn, webSession, signedInPage, pageLimit, tooMany, readText, writePage, seeOther, seeOtherWithNotice, sendJson, issueNotice, takeNotice } = ctx
   const {
     store, withLock, ownerActor, ownerModels, keepRunnable, hostedModel, flexClient, offeredTo, noteRecentModel,
     connectionOf, reasoningOf, refreshRunners, agentComputers, attachComputer, detachComputer,
@@ -622,6 +622,47 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const overview = `${agentBase(name)}/settings/colibri`
+      const ownAccount = h.entry.self && h.entry.agent.did === h.entry.owner
+      // The owner's own account gains or loses the bot self-label (what the listener checks), after a confirm: it's on their public profile.
+      if (form.get('action') === 'bot-label' && !spaceId) {
+        if (!ownAccount) return seeOther(res, overview)
+        const on = form.get('value') === 'on'
+        if (form.get('confirm') !== '1') return writePage(req, res, colibriBotLabelPage({ agent: displayNameOf(h.entry), base: agentBase(name), handle: h.entry.agent.handle, on }))
+        try {
+          const wrote = on ? await ensureBotLabel(h.session) : await removeBotLabel(h.session)
+          if (wrote) log(`${h.entry.name}: bot label ${on ? 'added to' : 'removed from'} its owner's profile`)
+          colibriListener.relisten(h.entry.name)
+          return seeOtherWithNotice(res, who.did, overview, { text: on ? 'Labelled as a bot' : 'Bot label removed' })
+        } catch (e) {
+          log(`${h.entry.name}: bot label not ${on ? 'added' : 'removed'}: ${e instanceof Error ? e.message : e}`)
+          return seeOtherWithNotice(res, who.did, overview, { text: e instanceof XrpcError && /scope/i.test(`${e.error} ${e.detail ?? ''}`) ? 'Sign in again to change your profile.' : 'Your profile didn’t change. Try again in a minute.', error: true })
+        }
+      }
+      // The owner joins a Space from an invite link, as the agent: the join colibri_send makes.
+      if (form.get('action') === 'join' && !spaceId) {
+        const invite = (form.get('invite') ?? '').trim().slice(0, 512)
+        if (!parseInvite(invite)) return seeOtherWithNotice(res, who.did, overview, { error: true, text: 'That isn’t a Colibri invite link.' })
+        const call = colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
+        try {
+          const { community, status } = await joinFromInvite(call, invite)
+          h.setColibriMember(true)
+          log(`${h.entry.name}: ${status === 'pending' ? 'asked to join' : 'joined'} Colibri community ${community} from the settings page`)
+          colibriListener.relisten(h.entry.name)
+          if (status === 'pending') return seeOtherWithNotice(res, who.did, overview, { text: 'Waiting for a moderator' })
+          return seeOther(res, colibriSpacePath(agentBase(name), community))
+        } catch (e) {
+          if (e instanceof XrpcError && e.error === 'AlreadyMember') {
+            const community = /did:[a-z]+:[^/\s?#]+/.exec(invite)?.[0]
+            h.setColibriMember(true)
+            colibriListener.relisten(h.entry.name)
+            return seeOther(res, community ? colibriSpacePath(agentBase(name), community) : overview)
+          }
+          log(`${h.entry.name}: Colibri join from the settings page failed: ${e instanceof Error ? e.message : e}`)
+          const scope = h.entry.self && e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? ''))
+          return seeOtherWithNotice(res, who.did, overview, { error: true, text: e instanceof ColibriError ? e.message : scope ? 'Sign in again to let Languid use Colibri.' : e instanceof XrpcError && e.detail ? `Colibri: ${e.detail}` : 'Colibri didn’t answer. Try again in a minute.' })
+        }
+      }
       // Back to the Space's page for a change in a Space, else the overview.
       const changed = form.get('space')
       const back = changed?.startsWith('did:') ? colibriSpacePath(agentBase(name), changed) : `${agentBase(name)}/settings/colibri`
@@ -684,9 +725,12 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       unreachable = 'Colibri didn’t answer. Try again in a minute.'
     }
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), req.method === 'GET')
+    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), req.method === 'GET')
     // An agent on its owner's account whose sign-in lacks some of Colibri's access (threads and reactions since 2026-12-05).
     const grant = h.entry.self ? await protocol?.granted?.(h.entry.agent.did) : undefined
     const signIn = !!grant && !grantedExtras(grant.scope).some((e) => e.id === 'colibri')
+    // An agent on its owner's own account listens only once that account carries the bot label.
+    const botLabel = h.entry.self && h.entry.agent.did === h.entry.owner ? await hasBotLabel(h.session).catch((e: unknown) => (log(`${h.entry.name}: bot label not read: ${e instanceof Error ? e.message : e}`), undefined)) : undefined
     if (spaceId) {
       const space = spaces[0]
       if (!space) return writePage(req, res, unreachable ? simplePage(502, 'Colibri didn’t answer', `<p>${esc(unreachable)}</p>`) : notFoundPage(url.pathname))
@@ -695,7 +739,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     return writePage(
       req,
       res,
-      colibriSettingsPage({ agent: displayNameOf(h.entry), base: agentBase(name), spaces, ...(signIn ? { signIn } : {}), join: settings.join !== false, leave: settings.leave !== false, ...(unreachable ? { unreachable } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }),
+      colibriSettingsPage({ agent: displayNameOf(h.entry), base: agentBase(name), spaces, ...(signIn ? { signIn } : {}), ...(botLabel !== undefined ? { botLabel, handle: h.entry.agent.handle } : {}), join: settings.join !== false, leave: settings.leave !== false, ...(unreachable ? { unreachable } : {}), ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }),
     )
   }
 

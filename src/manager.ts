@@ -663,6 +663,27 @@ export async function ensureBotLabel(session: AgentSession): Promise<boolean> {
   return true
 }
 
+/**
+ * Take the `bot` self-label off the account's profile, keeping the rest (other self-labels included). For an owner's own
+ * account that ran as an agent (the Colibri page's Remove bot label). Returns whether it wrote.
+ */
+export async function removeBotLabel(session: AgentSession): Promise<boolean> {
+  const where = { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' }
+  const r = await session.call<{ value?: Record<string, unknown> }>('com.atproto.repo.getRecord', { params: where }).catch((e) => {
+    if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.status === 400)) return {} as { value?: undefined }
+    throw e
+  })
+  const old = r.value
+  const labels = old?.labels as { $type?: string; values?: { val?: unknown }[] } | undefined
+  const values = Array.isArray(labels?.values) ? labels.values : []
+  if (!old || !values.some((v) => v?.val === 'bot')) return false
+  const kept = values.filter((v) => v?.val !== 'bot')
+  const { labels: _labels, ...rest } = old
+  const record = { ...rest, $type: 'app.bsky.actor.profile', ...(kept.length ? { labels: { $type: 'com.atproto.label.defs#selfLabels', values: kept } } : {}) }
+  await session.call('com.atproto.repo.putRecord', { body: { ...where, record } })
+  return true
+}
+
 /** Whether the account's profile carries the `bot` self-label: an account that is an agent, not a person. */
 export async function hasBotLabel(session: AgentSession): Promise<boolean> {
   const r = await session

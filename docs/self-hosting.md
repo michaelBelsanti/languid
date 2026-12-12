@@ -156,7 +156,7 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 | Browser notifications | An HTTPS address, or `127.0.0.1`. The installer adds the keys. |
 | Web search | Nothing: each person adds a Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` set here, they can also search on your key, paid from their credit. |
 | Atmosphere groups | `LANGUID_GROUPS=1`, and an HTTPS address the group's host can reach. |
-| Colibri | `LANGUID_COLIBRI=1`. |
+| Colibri | `LANGUID_COLIBRI=1` ([Colibri on a self-hosted Languid](site/colibri.md#self-hosted)). |
 | Cloud sandboxes | A Modal account, billed per use: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Without it, agents run tools only on computers you connect. |
 | Selling credit | A Stripe account: `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` ([Credit and billing](hosting.md#credit-and-billing)). |
 | Agents' sites on their own address | `LANGUID_SITES_HOST`, a host name your proxy sends to Languid. Without it, sites are at `<your address>/_sites/`. |

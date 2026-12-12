@@ -53,7 +53,13 @@ export function colibriEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /** The line an agent without its Colibri tools gets, so it can say how it joins Colibri. */
-export const COLIBRI_HINT = 'Colibri (colibri.social) is a chat app you can join. Your colibri tools appear in a chat with a colibri.social/invite/ link in it, and stay once you are in a Space.'
+/** How an owner sets up where the agent takes part, so the agent can walk them through it (the hint, and the colibri tool's description). */
+export const COLIBRI_SETUP = 'Your owner sets each channel to Off (the default), Mentions or All at Settings → Apps → Colibri, and can paste an invite there; on their own account you wake only once it is labelled a bot (Label as bot, same page).'
+
+/** The same, in the colibri tool's description: shorter, since every agent in a Space carries it. */
+export const COLIBRI_TOOL_SETUP = 'Your owner sets channels (Off by default, Mentions, All) and your bot label at Settings → Apps → Colibri.'
+
+export const COLIBRI_HINT = `Colibri (colibri.social) is a chat app you can join. Your colibri tools appear in a chat with a colibri.social/invite/ link in it, and stay once you are in a Space. ${COLIBRI_SETUP}`
 
 /** The longest message Colibri takes, in UTF-8 bytes. */
 export const MAX_MESSAGE_BYTES = 2048
@@ -508,17 +514,9 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
 
   async function join(invite: unknown, space: unknown): Promise<string> {
     refuse({ action: 'join' })
-    const inv = parseInvite(invite) ?? parseInvite(space)
-    if (!inv) throw new ColibriError('invite is required: a link like https://colibri.social/invite/<did>/<code>')
-    let community = inv.community
-    if (!community && inv.code) {
-      const r = (await call(COLIBRI.getInvitation, { method: 'GET', params: { code: inv.code }, auth: 'none' })) as Invitation
-      community = r?.community?.did
-    }
-    if (!community) throw new ColibriError('That invite names no Space. Use the whole link.')
-    const r = (await call(COLIBRI.join, { method: 'POST', body: { community, ...(inv.code ? { invitation: inv.code } : {}) } })) as { status?: string }
+    const { community, status } = await joinFromInvite(call, invite, space)
     member(true)
-    if (r?.status === 'pending') return `Asked to join ${community}. A moderator has to approve it; check again later with colibri action "spaces".`
+    if (status === 'pending') return `Asked to join ${community}. A moderator has to approve it; check again later with colibri action "spaces".`
     let tail = ''
     try {
       tail = `\n${await listChannels(community)}`
@@ -669,6 +667,23 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
   }
 
   return { preview, listSpaces, listChannels, read, join, leave, post, thread, react, pickChannel }
+}
+
+/**
+ * Join the Space an invite names (a link, "<did>/<code>", a DID or a code), as the account `call` speaks for: the colibri_send
+ * join and the invite field on the Colibri settings page. `status` is Colibri's: "pending" when a moderator has to approve.
+ */
+export async function joinFromInvite(call: AppViewCall, invite: unknown, space?: unknown): Promise<{ community: string; status?: string }> {
+  const inv = parseInvite(invite) ?? parseInvite(space)
+  if (!inv) throw new ColibriError('invite is required: a link like https://colibri.social/invite/<did>/<code>')
+  let community = inv.community
+  if (!community && inv.code) {
+    const r = (await call(COLIBRI.getInvitation, { method: 'GET', params: { code: inv.code }, auth: 'none' })) as Invitation
+    community = r?.community?.did
+  }
+  if (!community) throw new ColibriError('That invite names no Space. Use the whole link.')
+  const r = (await call(COLIBRI.join, { method: 'POST', body: { community, ...(inv.code ? { invitation: inv.code } : {}) } })) as { status?: string } | undefined
+  return { community, ...(r?.status ? { status: r.status } : {}) }
 }
 
 export type AppViewCall = (nsid: string, o: { method: 'GET' | 'POST'; params?: Record<string, unknown>; body?: unknown; auth?: 'none' }) => Promise<unknown>
