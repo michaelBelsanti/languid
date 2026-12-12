@@ -29,3 +29,15 @@ test('Allow all becomes Auto; Auto, Ask and Deny stay', () => {
   assert.equal(outsideApproval('ask'), 'ask')
   assert.equal(outsideApproval('deny'), 'deny')
 })
+
+test("a thread someone outside wrote in never gets the maintainer's tools or product analytics", async () => {
+  const { AgentStore } = await import('../src/store.ts')
+  const excluded = (messages: ReturnType<typeof turn>[]) =>
+    AgentStore.prototype.excludedTools.call({ threads: [{ rkey: 't', value: {} }], messages, entry: { owner: o.owner, agent: { did: o.self } } } as never, 't')
+  for (const msgs of [[turn('did:plc:someone', 'bluesky')], [turn(o.owner, 'discord', { guest: 'Eve on Discord' })], [turn('did:plc:member', 'colibri')]]) {
+    const ex = excluded(msgs)
+    for (const t of ['feedback_inbox', 'feedback_triage', 'ops_log', 'ops_issue', 'product_analytics']) assert.ok(ex?.has(t), t)
+  }
+  // The owner's own thread keeps them.
+  assert.equal(excluded([turn(o.owner, 'web')]), undefined)
+})

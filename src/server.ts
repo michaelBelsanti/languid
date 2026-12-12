@@ -5505,8 +5505,9 @@ export function createService(opts: ServeOptions) {
 
   queries['ai.languid.telemetry.getStatus'] = async ({ agent }, caller) => (await telemetryOf(ownAgent(agent, caller))).status()
   /** The installation owner also reads what's shared with the ops account, the feedback destination. */
-  const readsAs = (did: string) => (did === reads.installOwner() ? maintainerDids() : [did])
-  queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(readsAs(caller.did), Math.min(500, Math.max(1, Number(limit) || 100))) })
+  // Everyone's shared reports only for the installation owner's own sign-in: a named API key or an app acts as no admin.
+  const readsAs = (caller: Caller) => (caller.did === reads.installOwner() && !caller.apiKey && caller.via !== 'app' ? maintainerDids() : [caller.did])
+  queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(readsAs(caller), Math.min(500, Math.max(1, Number(limit) || 100))) })
   // The error stream (src/error-stream.ts): ops events grouped by signature, for agents and `languid errors list`.
   let sharedErrorCache: { at: number; events: Promise<OpsEvent[]> } | undefined
   /**

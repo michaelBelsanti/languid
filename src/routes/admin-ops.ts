@@ -87,7 +87,8 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
+    // Writes to every owner's Inbox or every agent's prompt: the installation owner only, not every admin.
+    if (!who || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (notice?: { text: string; error?: boolean }) => {
       const state = reads.view()
       const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle }))
@@ -131,7 +132,8 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
+    // Writes to every owner's Inbox or every agent's prompt: the installation owner only, not every admin.
+    if (!who || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (notice?: { text: string; error?: boolean }) => {
       await systemNote.load(true)
       return adminSystemPage({ text: systemNote.current(), builtIn: systemNote.isBuiltIn(), history: systemNote.history(), ...(notice ? { notice } : {}) })

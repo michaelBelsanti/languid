@@ -30,6 +30,10 @@ export function whereParam(v: unknown): Where | undefined {
     }
   }
   if (typeof w !== 'object' || w === null || Array.isArray(w)) throw invalid('where must be a JSON object of frontmatter keys and the values they must have')
+  // Each key is a subquery on the synchronous SQLite index: a few dozen is plenty, thousands would stall the host.
+  const entries = Object.entries(w)
+  if (entries.length > 20) throw invalid('where takes at most 20 keys')
+  if (entries.some(([k, x]) => k.length > 200 || (Array.isArray(x) && x.length > 50) || (typeof x === 'string' && x.length > 1000))) throw invalid('where keys are at most 200 characters, lists at most 50 values, text at most 1000 characters')
   return w as Where
 }
 

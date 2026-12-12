@@ -85,6 +85,7 @@ import { withCanonicalModel } from './model-aliases.ts'
 import { runSpaceRead } from './space-read.ts'
 import { appViewCall, channelRef, COLIBRI, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, COLIBRI_REQUEST, runColibri, SENT_WINDOW_MS, sentUris, type ColibriRooms, type SentPost } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, } from './messaging.ts'
+import { outsideThread } from './thread-origin.ts'
 import { HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
 import { snapshotBytes, SnapshotCache, toolDeclaration, usdMicros, type CallOutcome, type SnapshotKind, type Snapshot, type StepContext, type StepEnv } from './trace.ts'
@@ -141,6 +142,9 @@ import {
 import { HELD_CONTEXT_MS, HYDRATE_THREADS_AT_ONCE, ThreadHydrator, stubCall, stubMessage, stubResult } from './store-hydration.ts'
 import { AgentMemory } from './store-memory.ts'
 import { buildSystemSections, cachedStoreImage, compileStoreMessages, compileStoreRecord, compileStoreRequest, fetchStoreImageData, liveStoreMessages, loadThreadImages, renderStoreSystemPrompt, restoreStorePrompt, type ContextHost } from './store-context.ts'
+
+/** Tools a thread someone outside wrote in never gets (excludedTools). */
+const OUTSIDE_EXCLUDED = ['feedback_inbox', 'feedback_triage', 'ops_log', 'ops_issue', 'product_analytics']
 
 export {
   AgentRepo,
@@ -1536,7 +1540,11 @@ export class AgentStore {
   excludedTools(thread: string): Set<string> | undefined {
     const t = this.threads?.find((x) => x.rkey === thread)?.value
     if (t?.visitor) return VISITOR_EXCLUDED
-    return t?.parent ? HELPER_EXCLUDED : undefined
+    const base = t?.parent ? HELPER_EXCLUDED : undefined
+    // Someone outside wrote in this thread (a chat-app guest, a Bluesky mention, a Colibri or group member): what
+    // everyone shared with the maintainer, and the owner's product analytics, are never read out to them.
+    if (outsideThread(this.messages, thread, { owner: this.entry.owner, self: this.entry.agent.did })) return new Set([...(base ?? []), ...OUTSIDE_EXCLUDED])
+    return base
   }
 
   /** The tool packs a thread loaded (src/tools.ts TOOL_PACKS). */
