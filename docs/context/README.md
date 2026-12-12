@@ -36,6 +36,7 @@ This page is the one index of the internal docs.
 | [../agents.md](../agents.md) | Changing tasks: `task`, task threads and how a finished task wakes its thread. |
 | [../routines.md](../routines.md) | Changing routines or the wakeup layer under them. |
 | [../evals.md](../evals.md) | Changing evals, the examiner, the sleep-time pass, episodes or training data. Also the Evals for developers docs page. |
+| [../eval-import.md](../eval-import.md) | Adding an importer for outside eval packs (Hugging Face, Inspect, lm-eval, BFCL, Julia code packs, live environments): the survey, the adapter interface and the order. |
 | [../factory.md](../factory.md) | Running or changing the product factory (`just factory`): agents building a small product from a spec. |
 | [../connectors.md](../connectors.md) | Connecting a new outside app. A 2026-11-14 proposal, partly built: each section says what exists. |
 | [../skills.md](../skills.md) | Changing how runners find Agent Skills in `~/.agents/skills`. |

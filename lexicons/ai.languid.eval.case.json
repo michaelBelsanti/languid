@@ -83,6 +83,10 @@
             "type": "ref",
             "ref": "#origin"
           },
+          "source": {
+            "type": "ref",
+            "ref": "#source"
+          },
           "history": {
             "type": "array",
             "maxLength": 5,
@@ -104,6 +108,62 @@
             ],
             "description": "Approvals in a trial are denied, as by an owner who says no. `spaceWrites`: the owner says yes to record writes in the trial's own space, and still no to everything else."
           }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "Where an imported case came from (src/eval-import.ts): the external pack, the row and its license. Kept on every imported case so its provenance and terms travel with it.",
+      "required": [
+        "provider",
+        "dataset",
+        "license"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "maxLength": 64,
+          "knownValues": [
+            "huggingface"
+          ]
+        },
+        "dataset": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The pack's id at the provider (`openai/gsm8k`)."
+        },
+        "config": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "split": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The provider's split the row came from (`test`)."
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The dataset version imported (a commit sha), when the provider gives one."
+        },
+        "license": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "SPDX id or the license's name, as the pack declares it."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 512
+        },
+        "recipe": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The importer recipe that turned the row into this case."
         }
       }
     },

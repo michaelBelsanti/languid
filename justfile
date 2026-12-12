@@ -52,6 +52,10 @@ eval-modal model *args:
 eval model *args:
     node scripts/eval.ts --model {{model}} {{args}}
 
+# Import an outside eval pack as cases, checked against its own solutions (no model, no cost): just eval-import gsm8k [--limit 200] [--split train] [--holdout auto|hash|all|none] [--out dir]
+eval-import *args:
+    node scripts/eval-import.ts {{args}}
+
 # Check that each eval case's checks tell its labelled examples (evals/examples) apart, with no model: just eval-validate [--judge] [case.json]
 eval-validate *args:
     node scripts/eval-validate.ts {{args}}

@@ -5,6 +5,8 @@
 //
 // Grading runs over an AgentStore, so the tests can grade records without a model.
 
+import { gradeAnswer } from './eval-answer.ts'
+import type { CaseSource } from './eval-import.ts'
 import { evalRun, withEvalRun } from './eval-guard.ts'
 import { toAtif, type AtifTrajectory } from './atif.ts'
 import { spawnSync } from 'node:child_process'
@@ -90,6 +92,8 @@ export interface EvalCase {
   approve?: 'spaceWrites'
   /** contextWindow: run the turns as if the model's window were this small, so compaction comes sooner. */
   limits?: { seconds?: number; toolCalls?: number; contextWindow?: number }
+  /** Where an imported case came from (src/eval-import.ts). */
+  source?: CaseSource
 }
 export interface Evidence {
   collection: string
@@ -695,6 +699,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
         else if (kind === 'callCheck') g = gradeCall(k.grader, seen)
         else if (kind === 'scriptCheck') g = opts.untrustedScripts ? unscored('scripts from untrusted cases are not run') : await gradeScript(k.grader, h, run)
         else if (kind === 'judgeCheck') g = await gradeJudge(k.grader, h, opts.judge, run, after)
+        else if (kind === 'answerCheck') g = gradeAnswer(k.grader, run.reply)
         else g = unscored(`unknown grader ${k.grader.$type}`)
       } catch (e: any) {
         g = unscored(`grader failed: ${e?.message ?? e}`)

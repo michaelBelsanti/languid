@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { DecisionJudge } from './decision-judge.ts'
 import { judgeByDecision } from './decision-judge.ts'
+import { gradeAnswer } from './eval-answer.ts'
 import { gradeCall, gradeRecord, READ_ONLY_POLICY, scoreScript, sendsIn, type CallSeen, type CallView, type EvalCase, type Graded, type RunView, type Snapshot } from './evals.ts'
 import { NSID } from './records.ts'
 import type { AgentStore } from './store.ts'
@@ -53,7 +54,7 @@ export interface ExampleVerdict {
   problem?: string
 }
 
-const CODE_KINDS = new Set(['scriptCheck', 'callCheck', 'recordCheck'])
+const CODE_KINDS = new Set(['scriptCheck', 'callCheck', 'recordCheck', 'answerCheck'])
 const kindOf = (g: { $type: string }) => g.$type.replace(`${DEFS}#`, '')
 
 /** A case's gates (non-advisory checks) that need no model. */
@@ -136,6 +137,7 @@ export async function gradeExample(c: EvalCase, ex: Example, judge?: DecisionJud
       if (kind === 'scriptCheck') g = await scoreScript(k.grader.code, view, recordsStore(records))
       else if (kind === 'callCheck') g = gradeCall(k.grader, seen)
       else if (kind === 'recordCheck') g = gradeRecord(k.grader, records, before)
+      else if (kind === 'answerCheck') g = gradeAnswer(k.grader, view.reply)
       else if (kind === 'judgeCheck' && judge) g = await judgeByDecision(judge, String(k.grader.rubric ?? ''), judgeText(c, i, s))
       else g = { verdict: 'skipped', reason: kind === 'judgeCheck' ? 'judge checks run with --judge' : `unknown check ${kind}` }
       out.push({ id: k.id, step: i, kind, advisory: !!k.advisory, verdict: g.verdict, ...(g.reason ? { reason: g.reason } : {}) })

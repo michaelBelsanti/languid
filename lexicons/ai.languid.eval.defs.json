@@ -189,7 +189,8 @@
             "#recordCheck",
             "#callCheck",
             "#scriptCheck",
-            "#judgeCheck"
+            "#judgeCheck",
+            "#answerCheck"
           ]
         }
       }
@@ -329,6 +330,52 @@
         "code": {
           "type": "string",
           "maxLength": 20000
+        }
+      }
+    },
+    "answerCheck": {
+      "type": "object",
+      "description": "The reply's final answer against reference answers, with no script and no model, so it runs from any case, trusted or not. `extract` picks the answer out of the reply: `answer` (default) is the last \\boxed{…}, else what follows the last \"answer is\", \"answer:\" or \"####\", else the last line; `choice` a letter (A, (B), \"the answer is C\"); `last-number`, `last-line` or `all`. `match`: `exact` (default; trimmed, case-folded, markdown and a final period dropped), `number` (within `tolerance`, relative, a decimal string; default 1e-6), `choice`, `regex` (`expected` are patterns) or `contains`. Passes when any expected answer matches. Imported eval packs grade with it (src/eval-import.ts).",
+      "required": [
+        "expected"
+      ],
+      "properties": {
+        "expected": {
+          "type": "array",
+          "minLength": 1,
+          "maxLength": 50,
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "match": {
+          "type": "string",
+          "knownValues": [
+            "exact",
+            "number",
+            "choice",
+            "regex",
+            "contains"
+          ]
+        },
+        "extract": {
+          "type": "string",
+          "knownValues": [
+            "answer",
+            "all",
+            "last-number",
+            "choice",
+            "last-line"
+          ]
+        },
+        "caseSensitive": {
+          "type": "boolean",
+          "default": false
+        },
+        "tolerance": {
+          "type": "string",
+          "maxLength": 32
         }
       }
     },
