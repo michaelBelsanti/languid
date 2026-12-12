@@ -479,7 +479,7 @@ export type RunEvent =
   | { seq: number; type: 'text'; text: string }
   /** The reply just shown is a record now, so the page can offer 👍/👎 on it. */
   | { seq: number; type: 'saved'; message: string }
-  // `machine`: the same as `computer`, for clients from before the rename (see LEGACY_METHODS).
+  // `machine`: the same as `computer`, for clients from before the rename (Nov 15).
   | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string; machine?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
   /**
@@ -612,15 +612,6 @@ const TITLE_WAIT_MS = 5_000
 /** Waits before a run picks its thread up again after a connection dropped outside a model call: about four minutes in all. */
 const RUN_RETRY_WAITS_MS = [3_000, 15_000, 60_000, 180_000]
 
-/** ai.languid.computer.* methods by their names before "machine" became "computer" (Nov 15). */
-export const LEGACY_METHODS = {
-  list: 'ai.languid.machine.list',
-  invite: 'ai.languid.machine.invite',
-  attach: 'ai.languid.machine.attach',
-  remove: 'ai.languid.machine.remove',
-  register: 'ai.languid.machine.register',
-} as const
-
 /** Collections the owner writes into their own repo of an agent's space (ai.languid.space.putRecord): their word, not the agent's. */
 /** How a decision answered by a record written outside Languid begins: the chat shows it, Activity counts it. */
 export const OUTSIDE_ANSWER = 'answered outside Languid'
@@ -628,7 +619,7 @@ export const OUTSIDE_ANSWER = 'answered outside Languid'
 export const OWNER_COLLECTIONS: readonly string[] = [NSID.toolApproval]
 
 /** Methods that make a credential that can outlive the key that asks: a named API key can't call them. */
-export const BROWSER_ONLY_METHODS = new Set<string>(['ai.languid.computer.invite', LEGACY_METHODS.invite, APP_PASSWORD_NSIDS.create])
+export const BROWSER_ONLY_METHODS = new Set<string>(['ai.languid.computer.invite', APP_PASSWORD_NSIDS.create])
 
 /**
  * The address clients on the service's own computer should use. A public URL goes through a proxy,
@@ -4850,7 +4841,7 @@ export function createService(opts: ServeOptions) {
       const runs = all.slice(0, n)
       return { runs, ...(all.length > n ? { cursor: runs.at(-1)!.rkey } : {}) }
     },
-    // Not ai.languid.machine.list: that's the old name of ai.languid.computer.list (LEGACY_METHODS).
+    // Not ai.languid.machine.list: that was the old name of ai.languid.computer.list, no longer answered.
     'ai.languid.machine.listMachines': async ({ agent }, caller) => listWakeups(typeof agent === 'string' ? agent : '', caller.did),
     'ai.languid.routines.list': async ({ agent }, caller) => listWakeups(typeof agent === 'string' ? agent : '', caller.did),
     'ai.languid.wakeups.list': async ({ agent }, caller) => listWakeups(typeof agent === 'string' ? agent : '', caller.did),
@@ -8877,12 +8868,6 @@ export function createService(opts: ServeOptions) {
     return sailFinished(id, job, r)
   })
 
-  // The computer methods' old names, still answered for runners and CLIs installed before the
-  // rename (Nov 15). Drop them once those have updated.
-  for (const [now, old] of Object.entries(LEGACY_METHODS)) {
-    if (queries[`ai.languid.computer.${now}`]) queries[old] = queries[`ai.languid.computer.${now}`]
-    if (procedures[`ai.languid.computer.${now}`]) procedures[old] = procedures[`ai.languid.computer.${now}`]
-  }
 
 
   /** Give one of the owner's computers to some of their agents, without re-registering its runner. */
@@ -14346,7 +14331,7 @@ export function createService(opts: ServeOptions) {
       return frontPage(req, res)
     }
     // Computer registration is authenticated by a one-time invite code.
-    if ((url.pathname === '/xrpc/ai.languid.computer.register' || url.pathname === `/xrpc/${LEGACY_METHODS.register}`) && req.method === 'POST') {
+    if (url.pathname === '/xrpc/ai.languid.computer.register' && req.method === 'POST') {
       const retry = limit('register', ip)
       if (retry) return tooMany(res, retry)
       try {

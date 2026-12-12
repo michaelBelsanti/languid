@@ -1,5 +1,5 @@
 // What still reads and answers under the old "machine" names after the rename to "computer" (Nov 15):
-// the XRPC methods' old names, state files, tool records, and ai.languid.machine.node records,
+// state files, tool records (the XRPC methods' old names are gone since 2026-12-12), and ai.languid.machine.node records,
 // which move to ai.languid.computer.node when the agent is opened (that part needs the dev stack).
 
 import assert from 'node:assert/strict'
@@ -11,13 +11,13 @@ import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { hashToken } from '../src/hub.ts'
 import { upgradeToolCall, upgradeToolJob, upgradeToolResult, type ToolCall, type ToolJob, type ToolResult } from '../src/records.ts'
-import { createService, LEGACY_METHODS } from '../src/server.ts'
+import { createService } from '../src/server.ts'
 import { loadState, saveState } from '../src/state.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('the computer methods still answer under their old machine names', async (t) => {
+test('the computer methods no longer answer under their pre-rename machine names', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-rename-'))
   process.env.LANGUID_HOME = home
   const state = loadState()
@@ -34,25 +34,13 @@ test('the computer methods still answer under their old machine names', async (t
     fs.rmSync(home, { recursive: true, force: true })
   })
   const auth = { authorization: 'Bearer owner-token', 'content-type': 'application/json' }
-  const post = (nsid: string, body: unknown) => fetch(`${url}/xrpc/${nsid}`, { method: 'POST', headers: auth, body: JSON.stringify(body) })
-
-  // An old CLI lists computers by the old name and reads the old field; a new one, the new.
-  for (const nsid of ['ai.languid.computer.list', LEGACY_METHODS.list]) {
-    const res = await fetch(`${url}/xrpc/${nsid}`, { headers: auth })
-    assert.equal(res.status, 200, nsid)
-    const body = (await res.json()) as any
-    assert.deepEqual(body.computers.map((c: any) => c.name), ['clipper'])
-    assert.deepEqual(body.machines, body.computers)
+  const now = await fetch(`${url}/xrpc/ai.languid.computer.list`, { headers: auth })
+  assert.equal(now.status, 200)
+  assert.deepEqual(((await now.json()) as any).computers.map((c: any) => c.name), ['clipper'])
+  for (const nsid of ['ai.languid.machine.list', 'ai.languid.machine.invite', 'ai.languid.machine.attach', 'ai.languid.machine.remove', 'ai.languid.machine.register']) {
+    const res = await fetch(`${url}/xrpc/${nsid}`, { method: nsid.endsWith('.list') ? 'GET' : 'POST', headers: auth, ...(nsid.endsWith('.list') ? {} : { body: '{}' }) })
+    assert.ok(res.status === 404 || res.status === 501, `${nsid}: ${res.status}`)
   }
-  // The old names reach the same handlers: the same validation errors, not "method not found".
-  assert.equal((await post(LEGACY_METHODS.attach, {})).status, 400)
-  assert.equal((await post(LEGACY_METHODS.remove, {})).status, 400)
-  assert.equal((await post(LEGACY_METHODS.invite, { ttlMinutes: 0 })).status, 400)
-  const register = (nsid: string) => fetch(`${url}/xrpc/${nsid}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'nope', name: 'x' }) })
-  const now = await register('ai.languid.computer.register')
-  const old = await register(LEGACY_METHODS.register)
-  assert.notEqual(now.status, 404)
-  assert.equal(old.status, now.status)
 })
 
 test("a state file's old machine entry reads as computer", () => {

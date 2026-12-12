@@ -117,7 +117,7 @@ test('an owner creates a key on Settings, signs in with it, and revokes it', { s
   // A key can't make credentials that outlive it, or use admin methods (this owner is the admin); a CLI sign-in can.
   const xrpc = (k: string, nsid: string, body?: unknown) =>
     fetch(`${url}/xrpc/${nsid}`, body === undefined ? { headers: { authorization: `Bearer ${k}` } } : { method: 'POST', headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  for (const [nsid, body] of [['ai.languid.computer.invite', {}], ['ai.languid.machine.invite', {}], ['ai.languid.agent.createAppPassword', { agent: 'x', name: 'n' }], ['ai.languid.admin.listOwners', undefined]] as const) {
+  for (const [nsid, body] of [['ai.languid.computer.invite', {}], ['ai.languid.agent.createAppPassword', { agent: 'x', name: 'n' }], ['ai.languid.admin.listOwners', undefined]] as const) {
     const r = await xrpc(key, nsid, body)
     assert.equal(r.status, 403, nsid)
     const j = await r.json()

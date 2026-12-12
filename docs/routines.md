@@ -177,8 +177,9 @@ Owner bearer token; every agent lookup is owner-scoped.
 | `ai.languid.routines.delete` | agent, rkey; runs already made stay work |
 
 `ai.languid.machine.listMachines`, `.create`, `.update` and `.delete` keep working as aliases.
-Policy rules written for `ai.languid.machine.*` also cover the new names. Not
-`ai.languid.machine.list`: that's still the old name of `ai.languid.computer.list`.
+Policy rules written for `ai.languid.machine.*` also cover the new names. The computer
+methods' pre-rename names (`ai.languid.machine.list`, `.invite`, `.attach`, `.remove`,
+`.register`) are gone since 2026-12-12.
 `ai.languid.run.createSchedule`, `setScheduleEnabled`, `deleteSchedule`, `setJobWakeups` and
 `run.list` are shortcuts over routines. `setScheduleEnabled` and `deleteSchedule` act only on
 schedule routines. A routine record the service didn't write is no routine: update and delete answer

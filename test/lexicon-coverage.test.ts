@@ -20,10 +20,6 @@ const docs = new Map<string, LexiconDoc>(
 
 /** Names kept only so older clients keep working: each answers as the method named here, whose lexicon covers it. */
 const OLD_NAMES: Record<string, string> = {
-  'ai.languid.machine.list': 'ai.languid.computer.list',
-  'ai.languid.machine.invite': 'ai.languid.computer.invite',
-  'ai.languid.machine.attach': 'ai.languid.computer.attach',
-  'ai.languid.machine.remove': 'ai.languid.computer.remove',
   'ai.languid.machine.listMachines': 'ai.languid.routines.list',
   'ai.languid.machine.create': 'ai.languid.routines.create',
   'ai.languid.machine.update': 'ai.languid.routines.update',
