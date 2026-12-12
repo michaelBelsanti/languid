@@ -54,6 +54,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 ## Secrets
 
 - Security first for secrets and credentials (for example, encrypt tokens at rest).
+- No key reaches a log (PostHog, 2026-12: an attacker searched internal logs for customers' AI keys). Every sink someone other than the key's owner can read goes through `src/redact.ts`: console output of `languid serve`, `scrub` (ops log, error reports, feedback, run errors), ops events on read, and every ATIF trajectory (exports, training data, eval cases). A new sink (a log, a dump, a dataset) calls `redactSecrets` or `redactDeep` too; a new key format goes in its shapes and test/redact.test.ts.
 - Run anything that needs secrets through `just secrets run -- <cmd>` ([../hosting.md](../hosting.md#secrets)). Never print secret values or ask Cameron to paste keys into a chat.
 
 ## License

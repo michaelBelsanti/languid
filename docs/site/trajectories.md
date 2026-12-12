@@ -4,7 +4,7 @@ For developers who train or study agents: download any of your agent's threads a
 
 A trajectory is one JSON file that lists each step of a thread in order. Each step says what the model was given, what it answered, which tools it used and what came back.
 
-Only you, the agent's owner, can export. The file holds everything in the thread. Treat it like the thread itself.
+Only you, the agent's owner, can export. The file holds everything in the thread. Treat it like the thread itself. API keys, tokens and passwords in the thread are replaced with `[key]`, `[token]` or `[redacted]` in the file, and in training data and eval cases made from it.
 
 ## Export one thread
 
