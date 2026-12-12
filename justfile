@@ -64,6 +64,10 @@ eval-validate *args:
 eval-publish *args:
     node scripts/eval-publish.ts {{args}}
 
+# An agent's past social replies (JSONL rows, schema in src/social-sft.ts) as SFT examples in Languid's current format: just social-sft in.jsonl outdir --context thread.atif.json [--owner-did did] [--owner-handle h]… [--show]
+social-sft input outdir *args:
+    node scripts/social-history-to-sft.ts {{input}} {{outdir}} {{args}}
+
 # The community suite's train split as training data (JSONL): SFT examples, or --pairs for preference pairs; never a held-out case
 community-dataset *args:
     node scripts/community-dataset.ts {{args}}
