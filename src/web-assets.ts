@@ -1152,7 +1152,7 @@ const STYLE = [
   ':is(form.composer,form.ask) .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
   // Speed and Reasoning: one row each, the same height, the label (Speed with what to expect under it) at the left and
   // the shared segmented control (ui-kit.ts .k-seg) at the right, centred.
-  ':is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning){display:flex;align-items:center;gap:.6rem;min-height:2.5rem;padding:.15rem .65rem;font-size:.78rem;color:var(--muted)}',
+  ':is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning){display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem;min-height:2.5rem;padding:.15rem .65rem;font-size:.78rem;color:var(--muted)}',
   // One label column for both rows, and both controls flush right.
   ':is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning)>:first-child{flex:0 0 7.5rem;min-width:0}',
   ':is(form.composer,form.ask) :is(.menu-speed,.menu-reasoning)>.k-seg{margin-left:auto}',

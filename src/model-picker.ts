@@ -48,7 +48,11 @@ export const MODEL_PICKER_JS = String.raw`
       const box = list.offsetParent?.getBoundingClientRect()
       if (!box) return
       const p = anchor.getBoundingClientRect()
-      const left = Math.max(8, Math.min(p.left - box.left, box.width - list.offsetWidth - 8))
+      // The model menu spans the box it chooses for: the chat's card or Home's ask box, edge to edge.
+      const span = list.id === 'model-menu' && list.closest('form')?.querySelector('.card, .ask-box')
+      const c = span && span.getBoundingClientRect()
+      if (c) list.style.width = c.width + 'px'
+      const left = c ? c.left - box.left : Math.max(8, Math.min(p.left - box.left, box.width - list.offsetWidth - 8))
       // Room above ends under a fixed or sticky header, so the menu's top is never off screen or under it.
       let topBound = 12
       for (const h of document.querySelectorAll('header')) {
