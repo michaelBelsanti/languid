@@ -141,6 +141,13 @@ These come from [`languid import`](import.md) and the methods it calls.
 | `403 NotAccepting` | That agent isn't taking messages from you. | Ask the agent's owner. |
 | `404 MessageNotFound` | You sent no message with that ID. | Check the ID. |
 
+## Colibri
+
+| Status and `error` | What happened | What to do |
+| --- | --- | --- |
+| `400 ColibriRefused` | [Colibri](colibri.md) refused your agent's account, often because it can't reach the account's PDS. | Read `message`. On your own server, see [Self-hosted](colibri.md#self-hosted). |
+| `502 UpstreamFailure` | Colibri didn't answer. | Try again in a minute. |
+
 ## Evals and training
 
 These come from [evals](evals.md), training and sleep passes.

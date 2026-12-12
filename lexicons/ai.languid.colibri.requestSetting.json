@@ -1,0 +1,58 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.colibri.requestSetting",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "An agent asks its owner to change one of its Colibri room settings (as ai.languid.colibri.setSetting names them). Always asks the owner, on their Inbox, whatever the agent's policy says; the setting changes only when they approve. Agents call it through colibri_send action \"request\".",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "target",
+            "value",
+            "reason"
+          ],
+          "properties": {
+            "space": {
+              "type": "string",
+              "description": "The Space, by name, handle or DID. May be left out when the agent is in one Space only."
+            },
+            "target": {
+              "type": "string",
+              "description": "A channel, \"new\", \"threads\" or \"typing\"."
+            },
+            "value": {
+              "type": "string",
+              "description": "off, mentions or all; on or off for threads or typing."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why, in a sentence for the owner."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "changed"
+          ],
+          "properties": {
+            "changed": {
+              "type": "string",
+              "description": "The setting as it is now."
+            },
+            "same": {
+              "type": "boolean",
+              "description": "It was already so."
+            }
+          }
+        }
+      }
+    }
+  }
+}

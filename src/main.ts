@@ -488,8 +488,22 @@ async function acpCommand(arg: string | undefined) {
   await serveAcpStdio({ connect, log: (l) => console.error(l), version: languidVersion() ?? undefined })
 }
 
+/** `languid colibri <handle>`: each Space, its channels' levels and switches, and listening for an own-account agent. */
+function colibriText(r: import('./client.ts').ColibriSettingsView): string {
+  const word = { off: 'off', mentions: 'mentions', all: 'all' } as const
+  const lines: string[] = []
+  if (r.listening !== undefined) lines.push(r.listening ? 'listening: on' : 'listening: off (your account isn\'t labelled as a bot: Settings → Apps → Colibri)')
+  if (!r.spaces.length) lines.push('not in a Colibri Space')
+  for (const sp of r.spaces) {
+    lines.push('', `${sp.name}${sp.handle ? ` (${sp.handle})` : ''}`)
+    for (const ch of sp.channels) lines.push(`  #${ch.name}  ${word[ch.level ?? sp.default]}${ch.level ? '' : ' (new channels)'}`)
+    lines.push(`  new channels  ${word[sp.default]}`, `  threads  ${sp.threads ? 'on' : 'off'}`, `  typing  ${sp.typing ? 'on' : 'off'}`)
+  }
+  return lines.join('\n').trim()
+}
+
 /** Commands whose arguments name an agent, which take its handle as languid chat does (or its name, as before). */
-const AGENT_ARG_COMMANDS = new Set(['agent', 'run', 'routines', 'permissions', 'errors', 'feedback', 'admin', 'eval', 'thread', 'records', 'blocks'])
+const AGENT_ARG_COMMANDS = new Set(['agent', 'run', 'routines', 'colibri', 'permissions', 'errors', 'feedback', 'admin', 'eval', 'thread', 'records', 'blocks'])
 /** Could be a handle: dotted words, not a file (case.json) or a provider/model. */
 const handleLike = (a: string) => /^@?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(a) && !/\.(json|jsonl|md|txt|ya?ml|[cm]?[jt]s)$/i.test(a) && !fs.existsSync(a)
 
@@ -2303,6 +2317,23 @@ async function main() {
         else await client.setScheduleEnabled(args[0], action === 'enable')
       }
       return
+    }
+
+    case 'colibri': {
+      const [name, action, ...args] = rest
+      if (!name || (action !== undefined && action !== 'set')) throw new UsageError('expected an agent, then nothing or set', cmd)
+      if (!(await serviceUp(state))) throw new UsageError('colibri needs a running languid service', cmd)
+      const client = clientFromState(state, name)
+      if (action === 'set') {
+        // The service names the Space, channel and value, and says what's wrong: [space] <target> <value>.
+        if (args.length !== 2 && args.length !== 3) throw new UsageError('set expects [space] <channel|new|threads|typing> <value>', cmd)
+        const [space, target, value] = args.length === 3 ? args : [undefined, ...args]
+        const r = await client.setColibriSetting({ ...(space ? { space } : {}), target: target!, value: value! })
+        return console.log(r.same ? `${r.changed} (already)` : r.changed)
+      }
+      const r = await client.getColibriSettings()
+      if (values.json) return console.log(JSON.stringify(r, null, 2))
+      return console.log(colibriText(r))
     }
 
     case 'groups':

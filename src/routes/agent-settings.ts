@@ -40,7 +40,7 @@ import { runKey, } from '../runs.ts'
 import { errorEvent, OpsLog, } from '../ops.ts'
 import { invalid, XrpcHttpError } from '../xrpc-error.ts'
 import { errMsg, errStack, type PageCtx } from './ctx.ts'
-import { changeColibriSettings, COLIBRI, colibriEnabled, ColibriError, joinFromInvite, parseInvite, readLevel, spaceSwitch, type AppViewCall, type ColibriAgent } from '../colibri.ts'
+import { changeColibriSettings, colibriEnabled, ColibriError, joinFromInvite, parseInvite, readColibriSpaces, type AppViewCall, type ColibriAgent } from '../colibri.ts'
 import { ColibriListener, } from '../colibri-listen.ts'
 import { colibriBotLabelPage, colibriSettingsPage, colibriSpacePage, colibriSpacePath, type ColibriPageView } from '../colibri-page.ts'
 import { AgentTelemetry, scrub, TelemetryError, } from '../telemetry.ts'
@@ -699,27 +699,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     let spaces: ColibriPageView['spaces'] = []
     let unreachable: string | undefined
     try {
-      const r = (await call(COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string; handle?: string }[] }
-      spaces = await Promise.all(
-        (r?.communities ?? []).filter((c) => !spaceId || c.did === spaceId).map(async (c) => {
-          const ch = (await call(COLIBRI.listChannels, { method: 'GET', params: { community: c.did } }).catch(() => ({}))) as { channels?: { space: string; type: string; name?: string }[] }
-          const mine = settings.spaces?.[c.did]
-          return {
-            did: c.did,
-            name: c.name ?? c.handle ?? c.did,
-            ...(c.handle ? { handle: c.handle } : {}),
-            default: readLevel(mine?.default) ?? 'off',
-            channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => {
-              const level = readLevel(mine?.channels?.[x.space])
-              return { space: x.space, name: x.name ?? x.space, ...(level ? { level } : {}) }
-            }),
-            threads: spaceSwitch(settings, c.did, 'threads'),
-            typing: spaceSwitch(settings, c.did, 'typing'),
-            instructions: mine?.instructions ?? '',
-            ...(mine?.quiet !== undefined ? { quiet: mine.quiet } : {}),
-          }
-        }),
-      )
+      spaces = await readColibriSpaces(call, settings, spaceId)
     } catch (e) {
       log(`${h.entry.name}: Colibri Spaces not read: ${e instanceof Error ? e.message : e}`)
       unreachable = 'Colibri didn’t answer. Try again in a minute.'

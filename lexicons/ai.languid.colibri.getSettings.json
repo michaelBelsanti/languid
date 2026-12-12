@@ -1,0 +1,146 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.colibri.getSettings",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The agent's Colibri Spaces as Colibri lists them, each with its text channels and the agent's level in each (off, mentions, all), its level for new channels and its switches. Every channel starts off. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "spaces",
+            "join",
+            "leave"
+          ],
+          "properties": {
+            "spaces": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#space"
+              }
+            },
+            "join": {
+              "type": "boolean",
+              "description": "The agent may join Spaces from invite links."
+            },
+            "leave": {
+              "type": "boolean",
+              "description": "The agent may leave Spaces."
+            },
+            "listening": {
+              "type": "boolean",
+              "description": "Only for an agent on its owner's own account: whether that account carries the bot self-label, without which the agent hears nothing."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "ColibriRefused",
+          "description": "400: Colibri refused the agent's account (it can't reach the account's PDS, or the account isn't allowed)."
+        },
+        {
+          "name": "UpstreamFailure",
+          "description": "502: Colibri didn't answer."
+        }
+      ]
+    },
+    "space": {
+      "type": "object",
+      "required": [
+        "did",
+        "name",
+        "default",
+        "channels",
+        "threads",
+        "typing",
+        "instructions"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "name": {
+          "type": "string"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "default": {
+          "type": "string",
+          "knownValues": [
+            "off",
+            "mentions",
+            "all"
+          ],
+          "description": "The level for channels without their own."
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#channel"
+          }
+        },
+        "threads": {
+          "type": "boolean"
+        },
+        "typing": {
+          "type": "boolean"
+        },
+        "instructions": {
+          "type": "string"
+        },
+        "quiet": {
+          "type": "integer",
+          "description": "Wait for quiet, in seconds."
+        }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "required": [
+        "space",
+        "name"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "description": "The channel's space URI."
+        },
+        "name": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string",
+          "knownValues": [
+            "off",
+            "mentions",
+            "all"
+          ],
+          "description": "Absent: the Space's level for new channels."
+        }
+      }
+    }
+  }
+}

@@ -291,6 +291,14 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', onAbort, { once: true })
   })
 
+/** ai.languid.colibri.getSettings's answer. */
+export interface ColibriSettingsView {
+  spaces: { did: string; name: string; handle?: string; default: 'off' | 'mentions' | 'all'; channels: { space: string; name: string; level?: 'off' | 'mentions' | 'all' }[]; threads: boolean; typing: boolean; instructions: string; quiet?: number }[]
+  join: boolean
+  leave: boolean
+  listening?: boolean
+}
+
 export class LanguidClient {
   url: string
   agent: string
@@ -424,6 +432,16 @@ export class LanguidClient {
   /** Error reports other owners shared with the signed-in account. */
   listSharedErrors(limit = 100) {
     return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (FeedbackItem & { uri: string; cid: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** The agent's Colibri Spaces, channels and levels (src/colibri.ts readColibriSpaces). */
+  getColibriSettings() {
+    return this.get<ColibriSettingsView>('ai.languid.colibri.getSettings')
+  }
+
+  /** One Colibri room setting, named in words; the service resolves the Space and channel and says what's wrong. */
+  setColibriSetting(input: { space?: string; target: string; value: string }) {
+    return this.post<{ changed: string; same: boolean }>('ai.languid.colibri.setSetting', input)
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */

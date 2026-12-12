@@ -83,7 +83,7 @@ import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Poli
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
 import { runSpaceRead } from './space-read.ts'
-import { appViewCall, channelRef, COLIBRI, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, runColibri, SENT_WINDOW_MS, sentUris, type SentPost } from './colibri.ts'
+import { appViewCall, channelRef, COLIBRI, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, COLIBRI_REQUEST, runColibri, SENT_WINDOW_MS, sentUris, type ColibriRooms, type SentPost } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, } from './messaging.ts'
 import { HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
@@ -239,6 +239,11 @@ export class AgentStore {
   /** More OAuth access on the owner's account (ScopeHost). Absent outside the service. */
   scopeHost?: ScopeHost
   groups?: GroupsHost
+  /**
+   * The agent's Colibri room settings, read and changed by the service (server.ts colibriRooms): `plan` names a change in
+   * words without saving it, `apply` saves it and tells the listener. Absent outside the service.
+   */
+  colibriRooms?: ColibriRooms
   /** The agent's MCP tools (src/mcp-host.ts). Set by the service; absent elsewhere. */
   mcp?: McpProvider
   /** MCP calls the owner approved, by tool call id, until they run. */
@@ -1899,6 +1904,8 @@ export class AgentStore {
       return { text: `Loaded ${pack}: ${TOOL_PACKS[pack].tools.join(', ')}. They're yours from your next step on.`, isError: false }
     }
     if (name === 'message_agent') return this.runMessageAgent(toolCallId, params)
+    // A room setting is the owner's: one Inbox card, and their yes saves it (methods.ts ai.languid.colibri.requestSetting).
+    if (name === 'colibri_send' && params?.action === 'request') return this.requestColibriSetting(toolCallId, params, signal, policy, approve)
     if (name === 'colibri' || name === 'colibri_send') {
       const thread = this.callsById.get(toolCallId)?.value.thread
       const run = () => runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, {
@@ -2098,6 +2105,20 @@ export class AgentStore {
   }
 
   /** web_search, web_fetch, notify, eval_propose and the account tools: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
+  /** colibri_send action "request": nothing is asked when the setting is so already; otherwise the owner decides. */
+  private async requestColibriSetting(toolCallId: string, params: Record<string, unknown> | undefined, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
+    if (!this.colibriRooms) return { text: 'Colibri room settings can be changed only on the Languid service.', isError: true }
+    const input = { space: params?.space, target: params?.target ?? params?.channel, value: params?.value, reason: params?.reason }
+    if (typeof input.reason !== 'string' || !input.reason.trim()) return { text: 'reason is required: why, in a sentence for your owner.', isError: true }
+    const plan = await this.colibriRooms.plan(input).catch((e: unknown) => ({ error: `Colibri didn't answer: ${e instanceof Error ? e.message : e}` }))
+    if ('error' in plan) return { text: plan.error, isError: true }
+    if (plan.same) return { text: `Already so: ${plan.words}. Nothing was asked.`, isError: false }
+    const r = await callMethod(this, COLIBRI_REQUEST, input, toolCallId, policy, signal, approve)
+    if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
+    if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not changed: '), isError: true }
+    return { text: `Your owner approved. ${(r.value as { changed?: string } | undefined)?.changed ?? plan.words}.`, isError: false }
+  }
+
   private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
     const nsid = METHOD_TOOLS[name]
     const args =

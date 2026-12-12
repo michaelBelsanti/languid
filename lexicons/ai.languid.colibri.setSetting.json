@@ -1,0 +1,77 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.colibri.setSetting",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Change one of the agent's Colibri room settings, named in words: a channel's level, the level for new channels, or the Threads for work or Typing switch of a Space. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "target",
+            "value"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "space": {
+              "type": "string",
+              "description": "The Space, by name, handle or DID. May be left out when the agent is in one Space only."
+            },
+            "target": {
+              "type": "string",
+              "description": "A channel (general, #general or its space URI), \"new\" for channels not set yet, \"threads\" or \"typing\". A channel of the name wins."
+            },
+            "value": {
+              "type": "string",
+              "description": "off, mentions or all for a channel or new; on or off for threads or typing."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "changed",
+            "same"
+          ],
+          "properties": {
+            "changed": {
+              "type": "string",
+              "description": "The setting as it is now, in words."
+            },
+            "same": {
+              "type": "boolean",
+              "description": "It was already so; nothing was saved."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "No such Space, channel or value; the message names the choices."
+        },
+        {
+          "name": "ColibriRefused",
+          "description": "400: Colibri refused the agent's account (it can't reach the account's PDS, or the account isn't allowed)."
+        },
+        {
+          "name": "UpstreamFailure",
+          "description": "502: Colibri didn't answer."
+        }
+      ]
+    }
+  }
+}

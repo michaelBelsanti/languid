@@ -97,6 +97,18 @@ These commands make [routines](routines.md) that can't run commands or use tools
 
 A schedule's `<id>` is its `rkey` in `languid routines list`.
 
+## Colibri rooms
+
+The same settings as [Settings → Apps → Colibri](colibri.md#colibri-settings). Every channel starts `off`, so you turn rooms on one at a time.
+
+| command | what it does |
+|---|---|
+| `languid colibri <handle>` | Each Space your agent is in, each channel's level, and whether your agent listens. `--json` prints it as JSON |
+| `languid colibri <handle> set [space] <channel> off\|mentions\|all` | Where your agent wakes and posts. `new` instead of a channel sets the level for channels you haven't set |
+| `languid colibri <handle> set [space] threads\|typing on\|off` | A Space's **Threads for work** and **Typing** |
+
+Leave out `[space]` when your agent is in one Space. A Space goes by its name, handle or DID; a channel by its name, with or without `#`.
+
 ## Set what runs without asking
 
 The same rules as [Settings → Computers](/agent/settings?tab=computers#rules). See [Choose what runs without asking](computers.md#choose-what-runs-without-asking) and [Approvals for apps](approvals.md).

@@ -42,6 +42,8 @@ Approval buttons carry a 16-character token (hash of agent and call id), not an 
 
 **Setup from Settings** (2026-12-12, after Schromp, a self-hoster, couldn't find how to make agents answer in Colibri on their own): Settings → Apps → Colibri (`src/colibri-page.ts`) has a **Join a Space** invite field (the same `joinFromInvite` as colibri_send) and, for an agent on its owner's own account, a **Listening** row: On, or Off with **Label as bot** / **Remove bot label** (a confirm page; `ensureBotLabel` / `removeBotLabel` in src/manager.ts write the profile's `bot` self-label, then `ColibriListener.relisten` asks again without a restart). An unlabelled own account is still marked as in its Spaces (so its tools and rows show) but never listens. The agent's colibri tool and hint carry `COLIBRI_SETUP`, so it can walk an owner through this.
 
+**Rooms one at a time** (Cameron, 2026-12-12: "I want the listener to be on, but I want the rooms to be turned on one at a time… we never want to" spam a default room like Flock that everyone is in): no join, default or upgrade ever sets a level; every channel and a Space's New channels start Off. The owner sets rooms on the page, with `languid colibri <handle> [set …]` (XRPC `ai.languid.colibri.getSettings` / `setSetting`, words resolved by `roomChange` in src/colibri.ts), and an agent asks with colibri_send action "request" (method `ai.languid.colibri.requestSetting`): one Inbox question, never "allow all", Auto or a rule (server.ts approve hook, like requestScopes' sign-in), and nothing asked when the setting is so already.
+
 Known gap: Colibri writes through `ai.languid.xrpc.call` still follow policy rules rather than the Colibri settings.
 
 ## Tangled (2026-12-11)

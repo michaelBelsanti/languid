@@ -109,6 +109,11 @@ export const COMMANDS: Record<string, string[]> = {
     'languid routines jobs <handle> on|off  a check-in after each background job finishes',
     '(languid wakeups … is the same command, by its old name)',
   ],
+  colibri: [
+    'languid colibri <handle> [--json]  the agent\'s Colibri Spaces, each channel\'s level, and whether the agent listens',
+    'languid colibri <handle> set [space] <channel|new> off|mentions|all  where the agent wakes and posts; every channel starts off',
+    'languid colibri <handle> set [space] threads|typing on|off  a Space\'s switches (space may be left out when the agent is in one)',
+  ],
   permissions: [
     'languid permissions <handle> [--json]  every rule: what runs without asking on each computer, and what scripts may do',
     'languid permissions tool <handle> <computer> bash|edit|write ask|allow|deny  ask first (the default), always allow, or never allow',
@@ -239,7 +244,7 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'acp', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'connect', 'groups', 'colibri', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback', 'stats']],
   ['Run your own Languid', ['init', 'serve']],

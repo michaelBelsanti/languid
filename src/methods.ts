@@ -20,7 +20,7 @@ import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, 
 import { XrpcError } from './atproto/xrpc.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { COLIBRI, colibriAppView } from './colibri.ts'
+import { COLIBRI, COLIBRI_REQUEST, colibriAppView } from './colibri.ts'
 import { NSID, type Machine } from './records.ts'
 import { accessCard, askKind, describeRequest, needsSignIn, readsAsGrants, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
 import { ownerNames } from './space-read.ts'
@@ -2046,7 +2046,48 @@ const publishTileMethod: Method = {
 
 export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, getAccountRecord, applyWritesMethod, listChangesMethod, undoMethod, publishTileMethod]
 
-export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
+/**
+ * An agent asks its owner to change one Colibri room setting (Cameron, 2026-12-12: rooms are turned on one at a time, and
+ * agents "should also just be able to request enabling any setting for any of the rooms"). Always one Inbox card, whatever
+ * the policy or Auto says (`ask`, and an NSID Auto never decides); the owner's yes saves it. Nothing changes otherwise.
+ * colibri_send action "request" calls it.
+ */
+const requestColibriSettingMethod: Method = {
+  nsid: COLIBRI_REQUEST,
+  kind: 'procedure',
+  unlisted: true,
+  description: 'Ask your owner to change one Colibri room setting. They approve or decline on their Inbox; the setting changes only if they approve.',
+  input: obj(
+    {
+      space: str('The Space, by name, handle or DID. Omit when you are in one Space only.'),
+      target: str('A channel (general or its space URI), "new" for channels not set yet, "threads" or "typing"'),
+      value: str('off, mentions or all for a channel or "new"; on or off for threads or typing'),
+      reason: str('Why, in a sentence for your owner'),
+    },
+    ['target', 'value', 'reason'],
+  ),
+  output: obj({ changed: str('The setting as it is now'), same: { type: 'boolean', description: 'It was already so' } }, ['changed']),
+  target: () => ({ repo: 'self', write: true }),
+  shape: { collection: false, repos: ['self'] },
+  ask: () => "a Colibri room setting is the owner's to change",
+  async approval(args, store) {
+    const rooms = store.colibriRooms
+    if (!rooms) throw new Error('Colibri room settings can be changed only on the Languid service')
+    const plan = await rooms.plan(args)
+    if ('error' in plan) throw new Error(plan.error)
+    const reason = typeof args.reason === 'string' ? args.reason.slice(0, 500) : ''
+    return { intention: `change ${plan.words}`, args: { space: args.space, target: args.target, value: args.value, change: plan.words, ...(reason ? { reason } : {}) } }
+  },
+  async run(args, ctx) {
+    const rooms = ctx.store.colibriRooms
+    if (!rooms) throw new Error('Colibri room settings can be changed only on the Languid service')
+    const r = await rooms.apply(args)
+    if ('error' in r) throw new Error(r.error)
+    return { changed: r.words, same: r.same }
+  },
+}
+
+export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod, requestColibriSettingMethod]
 
 export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...FILE_METHODS, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...ACCOUNT_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

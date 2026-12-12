@@ -237,7 +237,7 @@ import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn }
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, spaceSettings, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, COLIBRI, COLIBRI_REQUEST, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readColibriSpaces, roomChange, spaceSettings, type AppViewCall, type ColibriAgent, type ColibriRooms, type RoomInput } from './colibri.ts'
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
@@ -2017,6 +2017,7 @@ export function createService(opts: ServeOptions) {
           botLabelled.add(entry.agent.did)
           void ensureBotLabel(st.session).then((wrote) => wrote && log(`${entry.name}: added the bot label to the profile`), (e: unknown) => log(`${entry.name}: bot label not added: ${e instanceof Error ? e.message : e}`))
         }
+        if (colibriEnabled()) st.colibriRooms = colibriRoomsFor(st)
         if (groupsEnabled().on) st.groups = { joined: (did) => groups.joined(did), run: (tool, h, thread, call, params) => groups.run(tool, h as Harness, thread, call, params) }
         st.mcp = new AgentMcp({
           owner: entry.owner ?? installOwner(state),
@@ -3407,6 +3408,12 @@ export function createService(opts: ServeOptions) {
           if (approval === 'deny' && run.via !== 'web') return decided('mode', NO_ONE_ASKED)
           return o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
         }
+        // A Colibri room setting is the owner's own yes too (Cameron, 2026-12-12: rooms are turned on one at a time): never
+        // "allow all", Auto or a rule, so no room turns on without them.
+        if (call.tool === COLIBRI_REQUEST) {
+          if (approval === 'deny' && run.via !== 'web') return decided('mode', NO_ONE_ASKED)
+          return o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
+        }
         // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
         if (h.mcp?.has(call.tool)) return approval === 'allow' ? decided('mode', true) : approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
         // A post into a group the thread doesn't work for is out of its scope: only the owner says yes, whatever the mode.
@@ -4636,6 +4643,19 @@ export function createService(opts: ServeOptions) {
         defaultPolicy: s.config.policy === undefined,
       }
     },
+    // An agent's Colibri Spaces, channels and levels (the CLI's languid colibri <handle>). Owner only.
+    'ai.languid.colibri.getSettings': async ({ agent }, caller) => {
+      const h = await store(agent, caller.did)
+      if (!colibriEnabled()) throw invalid('Colibri is off on this service (LANGUID_COLIBRI=0)')
+      const settings = h.colibriSettings()
+      const own = h.entry.self && h.entry.agent.did === h.entry.owner
+      return {
+        spaces: await colibriRoomsFor(h).spaces().catch(colibriDown),
+        join: settings.join !== false,
+        leave: settings.leave !== false,
+        ...(own ? { listening: await hasBotLabel(h.session) } : {}),
+      }
+    },
     'ai.languid.run.list': async ({ agent }, caller) => {
       const h = await store(agent, caller.did)
       const machines = await withLock(h.entry.name, () => migrated(h))
@@ -5730,6 +5750,15 @@ export function createService(opts: ServeOptions) {
       return {}
     },
     'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey, 'ScheduleNotFound', { schedule: true }),
+    // One Colibri room setting, in words (src/colibri.ts roomChange). Owner only: an agent asks with ai.languid.colibri.requestSetting.
+    'ai.languid.colibri.setSetting': async ({ agent, space, target, value }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof target !== 'string' || typeof value !== 'string' || (space !== undefined && typeof space !== 'string')) throw invalid('target and value are words; space, when given, too')
+      if (!colibriEnabled()) throw invalid('Colibri is off on this service (LANGUID_COLIBRI=0)')
+      const r = await colibriRoomsFor(h).apply({ space, target, value }).catch(colibriDown)
+      if ('error' in r) throw invalid(r.error)
+      return { changed: r.words, same: r.same }
+    },
     'ai.languid.run.setJobWakeups': async ({ agent, enabled }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof enabled !== 'boolean') throw invalid('enabled must be boolean')
@@ -13044,6 +13073,41 @@ export function createService(opts: ServeOptions) {
 
   /** Colibri's AppView, as an account. */
   const colibriAs = (who: ColibriAgent): AppViewCall => (nsid, o) => (opts.colibriCall ?? appViewCall)(who, nsid, o)
+
+  /**
+   * An agent's Colibri room settings in words (src/colibri.ts roomChange): for the owner's CLI (ai.languid.colibri.*) and an
+   * agent's request, which asks the owner first (methods.ts ai.languid.colibri.requestSetting). Nothing turns a room on by itself.
+   */
+  /** Colibri failed a call for the CLI's methods: refused the account (a 4xx of its own: 400 ColibriRefused), or didn't answer (502). */
+  function colibriDown(e: unknown): never {
+    const why = e instanceof Error ? e.message : String(e)
+    if (e instanceof XrpcError && e.status >= 400 && e.status < 500) throw new XrpcHttpError(400, 'ColibriRefused', `Colibri refused ${why}`)
+    throw new XrpcHttpError(502, 'UpstreamFailure', `Colibri didn't answer: ${why}`)
+  }
+
+  function colibriRoomsFor(h: AgentStore): ColibriRooms {
+    const call = () => colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
+    const spaces = () => readColibriSpaces(call(), h.colibriSettings())
+    const plan = async (c: RoomInput) => {
+      const r = roomChange(await spaces(), h.colibriSettings(), c)
+      return 'error' in r ? r : { words: r.words, same: r.same }
+    }
+    return {
+      spaces,
+      plan,
+      apply: (c) =>
+        withLock(h.entry.name, async () => {
+          const r = roomChange(await spaces(), h.colibriSettings(), c)
+          if ('error' in r) return r
+          if (!r.same) {
+            await h.updateConfig({ colibri: r.next })
+            log(`${h.entry.name}: Colibri settings changed (${r.words})`)
+            colibriListener.refresh(h.entry.name)
+          }
+          return { words: r.words, same: r.same }
+        }),
+    }
+  }
 
   /**
    * A Colibri Space: the agent asks Colibri to join its community (with an invite code if it has one). Colibri admits it,

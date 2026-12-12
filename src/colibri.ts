@@ -375,6 +375,101 @@ export function changeColibriSettings(
   return done()
 }
 
+/** A Space as the settings page, the CLI and an agent's request see it: its channels with their levels, and its switches. */
+export interface ColibriSpaceView {
+  did: string
+  name: string
+  handle?: string
+  /** Level for channels without their own. */
+  default: ColibriLevel
+  channels: { space: string; name: string; level?: ColibriLevel }[]
+  threads: boolean
+  typing: boolean
+  instructions: string
+  /** Wait for quiet, in seconds. */
+  quiet?: number
+}
+
+/** The agent's Spaces (`only`: just that one) and their text channels, as Colibri lists them, with the agent's settings for each. */
+export async function readColibriSpaces(call: AppViewCall, settings: ColibriSettings, only?: string): Promise<ColibriSpaceView[]> {
+  const r = (await call(COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string; handle?: string }[] } | undefined
+  return Promise.all(
+    (r?.communities ?? []).filter((c) => !only || c.did === only).map(async (c) => {
+      const ch = (await call(COLIBRI.listChannels, { method: 'GET', params: { community: c.did } }).catch(() => ({}))) as { channels?: { space: string; type: string; name?: string }[] }
+      const mine = settings.spaces?.[c.did]
+      return {
+        did: c.did,
+        name: c.name ?? c.handle ?? c.did,
+        ...(c.handle ? { handle: c.handle } : {}),
+        default: readLevel(mine?.default) ?? 'off',
+        channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => {
+          const level = readLevel(mine?.channels?.[x.space])
+          return { space: x.space, name: x.name ?? x.space, ...(level ? { level } : {}) }
+        }),
+        threads: spaceSwitch(settings, c.did, 'threads'),
+        typing: spaceSwitch(settings, c.did, 'typing'),
+        instructions: mine?.instructions ?? '',
+        ...(mine?.quiet !== undefined ? { quiet: mine.quiet } : {}),
+      }
+    }),
+  )
+}
+
+/**
+ * One room setting named in words, as the CLI and an agent's request give it: `space` by name, handle or DID; `target` a
+ * channel (general, #general or its space URI), "new" (channels not set yet), "threads" or "typing"; `value` off, mentions
+ * or all for a channel or "new", on or off for a switch. A channel of the name wins over the switch words. The settings
+ * after it and the change in words, or why it can't be made.
+ */
+export function roomChange(spaces: ColibriSpaceView[], settings: ColibriSettings, c: { space?: unknown; target?: unknown; value?: unknown }): { next: ColibriSettings; words: string; same: boolean } | { error: string } {
+  const want = typeof c.space === 'string' ? c.space.trim().toLowerCase() : ''
+  const sp = want
+    ? spaces.find((x) => x.did.toLowerCase() === want || x.name.toLowerCase() === want || x.handle?.toLowerCase() === want)
+    : spaces.length === 1
+      ? spaces[0]
+      : undefined
+  if (!sp) return { error: spaces.length ? `Name a Space: ${spaces.map((x) => x.name).join(', ')}.` : 'Not in a Colibri Space.' }
+  const target = typeof c.target === 'string' ? c.target.trim() : ''
+  const value = typeof c.value === 'string' ? c.value.trim().toLowerCase() : ''
+  const name = target.replace(/^#/, '').toLowerCase()
+  const channel = sp.channels.find((x) => x.space === target || x.name.toLowerCase() === name)
+  const levelOf = (l: ColibriLevel) => LEVEL_NAME[l]
+  if (channel) {
+    const level = readLevel(value)
+    if (!level) return { error: 'A channel takes off, mentions or all.' }
+    const next = changeColibriSettings(settings, { space: sp.did, channel: channel.space, level })!
+    return { next, words: `#${channel.name} in ${sp.name}: ${levelOf(level)}`, same: (channel.level ?? sp.default) === level }
+  }
+  if (name === 'new') {
+    const level = readLevel(value)
+    if (!level) return { error: 'New channels take off, mentions or all.' }
+    return { next: changeColibriSettings(settings, { space: sp.did, level })!, words: `New channels in ${sp.name}: ${levelOf(level)}`, same: sp.default === level }
+  }
+  if (name === 'threads' || name === 'typing') {
+    if (value !== 'on' && value !== 'off') return { error: `${name} takes on or off.` }
+    const label = name === 'threads' ? 'Threads for work' : 'Typing'
+    return { next: changeColibriSettings(settings, { space: sp.did, toggle: name, value })!, words: `${label} in ${sp.name}: ${value === 'on' ? 'On' : 'Off'}`, same: sp[name] === (value === 'on') }
+  }
+  return { error: `No channel "${target}" in ${sp.name}: ${sp.channels.map((x) => `#${x.name}`).join(', ') || 'it has none'}. Or new, threads, typing.` }
+}
+
+/** The method an agent asks its owner to change a room setting with (methods.ts; colibri_send action "request"). */
+export const COLIBRI_REQUEST = 'ai.languid.colibri.requestSetting'
+
+/** One room setting in words (roomChange's input), and what the service does with it for an agent. */
+export interface RoomInput {
+  space?: unknown
+  target?: unknown
+  value?: unknown
+}
+export interface ColibriRooms {
+  spaces(): Promise<ColibriSpaceView[]>
+  plan(c: RoomInput): Promise<{ words: string; same: boolean } | { error: string }>
+  apply(c: RoomInput): Promise<{ words: string; same: boolean } | { error: string }>
+}
+
+const LEVEL_NAME: Record<ColibriLevel, string> = { off: 'Off', mentions: 'Mentions', all: 'All' }
+
 /** The service's hooks: a thread an agent now owns makes its listener listen there (server.ts sets it). */
 export const colibriHooks: { threadOwned: (agent: string) => void } = { threadOwned: () => undefined }
 
