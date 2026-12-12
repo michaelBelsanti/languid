@@ -91,8 +91,14 @@ export const COMP = 'comp'
 /** A plan with no Stripe subscription of its own: given by the installation owner, or included with a supporter plan. */
 export const isComp = (s?: Subscription) => s?.id === COMP || s?.id === INCLUDED
 
-/** A subscription that's paid for, or in Stripe's retries after a failed payment. */
-export const isActive = (s?: Subscription) => !!s && ['active', 'trialing', 'past_due'].includes(s.status)
+/** How long "Give 1 month" in /admin gives a plan for. */
+export const COMP_MONTH_MS = 30 * 86_400_000
+
+/** A given plan whose end date (periodEnd) has passed. Given plans with no end date never expire. */
+export const compExpired = (s?: Subscription, now = Date.now()) => s?.id === COMP && !!s.periodEnd && Date.parse(s.periodEnd) <= now
+
+/** A subscription that's paid for, or in Stripe's retries after a failed payment. A given plan past its end date isn't. */
+export const isActive = (s?: Subscription, now = Date.now()) => !!s && ['active', 'trialing', 'past_due'].includes(s.status) && !compExpired(s, now)
 
 /** The owner's Stripe Customer, from a credit purchase or a subscription. */
 export const customerOf = (state: StateView, did: string) => state.billing?.[did]?.stripeCustomer ?? state.owners?.[did]?.stripeCustomer
@@ -414,7 +420,7 @@ export function applySubscription(state: State, obj: any, now = new Date()): { d
   const b = ((state.billing ??= {})[did] ??= {})
   if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
   const prior = b[plan]
-  if (isComp(prior) && obj.status !== 'active') return { did, plan }
+  if (isComp(prior) && isActive(prior) && obj.status !== 'active') return { did, plan }
   // A different subscription to the same plan replaces an ended one, not a live one.
   if (prior && prior.id !== obj.id && isActive(prior) && obj.status !== 'active') return { did, plan }
   const end = obj.current_period_end ?? obj.items?.data?.[0]?.current_period_end

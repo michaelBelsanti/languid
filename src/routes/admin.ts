@@ -1,7 +1,7 @@
 // /admin (owners, invites, credit, test onboarding) and /admin/owners/<owner>: the installation owner's only.
 import type http from 'node:http'
 import { adminOwnerPage, adminPage, type AdminView, COHORTS, inviteQr } from '../admin.ts'
-import { COMP, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
+import { COMP, COMP_MONTH_MS, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
 import { failedSignups, firstSessionOf, type Funnel, type FunnelEvent, funnelRows } from '../funnel.ts'
 import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerLastSeen, ownerSpent, ownerSummary, parseDollars } from '../owners.ts'
 import { saveState } from '../state.ts'
@@ -62,7 +62,8 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         .map(([did, o]) => {
           const b = state.billing?.[did]
           const kind = (sub?: { id: string; status: string }) => (!sub || !isActive(sub) ? undefined : isComp(sub) ? ('given' as const) : ('paid' as const))
-          return { ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })), sandbox: kind(b?.sandbox), volume: kind(b?.volume) }
+          const sandbox = kind(b?.sandbox)
+          return { ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })), sandbox, ...(sandbox === 'given' && b?.sandbox?.periodEnd ? { sandboxUntil: b.sandbox.periodEnd } : {}), volume: kind(b?.volume) }
         })
         .sort((a, b) => a.handle.localeCompare(b.handle))
       const openInvites = openInviteUses(state)
@@ -136,15 +137,17 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         if (action === 'give') {
           if (isActive(live)) return back(`${state.owners![did].handle} already has one.`, true)
           if (plan === 'volume' && !isActive(b.sandbox)) return back('Give a sandbox first.', true)
-          b[plan] = { id: COMP, status: 'active' } as any
+          const month = plan === 'sandbox' && form.get('for') === 'month'
+          b[plan] = { id: COMP, status: 'active', ...(month ? { periodEnd: new Date(Date.now() + COMP_MONTH_MS).toISOString() } : {}) } as any
         } else {
           if (!isComp(live)) return back('Only a plan you gave can be taken back here; paid ones are cancelled in Stripe.', true)
           b[plan] = { ...live!, status: 'canceled', endedAt: new Date().toISOString() } as any
         }
         saveState(state)
         await afterBilling(did)
-        log(`${who.handle} ${action === 'give' ? 'gave' : 'took back'} a ${plan} for ${state.owners![did].handle}`)
-        return back(`${state.owners![did].handle}: ${plan} ${action === 'give' ? 'given' : 'taken back'}.`)
+        const until = action === 'give' ? b[plan]?.periodEnd : undefined
+        log(`${who.handle} ${action === 'give' ? 'gave' : 'took back'} a ${plan} for ${state.owners![did].handle}${until ? ` until ${until}` : ''}`)
+        return back(`${state.owners![did].handle}: ${plan} ${action === 'give' ? 'given' : 'taken back'}${until ? ` until ${until.slice(0, 10)}` : ''}.`)
       }
       if (action !== 'add' && action !== 'set' && action !== 'unlimited') return back('Unknown action.', true)
       const amount = action === 'unlimited' ? undefined : parseDollars(form.get('usd'))

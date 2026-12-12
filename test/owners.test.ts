@@ -614,6 +614,14 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal(loadState().billing![made.did].sandbox!.status, 'active', 'a Stripe event leaves a given plan alone')
     await adminPost(aliceCookie, { action: 'take', owner: made.did, plan: 'sandbox' })
     assert.equal(loadState().billing![made.did].sandbox!.status, 'canceled')
+    // Give 1 month: a given sandbox with an end date, shown beside the owner and on their billing page.
+    assert.match(await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text(), /Give 1 month/)
+    assert.equal((await adminPost(aliceCookie, { action: 'give', owner: made.did, plan: 'sandbox', for: 'month' })).status, 303)
+    const month = loadState().billing![made.did].sandbox!
+    assert.equal(month.id, 'comp')
+    assert.ok(Math.abs(Date.parse(month.periodEnd!) - Date.now() - 30 * 86_400_000) < 60_000)
+    assert.match(await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text(), new RegExp(`Sandbox: given until ${month.periodEnd!.slice(0, 10)}`))
+    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Given by Languid until/)
   } finally {
     delete process.env.STRIPE_SECRET_KEY
     delete process.env.STRIPE_WEBHOOK_SECRET

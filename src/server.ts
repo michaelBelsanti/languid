@@ -127,7 +127,7 @@ import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STE
 import { HostStore, hostStore, useHostStore } from './host-store.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, compExpired, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -9744,6 +9744,22 @@ export function createService(opts: ServeOptions) {
       }, 3600_000)
     : undefined
   volumeSweep?.unref()
+  /** A given sandbox past its end date ends like a cancelled plan: marked ended, and a running sandbox stopped. */
+  const compSweep = setInterval(async () => {
+    for (const [did, b] of Object.entries(reads.view().billing ?? {})) {
+      if (!compExpired(b.sandbox) || b.sandbox!.status !== 'active') continue
+      const ended = editState((after) => {
+        const sb = after.billing?.[did]?.sandbox
+        if (!compExpired(sb) || sb!.status !== 'active') return false
+        after.billing![did].sandbox = { ...sb!, status: 'canceled', endedAt: sb!.periodEnd }
+        return true
+      })
+      if (!ended) continue
+      log(`the given cloud sandbox of ${did} ended`)
+      await afterBilling(did).catch((e: unknown) => log(`stopping the sandbox of ${did} failed: ${errMsg(e)}`))
+    }
+  }, 600_000)
+  compSweep.unref()
 
   /** What each agent is doing, for the shell beside it: waiting on its owner, running, or how its last run ended in the past hour. */
   /** A thread's state as the shell draws it: a run going on there, waiting on the owner, or one that failed in the last hour. */
@@ -14967,6 +14983,7 @@ export function createService(opts: ServeOptions) {
       await chatgpt.close()
       hub.close()
       if (volumeSweep) clearInterval(volumeSweep)
+      clearInterval(compSweep)
       limiter?.close()
       server.closeAllConnections()
       return new Promise<void>((resolve) => server.close(() => resolve()))

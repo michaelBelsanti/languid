@@ -34,6 +34,8 @@ export interface AdminOwner {
   agents: { name: string; handle: string }[]
   /** Their cloud sandbox and volume: paid (through Stripe), given (by the installation owner), or none. */
   sandbox?: 'paid' | 'given'
+  /** When a given sandbox ends; unset when it doesn't. */
+  sandboxUntil?: string
   volume?: 'paid' | 'given'
 }
 
@@ -171,9 +173,11 @@ function plans(o: AdminOwner, form: (action: string, body: string) => string): s
   const one = (plan: 'sandbox' | 'volume', label: string) => {
     const s = o[plan]
     if (s === 'paid') return `<div>${label}: paid</div>`
-    if (s === 'given') return form('take', `<input type="hidden" name="plan" value="${plan}"><span>${label}: given</span> <button class="small">Take back</button>`)
+    const until = plan === 'sandbox' && o.sandboxUntil ? ` until ${esc(o.sandboxUntil.slice(0, 10))}` : ''
+    if (s === 'given') return form('take', `<input type="hidden" name="plan" value="${plan}"><span>${label}: given${until}</span> <button class="small">Take back</button>`)
     if (plan === 'volume' && !o.sandbox) return ''
-    return form('give', `<input type="hidden" name="plan" value="${plan}"><button class="small">Give ${label.toLowerCase()}</button>`)
+    const give = form('give', `<input type="hidden" name="plan" value="${plan}"><button class="small">Give ${label.toLowerCase()}</button>`)
+    return plan === 'sandbox' ? give + form('give', `<input type="hidden" name="plan" value="sandbox"><input type="hidden" name="for" value="month"><button class="small">Give 1 month</button>`) : give
   }
   return one('sandbox', 'Sandbox') + one('volume', 'Volume')
 }

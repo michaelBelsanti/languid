@@ -196,3 +196,19 @@ test('a seat added late in the month gets only that part of the month\'s credit;
   assert.ok(late > 0 && late < 0.2, String(late))
   assert.equal(grantFamiliarCredit(state, 'did:plc:a', { id: 'sub_1', status: 'active', periodEnd: '2027-01-31T00:00:00.000Z', seats: 2 }, '2026-12-31T00:01:00.000Z'), 8)
 })
+
+test('a given plan with an end date stops counting once it passes; one with none never does', async () => {
+  const { isActive, compExpired, applySubscription } = await import('../src/billing.ts')
+  const now = Date.parse('2026-12-12T00:00:00Z')
+  const month = { id: 'comp', status: 'active', periodEnd: '2027-01-11T00:00:00Z' }
+  assert.equal(isActive(month, now), true)
+  assert.equal(isActive(month, Date.parse('2027-01-11T00:00:01Z')), false)
+  assert.equal(compExpired(month, Date.parse('2027-01-11T00:00:01Z')), true)
+  assert.equal(isActive({ id: 'comp', status: 'active' }, Date.parse('2099-01-01T00:00:00Z')), true, 'no end date: no expiry')
+  // A paid plan's periodEnd is Stripe's business, not an expiry.
+  assert.equal(isActive({ id: 'sub_1', status: 'active', periodEnd: '2000-01-01T00:00:00Z' }, now), true)
+  // An expired given plan no longer holds off a Stripe subscription.
+  const state = { billing: { 'did:plc:x': { sandbox: { id: 'comp', status: 'active', periodEnd: '2000-01-01T00:00:00Z' } } } }
+  applySubscription(state as never, { id: 'sub_2', status: 'incomplete', customer: 'cus_1', metadata: { kind: 'sandbox', did: 'did:plc:x' } })
+  assert.equal(state.billing['did:plc:x'].sandbox.id, 'sub_2')
+})

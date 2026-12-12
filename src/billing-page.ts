@@ -58,7 +58,7 @@ const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-co
 function planRow(v: BillingView, which: Plan, live: Subscription | undefined, blocked?: string): string {
   const p = PLANS[which]
   const date = (iso?: string) => (iso ? shortWhen(iso, v.zone ?? 'UTC').replace(/,.*$/, '') : '')
-  if (live && isComp(live) && isActive(live)) return `<span>Active</span>${note(live.id === INCLUDED ? 'With your supporter plan' : 'Given by Languid')}`
+  if (live && isComp(live) && isActive(live)) return `<span>Active</span>${note(live.id === INCLUDED ? 'With your supporter plan' : live.periodEnd ? `Given by Languid until ${esc(date(live.periodEnd))}` : 'Given by Languid')}`
   if (live && isActive(live)) {
     const state =
       live.status === 'past_due'
