@@ -137,6 +137,11 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
           throw new Error('the script stopped before your owner answered')
         }
         if (ok !== true) {
+          try {
+            m.denied?.((args ?? {}) as Record<string, unknown>, store)
+          } catch (e: any) {
+            console.warn(`${m.nsid}: cleaning up after a denial failed: ${e?.message ?? e}`)
+          }
           const why = `${reason}; not approved: ${ok}`
           finish('denied', why)
           throw new Error(`denied: ${why}`)

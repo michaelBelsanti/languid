@@ -94,7 +94,8 @@ import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, PARENT_HEIGHT, 
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, parsePolicy, serviceRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
-import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
+import { SITE_HEADERS, SiteHost, sitesBase, sitesHostname } from './sites.ts'
+import { PREVIEW_PARAM, previewToken, SiteDrafts, siteDrafts, useSiteDrafts } from './site-drafts.ts'
 import { sendPdsBypass } from './pds-bypass.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
@@ -252,7 +253,7 @@ import type { AgentActivity } from './signups.ts'
 import { accessCard, describeRequest, needsSignIn, permissionLabels, onlySpaces, readsAsGrants, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { ownerNames } from './space-read.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
-import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
+import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite, SITE_PUBLISH } from './record-card.ts'
 import { appHistory, appStep, approvalWords, routineWhen, type AppItem, type AppMessage, type AppRunEnd, type AppStep } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
@@ -9533,7 +9534,45 @@ export function createService(opts: ServeOptions) {
       return undefined
     },
     log,
+    drafts: () => drafts,
+    serviceUrl: () => serviceOrigin(),
   })
+  // Sites waiting on their owner's Allow (src/site-drafts.ts): kept on the volume, previewed at /sites/preview/<id>/.
+  const drafts = new SiteDrafts(path.join(home(), 'site-drafts'))
+  useSiteDrafts({ drafts, origin: serviceOrigin })
+  const sweepDrafts = () => {
+    try {
+      const n = drafts.sweep()
+      if (n) log(`sites: dropped ${n} old draft(s)`)
+    } catch (e) {
+      log(`sites: draft sweep failed: ${e instanceof Error ? e.message : e}`)
+    }
+  }
+  sweepDrafts()
+  const draftSweep = setInterval(sweepDrafts, 60 * 60_000)
+  draftSweep.unref()
+
+  /**
+   * A site draft's preview on this origin: only its agent's owner (or the agent's own account), signed in here. They go
+   * on to the draft on the sites host with a two-minute handoff token, which it trades for a cookie on that draft alone
+   * (SiteHost.serveDraft); the draft's scripts never run on this origin. Signed out: sign in, then back here.
+   */
+  function sitePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, id: string, rest: string) {
+    const quiet = { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' }
+    const who = webSession(req.headers.cookie)
+    if (!who) {
+      res.writeHead(303, { ...quiet, location: `/?${new URLSearchParams({ next: url.pathname })}` })
+      return res.end()
+    }
+    const meta = drafts.meta(id)
+    const agent = meta ? Object.values(reads.view().agents).find((a) => a.agent.did === meta.agentDid) : undefined
+    if (!meta || !agent || (agent.owner !== who.did && agent.agent.did !== who.did)) {
+      return writePage(req, res, simplePage(404, 'Preview not found', '<p>This preview is gone, or it belongs to another account.</p>', quiet))
+    }
+    const to = `${sitesBase(serviceOrigin())}/_preview/${id}${rest}?${new URLSearchParams({ [PREVIEW_PARAM]: previewToken('handoff', id) })}`
+    res.writeHead(303, { ...quiet, location: to, 'referrer-policy': 'no-referrer' })
+    return res.end()
+  }
   /** did:web of this service, which PDSes forward app calls to; none without a public HTTPS address. */
   const appDid = 'origin' in where && !where.loopback ? serviceDid(where.origin) : undefined
   const signingKeys = new Map<string, { key: string | undefined; at: number }>()
@@ -10849,7 +10888,7 @@ export function createService(opts: ServeOptions) {
    */
   async function withRecordCards<T extends { tool: string; arguments: string }>(list: T[], who: (a: T) => { who: string; handle?: string }): Promise<(T & { record?: CardNode })[]> {
     const writes = list.map((a) => recordWrite(a.tool, a.arguments))
-    const batches = list.map((a) => ACCOUNT_WRITE_TOOLS.has(a.tool))
+    const batches = list.map((a) => ACCOUNT_WRITE_TOOLS.has(a.tool) || a.tool === SITE_PUBLISH)
     if (!writes.some(Boolean) && !batches.some(Boolean)) return list
     const urls = [...new Set(writes.flatMap(postsToRead))]
     const posts = new Map<string, PostEmbed>()
@@ -11226,7 +11265,7 @@ export function createService(opts: ServeOptions) {
     const note = landingQuery?.get('signin') === 'cancelled' ? 'Sign-in cancelled.' : landingQuery?.get('reset') === 'done' ? 'Password changed. Sign in with your new password.' : undefined
     // From /plans: back there, or on to /billing for the cloud sandbox, once signed in.
     const next = returnPath(landingQuery?.get('next'))
-    const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next && /^\/(plans|billing)(?![\w-])/.test(next) ? { next } : {}) })
+    const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next && /^\/(plans|billing|sites\/preview)(?![\w-])/.test(next) ? { next } : {}) })
     // Signed out, the front page is the same for everyone at one URL: cacheable at the edge like the docs (a Cloudflare
     // cache rule for / without any languid_ cookie), and revalidated by ETag.
     if (req.method === 'GET' && signedOut(req) && !req.headers.authorization && edgeCached(req, res, page)) return
@@ -14279,6 +14318,12 @@ export function createService(opts: ServeOptions) {
       }
       return onSitesHost ? siteHost.serve(req, res, url.pathname) : siteHost.serve(req, res, url.pathname.slice('/_sites'.length) || '/', '/_sites')
     }
+    const previewOf = /^\/sites\/preview\/([a-f0-9]{32})(\/[^?]*)?$/.exec(url.pathname)
+    if (previewOf && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', limiter?.client(req) ?? '')
+      if (retry) return tooMany(res, retry)
+      return sitePreview(req, res, url, previewOf[1], previewOf[2] ?? '/')
+    }
     // The commit too, so a deploy's smoke check (scripts/smoke.ts) knows the new release took over.
     if (url.pathname === '/xrpc/_health') return send(200, { ok: true, version: languidVersion() })
     const ip = limiter?.client(req) ?? ''
@@ -15058,6 +15103,8 @@ export function createService(opts: ServeOptions) {
       siteVisitors.stop()
       health.stop()
       siteHost.close()
+      clearInterval(draftSweep)
+      if (siteDrafts() === drafts) useSiteDrafts(undefined)
       if (wakeupTimer) clearInterval(wakeupTimer)
       if (approvalTimer) clearInterval(approvalTimer)
       if (sailTimer) clearInterval(sailTimer)

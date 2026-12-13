@@ -4,6 +4,7 @@
 // is a languid thread of that agent, so they all share its blocks. A message becomes a run, as the
 // web chat's do, and the run's text is posted back; calls that need approval get Allow / Deny buttons.
 
+import { approvalLink } from '../record-card.ts'
 import { safeName } from '../inbound/render.ts'
 import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
@@ -972,7 +973,8 @@ export class DiscordBots {
       (intention ? `: ${intention.slice(0, 300)}` : '') +
       `\n\`\`\`${ev.tool === 'bash' ? 'sh' : 'json'}\n${shown.replace(/```/g, '`​``')}\n\`\`\``
     const style = { y: 3, a: 2, n: 4 } as const
-    const components = [{ type: 1, components: q.buttons.map((b) => ({ type: 2, style: style[b.choice], label: b.label, custom_id: b.data })) }]
+    const link = approvalLink(ev.tool, ev.arguments)
+    const components = [{ type: 1, components: [...q.buttons.map((b) => ({ type: 2, style: style[b.choice], label: b.label, custom_id: b.data })), ...(link ? [{ type: 2, style: 5, label: link.label, url: link.url }] : [])] }]
     const m = await this.post(e, channel, text.slice(0, 1990), undefined, components)
     return {
       edit: async (note: string) => {

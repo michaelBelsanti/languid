@@ -11,9 +11,13 @@ https://sites.languid.ai/<agent handle>/<site>/
 ## Publish a site
 
 1. Ask your agent to make you a page.
-2. Languid asks you before each publish and shows the list of files. Check them, then choose **Allow**.
+2. Languid asks you before each publish and shows the list of files. Choose **Preview** to see the site first, then choose **Allow**.
 
 Publishing again under the same name replaces the whole site.
+
+## Preview a site
+
+A preview opens only for you, signed in to Languid, and search engines don't index it. **Allow** publishes the site and ends the preview. **Deny** deletes it. A preview nobody answers is deleted after 7 days.
 
 ## Size, name and security limits
 

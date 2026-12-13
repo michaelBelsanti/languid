@@ -11,6 +11,7 @@
 import type http from 'node:http'
 import zlib from 'node:zlib'
 import { safeFetch } from './net-guard.ts'
+import { PREVIEW_COOKIE, PREVIEW_COOKIE_TTL_MS, PREVIEW_PARAM, previewToken, previewTokenOk, type SiteDrafts } from './site-drafts.ts'
 
 export const SITE_NSID = 'place.wisp.fs'
 
@@ -248,6 +249,22 @@ export const SITE_HEADERS: Record<string, string> = {
   'cross-origin-resource-policy': 'cross-origin',
 }
 
+/** A draft preview's headers: a site's sandbox, but not public (no CORS) and never in a frame. */
+export const DRAFT_HEADERS: Record<string, string> = {
+  'content-security-policy': `${SITE_HEADERS['content-security-policy']}; frame-ancestors 'none'`,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+}
+
+/** One cookie's value from a Cookie header. */
+function cookieOf(header: string | undefined, name: string): string | undefined {
+  for (const part of (header ?? '').slice(0, 8192).split(';')) {
+    const i = part.indexOf('=')
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim()
+  }
+  return undefined
+}
+
 export interface SitesOptions {
   /** The installation's PDS, where sites live unless `pdsFor` names another. */
   pds: () => string
@@ -257,6 +274,10 @@ export interface SitesOptions {
   lookup: (handleOrDid: string) => string | undefined
   log?: (s: string) => void
   fetch?: typeof fetch
+  /** Drafts waiting on an owner's answer (src/site-drafts.ts), served at /_preview/<id>/ to their owner only. */
+  drafts?: () => SiteDrafts | undefined
+  /** The service's own origin, where a preview without its cookie goes to sign in. */
+  serviceUrl?: () => string | undefined
 }
 
 class Lru<V> {
@@ -310,6 +331,8 @@ function trustedOrigin(pds: string): string[] {
     return []
   }
 }
+
+type Send = (status: number, headers: Record<string, string>, body?: Buffer | string) => void
 
 export class SiteHost {
   private records = new Lru<{ at: number; record: SiteRecord | null }>(Infinity, MAX_RECORDS)
@@ -387,7 +410,7 @@ export class SiteHost {
    */
   async serve(req: http.IncomingMessage, res: http.ServerResponse, path: string, prefix = '') {
     const head = req.method === 'HEAD'
-    const send = (status: number, headers: Record<string, string>, body?: Buffer | string) => {
+    const send: Send = (status, headers, body) => {
       res.writeHead(status, { ...SITE_HEADERS, ...headers })
       res.end(head ? undefined : body)
     }
@@ -402,6 +425,7 @@ export class SiteHost {
       return notFound()
     }
     const [who, site, ...rest] = parts
+    if (who === '_preview' && site !== undefined) return this.serveDraft(req, res, site, rest, prefix)
     if (!who || site === undefined) return notFound()
     if (!SITE_NAME_RE.test(site)) return notFound()
     const did = this.opts.lookup(who)
@@ -418,14 +442,56 @@ export class SiteHost {
       return send(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }, "Couldn't reach this site's records. Try again shortly.\n")
     }
     if (!record) return notFound('No site here by that name.')
+    return this.walk(req, record.root, rest, (cid) => this.blob(did, cid), send, notFound)
+  }
 
+  /**
+   * A draft's preview, at /_preview/<id>/<path>: only with this draft's cookie, or the handoff token the service's
+   * /sites/preview/<id>/ gave after checking the owner's sign-in (which it trades for the cookie). Anyone else goes
+   * there to sign in. Never cached, never indexed, never framed, and no CORS: it is not public.
+   */
+  private async serveDraft(req: http.IncomingMessage, res: http.ServerResponse, id: string, rest: string[], prefix: string) {
+    const head = req.method === 'HEAD'
+    const extra: Record<string, string> = {}
+    const send: Send = (status, headers, body) => {
+      res.writeHead(status, { ...DRAFT_HEADERS, ...headers, ...extra, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' })
+      res.end(head ? undefined : body)
+    }
+    const notFound = (what = 'This preview is gone: the site was published, or the request was denied or expired.') => send(404, { 'content-type': 'text/html; charset=utf-8' }, notFoundPage(what))
+    if (!/^[a-f0-9]{32}$/.test(id) || rest.some((p) => p === '..' || p === '.' || p.includes('\0'))) return notFound('Nothing here.')
+    const url = new URL(req.url ?? '/', 'http://x')
+    const handoff = url.searchParams.get(PREVIEW_PARAM) ?? undefined
+    const signed = previewTokenOk('cookie', id, cookieOf(req.headers.cookie, PREVIEW_COOKIE))
+    if (!signed && !previewTokenOk('handoff', id, handoff)) {
+      const back = `${(this.opts.serviceUrl?.() ?? '').replace(/\/+$/, '')}/sites/preview/${id}/${rest.map(encodeURIComponent).join('/')}`
+      return send(303, { location: back })
+    }
+    if (!signed) {
+      const secure = (this.opts.serviceUrl?.() ?? '').startsWith('https:') || req.headers['x-forwarded-proto'] === 'https'
+      // SameSite=None so the draft's own images and styles carry it: its sandboxed page has an opaque origin.
+      extra['set-cookie'] = `${PREVIEW_COOKIE}=${previewToken('cookie', id)}; Path=${prefix}/_preview/${id}/; Max-Age=${PREVIEW_COOKIE_TTL_MS / 1000}; HttpOnly; ${secure ? 'SameSite=None; Secure' : 'SameSite=Lax'}`
+    }
+    if (!rest.length) return send(301, { location: `${prefix}/_preview/${id}/${url.search}` })
+    const meta = this.opts.drafts?.()?.meta(id)
+    if (!meta) return notFound()
+    const drafts = this.opts.drafts!()!
+    const blob = async (sha: string) => {
+      const b = drafts.file(id, sha)
+      if (!b) throw Object.assign(new Error(`draft ${id} has no file ${sha}`), { status: 404 })
+      return b
+    }
+    return this.walk(req, meta.root, rest, blob, send, () => notFound('Nothing here.'))
+  }
+
+  /** Serve the file `rest` names in a site's tree: a directory's index.html, the site's 404.html for a missing path. */
+  private async walk(req: http.IncomingMessage, root: SiteDirectory, rest: string[], blob: (cid: string) => Promise<Buffer>, send: Send, notFound: () => void) {
     // Walk the tree. A trailing slash (an empty last part) means the directory's index.html.
-    let node: SiteFile | SiteDirectory = record.root
+    let node: SiteFile | SiteDirectory = root
     const names = rest[rest.length - 1] === '' ? rest.slice(0, -1) : rest
     for (const name of names) {
-      if (node.type !== 'directory') return this.missing(record, did, send, notFound)
+      if (node.type !== 'directory') return this.missing(root, blob, send, notFound)
       const next: any = (node as SiteDirectory).entries.find((e) => e.name === name)?.node
-      if (!next || (next.type !== 'file' && next.type !== 'directory')) return this.missing(record, did, send, notFound)
+      if (!next || (next.type !== 'file' && next.type !== 'directory')) return this.missing(root, blob, send, notFound)
       node = next
     }
     if (node.type === 'directory') {
@@ -434,20 +500,20 @@ export class SiteHost {
         return send(301, { location: `${url.pathname}/${url.search}`, 'cache-control': 'public, max-age=300' })
       }
       const index: any = (node as SiteDirectory).entries.find((e) => e.name === 'index.html')?.node
-      if (index?.type !== 'file') return this.missing(record, did, send, notFound)
+      if (index?.type !== 'file') return this.missing(root, blob, send, notFound)
       node = index
     }
-    return this.file(req, did, node as SiteFile, 200, send)
+    return this.file(req, blob, node as SiteFile, 200, send)
   }
 
   /** A path the site doesn't have: its own 404.html at the root if it has one, else ours. */
-  private async missing(record: SiteRecord, did: string, send: (s: number, h: Record<string, string>, b?: Buffer | string) => void, notFound: () => void) {
-    const page: any = record.root.entries.find((e) => e.name === '404.html')?.node
-    if (page?.type === 'file') return this.file(undefined, did, page, 404, send)
+  private async missing(root: SiteDirectory, blob: (cid: string) => Promise<Buffer>, send: Send, notFound: () => void) {
+    const page: any = root.entries.find((e) => e.name === '404.html')?.node
+    if (page?.type === 'file') return this.file(undefined, blob, page, 404, send)
     return notFound()
   }
 
-  private async file(req: http.IncomingMessage | undefined, did: string, f: SiteFile, status: number, send: (s: number, h: Record<string, string>, b?: Buffer | string) => void) {
+  private async file(req: http.IncomingMessage | undefined, blob: (cid: string) => Promise<Buffer>, f: SiteFile, status: number, send: Send) {
     const cid = f.blob?.ref?.$link ?? (f.blob as any)?.cid
     if (typeof cid !== 'string' || !/^[a-z0-9]+$/i.test(cid)) return send(404, { 'content-type': 'text/plain; charset=utf-8' }, 'Not found.\n')
     const etag = `"${cid}"`
@@ -456,7 +522,7 @@ export class SiteHost {
     if (status === 200 && req?.headers['if-none-match'] === etag) return send(304, headers)
     let data: Buffer
     try {
-      data = await this.blob(did, cid)
+      data = await blob(cid)
     } catch (e: any) {
       this.opts.log?.(`sites: blob ${cid}: ${e?.message ?? e}`)
       if (e?.status === 400 || e?.status === 404) return send(404, { 'content-type': 'text/plain; charset=utf-8' }, 'Not found.\n')

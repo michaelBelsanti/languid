@@ -9,6 +9,7 @@
 
 import { refuseInEval } from '../eval-guard.ts'
 import crypto from 'node:crypto'
+import { approvalLink } from '../record-card.ts'
 import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
@@ -1060,7 +1061,9 @@ export class TelegramBots {
     const html = `${head}\n<pre>${shown}</pre>`
     const [allow, ...rest] = q.buttons.map((b) => ({ text: b.label, callback_data: b.data }))
     const deny = rest.pop()!
-    const rows = rest.length ? [[allow, deny], rest] : [[allow, deny]]
+    const link = approvalLink(ev.tool, ev.arguments)
+    const rows: { text: string; callback_data?: string; url?: string }[][] = rest.length ? [[allow, deny], rest] : [[allow, deny]]
+    if (link) rows.push([{ text: link.label, url: link.url }])
     const token = this.tokenOf(e)
     const m = await this.api(token, 'sendMessage', { chat_id: e.user, text: html, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } })
     return { edit: (note: string) => this.edit(e, e.user!, m?.message_id, `${html}\n${escHtml(note)}`) }

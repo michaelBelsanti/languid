@@ -106,6 +106,10 @@ export function recordQuestion(tool: string, argumentsJson: string): { verb: str
     const a = accountArgs(argumentsJson)
     return a ? { verb: a.undo ? `undo: ${a.summary}` : a.summary } : undefined
   }
+  if (tool === SITE_PUBLISH) {
+    const a = siteArgs(argumentsJson)
+    return a ? { verb: `publish the site “${a.site}”`, sub: fileCount(a) } : undefined
+  }
   const w = recordWrite(tool, argumentsJson)
   return w ? question(w) : undefined
 }
@@ -196,6 +200,7 @@ function profileNode(w: RecordWrite): CardNode | undefined {
  */
 export function recordCard(o: { who: string; handle?: string; tool: string; argumentsJson: string; posts?: ReadonlyMap<string, PostEmbed> }): CardNode | undefined {
   if (ACCOUNT_WRITE_TOOLS.has(o.tool)) return accountWritesCard(o)
+  if (o.tool === SITE_PUBLISH) return siteCard(o)
   const w = recordWrite(o.tool, o.argumentsJson)
   if (!w) return undefined
   const q = question(w)
@@ -307,6 +312,53 @@ function accountWritesCard(o: { who: string; tool: string; argumentsJson: string
   )
 }
 
+// ---- sites (ai.languid.site.publish; src/sites.ts, src/site-drafts.ts) ----
+
+/** The publish method, whose card shows the site's files and a Preview of its draft. */
+export const SITE_PUBLISH = 'ai.languid.site.publish'
+
+/** The card arguments methods.ts publishSite's approval saves: the name, the file lines, the draft's preview link. */
+function siteArgs(argumentsJson: string): { site: string; files: string[]; preview?: string } | undefined {
+  let a: unknown
+  try {
+    a = JSON.parse(argumentsJson)
+  } catch {
+    return undefined
+  }
+  if (!isObj(a) || typeof a.site !== 'string' || !Array.isArray(a.files)) return undefined
+  const preview = str(a.preview)
+  // Only a preview on a service's own /sites/preview/ path: the card never links anything else.
+  const ok = preview && /^https?:\/\/[^/?#\s]+\/sites\/preview\/[a-f0-9]{32}\/$/.test(preview)
+  return { site: a.site.slice(0, 63), files: a.files.filter((f): f is string => typeof f === 'string'), ...(ok ? { preview } : {}) }
+}
+
+/** A link an approval question carries as a button in chat apps (Discord, Telegram): a site draft's Preview. HTTPS only. */
+export function approvalLink(tool: string, argumentsJson: string): { label: string; url: string } | undefined {
+  const preview = tool === SITE_PUBLISH ? siteArgs(argumentsJson)?.preview : undefined
+  return preview?.startsWith('https://') ? { label: 'Preview', url: preview } : undefined
+}
+
+const fileCount = (a: { files: string[] }) => {
+  const more = /^… and (\d+) more$/.exec(a.files.at(-1) ?? '')
+  const n = a.files.length - (more ? 1 : 0) + (more ? Number(more[1]) : 0)
+  return `${n} ${n === 1 ? 'file' : 'files'}`
+}
+
+/** A site publish: the question, the Preview of its draft, its files, then the request under Details. */
+function siteCard(o: { who: string; tool: string; argumentsJson: string }): CardNode | undefined {
+  const a = siteArgs(o.argumentsJson)
+  if (!a) return undefined
+  return h(
+    'div',
+    { class: 'rec site' },
+    h('p', { class: 'q' }, `${o.who} would like to publish the site “${a.site}”`),
+    h('p', { class: 'sub' }, `Public · ${fileCount(a)}`),
+    !!a.preview && h('p', { class: 'rec-preview' }, h('a', { class: 'rec-btn', href: a.preview, target: '_blank', rel: 'noopener' }, 'Preview')),
+    h('div', { class: 'aw-list' }, ...a.files.map((f) => h('div', { class: 'aw-line' }, h('span', {}, f)))),
+    h('details', { class: 'raw' }, h('summary', {}, 'Details'), h('p', { class: 'sub' }, o.tool), h('pre', {}, JSON.stringify({ site: a.site, files: a.files }, null, 2))),
+  )
+}
+
 export const recordCardHtml = (o: Parameters<typeof recordCard>[0]): string | undefined => {
   const n = recordCard(o)
   return n === undefined ? undefined : toHtml(n)
@@ -318,6 +370,7 @@ export const RECORD_CARD_CSS = [
   '.rec .aw-item+.aw-item,.rec .aw-line+.aw-item,.rec .aw-item+.aw-line{margin-top:var(--s-2)}.rec .aw-what{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);color:var(--muted);overflow-wrap:anywhere}',
   '.rec .bsky-embed{margin:var(--s-2) 0}.rec .rec-draft{border-color:var(--fg)}',
   '.rec .rec-label{margin:var(--s-3) 0 0;font-size:var(--t-xs);color:var(--muted)}',
+  '.rec .rec-preview{margin:var(--s-2) 0}.rec a.rec-btn{display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);text-decoration:none;white-space:nowrap}.rec a.rec-btn:hover{border-color:var(--fg);background:var(--tint2)}',
   '.rec .rec-label+.bsky-embed{margin-top:var(--s-1)}',
   '.rec .rec-fields{display:grid;grid-template-columns:max-content 1fr;gap:var(--s-1) var(--s-3);margin:var(--s-2) 0;font-size:var(--t-sm)}.rec .rec-fields dt{color:var(--muted)}.rec .rec-fields dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}',
 ].join('')

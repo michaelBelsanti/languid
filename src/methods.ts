@@ -27,6 +27,7 @@ import { ownerNames } from './space-read.ts'
 import { accessWords, spaceWords, type SpaceAccessOutcome } from './space-access.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
+import { draftId, previewUrl, siteDrafts } from './site-drafts.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import { XRPC_CALL_METHOD, type MethodShape, type PolicyRequest } from './policy.ts'
 import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
@@ -84,6 +85,8 @@ export interface Method {
    * run. `callId` is the tool call it belongs to (web.fetch allows URLs from the thread, asks for others).
    */
   ask?(args: any, store: AgentStore, callId?: string): string | undefined
+  /** The owner denied the approval question (not a script stopped while it waited): undo what `approval` set up. */
+  denied?(args: Record<string, unknown>, store: AgentStore): void
   /** The owner may change the call's arguments when they allow it (a Machine suggestion card's Edit). */
   ownerEdits?: boolean
   run(args: any, ctx: MethodContext): Promise<unknown>
@@ -739,6 +742,17 @@ const siteParam = str('Site name: a lowercase slug (a-z, 0-9, dashes), like "my-
 const siteTarget = (args: any) => ({ repo: 'network' as const, collection: SITE_NSID, rkey: typeof args?.site === 'string' && args.site ? args.site : undefined, write: true })
 const siteOf = (ctx: MethodContext, site: string) => ({ url: siteUrl(ctx.store.entry.agent.handle, site, ctx.store.state.server?.url), uri: `at://${ctx.store.entry.agent.did}/${SITE_NSID}/${site}` })
 
+/** Drop the draft a publish's approval made, once it is published or denied. */
+function dropDraft(args: Record<string, unknown> | undefined, store: AgentStore) {
+  const drafts = siteDrafts()
+  if (!drafts) return
+  try {
+    drafts.discard(draftId(store.entry.agent.did, siteNameOf(args?.site), filesOf(args?.files)))
+  } catch {
+    // Files that never made a draft.
+  }
+}
+
 const publishSite: Method = {
   nsid: 'ai.languid.site.publish',
   kind: 'procedure',
@@ -768,11 +782,24 @@ const publishSite: Method = {
   output: obj({ url: str('Where the site is served'), uri: str('The place.wisp.fs record'), fileCount: { type: 'integer' } }, ['url', 'uri', 'fileCount']),
   target: siteTarget,
   shape: { collection: true, repos: ['network'] },
-  approval(args) {
+  approval(args, store) {
     const files = Array.isArray(args?.files) ? args.files : []
     const paths = files.slice(0, 50).map((f: any) => `${typeof f?.path === 'string' ? f.path.slice(0, 200) : '?'} (${typeof f?.data === 'string' ? f.data.length : 0} chars)`)
     if (files.length > 50) paths.push(`… and ${files.length - 50} more`)
-    return { intention: `publish the site "${String(args?.site).slice(0, 63)}" (${files.length} file${files.length === 1 ? '' : 's'})`, args: { site: args?.site, files: paths } }
+    // The site as a draft on the host, for the card's Preview (src/site-drafts.ts); none when the files won't publish anyway.
+    let preview: string | undefined
+    const drafts = siteDrafts()
+    if (drafts) {
+      try {
+        preview = previewUrl(drafts.save(store.entry.agent.did, siteNameOf(args?.site), filesOf(args?.files)))
+      } catch {
+        preview = undefined
+      }
+    }
+    return { intention: `publish the site "${String(args?.site).slice(0, 63)}" (${files.length} file${files.length === 1 ? '' : 's'})`, args: { site: args?.site, files: paths, ...(preview ? { preview } : {}) } }
+  },
+  denied(args, store) {
+    dropDraft(args, store)
   },
   async run(args, ctx) {
     const site = siteNameOf(args?.site)
@@ -800,6 +827,7 @@ const publishSite: Method = {
     record.root = buildRoot(packed.map((f, i) => ({ path: f.path, mimeType: f.mimeType, blob: blobs[i] })))
     await publicWrite(ctx, 'com.atproto.repo.putRecord', { collection: SITE_NSID, rkey: site, record, validate: false })
     siteChanged(ctx.store.entry.agent.did, site)
+    dropDraft(args, ctx.store)
     return { ...siteOf(ctx, site), fileCount: files.length }
   },
 }
