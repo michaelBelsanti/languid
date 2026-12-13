@@ -127,7 +127,8 @@ test('the ops account becomes an agent of the installation owner, once, and is k
 
   // Boot adopts it: same DID and credentials as the ops account, owned by the installation owner.
   let entry
-  for (let i = 0; i < 100 && !(entry = loadState().agents[OPS_AGENT]); i++) await new Promise((r) => setTimeout(r, 100))
+  // Up to 30 s: boot does this among its other work, which takes longer on a slow CI runner.
+  for (let i = 0; i < 300 && !(entry = loadState().agents[OPS_AGENT]); i++) await new Promise((r) => setTimeout(r, 100))
   assert.ok(entry, 'the ops agent exists after boot')
   let s = loadState()
   assert.equal(entry.agent.did, opsDid)

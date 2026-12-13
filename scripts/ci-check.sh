@@ -77,5 +77,7 @@ biome=$(node -p "require('@biomejs/biome/package.json').version")
 npm install --prefix .dev/biome --no-save --no-audit --no-fund --silent --force "@biomejs/cli-linux-x64-musl@$biome"
 BIOME_BINARY=$repo/.dev/biome/node_modules/@biomejs/cli-linux-x64-musl/biome node scripts/lint-ratchet.ts
 step 'test'
-LANGUID_REQUIRE_STACK=1 npm test
+# The runner is slower than a workstation: at the default 5 stack files at once, a different timing-sensitive
+# stack test missed its wait on each run (2026-12-13), so CI runs 3.
+LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-3} LANGUID_REQUIRE_STACK=1 npm test
 step 'done'
