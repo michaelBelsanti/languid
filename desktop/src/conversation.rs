@@ -28,6 +28,7 @@ impl Languid {
             self.workspace.positions.insert(key, self.scroll.clone());
         }
         self.scroll = ScrollHandle::new();
+        self.find = None;
         self.history_seq += 1;
         self.fresh_gen += 1;
         self.fresh_from = 0;
@@ -46,6 +47,10 @@ impl Languid {
     }
 
     pub(super) fn open_thread(&mut self, rkey: String, cx: &mut Context<Self>) {
+        self.open_at(rkey, false, cx);
+    }
+
+    pub(super) fn open_at(&mut self, rkey: String, seeking: bool, cx: &mut Context<Self>) {
         let Some(agent) = self.agent.clone() else { return };
         if self.thread.as_ref() != Some(&rkey) {
             self.reset_chat();
@@ -59,7 +64,7 @@ impl Languid {
             } else {
                 self.loading = true;
             }
-            if following(&self.scroll) { self.scroll.scroll_to_bottom(); }
+            if !seeking && following(&self.scroll) { self.scroll.scroll_to_bottom(); }
         }
         self.read_history(true, cx);
         cx.notify();
@@ -96,7 +101,8 @@ impl Languid {
                 this.turns = h.items;
                 this.slow = h.waiting;
                 if first { this.fresh_from = this.turns.len(); }
-                if following(&this.scroll) { this.scroll.scroll_to_bottom(); }
+                this.refresh_find(false, cx);
+                if this.find.is_none() && following(&this.scroll) { this.scroll.scroll_to_bottom(); }
                 if let Some(run) = h.run.filter(|r| !r.is_empty()) {
                     this.follow(run, 0, cx);
                 }
@@ -113,6 +119,7 @@ impl Languid {
         if self.view == View::Home { self.new_thread(&NewThread, window, cx); }
         let draft = Draft { text, images: std::mem::take(&mut self.attachments) };
         let Some(delivery) = self.workspace.submit(key.clone(), draft) else { return };
+        self.find = None;
         self.composer.update(cx, |c, cx| c.clear(window, cx));
         self.deliver(key, delivery, cx);
     }
@@ -253,7 +260,7 @@ impl Languid {
                         if said && status.status == "running" {
                             this.reload_items(cx);
                         }
-                        if following(&this.scroll) { this.scroll.scroll_to_bottom(); }
+                        if this.find.is_none() && following(&this.scroll) { this.scroll.scroll_to_bottom(); }
                         let done = status.status != "running";
                         if done {
                             this.live = None;

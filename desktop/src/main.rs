@@ -14,6 +14,7 @@ mod quick;
 #[cfg(feature = "mock-smoke")]
 mod smoke;
 mod conversation;
+mod find;
 use workspace::{Address, Delivery, Draft, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
@@ -29,7 +30,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, ToggleSplit, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
+actions!(languid, [Quit, NewThread, ToggleSplit, FocusPeer, FindInThread, FindNext, FindPrevious, Escape, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
 
 /// Something the palette can do.
 #[derive(Clone)]
@@ -110,6 +111,8 @@ struct Languid {
     slow: Option<api::Waiting>,
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
+    find: Option<find::Find>,
+    search_note: Option<&'static str>,
     /// Images pasted into the message box, waiting to go with the next message.
     attachments: Vec<std::sync::Arc<gpui::Image>>,
     /// Each agent's Permissions setting as the service has it, for the pill.
@@ -195,6 +198,8 @@ impl Languid {
             list_seq: 0,
             slow: None,
             palette: None,
+            find: None,
+            search_note: None,
             attachments: vec![],
             modes: Default::default(),
             mode_menu: false,
@@ -379,6 +384,9 @@ impl Languid {
         self.turns.clear();
         self.thread = None;
         self.sign_in = SignIn::default();
+        self.find = None;
+        self.offline = false;
+        self.loading = false;
         self.scroll = ScrollHandle::new();
         self.opened_steps.clear();
         self.opened_output.clear();
@@ -484,6 +492,7 @@ impl Languid {
         let epoch = self.session_epoch;
         let requested = self.agent.clone();
         self.view = view;
+        if view != View::Chat { self.find = None; }
         self.account_open = false;
         let Some(client) = self.client.clone() else { return };
         let agent = self.agent.clone().unwrap_or_default();
@@ -755,6 +764,7 @@ impl Languid {
         let this = cx.entity().downgrade();
         markdown::Copier {
             copied: self.copied.clone(),
+            highlight: self.find.as_ref().and_then(|f| f.pattern.clone()),
             selection: markdown::Selection::shown(cx),
             focus: self.focus.clone(),
             copy: std::rc::Rc::new(move |key, text, cx: &mut App| {
@@ -854,16 +864,22 @@ impl Languid {
     fn clear_palette(&mut self) {
         self.palette = None;
         self.search = None;
+        self.search_note = None;
         self.matches.clear();
     }
 
     // Drop a superseded search, even on agent switches and dismissal.
     fn search_messages(&mut self, cx: &mut Context<Self>) {
         self.search = None;
+        self.search_note = None;
         self.matches.clear();
         let (Some(client), Some(agent), Some(field)) = (self.client.clone(), self.agent.clone(), self.palette.as_ref()) else { return };
         let query = field.read(cx).text().trim().to_owned();
-        if query.is_empty() || query.chars().count() > 512 { return; }
+        if query.is_empty() { return; }
+        if query.chars().count() > 512 {
+            self.search_note = Some("Search up to 512 characters.");
+            return;
+        }
         self.search = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             let requested = agent.clone();
@@ -871,7 +887,10 @@ impl Languid {
             let _ = this.update(cx, |this, cx| {
                 if this.agent.as_ref() != Some(&agent) || this.palette.is_none() { return; }
                 // Servers predating search ignore q and return the unfiltered list.
-                this.matches = rows.unwrap_or_default().into_iter().filter(|t| t.excerpt.is_some()).collect();
+                match rows {
+                    Ok(rows) => this.matches = rows.into_iter().filter(|t| t.excerpt.is_some()).collect(),
+                    Err(_) => this.search_note = Some("Couldn’t search messages. Showing thread names only."),
+                }
                 this.search = None;
                 cx.notify();
             });
@@ -930,6 +949,10 @@ impl Languid {
     }
 
     fn palette_run(&mut self, item: PaletteItem, window: &mut Window, cx: &mut Context<Self>) {
+        let seek = if let PaletteItem::Thread(id, _) = &item {
+            self.matches.iter().find(|t| &t.rkey == id).and_then(|t| t.excerpt.as_deref())
+                .and_then(|excerpt| find::in_excerpt(&self.palette.as_ref()?.read(cx).text(), excerpt))
+        } else { None };
         self.close_palette(&ClosePalette, window, cx);
         match item {
             PaletteItem::Page(v, _) => self.show(v, cx),
@@ -945,7 +968,8 @@ impl Languid {
             }
             PaletteItem::Thread(rkey, _) => {
                 self.view = View::Chat;
-                self.open_thread(rkey, cx);
+                self.open_at(rkey, seek.is_some(), cx);
+                if let Some(query) = seek { self.start_find(Some(&query), window, cx); }
             }
         }
     }
@@ -972,7 +996,9 @@ impl Languid {
         let items = self.palette_items(cx);
         let ix = self.palette_ix.min(items.len().saturating_sub(1));
         let mut list = div().id("palette-list").overflow_y_scroll().track_scroll(&self.palette_scroll).min_h_0().flex().flex_col().p(px(6.)).gap(px(2.));
-        if items.is_empty() {
+        // Size to the result count rather than leaving an empty, full-height sheet.
+        let cap = (items.len().max(1) as f32 * 54. + 72.).min(460.);
+        if items.is_empty() && self.search_note.is_none() {
             list = list.child(div().px(px(S3)).py(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(if self.search.is_some() { "Searching…" } else { "Nothing matches." }));
         }
         for (n, item) in items.into_iter().enumerate() {
@@ -1038,7 +1064,7 @@ impl Languid {
                         .on_action(cx.listener(|this, _: &input::Down, _, cx| this.palette_move(1, cx)))
                         .on_action(cx.listener(Self::close_palette))
                         .w(px(560.)).max_w_full()
-                        .max_h(px(460.))
+                        .max_h(px(cap))
                         .flex()
                         .flex_col()
                         .bg(t.bg)
@@ -1061,7 +1087,8 @@ impl Languid {
                                 .child(svg().path("search.svg").size(px(18.)).flex_none().text_color(t.muted))
                                 .child(div().flex_1().child(field)),
                         )
-                        .child(list),
+                        .child(list)
+                        .when_some(self.search_note, |d, note| d.child(div().px(px(S4)).pb(px(S3)).text_size(px(T_SM)).text_color(t.muted).child(note))),
                 ),
         )
         .with_priority(2)
@@ -1685,15 +1712,8 @@ impl Languid {
                     }),
             )
             .when(self.agent.is_some(), |d| {
-                d.child(button("rail-threads", "threads.svg", self.threads_open && self.view == View::Chat).on_click(cx.listener(|this, _, _, cx| {
-                    if this.view != View::Chat {
-                        this.view = View::Chat;
-                        this.threads_open = true;
-                    } else {
-                        this.threads_open = !this.threads_open;
-                    }
-                    cx.notify();
-                })))
+                d.child(button("rail-threads", "threads.svg", self.view == View::Chat)
+                    .on_click(cx.listener(|this, _, window, cx| this.show_threads(true, window, cx))))
                 .child(button("rail-memory", "memory.svg", self.view == View::Memory).on_click(cx.listener(|this, _, _, cx| this.show(View::Memory, cx))))
                 .child(button("rail-routines", "routines.svg", self.view == View::Routines).on_click(cx.listener(|this, _, _, cx| this.show(View::Routines, cx))))
             })
@@ -1992,11 +2012,6 @@ impl Languid {
             .flex_col()
             .child(titlebar(div().id("home-top")).h(px(64.)).flex_none().px(px(S5)).flex().items_center().child(display("Home", D_SM).text_color(t.fg)))
             .child(Self::page_body("home", body))
-            .when(!following(&self.scroll), |d| d.child(div().flex().justify_center().child(
-                outline("latest", "Jump to latest", t).on_click(cx.listener(|this, _, _, cx| {
-                    this.scroll.scroll_to_bottom();
-                    cx.notify();
-                })))))
             .child(self.composer_box(&format!("Message {to}"), t, cx))
     }
 
@@ -2271,7 +2286,13 @@ impl Languid {
     }
 
     fn render_chat(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut log = div().flex().flex_col().gap(px(S4)).py(px(S5));
+        // Keep each turn a direct child of the scroll handle. The selected turn
+        // can be revealed at its measured position, even with long code and tables.
+        let line = || div().w_full().min_w_0().max_w(px(640.)).flex_none();
+        let mut log = div().id("log").flex_1().min_h_0().flex().flex_col().items_center()
+            .gap(px(S4)).py(px(S5)).px(px(S5)).overflow_y_scroll().track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        let selected = self.find.as_ref().and_then(find::Find::current);
         if self.turns.is_empty() && !self.loading && self.live.is_none() {
             log = log.child(
                 div()
@@ -2294,11 +2315,12 @@ impl Languid {
         let fresh_from = self.fresh_from;
         for (n, turn) in self.turns.iter().enumerate() {
             let fresh = n >= fresh_from;
+            let mut row = line().when(selected == Some(n), |d| d.border_l_2().border_color(t.fg).pl(px(S3)));
             match turn {
                 Turn::You { text, from, images } => {
                     let _ = from;
                     let pics = *images;
-                    log = log.child(arrive(
+                    row = row.child(arrive(
                         format!("{thread_key}.{n}"),
                         fresh,
                         120,
@@ -2366,11 +2388,11 @@ impl Languid {
                                 .child(markdown::render(&markdown::parse(goal), t, &format!("{thread_key}.g{n}"), &copier)),
                         );
                     }
-                    log = log.child(marker);
+                    row = row.child(marker);
                     last_user = false;
                 }
                 Turn::Task { title, outcome, reply } => {
-                    log = log.child(
+                    row = row.child(
                         div()
                             .flex()
                             .flex_col()
@@ -2472,10 +2494,11 @@ impl Languid {
                     if let Some(e) = error {
                         reply = reply.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
                     }
-                    log = log.child(arrive(format!("{thread_key}.{n}"), fresh, 200, reply));
+                    row = row.child(arrive(format!("{thread_key}.{n}"), fresh, 200, reply));
                     last_user = false;
                 }
             }
+            log = log.child(row);
         }
         if let Some(live) = &self.live {
             let doing = match (&live.waiting, live.steps) {
@@ -2499,10 +2522,10 @@ impl Languid {
             if !live.partial.is_empty() {
                 block = block.child(markdown::render(&markdown::parse(&live.partial), t, &format!("{thread_key}.live"), &copier).text_color(t.fg));
             }
-            log = log.child(block);
+            log = log.child(line().child(block));
         }
         if let Some(waiting) = &self.slow {
-            log = log.child(div().text_color(t.muted).text_size(px(T_SM)).child(format!("{} · {}", waiting.tag, waiting.label)));
+            log = log.child(line().text_color(t.muted).text_size(px(T_SM)).child(format!("{} · {}", waiting.tag, waiting.label)));
         }
         let here: Vec<Approval> = self
             .approvals
@@ -2511,10 +2534,10 @@ impl Languid {
             .cloned()
             .collect();
         for a in here {
-            log = log.child(self.approval_card(&a, false, t, cx));
+            log = log.child(line().child(self.approval_card(&a, false, t, cx)));
         }
         if let Some(e) = &self.error {
-            log = log.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
+            log = log.child(line().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
         }
 
         let to = self.agent.as_deref().map(|a| self.label(a)).unwrap_or_default();
@@ -2523,15 +2546,8 @@ impl Languid {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .id("log")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                    .child(div().w_full().flex().justify_center().px(px(S5)).child(div().w_full().max_w(px(640.)).child(log))),
-            )
+            .when_some(self.find_bar(t, cx), |d, bar| d.child(bar))
+            .child(log)
             .when(!following(&self.scroll), |d| d.child(div().flex().justify_center().child(
                 outline("latest", "Jump to latest", t).on_click(cx.listener(|this, _, _, cx| {
                     this.scroll.scroll_to_bottom();
@@ -2656,9 +2672,14 @@ fn menus() -> Vec<gpui::Menu> {
             MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
             MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
             MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action("Find in Thread…", FindInThread),
+            MenuItem::action("Find Next", FindNext),
+            MenuItem::action("Find Previous", FindPrevious),
         ]),
         Menu::new("View").items([
             MenuItem::action("Toggle Split", ToggleSplit),
+            MenuItem::action("Focus Other Chat", FocusPeer),
             MenuItem::action("Home", GoHome),
             MenuItem::action("Inbox", GoInbox),
             MenuItem::action("Threads", GoThreads),
@@ -2786,6 +2807,14 @@ impl Render for Languid {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_thread))
             .on_action(cx.listener(Self::toggle_split))
+            .on_action(cx.listener(Self::focus_peer))
+            .on_action(cx.listener(|this, _: &FindInThread, window, cx| this.start_find(None, window, cx)))
+            .on_action(cx.listener(|this, _: &FindNext, _, cx| this.step_find(1, cx)))
+            .on_action(cx.listener(|this, _: &FindPrevious, _, cx| this.step_find(-1, cx)))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.find.is_some() && this.palette.is_none() { this.close_find(window, cx); }
+                else { this.stop(&Stop, window, cx); }
+            }))
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::open_palette))
             // Image files dropped on the window go with the next message.
@@ -2796,10 +2825,7 @@ impl Render for Languid {
             }))
             .on_action(cx.listener(|this, _: &GoHome, _, cx| this.show(View::Home, cx)))
             .on_action(cx.listener(|this, _: &GoInbox, _, cx| this.show(View::Inbox, cx)))
-            .on_action(cx.listener(|this, _: &GoThreads, _, cx| {
-                this.threads_open = true;
-                this.show(View::Chat, cx)
-            }))
+            .on_action(cx.listener(|this, _: &GoThreads, window, cx| this.show_threads(false, window, cx)))
             .on_action(cx.listener(|this, _: &GoMemory, _, cx| this.show(View::Memory, cx)))
             .on_action(cx.listener(|this, _: &GoRoutines, _, cx| this.show(View::Routines, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, _| this.open_web("/settings")))
@@ -2881,7 +2907,11 @@ fn main() {
                 KeyBinding::new(crate::primary_key!("q"), Quit, None),
                 KeyBinding::new(crate::primary_key!("n"), NewThread, None),
                 KeyBinding::new(crate::primary_key!("d"), ToggleSplit, Some("Languid")),
-                KeyBinding::new("escape", Stop, None),
+                KeyBinding::new("ctrl-tab", FocusPeer, Some("Languid")),
+                KeyBinding::new(crate::primary_key!("f"), FindInThread, Some("Languid")),
+                KeyBinding::new(crate::primary_key!("g"), FindNext, Some("Languid")),
+                KeyBinding::new(crate::primary_key!("shift-g"), FindPrevious, Some("Languid")),
+                KeyBinding::new("escape", Escape, None),
                 KeyBinding::new(crate::primary_key!("k"), Palette, None),
                 KeyBinding::new(crate::primary_key!("c"), CopySelection, None),
                 KeyBinding::new("escape", ClosePalette, Some("Palette")),

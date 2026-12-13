@@ -17,7 +17,7 @@ What works so far:
 
 ## Work in two threads
 
-Choose **Split** to keep two chats open. Use **Threads** on the right to pick another thread. Each pane has an agent switcher. On a narrow window, the second chat moves below the first. **Hide split** keeps the second pane ready for next time.
+Choose **Split** to keep two chats open. Ctrl+Tab moves the cursor to the other chat. When the sidebar won’t fit, **Threads** opens search. Use **Threads** on the right to pick another thread. Each pane has an agent switcher. On a narrow window, the second chat moves below the first. **Hide split** keeps the second pane ready for next time.
 
 Switch threads while a reply arrives. When you come back, Languid follows the reply again. Scroll up to read earlier messages, then choose **Jump to latest** when you’re ready. Quick Ask opens a separate window for a new thread with the main pane’s agent.
 
@@ -53,7 +53,10 @@ Shortcuts (Cmd on a Mac, Ctrl elsewhere):
 | --- | --- |
 | Enter, Shift+Enter | Send; a new line in the message |
 | Escape | Stop the agent's run |
-| Cmd+K | Search thread names and messages, switch agents or open a page |
+| Cmd+K | Search thread names and messages, switch agents or open a page. Choose a matching excerpt to jump to the message. |
+| Cmd+F | Find text in the open thread. Escape closes Find. |
+| Cmd+G / Cmd+Shift+G | Next or previous matching message. Enter and Shift+Enter also work in Find. |
+| Ctrl+Tab | Focus the other chat |
 | Cmd+1 … Cmd+9 | Switch to that agent |
 | Cmd+N | New thread |
 | Cmd+D | Show or hide the second chat |

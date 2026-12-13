@@ -2926,6 +2926,7 @@ dependencies = [
  "keyring",
  "open",
  "pulldown-cmark",
+ "regex",
  "serde",
  "serde_json",
  "unicode-segmentation",

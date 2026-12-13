@@ -258,6 +258,7 @@ pub fn parse(src: &str) -> Vec<Block> {
 /// What a Copy button does, and which one was just used (it says Copied for a moment).
 #[derive(Clone)]
 pub struct Copier {
+    pub highlight: Option<regex::Regex>,
     pub copied: Option<String>,
     /// The mouse selection now (which text, what range), to draw it.
     pub selection: Option<(String, Range<usize>)>,
@@ -418,6 +419,10 @@ fn with_selection(runs: Vec<TextRun>, sel: Range<usize>, color: gpui::Hsla) -> V
 /// with its links clickable.
 fn inline_el(id: String, i: &Inline, t: Theme, face: Face, copier: &Copier) -> gpui::Stateful<gpui::Div> {
     let (display, mut runs) = styled(i, t, face);
+    // Use original byte offsets, including when the case fold changes byte length.
+    if let Some(m) = copier.highlight.as_ref().and_then(|re| re.find(&display)) {
+        runs = with_selection(runs, m.range(), t.selection);
+    }
     if let Some((key, range)) = &copier.selection {
         // A streaming reply can reparse under the same key. Never split a new UTF-8 character.
         if *key == id && display.get(range.clone()).is_some() {

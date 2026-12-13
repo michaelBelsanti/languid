@@ -7,6 +7,27 @@ pub(super) fn show_sidebar(width: gpui::Pixels, split: bool) -> bool {
 }
 
 impl Languid {
+    pub(super) fn show_threads(&mut self, toggle: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let was_open = self.threads_open && self.view == View::Chat;
+        self.view = View::Chat;
+        if self.owner.is_some() || !show_sidebar(window.viewport_size().width, self.split_open) {
+            self.open_palette(&Palette, window, cx);
+        } else {
+            self.threads_open = !toggle || !was_open;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn focus_peer(&mut self, _: &FocusPeer, window: &mut Window, cx: &mut Context<Self>) {
+        if self.view != View::Chat || (self.owner.is_none() && !self.split_open) { return; }
+        let Some(peer) = self.peer().and_then(|weak| weak.upgrade()) else { return };
+        self.clear_palette();
+        let pane = peer.read(cx);
+        let field = pane.palette.as_ref().unwrap_or(&pane.composer);
+        window.focus(&field.focus_handle(cx), cx);
+        cx.notify();
+    }
+
     pub(super) fn toggle_split(&mut self, _: &ToggleSplit, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(owner) = &self.owner {
             let _ = owner.update(cx, |this, cx| this.hide_split(window, cx));

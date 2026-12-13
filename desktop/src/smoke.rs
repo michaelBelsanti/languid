@@ -34,14 +34,35 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     }).unwrap();
     until(handle, cx, "found a thread by reply text", |v| v.matches.iter().any(|t| t.rkey == "3mnames")).await;
     handle.update(cx, |view, window, cx| {
-        view.close_palette(&ClosePalette, window, cx);
+        view.palette_choose(window, cx);
+    }).unwrap();
+    until(handle, cx, "search opened the matching reply", |v| {
+        v.thread.as_deref() == Some("3mnames") && v.find.as_ref().and_then(find::Find::current) == Some(1)
+    }).await;
+    handle.update(cx, |view, window, cx| {
+        view.close_find(window, cx);
         view.open_thread("3mlong".into(), cx);
     }).unwrap();
     until(handle, cx, "long thread", |v| !v.loading && v.turns.len() > 8).await;
     handle.update(cx, |view, window, cx| {
         assert!(view.scroll.max_offset().y > px(150.));
-        view.scroll.set_offset(gpui::point(px(0.), px(-120.)));
         view.composer.update(cx, |input, cx| input.set_text("field notes", window, cx));
+        view.start_find(Some("crossfade"), window, cx);
+    }).unwrap();
+    until(handle, cx, "eight matching replies", |v| v.find.as_ref().is_some_and(|f| f.hits.len() == 8)).await;
+    handle.update(cx, |v, _, cx| {
+        assert_eq!(v.scroll.top_item(), 5);
+        v.step_find(-1, cx);
+        assert_eq!(v.find.as_ref().unwrap().current(), Some(33));
+        v.step_find(1, cx);
+        v.step_find(1, cx);
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |view, window, cx| {
+        assert_eq!(view.scroll.top_item(), 9);
+        view.close_find(window, cx);
+        assert_eq!(view.composer.read(cx).text(), "field notes");
+        view.scroll.set_offset(gpui::point(px(0.), px(-120.)));
         view.open_thread("3mweek".into(), cx);
     }).unwrap();
     until(handle, cx, "switched", |v| !v.loading).await;
@@ -66,6 +87,11 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     }).unwrap();
     until(handle, cx, "retry acknowledged", |v| v.workspace.outbox.is_empty()).await;
     handle.update(cx, |view, window, cx| {
+        view.show_threads(true, window, cx);
+        assert!(view.palette.is_some());
+        view.close_palette(&ClosePalette, window, cx);
+        view.focus_peer(&FocusPeer, window, cx);
+        assert!(view.side.as_ref().unwrap().read(cx).composer.focus_handle(cx).is_focused(window));
         view.side.as_ref().unwrap().update(cx, |side, cx| {
             side.choose_agent("void".into(), cx);
             side.new_thread(&NewThread, window, cx);
