@@ -1105,6 +1105,7 @@ impl Languid {
                 .child(
                     div()
                         .id("palette")
+                        .occlude()
                         .key_context("Palette")
                         .on_action(cx.listener(|this, _: &input::Up, _, cx| this.palette_move(-1, cx)))
                         .on_action(cx.listener(|this, _: &input::Down, _, cx| this.palette_move(1, cx)))
@@ -1528,6 +1529,7 @@ impl Languid {
                 .when(on, |d| d.bg(t.tint2))
                 .when(!on, |d| d.hover(move |s| s.bg(t.tint).text_color(t.fg)))
                 .cursor_pointer()
+                .occlude()
                 .child(svg().path(icon).size(px(20.)).text_color(if on { t.fg } else { t.muted }))
         };
         let web = |path: &'static str| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| this.open_web(path));
@@ -1536,6 +1538,7 @@ impl Languid {
         let mut account = div().relative().child(
             div()
                 .id("account")
+                .occlude()
                 .size(px(40.))
                 .flex()
                 .items_center()
@@ -1580,6 +1583,7 @@ impl Languid {
                 anchored().anchor(gpui::Anchor::BottomLeft).child(
                     div()
                         .id("account-menu")
+                        .occlude()
                         .ml(px(52.))
                         .w(px(256.))
                         .p(px(6.))
@@ -1619,6 +1623,7 @@ impl Languid {
             .child(
                 div()
                     .id("logo")
+                    .occlude()
                     .mb(px(14.))
                     .cursor_pointer()
                     .child(svg().path("logo.svg").w(px(34.)).h(px(24.)).text_color(t.fg))
@@ -2120,6 +2125,7 @@ impl Languid {
             .child(
                 div()
                     .id("switcher")
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap(px(S1))
@@ -2183,7 +2189,7 @@ impl Languid {
                 AgentMenu::Permissions => self.permission_options(content.child(choice("back-permissions", "‹  Permissions", AgentMenu::Agents)), t, cx),
             };
             switcher = switcher.child(deferred(anchored().snap_to_window().child(
-                div().id("agent-menu").mt(px(36.)).w(px(288.)).max_h(px(360.)).overflow_y_scroll()
+                div().id("agent-menu").occlude().mt(px(36.)).w(px(288.)).max_h(px(360.)).overflow_y_scroll()
                     .p(px(S1)).bg(t.bg).border_1().border_color(t.line).rounded(px(R_PANEL))
                     .child(content)
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| { this.menu = None; cx.notify(); })),
@@ -2234,7 +2240,7 @@ impl Languid {
                                 .child("Offline · trying again"),
                         )
                     })
-                    .when(page.is_none(), |d| d.child(self.split_control(t, cx)).child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
+                    .when(page.is_none(), |d| d.child(self.split_control(t, cx)).child(outline("new-thread", "New thread", t).occlude().on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
             )
     }
 
@@ -2729,6 +2735,11 @@ const RAIL_W: f32 = if cfg!(target_os = "macos") { 76. } else { 64. };
 
 /// The paper runs under a transparent title bar, so a top row of the app stands in for it:
 /// drag the window by it, and double-click to zoom, as the system's own would.
+///
+/// Every control inside one (and every menu that can open over one) must call `.occlude()`.
+/// GPUI reports a drag area whenever any hitbox under the pointer is one, ancestors included,
+/// and on Windows that answers WM_NCHITTEST with HTCAPTION: the system takes the press as a
+/// window move and the button never gets its click. Occluding stops the hit test at the control.
 fn titlebar(d: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
     d.window_control_area(gpui::WindowControlArea::Drag).on_click(|e, window, _| {
         if e.click_count() == 2 {

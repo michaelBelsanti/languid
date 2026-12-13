@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 503, date: '2026-12-13', title: 'Desktop rail works on Windows', body: 'In the experimental desktop app on Windows, Home, Inbox, Memory and Routines in the left rail open when you click them, and so do the agent menu, Split and New thread. On every system, a Web Tile in a reply shows as a card that opens the tile in your browser.', href: '/docs/agents#use-the-browser-chat' },
   { n: 502, date: '2026-12-13', title: 'Preview a site before it goes live', body: 'When your agent asks to publish a site, choose Preview on the request to open it first. Only you can open the preview, signed in. Allow publishes it; Deny deletes it.', href: '/docs/sites#preview-a-site' },
   { n: 501, date: '2026-12-13', title: 'A new icon for Threads', body: 'A loop of thread forms a speech bubble. Look for it on the web, in the desktop app and in the Android dock.', href: '/home' },
   { n: 500, date: '2026-12-13', title: 'Long runs keep going', body: 'Agents and routines no longer stop at a fixed number of steps. A run goes on until your agent finishes, you stop it, or your credit runs out.', href: '/docs/turn#step-by-step' },

@@ -100,7 +100,7 @@ impl Languid {
 
     pub(super) fn split_control(&self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let label = if self.owner.is_some() { "Threads" } else if self.split_open { "Hide split" } else { "Split" };
-        quiet_id("split".into(), label, t).on_click(cx.listener(|this, _, window, cx| {
+        quiet_id("split".into(), label, t).occlude().on_click(cx.listener(|this, _, window, cx| {
             if this.owner.is_some() { this.open_palette(&Palette, window, cx); }
             else { this.toggle_split(&ToggleSplit, window, cx); }
         }))

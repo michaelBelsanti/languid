@@ -581,7 +581,10 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
     for (n, b) in blocks.iter().enumerate() {
         let id = format!("{key}.{n}");
         out = out.child(match b {
-            Block::Para(i) => div().child(inline_el(id, i, t, Face::Body, copier)),
+            Block::Para(i) => match tile_page(&i.text) {
+                Some(page) => tile_card(id, page, t),
+                None => div().child(inline_el(id, i, t, Face::Body, copier)),
+            },
             Block::Heading(level, i) => div()
                 .when(n > 0, |d| d.pt(px(S2)))
                 .text_size(px(match level {
@@ -653,9 +656,64 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
 
 use gpui::prelude::{FluentBuilder as _, InteractiveElement as _, StatefulInteractiveElement as _};
 
+/// A Web Tile's page, when a paragraph is only a tile's `at://<did>/ing.dasl.masl/<rkey>` URI.
+/// Web chat runs the tile in place; this app has no web view, so it offers the tile's page
+/// (the address src/tiles.ts tilePageUrl gives) to open in the browser instead.
+fn tile_page(text: &str) -> Option<String> {
+    let rest = text.trim().strip_prefix("at://")?;
+    let (did, rkey) = rest.split_once("/ing.dasl.masl/")?;
+    let did_ok = did.starts_with("did:") && did.len() <= 204
+        && did.bytes().all(|b| b.is_ascii_alphanumeric() || b".:_%-".contains(&b));
+    let rkey_ok = !rkey.is_empty() && rkey.len() <= 512
+        && rkey.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:~-".contains(&b));
+    (did_ok && rkey_ok).then(|| format!("https://appmosphe.re/@{did}/{rkey}"))
+}
+
+fn tile_card(id: String, page: String, t: Theme) -> gpui::Div {
+    div().child(
+        div()
+            .id(ElementId::Name(format!("{id}.tile").into()))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S3))
+            .px(px(S4))
+            .py(px(S3))
+            .rounded(px(R_BLOCK))
+            .border_1()
+            .border_color(t.line)
+            .cursor_pointer()
+            .hover(move |s| s.bg(t.tint))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .child(div().text_size(px(T_SM)).text_color(t.fg).child("Web Tile"))
+                    .child(div().text_size(px(T_XS)).text_color(t.muted).child("Runs in your browser")),
+            )
+            .child(div().flex_none().text_size(px(T_SM)).text_color(t.fg).child("Open"))
+            .on_click(move |_, _, _| {
+                let _ = open::that_detached(&page);
+            }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tile_uri_alone_opens_its_page() {
+        assert_eq!(
+            tile_page(" at://did:plc:abc123/ing.dasl.masl/3lxyz \n").as_deref(),
+            Some("https://appmosphe.re/@did:plc:abc123/3lxyz")
+        );
+        assert_eq!(tile_page("see at://did:plc:abc/ing.dasl.masl/x"), None);
+        assert_eq!(tile_page("at://did:plc:abc/app.bsky.feed.post/x"), None);
+        assert_eq!(tile_page("at://did:plc:abc/ing.dasl.masl/"), None);
+        assert_eq!(tile_page("at://did:plc:abc/ing.dasl.masl/a b"), None);
+    }
 
     #[test]
     fn lists_bold_and_code() {
