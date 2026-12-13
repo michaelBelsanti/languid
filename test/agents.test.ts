@@ -314,9 +314,12 @@ test("a task's result waits for a client's turn in its thread to end, and never 
   })
   const client = new LanguidClient(url, token, scout.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
-  // The task answers at once; the woken thread says it got the result.
-  faux.setResponses(Array(20).fill((ctx: Parameters<typeof said>[0]) => {
+  // The task answers at once; the woken thread says it got the result, once the test lets it (below).
+  let releaseWoken!: () => void
+  const wokenMayAnswer = new Promise<void>((r) => { releaseWoken = r })
+  faux.setResponses(Array(20).fill(async (ctx: Parameters<typeof said>[0]) => {
     if (said(ctx).includes('You are working on a task')) return fauxAssistantMessage([fauxText('The answer is 42.')])
+    if (/finished/.test(lastText(ctx))) await wokenMayAnswer
     return fauxAssistantMessage([fauxText(/finished/.test(lastText(ctx)) ? 'Got it: 42.' : 'hm')])
   }))
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
@@ -353,14 +356,19 @@ test("a task's result waits for a client's turn in its thread to end, and never 
   assert.equal(items.filter((m) => m.role === 'assistant').length, 2, 'each reply once')
   // pi's turn ends: now the result wakes the thread.
   const last = reply([{ type: 'text', text: 'Started a task.' }], 'stop')
-  await client.recordMessage(thread, last)
-  await client.recordMessage(thread, last)
+  const lastRecorded = await client.recordMessage(thread, last)
   const woke = await eventually('the woken run', async () => {
     const a = await client.threadActivity(thread)
-    return a.run || a.last ? a : undefined
+    return a.run ? a : undefined
   })
+  // A retry of that last reply (its answer lost) while the run it started goes on: recorded once, the same answer, no ThreadBusy.
+  assert.deepEqual(await client.recordMessage(thread, last), lastRecorded)
+  assert.equal((await client.getContext(thread)).filter((m) => m.role === 'assistant' && JSON.stringify(m.content).includes('Started a task.')).length, 1, 'the last reply once')
+  // Something new from the client during the run is still refused.
+  await assert.rejects(client.recordMessage(thread, reply([{ type: 'text', text: 'Something new.' }], 'stop')), /ThreadBusy/)
+  releaseWoken()
   const run = await eventually('the woken run to end', async () => {
-    const st = await client.getRun(woke.run || woke.last!, 0)
+    const st = await client.getRun(woke.run, 0)
     return st.status !== 'running' && st
   })
   assert.equal(run.status, 'done', run.error ?? '')

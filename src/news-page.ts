@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 499, date: '2026-12-13', title: 'Resending a message no longer fails mid-run', body: 'If a coding app sends the same message again after losing Languid\'s answer, and your agent has already started working in that thread, Languid now gives the same answer instead of a ThreadBusy error. A new message still waits until the run ends.', href: '/docs/errors#messages-threads-and-runs' },
   { n: 498, date: '2026-12-13', title: 'See why a reply stopped on desktop', body: 'The experimental desktop app now shows the step count without marking the reply done. If your agent reaches the step limit, the reason stays in the chat when you reopen the thread.', href: '/docs/turn#step-by-step' },
   { n: 497, date: '2026-12-13', title: 'A quieter reconnect on desktop', body: 'When Languid restarts during a reply, the desktop app shows “Reconnecting…” until the thread refreshes. You can keep typing.', href: '/docs/turn#the-page-starts-polling' },
   { n: 496, date: '2026-12-13', title: 'Dictate a draft on desktop', body: 'In the experimental desktop app, click the mic, speak and choose Done. Review the words before you send. Send appears when there’s text. Click your agent’s name to change the model or permissions.', href: '/docs/speech-to-text' },

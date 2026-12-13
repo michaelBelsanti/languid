@@ -2365,6 +2365,26 @@ export function createService(opts: ServeOptions) {
     const text = (parts: { type: string; text?: string }[]) => parts.flatMap((p) => (p.type === 'text' && p.text ? [p.text] : [])).join('\n')
     return text(last.value.parts) === text(msg.content) && (last.value.stopReason ?? 'stop') === msg.stopReason
   }
+  /**
+   * The last reply each thread's client recorded, by the client's own timestamp and content. A run the reply
+   * started (a task's result waking the thread) may write after it, so recordedReply no longer sees it last.
+   */
+  const lastClientReply = new Map<string, string>()
+  const replyPrint = (m: AssistantMessage) => JSON.stringify([m.timestamp, m.stopReason, m.content.map((b) => (b.type === 'text' ? b.text : b.type === 'toolCall' ? b.id : ''))])
+  const noteClientReply = (key: string, m: AssistantMessage) => {
+    lastClientReply.delete(key)
+    lastClientReply.set(key, replyPrint(m))
+    const oldest = lastClientReply.size > 2000 ? lastClientReply.keys().next().value : undefined
+    if (oldest !== undefined) lastClientReply.delete(oldest)
+  }
+  /** Whether ai.languid.message.record already holds this message: the same checks it uses to record a retry once. */
+  const recordedMessage = (s: Harness, thread: string, msg: Record<string, unknown>, sender: string, clientMessageId: unknown) => {
+    if (msg.role === 'user') return typeof clientMessageId === 'string' && !!clientMessageId && !!s.findClientMessage(sender, clientMessageId)
+    if (msg.role === 'toolResult') return s.results.some((x) => x.value.thread === thread && x.value.callId === (msg as unknown as ToolResultMessage).toolCallId)
+    if (msg.role !== 'assistant' || !Array.isArray(msg.content)) return false
+    const reply = msg as unknown as AssistantMessage
+    return lastClientReply.get(runKey(s.entry.name, thread)) === replyPrint(reply) || recordedReply(s, thread, reply)
+  }
   const busyThread = (s: Harness, thread: string) => {
     const id = runs.activeId(s.entry.name, thread)
     if (id) throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
@@ -6028,13 +6048,18 @@ export function createService(opts: ServeOptions) {
       }
       const s = await store(agent, caller.did)
       const th = requireThread(s, thread)
-      busyThread(s, th)
-      await s.prepareThread(th)
       if (!message || typeof message !== 'object') throw invalid('message is required')
       const msg = message as Record<string, unknown>
       const sender = senderOf(caller, via)
+      await s.prepareThread(th)
+      // A message sent again that is already recorded (a retry whose answer was lost) gets its answer even
+      // while a run goes on in the thread: the turn it ended may be what started that run.
+      const duplicate = () => recordedMessage(s, th, msg, sender.did, clientMessageId)
+      if (!duplicate()) busyThread(s, th)
+      let wasDuplicate = false
       const recorded = await withLock(s.entry.name, async () => {
-        busyThread(s, th)
+        wasDuplicate = duplicate()
+        if (!wasDuplicate) busyThread(s, th)
         if (msg.role === 'user') {
           if (typeof msg.content !== 'string' && !Array.isArray(msg.content)) throw invalid('message.content must be a string or list')
           if (Array.isArray(msg.content)) {
@@ -6047,11 +6072,12 @@ export function createService(opts: ServeOptions) {
         } else if (msg.role === 'assistant') {
           await refreshRunners(s)
           const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
-          if (!recordedReply(s, th, message as AssistantMessage)) {
+          if (!wasDuplicate) {
             // A reply to a call this service made for the client (ai.languid.model.stream): its record keeps what the call was sent.
             const held = s.takeStepContext(th, (message as AssistantMessage).timestamp)
             await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }), held ?? {})
           }
+          noteClientReply(runKey(s.entry.name, th), message as AssistantMessage)
           return {
             calls: calls.map((tc) => {
               const recorded = s.getCall(tc.id)
@@ -6072,8 +6098,8 @@ export function createService(opts: ServeOptions) {
         } else throw invalid(`unsupported message role ${String(msg.role)}`)
         return {}
       })
-      // The client's turn goes on until a reply that asks for no tools (ClientTurns).
-      clientTurns.note(runKey(s.entry.name, th), msg.role !== 'assistant' || (message as AssistantMessage).stopReason === 'toolUse')
+      // The client's turn goes on until a reply that asks for no tools (ClientTurns). A duplicate was noted when it was first recorded.
+      if (!wasDuplicate) clientTurns.note(runKey(s.entry.name, th), msg.role !== 'assistant' || (message as AssistantMessage).stopReason === 'toolUse')
       if (!('calls' in recorded) || !recorded.calls) return recorded
       // Auto and Allow all apply to computer tools (bash, edit, write) and asking MCP calls, as in a
       // run. Sharing feedback is always the owner's own yes, and Auto never approves MCP calls
