@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 502, date: '2026-12-13', title: 'Preview a site before it goes live', body: 'When your agent asks to publish a site, choose Preview on the request to open it first. Only you can open the preview, signed in. Allow publishes it; Deny deletes it.', href: '/docs/sites#preview-a-site' },
   { n: 501, date: '2026-12-13', title: 'A new icon for Threads', body: 'A loop of thread forms a speech bubble. Look for it on the web, in the desktop app and in the Android dock.', href: '/home' },
   { n: 500, date: '2026-12-13', title: 'Long runs keep going', body: 'Agents and routines no longer stop at a fixed number of steps. A run goes on until your agent finishes, you stop it, or your credit runs out.', href: '/docs/turn#step-by-step' },
   { n: 499, date: '2026-12-13', title: 'Resending a message no longer fails mid-run', body: 'If a coding app sends the same message again after losing Languid\'s answer, and your agent has already started working in that thread, Languid now gives the same answer instead of a ThreadBusy error. A new message still waits until the run ends.', href: '/docs/errors#messages-threads-and-runs' },
