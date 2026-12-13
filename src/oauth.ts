@@ -533,7 +533,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
           const session = await liveSession(did)
           const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}`, { method: 'POST', headers: { 'content-type': contentType }, body: data as BodyInit }))
           const out = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
-          if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, out.error, out.message), res.headers)
+          if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, out.error, out.message), res.headers, res.url)
           return out as never
         },
         async download(nsid, params) {
@@ -591,7 +591,7 @@ async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params
   } catch {
     data = { message: text }
   }
-  if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, data.error, data.message), res.headers)
+  if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, data.error, data.message), res.headers, res.url)
   return data
 }
 

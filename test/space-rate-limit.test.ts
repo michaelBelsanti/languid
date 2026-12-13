@@ -2,7 +2,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SpaceRepo, withRateLimitPatience } from '../src/atproto/space.ts'
+import { SpaceRepo, pdsLimit, withRateLimitPatience, withWritePatience } from '../src/atproto/space.ts'
 import { XrpcError } from '../src/atproto/xrpc.ts'
 
 const limited = (ms?: number) => Object.assign(new XrpcError('com.atproto.space.putRecord', 429, 'RateLimitExceeded'), ms === undefined ? {} : { retryAfterMs: ms })
@@ -22,4 +22,29 @@ test('SpaceRepo.put waits out a 429', async () => {
   const actor = { did: 'did:plc:a', call: async () => (++calls === 1 ? Promise.reject(limited(1)) : { uri: 'u', cid: 'c' }) }
   const r = await new SpaceRepo(actor as never, 'at://did:plc:a/ai.languid.space.agent/x').put('ai.languid.eval.case', 'k', {})
   assert.deepEqual([r, calls], [{ uri: 'u', cid: 'c' }, 2])
+})
+
+test('inside withWritePatience a 429 waits only that long, so a waiting request answers soon; outside, the usual patience', async () => {
+  const waits: number[] = []
+  const sleep = async (ms: number) => void waits.push(ms)
+  const always = async () => Promise.reject(limited(8000))
+  await assert.rejects(withWritePatience(10_000, () => withRateLimitPatience(always, { sleep })), /RateLimitExceeded/)
+  assert.equal(waits.length, 1, 'one 8s wait fits in 10s; a second does not')
+  waits.length = 0
+  let n = 0
+  assert.equal(await withRateLimitPatience(async () => (++n < 3 ? Promise.reject(limited(8000)) : 'ok'), { sleep }), 'ok')
+  assert.equal(waits.length, 2, 'background writes keep waiting')
+})
+
+test('a 429 is remembered for the account until the wait it asked for, with the PDS host; a write that goes through clears it', async () => {
+  const did = 'did:plc:limited'
+  const e = Object.assign(limited(120_000), { host: 'enoki.us-east.host.bsky.network' })
+  await assert.rejects(withRateLimitPatience(async () => Promise.reject(e), { did, patienceMs: 0 }), /RateLimitExceeded/)
+  const l = pdsLimit(did)
+  assert.equal(l?.host, 'enoki.us-east.host.bsky.network')
+  assert.ok(l && l.until > Date.now() + 100_000)
+  assert.equal(pdsLimit(did, Date.now() + 130_000), undefined, 'gone once the wait has passed')
+  await assert.rejects(withRateLimitPatience(async () => Promise.reject(e), { did, patienceMs: 0 }))
+  await withRateLimitPatience(async () => 'ok', { did })
+  assert.equal(pdsLimit(did), undefined)
 })

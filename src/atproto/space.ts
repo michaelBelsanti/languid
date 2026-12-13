@@ -5,6 +5,7 @@
 // putRecord, no swapCommit on applyWrites). Callers that need ordering must
 // serialize writes per (space, repo) themselves; see Harness.
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { XrpcError, type PdsCall } from './xrpc.ts'
 
 /** Whoever writes: a password session, or an owner's OAuth session, as { did, call }. */
@@ -50,20 +51,55 @@ export const APPLY_WRITES_CHUNK = 100
 /** The longest a write waits out a PDS's rate limit (429) in all, before the 429 goes to the caller. */
 export const RATE_LIMIT_PATIENCE_MS = 5 * 60_000
 
+/** How long a write may wait out a 429 while a person's request waits for it (withWritePatience). */
+const patienceScope = new AsyncLocalStorage<number>()
+
+/**
+ * Run `fn` with every rate-limited write inside it waiting at most `ms` in all (2026-12-13: a message sent from the
+ * desktop app waited out the owner's PDS rate limit inside ai.languid.agent.run, holding the request past the app's
+ * 30-second timeout). Background work keeps RATE_LIMIT_PATIENCE_MS; a request answers soon with the 429 instead.
+ */
+/** Accounts whose PDS refused writes with a 429, until when it said to wait (pdsLimit). */
+const limited = new Map<string, { until: number; host?: string }>()
+
+/**
+ * When `did`'s PDS last refused writes with a 429 and that wait hasn't passed: until when, and the PDS's host. A request
+ * that would write as `did` answers at once with this instead of queueing behind writes already waiting it out.
+ */
+export function pdsLimit(did: string, now = Date.now()): { until: number; host?: string } | undefined {
+  const l = limited.get(did)
+  if (l && l.until <= now) limited.delete(did)
+  return l && l.until > now ? l : undefined
+}
+
+/** Note a 429 from `did`'s PDS (or, with `e` undefined, a write that went through). */
+export function notePdsLimit(did: string, e?: XrpcError, now = Date.now()) {
+  if (!e) return void limited.delete(did)
+  limited.set(did, { until: now + (e.retryAfterMs ?? 60_000), ...(e.host ? { host: e.host } : {}) })
+}
+
+export function withWritePatience<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+  return patienceScope.run(ms, fn)
+}
+
 /**
  * A write that waits out a PDS's rate limit (Cameron's examiner run, 2026-12-11: a pass's case writes hit 429 and the
  * whole pass failed): on a 429 it waits as long as the PDS asked (Retry-After or RateLimit-Reset), else 2s doubling,
  * and tries again, for up to RATE_LIMIT_PATIENCE_MS in all. Any other failure goes straight to the caller.
  */
-export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patienceMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<T> {
-  const patience = o.patienceMs ?? RATE_LIMIT_PATIENCE_MS
+export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patienceMs?: number; sleep?: (ms: number) => Promise<void>; did?: string } = {}): Promise<T> {
+  const scoped = patienceScope.getStore()
+  const patience = Math.min(o.patienceMs ?? RATE_LIMIT_PATIENCE_MS, scoped ?? Infinity)
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
   let waited = 0
   for (let n = 0; ; n++) {
     try {
-      return await fn()
+      const out = await fn()
+      if (o.did) notePdsLimit(o.did)
+      return out
     } catch (e) {
       if (!(e instanceof XrpcError && e.status === 429)) throw e
+      if (o.did) notePdsLimit(o.did, e)
       const ms = Math.min(e.retryAfterMs ?? 2000 * 2 ** n, 60_000) + Math.floor(Math.random() * 250)
       if (waited + ms > patience) throw e
       waited += ms
@@ -86,13 +122,13 @@ export class SpaceRepo {
   async create(collection: string, record: Record<string, unknown>, rkey?: string) {
     return withRateLimitPatience(() => this.session.call<{ uri: string; cid: string }>('com.atproto.space.createRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey, record: withType(collection, record) },
-    }))
+    }), { did: this.session.did })
   }
 
   async put(collection: string, rkey: string, record: Record<string, unknown>) {
     return withRateLimitPatience(() => this.session.call<{ uri: string; cid: string }>('com.atproto.space.putRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey, record: withType(collection, record) },
-    }))
+    }), { did: this.session.did })
   }
 
   /**
@@ -111,7 +147,7 @@ export class SpaceRepo {
             : { $type: `com.atproto.space.applyWrites#${w.op}`, collection: w.collection, rkey: w.rkey, value: w.value },
         ),
       },
-    }), o)
+    }), { ...o, did: this.session.did })
     const results = Array.isArray(out?.results) ? out.results : []
     return writes.map((w, i) => ({ uri: `${this.space}/${this.repo}/${w.collection}/${w.rkey}`, ...(typeof results[i]?.cid === 'string' ? { cid: results[i].cid } : {}) }))
   }
@@ -138,7 +174,7 @@ export class SpaceRepo {
   async delete(collection: string, rkey: string) {
     await withRateLimitPatience(() => this.session.call('com.atproto.space.deleteRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey },
-    }))
+    }), { did: this.session.did })
   }
 
   /** The repo's latest commit in this space (com.atproto.space.getLatestCommit). */

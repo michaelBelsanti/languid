@@ -15,6 +15,8 @@ export class XrpcError extends Error {
   detail?: string
   /** How long the server asked to wait before trying again (Retry-After or RateLimit-Reset), when it said. */
   retryAfterMs?: number
+  /** The host that answered (a PDS's), when known. */
+  host?: string
   constructor(nsid: string, status: number, error?: string, message?: string) {
     super(`${nsid}: ${status} ${error ?? ''} ${message ?? ''}`.trim())
     this.status = status
@@ -40,10 +42,17 @@ export function retryAfterOf(headers: globalThis.Headers, now = Date.now()): num
   return ms === undefined ? undefined : Math.min(3600_000, Math.max(0, ms))
 }
 
-/** `e` with the wait its response asked for. */
-export function withRetryAfter(e: XrpcError, headers: globalThis.Headers): XrpcError {
+/** `e` with the wait its response asked for, and the host that answered when `url` is given. */
+export function withRetryAfter(e: XrpcError, headers: globalThis.Headers, url?: string): XrpcError {
   const ms = retryAfterOf(headers)
   if (ms !== undefined) e.retryAfterMs = ms
+  if (url) {
+    try {
+      e.host = new URL(url).host
+    } catch {
+      // A relative or empty url: no host to name.
+    }
+  }
   return e
 }
 
@@ -91,7 +100,7 @@ export async function xrpc<T = any>(
       data = { message: plainMessage(text) }
     }
   }
-  if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, data.error, data.message), res.headers)
+  if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, data.error, data.message), res.headers, res.url)
   return data as T
 }
 
@@ -181,7 +190,7 @@ export class Session implements AgentSession {
         body: data as BodyInit,
       }))
       const out: any = await res.json().catch(() => ({}))
-      if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, out.error, out.message), res.headers)
+      if (!res.ok) throw withRetryAfter(new XrpcError(nsid, res.status, out.error, out.message), res.headers, res.url)
       return out as T
     })
   }

@@ -83,7 +83,7 @@ import { SETTINGS_LIMITS, } from './agent-settings.ts'
 import { validZone, } from './schedules-page.ts'
 import { homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
-import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
+import { SpaceRepo, notePdsLimit, pdsLimit, withWritePatience, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, resolveRepo, verifiedHandle, } from './atproto/identity.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
@@ -298,6 +298,9 @@ async function readText(req: http.IncomingMessage, max: number, tooBig?: string)
   }
   return Buffer.concat(chunks).toString('utf8')
 }
+
+/** How long a sent message's write may wait out the PDS's rate limit before agent.run answers 429 (acceptMessage). */
+export const ACCEPT_PATIENCE_MS = 10_000
 
 /** A 429 with Retry-After, as XRPC errors are shaped. */
 function tooMany(res: http.ServerResponse, retry: number, message = `too many requests; try again in ${retry}s`) {
@@ -2802,6 +2805,36 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /**
+   * Write a sent message while its sender waits: a PDS rate limit is waited out for at most ACCEPT_PATIENCE_MS, then
+   * answered as a 429 RateLimited with Retry-After, with nothing recorded, so the same clientMessageId sent again
+   * goes through once the PDS takes writes. Never a request held open for minutes (2026-12-13, desktop timeout).
+   */
+  async function acceptMessage<T>(h: AgentStore, write: () => Promise<T>): Promise<T> {
+    try {
+      return await withWritePatience(ACCEPT_PATIENCE_MS, write)
+    } catch (e) {
+      if (!(e instanceof XrpcError && e.status === 429)) throw e
+      notePdsLimit(h.repo.session.did, e)
+      throw pdsRateLimited(h) ?? e
+    }
+  }
+
+  /**
+   * A 429 PdsRateLimited while the PDS the agent writes to is refusing writes (pdsLimit): what every client shows as
+   * is, naming the PDS and when to try again. Undefined when it isn't.
+   */
+  function pdsRateLimited(h: AgentStore): XrpcHttpError | undefined {
+    const l = pdsLimit(h.repo.session.did)
+    if (!l) return undefined
+    const secs = Math.max(1, Math.ceil((l.until - Date.now()) / 1000))
+    const wait = secs < 90 ? `${secs} seconds` : `${Math.ceil(secs / 60)} minutes`
+    const pds = `${h.entry.self ? 'Your PDS' : `${h.entry.agent.handle ?? h.entry.name}'s PDS`}${l.host ? ` (${l.host})` : ''}`
+    const e = new XrpcHttpError(429, 'PdsRateLimited', `${pds} is limiting writes. Try again in ${wait}.`) as XrpcHttpError & { retryAfter?: number }
+    e.retryAfter = secs
+    return e
+  }
+
   async function startRunNow(
     caller: Caller,
     input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; guest?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string; speed?: Speed }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
@@ -2855,6 +2888,9 @@ export function createService(opts: ServeOptions) {
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const paused = pausedRefusal(h.entry)
     if (paused) throw new XrpcHttpError(402, 'FamiliarPaused', paused)
+    // The PDS is refusing writes: say so now, rather than queue behind the agent's writes already waiting it out.
+    const limited = pdsRateLimited(h)
+    if (limited) throw limited
 
     if (keyed && !sending.claim(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
     try {
@@ -2895,7 +2931,7 @@ export function createService(opts: ServeOptions) {
           const chat = !active && !input.task && !thread.ephemeral && threadDriver(h, th) === 'chat'
             ? { approval, from: runSession.from, ...(runSession.computer ? { computer: runSession.computer } : {}), ...(runSession.cwd ? { cwd: runSession.cwd } : {}) }
             : undefined
-          const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined, { task: input.task, chat })
+          const sent = await acceptMessage(h, () => h.persistUser(th!, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined, { task: input.task, chat }))
           if (active) {
             end?.()
             if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })

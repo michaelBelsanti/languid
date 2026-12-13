@@ -46,6 +46,8 @@ export function describeRunError(raw: string | undefined | null): RunErrorView {
   if (/\brestart(?:ed|ing)?\b|redeploy|shutting down|SIGTERM|draining/i.test(m)) return view('restart', 'Interrupted by a restart')
   if (/BudgetExhausted|FamiliarPaused|\bcredit\b|insufficient (?:funds|balance|credits?)|payment required|\b402\b|billing|quota/i.test(m)) return view('credit', 'Out of credit', { tone: 'action', link: { href: '/billing', text: 'Add credit' } })
   if (/no credentials for|\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|api[ _-]?key|authenticat|sign-?in|OAuth|(?:token|session) (?:has )?expired|expired (?:token|session)|permission denied/i.test(m)) return view('signin', 'Model sign-in failed', { tone: 'action', link: { href: '/settings/models', text: 'Model connections' } })
+  // A PDS refusing the run's writes (com.atproto.*: 429), not the model: the owner's PDS write allowance ran out.
+  if (/\bcom\.atproto\.[\w.]+: 429\b/.test(m)) return view('rate', 'PDS is limiting writes')
   if (/rate.?limit|too many requests|\b429\b/i.test(m)) return view('rate', 'Rate limited')
   if (isConnectionError(m)) return view('connection', 'Connection dropped')
   if (/timed? ?out|timeout|deadline exceeded/i.test(m)) return view('timeout', 'Timed out')

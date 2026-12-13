@@ -85,6 +85,7 @@ A run is one reply your agent is working on ([Developer API](developer-api.md)).
 | `429 TooManyRuns` | You have too many runs going at once. | Wait for one to finish. |
 | `429 QueueFull` | Too many messages are waiting in that thread. | Wait for your agent to work through them. |
 | `429 TooManyMessages` | You sent that agent the most messages a day allows. | Try again tomorrow. |
+| `429 PdsRateLimited` | Your PDS is refusing writes for now, so Languid can't save your message there. Nothing was saved. Bluesky's servers allow a set number of writes an hour, and a long run can use them up. The message names the PDS and when to try again, and `Retry-After` gives the wait in seconds. | Send the same message again after the wait. If you send the same `clientMessageId`, it's saved only once. |
 
 ## Models and services
 

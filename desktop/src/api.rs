@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub const DEFAULT_SERVICE: &str = "https://languid.ai";
+/// How long a send keeps trying the same message again before it shows a failure.
+const SEND_PATIENCE: Duration = Duration::from_secs(45);
 const KEYRING_SERVICE: &str = "ai.languid.desktop";
 
 fn agent() -> ureq::Agent {
@@ -22,13 +24,14 @@ fn agent() -> ureq::Agent {
 fn describe(e: ureq::Error) -> anyhow::Error {
     match e {
         ureq::Error::Status(code, res) => {
+            let retry_after = res.header("retry-after").and_then(|v| v.trim().parse::<u64>().ok());
             let body: Value = res.into_json().unwrap_or(Value::Null);
             let msg = body["message"].as_str().unwrap_or("").to_string();
             let err = body["error"].as_str().unwrap_or("").to_string();
             if code == 404 && err == "RunNotFound" {
                 return anyhow!(RunNotFound);
             }
-            let mut e = anyhow!("{code} {err}: {msg}");
+            let mut e = anyhow!(Refused { status: code, error: err, message: msg, retry_after });
             if code == 401 {
                 e = e.context(Unauthorized);
             }
@@ -36,6 +39,56 @@ fn describe(e: ureq::Error) -> anyhow::Error {
         }
         other => anyhow!("couldn't reach Languid: {other}").context(Offline),
     }
+}
+
+/// The service answered with an error: `{ "error", "message" }`, and Retry-After when it sent one.
+#[derive(Debug)]
+pub struct Refused {
+    pub status: u16,
+    pub error: String,
+    pub message: String,
+    pub retry_after: Option<u64>,
+}
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}: {}", self.status, self.error, self.message)
+    }
+}
+impl std::error::Error for Refused {}
+
+/// Whether sending the same message (same clientMessageId) again may go through: the service dedupes it, so a resend
+/// never records it twice. Also how long to wait first.
+fn resend_after(e: &anyhow::Error) -> Option<Duration> {
+    if is_unauthorized(e) { return None; }
+    if is_offline(e) { return Some(Duration::from_secs(2)); }
+    let r = e.downcast_ref::<Refused>()?;
+    let wait = |default: u64| Some(Duration::from_secs(r.retry_after.unwrap_or(default).clamp(1, 15)));
+    match (r.status, r.error.as_str()) {
+        // A PDS refusing writes says for how long; resend only when that's soon.
+        (429, "PdsRateLimited") if r.retry_after.is_some_and(|s| s <= 10) => wait(5),
+        (409, "ClientMessageConflict") if r.message.contains("is being sent") => wait(2),
+        (502..=504, _) => wait(2),
+        _ => None,
+    }
+}
+
+/// A failed send as one short line: the service's own words when it gave them (thin client).
+pub fn send_failure(e: &anyhow::Error) -> String {
+    if is_unauthorized(e) { return "Sign in to Languid again.".into(); }
+    if is_offline(e) { return "Couldn't reach Languid.".into(); }
+    match e.downcast_ref::<Refused>() {
+        Some(r) if r.status >= 500 => "Languid couldn't take your message.".into(),
+        Some(r) if !r.message.is_empty() => sentence(&r.message),
+        _ => "Languid couldn't take your message.".into(),
+    }
+}
+
+/// "the thread is busy" → "The thread is busy."
+fn sentence(s: &str) -> String {
+    let s = s.trim();
+    let mut out: String = s.chars().take(1).flat_map(char::to_uppercase).chain(s.chars().skip(1)).collect();
+    if !out.ends_with(['.', '!', '?']) { out.push('.'); }
+    out
 }
 
 /// Run IDs can expire during a service restart. The thread still has its history.
@@ -536,7 +589,18 @@ impl Client {
         if !images.is_empty() {
             body["images"] = json!(images.iter().map(|(data, mime)| json!({ "data": data, "mimeType": mime })).collect::<Vec<_>>());
         }
-        Ok(serde_json::from_value(self.post("ai.languid.agent.run", body)?)?)
+        // A resend carries the same clientMessageId, so the service records it once: a timeout or a busy PDS is tried
+        // again here for a while before the person sees anything.
+        let deadline = std::time::Instant::now() + SEND_PATIENCE;
+        loop {
+            match self.post("ai.languid.agent.run", body.clone()) {
+                Ok(v) => return Ok(serde_json::from_value(v)?),
+                Err(e) => match resend_after(&e) {
+                    Some(wait) if std::time::Instant::now() + wait < deadline => std::thread::sleep(wait),
+                    _ => return Err(e),
+                },
+            }
+        }
     }
 
     /// Home for this agent, in this computer's time zone.
@@ -645,6 +709,28 @@ mod tests {
         assert!(!error(404, "ThreadNotFound").is::<RunNotFound>());
         assert!(!error(500, "RunNotFound").is::<RunNotFound>());
         assert!(is_unauthorized(&error(401, "RunNotFound")));
+    }
+
+    #[test]
+    fn a_failed_send_reads_as_one_line_and_resends_only_when_safe() {
+        let error = |code, name, retry: Option<&str>| {
+            let body = json!({"error": name, "message": "Your PDS (pds.example) is limiting writes. Try again in 12 minutes."}).to_string();
+            let mut raw = format!("HTTP/1.1 {code} Error\r\ncontent-type: application/json\r\n");
+            if let Some(r) = retry { raw.push_str(&format!("retry-after: {r}\r\n")); }
+            raw.push_str("\r\n");
+            raw.push_str(&body);
+            describe(ureq::Error::Status(code, raw.parse::<ureq::Response>().unwrap()))
+        };
+        let limited = error(429, "PdsRateLimited", Some("720"));
+        assert_eq!(send_failure(&limited), "Your PDS (pds.example) is limiting writes. Try again in 12 minutes.");
+        assert_eq!(resend_after(&limited), None, "minutes away: show it, don't wait");
+        assert_eq!(resend_after(&error(429, "PdsRateLimited", Some("4"))), Some(Duration::from_secs(4)));
+        assert_eq!(resend_after(&error(400, "InvalidRequest", None)), None);
+        assert_eq!(resend_after(&error(401, "AuthRequired", None)), None);
+        let offline = anyhow!("couldn't reach Languid: Network Error: timed out reading response").context(Offline);
+        assert_eq!(send_failure(&offline), "Couldn't reach Languid.");
+        assert!(resend_after(&offline).is_some());
+        assert_eq!(send_failure(&error(500, "InternalServerError", None)), "Languid couldn't take your message.");
     }
 
     #[test]

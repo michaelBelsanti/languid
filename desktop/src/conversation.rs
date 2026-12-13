@@ -149,7 +149,7 @@ impl Languid {
                 let Some(pending) = this.workspace.outbox.get_mut(&key).filter(|d| d.id == id) else { return };
                 let started = match result {
                     Err(e) => {
-                        pending.failure = Some(format!("{e:#}"));
+                        pending.failure = Some(api::send_failure(&e));
                         if api::is_unauthorized(&e) { this.fail(e, cx); }
                         cx.notify();
                         return;

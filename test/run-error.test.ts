@@ -21,6 +21,7 @@ test('raw codes and messages map to short plain labels', () => {
     ['Request timed out after 600s', 'Timed out', 'quiet'],
     ['429 Too Many Requests', 'Rate limited', 'quiet'],
     ['Rate limit reached for requests', 'Rate limited', 'quiet'],
+    ['com.atproto.space.applyWrites: 429 RateLimitExceeded Rate Limit Exceeded', 'PDS is limiting writes', 'quiet'],
     ['model error: 503 Service Unavailable', 'Model provider unavailable', 'quiet'],
     ['Codex error: Our servers are currently overloaded', 'Model provider unavailable', 'quiet'],
     ['502 Bad Gateway', 'Model provider unavailable', 'quiet'],

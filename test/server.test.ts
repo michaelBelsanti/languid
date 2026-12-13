@@ -367,6 +367,16 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   await assert.rejects(client.run('something else', { thread: done.thread, clientMessageId: 'msg-1' }), /ClientMessageConflict/)
   assert.equal((await client.getContext(done.thread)).filter((m) => m.role === 'user' && String(m.content).includes('just once')).length, 1)
 
+  // ---- the PDS refusing writes (429): a send answers at once, naming the PDS; a resend of a saved message still dedupes ----
+  const { notePdsLimit } = await import('../src/atproto/space.ts')
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  notePdsLimit(entry.agent.did, Object.assign(new XrpcError('com.atproto.space.applyWrites', 429, 'RateLimitExceeded'), { retryAfterMs: 600_000, host: 'pds.example' }))
+  const askedAt = Date.now()
+  await assert.rejects(client.run('while limited', { thread: done.thread }), /PdsRateLimited.*\(pds\.example\) is limiting writes\. Try again in 10 minutes\./)
+  assert.ok(Date.now() - askedAt < 5000, 'answered at once')
+  assert.equal((await client.run('just once', { thread: done.thread, clientMessageId: 'msg-1' })).accepted, 'duplicate')
+  notePdsLimit(entry.agent.did)
+
   // ---- model calls through the service (ai.languid.model.stream), as pi makes them ----
   const offered = await client.listModels()
   assert.ok(offered.some((m) => m.provider === faux.provider.id && m.id === faux.getModel().id), 'the service offers models it can call')

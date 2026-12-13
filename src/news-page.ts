@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 504, date: '2026-12-13', title: 'Clear word when your PDS is limiting writes', body: 'When your PDS stops taking writes for a while, sending a message fails right away and names the PDS and when to try again, in the web app, the desktop app, the CLI and MCP. Before, it could wait minutes and then show a timeout. A run that hits the limit says so too.', href: '/docs/errors#credit-and-limits' },
   { n: 503, date: '2026-12-13', title: 'Desktop rail works on Windows', body: 'In the experimental desktop app on Windows, Home, Inbox, Memory and Routines in the left rail open when you click them, and so do the agent menu, Split and New thread. On every system, a Web Tile in a reply shows as a card that opens the tile in your browser.', href: '/docs/agents#use-the-browser-chat' },
   { n: 502, date: '2026-12-13', title: 'Preview a site before it goes live', body: 'When your agent asks to publish a site, choose Preview on the request to open it first. Only you can open the preview, signed in. Allow publishes it; Deny deletes it.', href: '/docs/sites#preview-a-site' },
   { n: 501, date: '2026-12-13', title: 'A new icon for Threads', body: 'A loop of thread forms a speech bubble. Look for it on the web, in the desktop app and in the Android dock.', href: '/home' },
