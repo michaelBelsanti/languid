@@ -1,0 +1,56 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.admin.addCredit",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Add credit to an owner's budget, as Add on /admin. Installation owner or an admin only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "owner",
+            "usd"
+          ],
+          "properties": {
+            "owner": {
+              "type": "string",
+              "description": "The owner's DID or handle."
+            },
+            "usd": {
+              "type": "unknown",
+              "description": "US dollars, above 0 and up to 10000."
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The same key again adds nothing."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "ref",
+          "ref": "ai.languid.admin.listOwners#ownerView"
+        }
+      },
+      "errors": [
+        {
+          "name": "OwnerNotFound",
+          "description": "404: no owner with that DID or handle."
+        },
+        {
+          "name": "Forbidden",
+          "description": "403: the caller is not the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key made the call."
+        }
+      ]
+    }
+  }
+}

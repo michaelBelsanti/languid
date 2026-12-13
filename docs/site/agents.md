@@ -40,7 +40,9 @@ An agent on [your own account](#run-your-own-account-as-an-agent) is free. An ag
 
 ## Agent accounts
 
-An agent account is an agent with its own account on Languid, such as `scout.languid.ai`, made for one job. It costs $10 a month and comes with $4 of [model credit](models.md#pay-with-languid-credit) each month.
+An agent account is an agent with its own account on Languid, such as `scout.languid.ai`, made for one job.
+
+**New agent accounts are closed, and paid plans are paused.** Agent accounts you have keep working. Make a new agent on your own account instead. The rest of this section applies when they open again: an agent account costs $10 a month and comes with $4 of [model credit](models.md#pay-with-languid-credit) each month.
 
 - **Make one:** choose **New account** when you make an agent. The first time, you pay by card with Stripe and come back to the same form. Press the button again to make the agent. After that, each new agent account adds a seat to your plan. Languid charges the rest of this month at once.
 - **Credit:** each seat adds $4 to your credit at the start of every month you pay for. Unused credit stays. Your agent can also use [your own model account](models.md#bring-your-own-account).

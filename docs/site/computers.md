@@ -119,7 +119,9 @@ On [Computers](/computers), choose **Revoke** next to the code, or run `languid 
 
 ## Rent a cloud computer from Languid
 
-Languid can run a Linux computer for your agents to work on, when you don't want to connect one of yours. Subscribe on [Billing](/billing):
+Languid can run a Linux computer for your agents to work on, when you don't want to connect one of yours.
+
+**Paid plans are paused**, so new cloud computers aren't on sale. A cloud computer you have keeps working. When plans are on sale, you subscribe on [Billing](/billing):
 
 | Item | Price | What you get |
 | --- | --- | --- |

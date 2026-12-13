@@ -11,6 +11,8 @@ export interface BillingView {
   notice?: { text: string; error?: boolean }
   /** Stripe is configured: things can be bought. */
   stripe: boolean
+  /** Monthly plans are on sale (billing.ts plansOpen); credit packs are either way. Unset counts as open. */
+  plansOpen?: boolean
   tax: boolean
   /** Credit for owners with a budget; undefined means calls on Languid's keys aren't limited. */
   credit?: { left: number; budget: number; spent: number }
@@ -72,6 +74,7 @@ function planRow(v: BillingView, which: Plan, live: Subscription | undefined, bl
   const what = `<span>$${p.usd} a month</span>${note(`${esc(p.description)}. <a href="${DOCS[which]}">Docs</a>`)}`
   if (blocked) return what + note(esc(blocked))
   if (!v.stripe) return what + note('Not on sale yet.')
+  if (v.plansOpen === false) return ''
   return what + form({ action: 'subscribe', plan: which }, `Subscribe · $${p.usd}/month`, 'small')
 }
 
@@ -140,7 +143,7 @@ export function billingPage(v: BillingView): Page {
                 [
                   'Paused',
                   `<span>${f.paused.map(esc).join(', ')}</span>${note('Their plan ended')}` +
-                    (v.stripe ? form({ action: 'subscribe', plan: 'familiar' }, `Start again · $${PLANS.familiar.usd * f.paused.length}/month`, 'small') : ''),
+                    (v.stripe && v.plansOpen !== false ? form({ action: 'subscribe', plan: 'familiar' }, `Start again · $${PLANS.familiar.usd * f.paused.length}/month`, 'small') : ''),
                 ],
               ] as [string, string][])
             : []),
@@ -150,7 +153,7 @@ export function billingPage(v: BillingView): Page {
                 ['Plan', planRow(v, 'familiar', fp)],
               ] as [string, string][])
             : []),
-        ]) + `<p class="k-tip">Each new agent account takes a seat. <a href="/agents/new?where=new">New agent</a></p>`
+        ]) + (v.plansOpen === false ? '' : `<p class="k-tip">Each new agent account takes a seat. <a href="/agents/new?where=new">New agent</a></p>`)
       : ''
 
   // Supporter plan: its tier and credit, and the one thing to do with it. Picking or switching a tier happens on /plans.
@@ -198,9 +201,10 @@ export function billingPage(v: BillingView): Page {
       toast(v.notice) +
       next +
       section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +
-      (support ? section('Supporter plan', support) : v.stripe ? section('Supporter plan', `<p class="k-empty">Support Languid from $5 a month, with half back as credit. <a href="/plans">See plans</a></p>`) : '') +
-      (familiars ? section('Agent accounts', familiars, `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
-      section('Cloud sandbox', plans, '<span>Monthly</span>') +
+      (support ? section('Supporter plan', support) : v.stripe && v.plansOpen !== false ? section('Supporter plan', `<p class="k-empty">Support Languid from $5 a month, with half back as credit. <a href="/plans">See plans</a></p>`) : '') +
+      (familiars ? section('Agent accounts', familiars, v.plansOpen === false ? '' : `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
+      // Plans paused: the sandbox shows only to an owner who has one.
+      (v.plansOpen === false && !sandboxOn && !(v.volume && isActive(v.volume)) ? '' : section('Cloud sandbox', plans, '<span>Monthly</span>')) +
       (payment || history ? section('Payments', payment + history) : ''),
     {
       path: '/billing',

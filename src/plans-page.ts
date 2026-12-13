@@ -9,6 +9,8 @@ import { esc, toast, page, type Page } from './web.ts'
 export interface PlansView {
   /** Stripe is configured: plans can be bought. */
   stripe: boolean
+  /** Plans are on sale (billing.ts plansOpen). Unset counts as open. Paused, the page is its heading and a Possibly coming soon tag. */
+  plansOpen?: boolean
   signedIn: boolean
   /** The signed-in owner's supporter plan, live or ended. */
   plan?: Subscription & { usd?: number }
@@ -72,6 +74,7 @@ const CSS =
   '.pl .k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--fg);white-space:nowrap}' +
   '.pl .k-tag i{width:.45rem;height:.45rem;border-radius:50%;background:currentColor}' +
   '.pl-off{font-size:var(--t-sm);color:var(--muted)}' +
+  '.pl .pl-paused{margin-left:0}' +
   '.pl-soon{display:inline-flex;align-items:center;height:1.375rem;margin-left:var(--s-2);padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted);white-space:nowrap;vertical-align:middle}' +
   // Phone: a block per tier.
   '.pl-cards{display:none;list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
@@ -107,6 +110,13 @@ const choose = (usd: number, label: string, cls = '') =>
   `<form method="post" action="/plans"><input type="hidden" name="usd" value="${usd}"><button${cls ? ` class="${cls}"` : ''}>${esc(label)}</button></form>`
 
 export function plansPage(v: PlansView): Page {
+  if (v.plansOpen === false)
+    return page(
+      200,
+      'Plans · Languid',
+      `<style>${CSS}</style><section class="pl"><h1>Plans</h1>${toast(v.notice)}<p><span class="pl-soon pl-paused">Possibly coming soon</span></p></section>`,
+      { path: '/plans' },
+    )
   const live = v.plan && isActive(v.plan) ? v.plan : undefined
   const date = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: v.zone ?? 'UTC' }) : '')
   const rows = perkRows(v.markupPct)

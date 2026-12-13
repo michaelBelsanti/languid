@@ -1,5 +1,6 @@
 // Sign-in, landing, welcome, account setup, new agent, invite, and error HTML pages.
 
+import { pdsAccountsOpen } from './agent-tier.ts'
 import fs from 'node:fs'
 import { publishedClientRelease, renderClientInstaller } from './client-release.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
@@ -59,7 +60,7 @@ export function newAgentPage(v: {
   // At the cap: say so, with no form.
   if (v.refused?.error === 'AgentLimit') return page(200, title, `<h1>New agent</h1><p class="notice">${esc(sentence(v.refused.message).replace(/([^.])$/, '$1.'))}</p>`, { app: true })
   const hosted = !v.refused
-  const refusal = v.refused ? `<p class="notice">${esc(v.refused.message)}</p>` : ''
+  const refusal = v.refused && !(v.refused.error === 'AgentAccountsClosed' && (v.selfHandle || v.linkOffer)) ? `<p class="notice">${esc(sentence(v.refused.message).replace(/([^.])$/, '$1.'))}</p>` : ''
   if (!hosted && !v.selfHandle && !v.linkOffer) return page(200, title, `<h1>New agent</h1>${error}${refusal}`, { app: true })
   // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
   const where: AgentHome =
@@ -180,7 +181,7 @@ export function landingPage(
       (attempt.note ? `<p class="notice" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '', attempt.next) +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
-      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
+      (process.env.LANGUID_OPEN_SIGNIN === '1' && pdsAccountsOpen() ? createAccountForm() : '') +
       // The password is typed on the account's own sign-in page; accounts on this service's server reset it here.
       `<p class="forgot"><a href="/forgot-password">Forgot password?</a></p></div>`
   } else {

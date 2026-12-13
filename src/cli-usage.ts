@@ -233,6 +233,8 @@ export const COMMANDS: Record<string, string[]> = {
     'languid admin owners  invited owners, their agents, and what their model calls have cost',
     'languid admin costs [--from <day>] [--to <day>] [--service-usd n] [--pds-usd n] [--modal-usd n] [--json]  on the service host: steps, tool calls, sandbox time and storage per agent, with the bills spread over them',
     'languid admin budget <handle> <usd|unlimited>  set an invited owner\'s credit',
+    'languid admin add-credit <handle> <usd> [key]  add credit to an owner (a key makes a retry add nothing)',
+    'languid admin give <handle> sandbox|familiar [--days n]  give an owner a plan, for n days or for good',
     'languid admin prune [--yes]  delete PDS accounts this installation does not know about',
     'languid admin signups [hours]  who signed up lately (default 48 h) and each step they reached',
     'languid admin summaries [--since <date>] [--trigger idle] [--json]  conversation summaries across agents: when, why, tokens and cache reads (no content)',

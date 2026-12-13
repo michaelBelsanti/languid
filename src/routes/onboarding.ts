@@ -1,5 +1,6 @@
 // Onboarding, profile, telemetry opt-in, model connections, and invite signup web handlers.
 
+import { pdsAccountsOpen } from '../agent-tier.ts'
 import crypto from 'node:crypto'
 import http from 'node:http'
 import { checkHandle, createAccount, } from '../manager.ts'
@@ -488,6 +489,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
   async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const openSignup = process.env.LANGUID_OPEN_SIGNIN === '1'
     const page = (p: Page) => writePage(req, res, p)
+    if (!pdsAccountsOpen()) return page(simplePage(404, 'No sign-up', '<p>New accounts on Languid are closed. <a href="/">Sign in</a> with your own account.</p>'))
     if (!logins || !('origin' in signIn)) return page(simplePage(404, 'No sign-up', `<p>This service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
     // A spent link opened again by the person who just used it (Back after a failed PDS sign-in, a
     // resubmitted form): signed in goes home, and a browser that made an account here gets its sign-in

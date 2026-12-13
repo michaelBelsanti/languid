@@ -1234,6 +1234,22 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
     if (openInvites) console.log(c.dim(`${openInvites} unused invite(s)`))
     return
   }
+  if (rest[0] === 'give') {
+    const [, who, plan] = rest
+    if (!who || (plan !== 'sandbox' && plan !== 'familiar')) throw new UsageError('languid admin give <handle> sandbox|familiar [--days n]', 'admin')
+    const days = values.days ? Number(values.days) : undefined
+    if (days !== undefined && !(Number.isInteger(days) && days >= 1)) throw new UsageError('--days is a whole number of days', 'admin')
+    const g = await client.givePlan(who, plan, days)
+    console.log(`${g.owner}: ${plan} given${g.periodEnd ? ` until ${g.periodEnd.slice(0, 10)}` : ''}${g.replaced ? c.dim(` (over paid ${g.replaced}: cancel it in Stripe)`) : ''}`)
+    return
+  }
+  if (rest[0] === 'add-credit') {
+    const [, who, amount, key] = rest
+    if (!who || !amount) throw new UsageError('languid admin add-credit <handle> <usd> [key]', 'admin')
+    const o = await client.addCredit(who, dollars(amount, 'the amount'), key)
+    console.log(`${o.handle}: ${o.added ? `added $${amount}` : 'already added'}, $${o.spentUsd.toFixed(2)} of $${o.budgetUsd}`)
+    return
+  }
   const [, who, amount] = rest
   if (!who || !amount) throw new UsageError('languid admin budget <handle> <usd|unlimited>', 'admin')
   const o = await client.setBudget(who, amount === 'unlimited' ? 'unlimited' : dollars(amount, 'the budget'))
@@ -2370,7 +2386,7 @@ async function main() {
     }
 
     case 'admin': {
-      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget' || rest[0] === 'give' || rest[0] === 'add-credit') return ownerAdmin(state, rest, values)
       if (rest[0] === 'sign-in-link') {
         // A self-hosted install: a one-time link that signs the owner (or an admin, by handle) in on a browser, no atproto sign-in.
         const r = await clientFromState(state, '').signInLink(rest[1])

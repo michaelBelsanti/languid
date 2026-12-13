@@ -1,6 +1,6 @@
 // /billing: model credit and the monthly plans (cloud sandbox with its volume, agent accounts), bought through Stripe.
 import type http from 'node:http'
-import { applyStripeEvent, forSale, createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, applySubscription, type BillingEntry } from '../billing.ts'
+import { applyStripeEvent, forSale, plansOpen, createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, applySubscription, type BillingEntry } from '../billing.ts'
 import { hostedAgentsOf } from '../agent-tier.ts'
 import { billingPage } from '../billing-page.ts'
 import { plansPage } from '../plans-page.ts'
@@ -92,6 +92,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           return back(`You have ${seats} paid ${seats === 1 ? 'seat' : 'seats'} now.`)
         }
         if (action === 'subscribe') {
+          if (!plansOpen()) return back('Plans are paused.', true)
           if (plan === 'support') return seeOther(res, '/plans')
           if (plan === 'familiar') {
             // Paused Familiars: a plan with a seat for each wakes them. Otherwise a new one starts from New agent.
@@ -149,6 +150,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
     const shown = billingPage({
       notice,
       stripe: !!stripe,
+      plansOpen: plansOpen(),
       tax: !!stripe?.tax,
       credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - ownerSpent(state, who.did)), budget: o.budgetUsd, spent: ownerSpent(state, who.did) },
       markupPct: Math.round(MANAGED_MARKUP * 100),
@@ -159,7 +161,8 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         : undefined,
       volume: b?.volume,
       ...(b?.support ? { support: b.support } : {}),
-      ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: (o?.freeFamiliars ?? 0) + supportAgentAccounts(state, who.did), paused: deps.pausedOf(who.did) } } : {}),
+      // Plans paused: only an owner with an agent account plan (paid or given) sees its section.
+      ...(stripe && (plansOpen() || isActive(b?.familiar)) ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: (o?.freeFamiliars ?? 0) + supportAgentAccounts(state, who.did), paused: deps.pausedOf(who.did) } } : {}),
       portal: !!customerOf(state, who.did),
       zone: zoneOf(req),
     })
@@ -201,6 +204,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
       if (!who) return seeOther(res, `/?${new URLSearchParams({ next: `/plans?pick=${usd}` })}#sign-in`)
       const back = (text: string, error = false) => seeOtherWithNotice(res, who.did, '/plans', { text, error })
       if (!stripe) return back("Plans aren't on sale yet.", true)
+      if (!plansOpen()) return back('Plans are paused.', true)
       const state = reads.view()
       if (!state.owners?.[who.did]) return back('Make your first agent, then pick a plan.', true)
       const live = state.billing?.[who.did]?.support
@@ -238,6 +242,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
       supporters: { handles, anonymous: listed.length - handles.length },
       ...(who && view.billing?.[who.did]?.supportListing ? { listing: view.billing[who.did].supportListing } : {}),
       stripe: !!stripe,
+      plansOpen: plansOpen(),
       signedIn: !!who,
       ...(plan ? { plan } : {}),
       ...(sandboxes ? { sandbox: { hours: INCLUDED_HOURS, ...(who && view.billing?.[who.did]?.sandbox ? { live: view.billing[who.did].sandbox } : {}) } } : {}),

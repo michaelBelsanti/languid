@@ -31,6 +31,12 @@ kill_timeout = "45s"
   # Eval trials run (src/evals.ts trialsPaused): every eval run is held to its scratch space by the layers in
   # docs/context/rules.md "Evals are just evals". Remove this line and deploy to pause them.
   LANGUID_TRIALS = "on"
+  # Paid plans (sandbox, agent accounts, supporter tiers) paused (src/billing.ts plansOpen; Cameron, 2026-12-13). Credit packs
+  # stay on sale. Remove this line and deploy to sell plans again.
+  LANGUID_PLANS = "paused"
+  # No new accounts on pds.languid.ai: owner sign-up and new agent accounts (src/agent-tier.ts pdsAccountsOpen; Cameron,
+  # 2026-12-13). Sign-in with people's own accounts stays open. Remove this line and deploy to open them again.
+  LANGUID_PDS_ACCOUNTS = "closed"
   # Who sees Training until it opens to every owner (Cameron, 2026-12-09).
   LANGUID_TRAINING_HANDLES = "void.comind.network,cameron.stream,cameron.languid.ai"
   LANGUID_PDS = "https://pds.languid.ai"

@@ -105,6 +105,13 @@ export const compExpired = (s?: Subscription, now = Date.now()) => s?.id === COM
 /** A subscription that's paid for, or in Stripe's retries after a failed payment. A given plan past its end date isn't. */
 export const isActive = (s?: Subscription, now = Date.now()) => !!s && ['active', 'trialing', 'past_due'].includes(s.status) && !compExpired(s, now)
 
+/**
+ * Monthly plans (sandbox, agent accounts, supporter tiers) can be bought: off while LANGUID_PLANS is "paused" (Cameron,
+ * 2026-12-13: paid plans paused). Paused, no plan checkout or seat starts, agent accounts are counted as before they were
+ * paid (FREE_HOSTED_AGENTS), and given plans and subscriptions already paid keep working. Credit packs aren't plans.
+ */
+export const plansOpen = () => process.env.LANGUID_PLANS !== 'paused'
+
 /** Plans on sale. A volume comes with the sandbox. */
 export const forSale = (plan: Plan) => plan !== 'volume'
 
@@ -252,6 +259,7 @@ export async function createSubscriptionCheckout(
 ): Promise<{ id: string; url: string }> {
   // A supporter plan is priced by its tier; every other plan by PLANS.
   if (opts.plan === 'support' && !isSupportTier(opts.usd)) throw new Error('pick one of the plans')
+  if (!plansOpen()) throw new Error('paid plans are paused')
   if (!forSale(opts.plan)) throw new Error('the cloud sandbox includes its volume')
   const plan = opts.plan === 'support' ? supportProduct(opts.usd!) : PLANS[opts.plan]
   const seats = Math.max(1, Math.floor(opts.seats ?? 1))
@@ -299,6 +307,7 @@ export function supportProduct(usd: number) {
  */
 export async function setSupportTier(cfg: StripeConfig, subscription: string, usd: number, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription> {
   if (!isSupportTier(usd)) throw new Error('pick one of the plans')
+  if (!plansOpen()) throw new Error('paid plans are paused')
   const auth = { authorization: `Bearer ${cfg.secretKey}` }
   const url = `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}`
   type Item = { id?: string; price?: { unit_amount?: number; product?: string | { id?: string } } }
@@ -358,6 +367,7 @@ export async function setSeats(cfg: StripeConfig, subscription: string, seats: n
   const item = first?.id
   if (typeof item !== 'string') throw new Error(sub?.error?.message ?? 'no subscription item')
   const adding = seats > Number(first?.quantity ?? 1)
+  if (adding && !plansOpen()) throw new Error('paid plans are paused')
   const r = await fetchImpl(url, {
     method: 'POST',
     headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },

@@ -1,0 +1,91 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.admin.givePlan",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Give an owner a cloud sandbox or an agent account with no Stripe subscription, for a number of days or for good. A paid one they have is replaced: cancel it in Stripe after. Installation owner or an admin only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "owner",
+            "plan"
+          ],
+          "properties": {
+            "owner": {
+              "type": "string",
+              "description": "The owner's DID or handle."
+            },
+            "plan": {
+              "type": "string",
+              "knownValues": [
+                "sandbox",
+                "familiar"
+              ],
+              "description": "sandbox, or familiar for an agent account."
+            },
+            "days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3660,
+              "description": "How long it lasts. Unset: for good."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "owner",
+            "plan",
+            "id",
+            "status"
+          ],
+          "properties": {
+            "owner": {
+              "type": "string"
+            },
+            "plan": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "periodEnd": {
+              "type": "string",
+              "format": "datetime"
+            },
+            "seats": {
+              "type": "integer"
+            },
+            "replaced": {
+              "type": "string",
+              "description": "The paid Stripe subscription it replaced, to cancel."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "OwnerNotFound",
+          "description": "404: no owner with that DID or handle."
+        },
+        {
+          "name": "Forbidden",
+          "description": "403: the caller is not the installation owner or an admin."
+        },
+        {
+          "name": "BrowserSessionRequired",
+          "description": "403: an API key made the call."
+        }
+      ]
+    }
+  }
+}

@@ -72,7 +72,7 @@ import { type Connection, naturalDesc, newestModel, pushRecent } from './model-g
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type AutoAsked, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepHostStateOutOfState, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
-import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
+import { ACCOUNTS_CLOSED, agentRefusal, FREE_HOSTED_AGENTS, pdsAccountsOpen, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, } from './abilities.ts'
@@ -128,7 +128,7 @@ import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STE
 import { HostStore, hostStore, useHostStore } from './host-store.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, cancelNow, compExpired, createSubscriptionCheckout, customerOf, duplicateVolume, hasVolume, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, volumeExpired, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, cancelNow, COMP, compExpired, grantCredit, isComp, plansOpen, createSubscriptionCheckout, customerOf, duplicateVolume, hasVolume, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, volumeExpired, type BillingEntry, type Subscription } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -5997,6 +5997,40 @@ export function createService(opts: ServeOptions) {
       log(`budget for ${entry.handle}: ${amount === undefined ? 'none' : `$${amount}`}`)
       return ownerSummary(did, entry)
     },
+    // Give an owner a plan with no Stripe subscription (a comp), for `days` or for good: /admin's Give, from the CLI. A paid
+    // plan they have is replaced; cancel it in Stripe after, and its webhook leaves the comp alone (applySubscription).
+    'ai.languid.admin.givePlan': async ({ owner, plan, days }, caller) => {
+      requireInstallOwner(caller)
+      if (plan !== 'sandbox' && plan !== 'familiar') throw invalid('plan is sandbox or familiar')
+      if (days !== undefined && !(Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 3660)) throw invalid('days is a whole number from 1 to 3660')
+      const done = editState((state) => {
+        const did = findOwnerDid(state, owner)
+        if (!did) throw new XrpcHttpError(404, 'OwnerNotFound', `no invited owner ${owner}`)
+        const b = ((state.billing ??= {})[did] ??= {})
+        const prior = b[plan]
+        const paid = prior && isActive(prior) && !isComp(prior) ? prior.id : undefined
+        const seats = plan === 'familiar' ? Math.max(1, (prior as { seats?: number } | undefined)?.seats ?? 1, hostedAgentsOf(state, did).length - (state.owners![did].freeFamiliars ?? 0)) : undefined
+        const given: Subscription & { seats?: number } = { id: COMP, status: 'active', ...(days ? { periodEnd: new Date(Date.now() + (days as number) * 86_400_000).toISOString() } : {}), ...(seats ? { seats } : {}) }
+        b[plan] = given
+        return { did, handle: state.owners![did].handle, given, paid }
+      })
+      await afterBilling(done.did)
+      log(`${caller.handle ?? caller.did} gave a ${plan} to ${done.handle}${done.given.periodEnd ? ` until ${done.given.periodEnd}` : ''}${done.paid ? `, over paid ${done.paid}` : ''}`)
+      return { owner: done.handle, plan, ...done.given, ...(done.paid ? { replaced: done.paid } : {}) }
+    },
+    // Add credit to an owner's budget, as /admin's Add. `key` makes a retry grant nothing twice.
+    'ai.languid.admin.addCredit': async ({ owner, usd, key }, caller) => {
+      requireInstallOwner(caller)
+      if (typeof usd !== 'number' || !Number.isFinite(usd) || usd <= 0 || usd > 10_000) throw invalid('usd is a dollar amount above 0, up to 10000')
+      const id = `admin:${typeof key === 'string' && key ? boundedId(key, { max: 64, rkey: false }) : crypto.randomUUID()}`
+      return editState((state) => {
+        const did = findOwnerDid(state, owner)
+        if (!did) throw new XrpcHttpError(404, 'OwnerNotFound', `no invited owner ${owner}`)
+        const added = grantCredit(state, id, { did, usd: Math.round(usd * 100) / 100, source: 'admin', at: new Date().toISOString() })
+        if (added) log(`${caller.handle ?? caller.did} added $${usd} of credit for ${state.owners![did].handle}`)
+        return { ...ownerSummary(did, state.owners![did]), added }
+      })
+    },
     'ai.languid.session.delete': async (_input, caller) => {
       if (!caller.session) throw invalid('the installation token is not a login session; it cannot be signed out')
       const state = readState()
@@ -10582,8 +10616,9 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Why the owner may not make another agent here now, if they may not. The installation owner never hits a limit. */
-  function newAgentRefusal(did: string, state: StateView = reads.view(), hostedHere = true) {
+  function newAgentRefusal(did: string, state: StateView = reads.view(), hostedHere = true, existing = false) {
     if (did === installOwner(state)) return undefined
+    if (hostedHere && !existing && !pdsAccountsOpen()) return { ...ACCOUNTS_CLOSED }
     const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === did).length
     return agentRefusal({ hosted: hostedAgentsOf(state, did).length, total: agentsOf(state, did).length + deletedCount, free: FREE_HOSTED_AGENTS, max: MAX_AGENTS_PER_OWNER, hostedHere, ...(familiarsOf(did, state) ? { familiars: familiarsOf(did, state)! } : {}) })
   }
@@ -10661,7 +10696,8 @@ export function createService(opts: ServeOptions) {
 
   /** Where Familiars are paid (Stripe on): the owner's free ones from before, and the seats they pay for now. */
   function familiarsOf(did: string, state: StateView = reads.view()): { free: number; seats: number } | undefined {
-    if (!stripeConfig()) return undefined
+    // Plans paused: agent accounts are counted as before they were paid, with no seat to buy.
+    if (!stripeConfig() || !plansOpen()) return undefined
     const sub = state.billing?.[did]?.familiar
     // Free: the ones kept from before, and the agent accounts a supporter plan includes.
     return { free: (state.owners?.[did]?.freeFamiliars ?? 0) + supportAgentAccounts(state, did), seats: isActive(sub) && sub!.status !== 'past_due' ? (sub!.seats ?? 1) : 0 }
@@ -10672,7 +10708,7 @@ export function createService(opts: ServeOptions) {
    * for owners who never had one, where Familiars aren't paid, or for the installation owner.
    */
   function pausedOf(did: string, state: StateView = reads.view()): string[] {
-    if (!stripeConfig() || did === installOwner(state)) return []
+    if (!stripeConfig() || !plansOpen() || did === installOwner(state)) return []
     const sub = state.billing?.[did]?.familiar
     const support = state.billing?.[did]?.support
     if (!sub && !support) return []
@@ -10842,7 +10878,7 @@ export function createService(opts: ServeOptions) {
     const name = await withLock(`agent.create:${ownerDid}`, async () => {
       const st = readState()
       // An account they own uses up a free agent only when it lives on this service's PDS (src/agent-tier.ts).
-      const refused = newAgentRefusal(ownerDid, st, !!agent.pds && sameHost(agent.pds, st.pds))
+      const refused = newAgentRefusal(ownerDid, st, !!agent.pds && sameHost(agent.pds, st.pds), true)
       if (refused) throw new LoginError(refused.status, sentence(refused.message).replace(/([^.])$/, '$1.'))
       const base = selfAgentName(agent.handle)
       let n = base
@@ -11269,6 +11305,7 @@ export function createService(opts: ServeOptions) {
         if (req.method === 'GET') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
         const paid = await familiarCheckoutBack(who.did, query.get('familiar_session'))
         return writePage(req, res, welcomePage({
+          ...(newAgentRefusal(who.did)?.error === ACCOUNTS_CLOSED.error ? { hosted: false } : {}),
           ...(familiarPrice(who.did) ? { familiarPrice: familiarPrice(who.did)! } : {}),
           ...(paid ? { notice: paid } : {}),
           name, handle, domain, suggestions, linkOffer,

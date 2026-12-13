@@ -43,6 +43,16 @@ export function hostedAgentsOf(state: Pick<StateView, 'agents' | 'pds'>, owner: 
     .map((a) => a.name)
 }
 
+/**
+ * New accounts on this service's PDS can be made: owner sign-up (/signup) and new agent accounts. Off while
+ * LANGUID_PDS_ACCOUNTS is "closed" (Cameron, 2026-12-13: "I don't want people signing into Languid PDSs"). Accounts already
+ * there keep working, people sign in with their own accounts as before, and agents run on their owner's own account.
+ */
+export const pdsAccountsOpen = () => process.env.LANGUID_PDS_ACCOUNTS !== 'closed'
+
+/** Why a new agent account isn't made while pdsAccountsOpen is off. */
+export const ACCOUNTS_CLOSED = { status: 403, error: 'AgentAccountsClosed', message: 'New agent accounts on Languid are closed' } as const
+
 export interface AgentAllowance {
   /** Their live agents Languid hosts. */
   hosted: number

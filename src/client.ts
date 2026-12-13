@@ -1254,6 +1254,16 @@ export class LanguidClient {
     return xrpc<{ since: string; owners: SignupSummary[]; failedSignUps: { at: string; handle?: string; detail?: string }[] }>(this.url, 'ai.languid.admin.listSignups', { params: hours ? { hours: String(hours) } : {}, headers: this.headers, ledger: this.ledger })
   }
 
+  /** Give an owner a plan with no Stripe subscription, for `days` or for good (installation owner only). */
+  givePlan(owner: string, plan: 'sandbox' | 'familiar', days?: number) {
+    return xrpc<{ owner: string; plan: string; id: string; status: string; periodEnd?: string; replaced?: string }>(this.url, 'ai.languid.admin.givePlan', { body: { owner, plan, ...(days ? { days } : {}) }, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** Add credit to an owner's budget; the same `key` again adds nothing (installation owner only). */
+  addCredit(owner: string, usd: number, key?: string) {
+    return xrpc<OwnerSummary & { added: boolean }>(this.url, 'ai.languid.admin.addCredit', { body: { owner, usd, ...(key ? { key } : {}) }, headers: this.headers, ledger: this.ledger })
+  }
+
   /** Set an invited owner's model budget in US dollars, or remove it with 'unlimited' (installation owner only). */
   setBudget(owner: string, budget: number | 'unlimited') {
     const body = budget === 'unlimited' ? { owner, unlimited: true } : { owner, budgetUsd: budget }

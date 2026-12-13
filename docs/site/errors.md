@@ -47,6 +47,7 @@ Check `error` in your code. `message` is for people, and its wording can change.
 | `400 AgentNotCreated` | Languid couldn't make the agent's account. | Read `message`, then try again. |
 | `403 AgentLimit` | You have as many agents as this server allows. | Delete an agent you don't use. |
 | `402 FreeAgentLimit` | Your free agents are used up. | Use an agent you have, or delete one. |
+| `403 AgentAccountsClosed` | New agent accounts on Languid are closed. | Make the agent on your own account. |
 | `402 FamiliarPlan` | An agent with its own account needs a plan: $10 a month, with $4 of credit. | Start the plan on [Billing](/billing). |
 | `402 FamiliarPaused` | The agent is paused because the plan for its account ended. | Start the plan again on [Billing](/billing). |
 | `503 NotReady` | The agent isn't set up for messages yet. | Try again in a minute. |
