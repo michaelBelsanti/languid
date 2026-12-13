@@ -39,10 +39,13 @@ test('Unix installer verifies archives, records version, locks, and restores fai
     fs.mkdirSync(app + '.install.lock'); const locked = run(); assert.notEqual(locked.status, 0); assert.match(locked.stderr, /another installer/); fs.rmdirSync(app + '.install.lock')
     const update = run(); assert.equal(update.status, 0, update.stderr); assert.ok(!fs.existsSync(path.join(app, 'keep')))
     assert.ok(!fs.existsSync(app + '.install.lock'))
-    // The default bin directory does go on PATH in the shell's rc file, once.
-    for (let i = 0; i < 2; i++) { const plain = run({ LANGUID_BIN_DIR: '', SHELL: '/bin/zsh' }); assert.equal(plain.status, 0, plain.stderr) }
-    assert.equal(fs.readFileSync(path.join(home, '.zshrc'), 'utf8').match(/# languid$/gm)?.length, 1)
-    assert.match(fs.readFileSync(path.join(home, '.zshrc'), 'utf8'), /\.local\/bin/)
+    // The default bin directory does go on PATH in the shell's rc file, once. Not as root (Tangled CI runs
+    // as root): there the default is /usr/local/bin, already on PATH, and the run would install into it.
+    if (process.getuid?.() !== 0) {
+      for (let i = 0; i < 2; i++) { const plain = run({ LANGUID_BIN_DIR: '', SHELL: '/bin/zsh' }); assert.equal(plain.status, 0, plain.stderr) }
+      assert.equal(fs.readFileSync(path.join(home, '.zshrc'), 'utf8').match(/# languid$/gm)?.length, 1)
+      assert.match(fs.readFileSync(path.join(home, '.zshrc'), 'utf8'), /\.local\/bin/)
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 test('Windows installer verifies before extraction and records the same installation fields', () => {
