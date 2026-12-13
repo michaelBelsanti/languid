@@ -3,6 +3,7 @@
 # two plain processes, as in scripts/modal-check.sh: dev/plc/plc.cjs, and the PDS from the image
 # dev/compose.yaml pins. npm has no installable build of that PDS, so this unpacks the image's files
 # with crane and runs them with the image's own Node through its musl loader: no container needed.
+# The image runs /app/index.ts (since PDS 0.4.600; it was /app/services/pds before).
 #
 # CI_PDS_ROOT points at an image already unpacked (to try this on a computer without crane);
 # CI_PDS_PORT and CI_PLC_PORT move the stack off the default ports.
@@ -52,7 +53,7 @@ EOF
 (cd dev/plc && npm ci --omit=dev --no-audit --no-fund --silent)
 PLC_PORT=$plc_port PLC_JOURNAL=$repo/.dev/plc/plc-ops.jsonl node dev/plc/plc.cjs > .dev/plc.log 2>&1 &
 plc_pid=$!
-(set -a; . .dev/pds.env; set +a; cd "$root/app/services/pds" && pds_node --enable-source-maps index.ts) > .dev/pds.log 2>&1 &
+(set -a; . .dev/pds.env; set +a; cd "$root/app" && pds_node --enable-source-maps index.ts) > .dev/pds.log 2>&1 &
 pds_pid=$!
 trap 'kill $plc_pid $pds_pid 2>/dev/null || true' EXIT
 
@@ -64,7 +65,7 @@ npx --yes "$pnpm" install --frozen-lockfile --reporter=silent
 
 for i in $(seq 1 60); do
   node -e "Promise.all(['http://127.0.0.1:$pds_port/xrpc/_health', 'http://127.0.0.1:$plc_port/_health'].map((u) => fetch(u, { signal: AbortSignal.timeout(2000) }).then((r) => { if (!r.ok) throw 0 }))).then(() => process.exit(0), () => process.exit(1))" && break
-  if (( i == 60 )); then echo 'dev stack did not come up'; tail -20 .dev/plc.log .dev/pds.log; exit 1; fi
+  if (( i == 60 )); then echo 'dev stack did not come up'; tail -n 20 .dev/plc.log .dev/pds.log; exit 1; fi
   sleep 1
 done
 

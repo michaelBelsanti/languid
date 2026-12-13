@@ -14,7 +14,6 @@
         "@earendil-works/pi-ai": "1.10.0",
         "@earendil-works/pi-codemode": "1.10.0",
         "@earendil-works/pi-coding-agent": "1.10.0",
-        "@earendil-works/pi-schema": "1.10.0",
         "@resvg/resvg-js": "2.6.2",
         "diff": "^8.0.4",
         "marked": "18.0.11",

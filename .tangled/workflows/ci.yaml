@@ -12,7 +12,7 @@ engine: "nixery"
 
 dependencies:
   nixpkgs:
-    - nodejs_22
+    - nodejs_24
     - bash
     - coreutils
     - gnused

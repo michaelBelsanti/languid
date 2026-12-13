@@ -40,9 +40,6 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.10.0
         version: 1.10.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.1)(zod@4.6.7)
-      '@earendil-works/pi-schema':
-        specifier: 1.10.0
-        version: 1.10.0
       '@resvg/resvg-js':
         specifier: 2.6.2
         version: 2.6.2

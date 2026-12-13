@@ -38,14 +38,14 @@ LANGUID_PLC=http://127.0.0.1:2582
 EOF
 (cd dev/plc && npm ci --omit=dev --no-audit --no-fund --silent)
 PLC_PORT=2582 PLC_JOURNAL=/repo/.dev/plc/plc-ops.jsonl node dev/plc/plc.cjs > /tmp/plc.log 2>&1 &
-(set -a; . /repo/.dev/pds.env; set +a; cd /app/services/pds && exec node --enable-source-maps --import=@atproto/pds/telemetry index.ts) > /tmp/pds.log 2>&1 &
+(set -a; . /repo/.dev/pds.env; set +a; cd /app && exec node --enable-source-maps --import=@atproto/pds/telemetry index.ts) > /tmp/pds.log 2>&1 &
 
 step 'install'
 pnpm install --frozen-lockfile --reporter=silent
 
 for i in $(seq 1 60); do
   curl -fs -m 2 http://127.0.0.1:2583/xrpc/_health >/dev/null && curl -fs -m 2 http://127.0.0.1:2582/_health >/dev/null && break
-  if (( i == 60 )); then echo 'dev stack did not come up'; tail -20 /tmp/plc.log /tmp/pds.log; exit 1; fi
+  if (( i == 60 )); then echo 'dev stack did not come up'; tail -n 20 /tmp/plc.log /tmp/pds.log; exit 1; fi
   sleep 1
 done
 
