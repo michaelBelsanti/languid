@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 492, date: '2026-12-13', title: 'Auto asks less', body: 'Auto now lets the checking model approve scripts in your project (python3 test.py, ./gradlew build), multi-line commands and loops, searches for words like token, and edits that follow from an earlier message. Deleting, pushing, installs, network requests and secret files still ask you.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
   { n: 491, date: '2026-12-13', title: 'Recent threads in the menu', body: 'On a phone, the menu now lists your agent\u2019s latest threads under its pages, so you can open one in a tap. The one you have open is marked.', href: '/docs/agents#use-the-browser-chat' },
   { n: 490, date: '2026-12-12', title: 'Read every step in full', body: 'Each step in an agent\'s work now shows its whole title, with the tool and computer on a smaller line under it.', href: '/docs/agents#use-the-browser-chat' },
   { n: 489, date: '2026-12-12', title: 'Eval cases run once each', body: 'If you run your own account as an agent, each eval case ran twice and was listed twice. Now each runs as many times as you ask.', href: '/docs/evals' },

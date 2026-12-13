@@ -248,7 +248,8 @@ These always ask you, and Auto never sends them to the checking model:
 - spending money, posting, deleting, and messaging anyone (email, DMs, Discord, Bluesky)
 - pushes, deploys, and anything touching secrets, keys or credentials
 - network requests (`curl`, `wget`, `git clone` and the like), since a request can carry your files out
-- commands whose program can't be read plainly (`$( )`, backticks, a program named by its path or a variable)
+- commands whose program can't be read plainly (`$( )`, backticks, inline code like `python3 -c`, a program named by a full path such as `/bin/rm`, or a variable)
+- installs (`npm install`, `pip install`, `npx`) and scripts piped into a shell or interpreter (`cat x | python3`)
 - changes to startup files, login items, scheduled jobs and git hooks
 - actions too long to read in full
 - data your agent's scripts save to your account, sharing error reports, and any tool Auto doesn't recognize
@@ -259,9 +260,11 @@ These always ask you, and Auto never sends them to the checking model:
 For each action it checks, Auto sends only:
 
 - the tool your agent wants to use, such as `bash`, and exactly what it would run or change (up to 8,000 characters)
-- your latest message in the thread
+- your latest message in the thread, and up to two messages before it
 
-The checking model is Jev, TypeSafe's decision model, reached through OpenRouter. Jev gives the chance that each answer is yes. The action runs only if both answers are a clear yes, within 5 seconds. Otherwise, or if anything goes wrong, Languid asks you.
+Scripts in your project, such as `python3 test.py`, `bash build.sh` or `./gradlew build`, go to the checking model like `npm test` does.
+
+The checking model is Jev, TypeSafe's decision model, reached through OpenRouter. Jev gives the chance that each answer is yes. The action runs only if both answers are a clear yes, within 5 seconds. An `edit` only needs the second answer, since the reverse edit undoes it. Otherwise, or if anything goes wrong, Languid asks you.
 
 ### What Auto costs
 

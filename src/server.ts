@@ -3141,7 +3141,7 @@ export function createService(opts: ServeOptions) {
 
   /**
    * Auto mode's check of one call (src/auto-approve.ts), for a run and for pi alike: hard rules,
-   * then the classifier, given the owner's latest message in the thread (a task's parent thread).
+   * then the classifier, given the owner's latest messages in the thread (a task's parent thread).
    * Bills the check to the owner and logs the verdict to ops. `label` prefixes the log line.
    */
   async function autoCheck(h: AgentStore, owner: string, th: string, call: { tool: string; argumentsJson: string }, label: string): Promise<AutoVerdict> {
@@ -3155,9 +3155,10 @@ export function createService(opts: ServeOptions) {
       await h.hydrate(asked)
       // The owner's, or a member's (AgentConfig.members): never a guest's, so what others wrote can't widen the request.
       const trusted = new Set([owner, ...h.members()])
-      const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && trusted.has(m.value.author) && !m.value.guest)
-      const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
-      v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
+      // Their latest message is the request; the two before it give it context ("go on" after "fix the tests").
+      const said = h.messages.filter((m) => m.value.thread === asked && m.value.role === 'user' && trusted.has(m.value.author) && !m.value.guest).slice(-3)
+      const texts = said.map((m) => m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n'))
+      v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request: texts.at(-1) ?? '', earlier: texts.slice(0, -1) })
     }
     let charged = 0
     if (v.usage && (v.usage.input || v.usage.output)) {

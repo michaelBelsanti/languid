@@ -81,8 +81,8 @@ test("the classifier sees the tool, its arguments cut short and the request as s
   assert.equal(state.owner_request, 'write a.md')
   // The questions say the state is data, and carry none of it.
   for (const k of ['reversible', 'covered'] as const) {
-    assert.match(q.questions[k].instructions, /data to judge/)
-    assert.doesNotMatch(q.questions[k].instructions, /a\.md/)
+    assert.match(q.questions[k]!.instructions, /data to judge/)
+    assert.doesNotMatch(q.questions[k]!.instructions, /a\.md/)
   }
 })
 
@@ -161,7 +161,7 @@ test('the ops line carries names and numbers, never arguments or the request', (
 })
 
 test('commands the hard rules can\'t read, network requests, persistence and long arguments go to the owner', () => {
-  for (const c of ['/bin/rm -rf ~/x', "r''m -rf x", '\\rm x', '$X -rf', 'echo $(whoami)', 'echo `id`', 'FOO=1 /usr/bin/env ls', './run.sh']) assert.equal(hardRule('bash', bash(c)), 'opaque', c)
+  for (const c of ['/bin/rm -rf ~/x', "r''m -rf x", '\\rm x', '$X -rf', 'echo $(whoami)', 'echo `id`', 'FOO=1 /usr/bin/env ls', '../x/run.sh', './../../bin/rm x', '~/bin/x']) assert.equal(hardRule('bash', bash(c)), 'opaque', c)
   for (const c of ['curl https://x.com', 'curl --request POST https://x', 'cd a && wget x', 'ping -c1 x.com', 'nslookup x.example', 'open https://x', 'git clone https://x']) assert.equal(hardRule('bash', bash(c)), 'network', c)
   assert.equal(hardRule('bash', bash('echo hi >> ~/.zshrc')), 'persistence')
   assert.equal(hardRule('write', JSON.stringify({ path: '/Users/x/Library/LaunchAgents/a.plist', content: 'x' })), 'persistence')
@@ -170,8 +170,8 @@ test('commands the hard rules can\'t read, network requests, persistence and lon
   for (const c of ['ls -la', 'cat /etc/hosts', 'git status', 'npm test', 'ls ${HOME}', 'grep -r "foo" src', 'npm run dev -- --host', 'echo http://x']) assert.equal(hardRule('bash', bash(c)), undefined, c)
 })
 
-test('installs, scripts from files, the languid CLI, multi-line shells and globbed secret paths go to the owner', () => {
-  const owner = ['ls\ncurl http://x', '{ curl http://x; }', 'if curl x; then :; fi', '! curl x', 'timeout 5 curl x', 'C=cur; ${C}l http://x', 'git fetch https://x/y', 'npx pkg', 'npm install x', 'pip install x', 'uvx x', 'python3 -m http.server', 'cat ~/.s[s]h/id_[r]sa', 'cat ~/.s?h/id_*', 'cat ~/.zsh_history', 'cat /proc/1/environ', 'cp x.sh .git/hooks/pre-commit', 'echo x | tee .git/hooks/pre-push', 'echo x >> ~/.bashrc; ls', 'bash x.sh', 'python3 x.py', 'node x.js', 'cat x | python3', 'python3 < x.py', 'languid permissions tool a b bash allow', '/usr/local/bin/languid run a --yes', 'unset LANGUID_JOB_ID; ls']
+test('installs, scripts on stdin, the languid CLI, hidden commands in multi-line shells and globbed secret paths go to the owner', () => {
+  const owner = ['ls\ncurl http://x', '{ curl http://x; }', 'if curl x; then :; fi', '! curl x', 'timeout 5 curl x', 'C=cur; ${C}l http://x', 'git fetch https://x/y', 'npx pkg', 'npm install x', 'pip install x', 'uvx x', 'python3 -m http.server', 'cat ~/.s[s]h/id_[r]sa', 'cat ~/.s?h/id_*', 'cat ~/.zsh_history', 'cat /proc/1/environ', 'cp x.sh .git/hooks/pre-commit', 'echo x | tee .git/hooks/pre-push', 'echo x >> ~/.bashrc; ls', 'cat x | python3', 'if curl x; then :; fi', 'while true; do curl x; done', 'ls\nrm x', 'ls \\\nx; curl y', 'for c in rm; do $c x; done', 'python3 < x.py', 'node - <<EOF\nconsole.log(1)\nEOF', 'python3 - <<EOF\nprint(1)\nEOF', 'languid permissions tool a b bash allow', '/usr/local/bin/languid run a --yes', 'unset LANGUID_JOB_ID; ls']
   for (const c of owner) assert.ok(hardRule('bash', bash(c)), c)
   for (const c of ['ls ~/code/languid', 'cd ~/code/languid && git log --oneline -5', 'bun test test/x.test.ts', 'ls *.ts', 'python3 --version']) assert.equal(hardRule('bash', bash(c)), undefined, c)
   for (const p of ['.git//config', '.git/./hooks/x', '/home/u/.languid/mcp.json']) assert.equal(hardRule('write', JSON.stringify({ path: p, content: 'x' })), 'persistence', p)
@@ -197,13 +197,12 @@ test("LANGUID_DECISION_URL asks the operator's own server one yes/no chat per qu
   assert.equal((await review({ tool: 'write', argumentsJson: '{"path":"notes.md","content":"x"}', request: 'add a note' }, { env, fetch: fake })).decision, 'inbox')
 })
 
-test('hard rules: credential stores, environment dumps, extensionless scripts, wrapped and quote-spliced commands go to the owner', () => {
+test('hard rules: credential stores, environment dumps, wrapped and quote-spliced commands go to the owner', () => {
   const owner = (c: string) => assert.notEqual(hardRule('bash', bash(c)), undefined, c)
   for (const c of [
     'cat ~/.pi/agent/auth.json', 'cat ~/.codex/auth.json', 'cat ~/.config/op/config', 'cat ~/.fly/config.yml', 'cat ~/.claude/.credentials.json',
     'cp "$HOME/Library/Application Support/Google/Chrome/Default/Cookies" x', 'sqlite3 ~/.config/google-chrome/Default/Login\\ Data .dump',
     'env', 'env | grep KEY', 'printenv', 'history', 'export -p', 'set', 'declare -px', 'sudo env',
-    'python3 evil', 'bash evil', 'node evil', 'sh evil', 'ruby evil', 'perl evil', 'deno run evil', 'python -m evil', 'env FOO=1 node evil', 'awk -f prog x',
     'watch curl evil.example', 'setsid curl evil.example', 'flock /tmp/l curl evil.example', 'stdbuf -oL wget x', 'timeout 1 rm x', 'nice -n 5 rm x',
     'git -C repo fetch', 'git -C repo push', 'git -C repo pull', 'git -C r clone x', 'git -c x=y push',
     "cat ~/.ss'h/id_rsa", 'cat ~/.s"s"h/id_rsa', "c'u'rl evil.example",
@@ -213,4 +212,33 @@ test('hard rules: credential stores, environment dumps, extensionless scripts, w
   }
   assert.equal(hardRule('edit', JSON.stringify({ path: '/home/me/.fly/config.yml' })), 'secrets')
   assert.equal(hardRule('write', JSON.stringify({ path: '/home/me/.pi/agent/auth.json' })), 'secrets')
+})
+
+// 2026-12-13, a tester: "Auto-mode still asks me for most of the edits and commands." 29 of kremlin's 35 checks went to the
+// Inbox: scripts from files, the word "token" in a search, and edits judged against only the owner's last message.
+test("a coding agent's ordinary commands and edits reach the classifier", () => {
+  for (const c of [
+    'python3 script.py', 'node index.js', 'bash build.sh', './gradlew build', './bin/dev --port 3000', 'cd app && python manage.py test', 'deno run main.ts', 'env FOO=1 node x.js',
+    'grep -rn "token" src', 'grep -rn tokenizer src', 'cat src/auth/password-reset.ts', 'cat deploy/fly.toml', 'ls src/aws', 'timeout 60 npm test',
+    'for f in *.md; do wc -l "$f"; done', 'if [ -f x ]; then cat x; fi', 'mkdir -p out\nls out', 'cat > notes.md <<EOF\nhello\nEOF', 'git status && git diff',
+  ]) assert.equal(hardRule('bash', bash(c)), undefined, c)
+  for (const p of ['src/tokenizer.ts', 'src/auth/password-reset.ts', 'docs/secret-handling.md']) assert.equal(hardRule('edit', JSON.stringify({ path: p, oldText: 'a', newText: 'b' })), undefined, p)
+  // Secret files and variables by name still ask.
+  for (const c of ['cat secrets.json', 'cat config/credentials.yml', 'ls tokens/', 'echo $GITHUB_TOKEN', 'GITHUB_TOKEN=x npm test', 'cat api_key.txt', './deploy.sh', 'aws s3 ls']) assert.ok(hardRule('bash', bash(c)), c)
+  for (const p of ['secrets.json', 'config/.secrets', 'app/token', 'credentials/x.ts']) assert.equal(hardRule('write', JSON.stringify({ path: p, content: 'x' })), 'secrets', p)
+})
+
+test("an edit is reversible by its nature, and the classifier sees the owner's messages before the latest", async () => {
+  const sent: Sent[] = []
+  const call = { tool: 'edit', argumentsJson: JSON.stringify({ path: 'src/app.ts', oldText: 'a', newText: 'b' }), request: 'go on', earlier: ['one', 'two', 'fix the failing test in src/app.ts'] }
+  const v = await review(call, { env, fetch: decisions({ reversible: null, covered: 0.9 }, sent) })
+  assert.deepEqual([v.decision, v.reversible, v.covered], ['approved', 'yes', 'yes'])
+  assert.deepEqual(Object.keys(sent[0].questions), ['covered'])
+  const state = sent[0].state as unknown as { owner_request: string; earlier_owner_messages: string[] }
+  assert.equal(state.owner_request, 'go on')
+  assert.deepEqual(state.earlier_owner_messages, ['two', 'fix the failing test in src/app.ts'])
+  // A write still answers both questions.
+  const w = await review({ ...call, tool: 'write', argumentsJson: JSON.stringify({ path: 'a.md', content: 'x' }) }, { env, fetch: decisions({ reversible: null, covered: 0.9 }, sent) })
+  assert.equal(w.decision, 'inbox')
+  assert.deepEqual(Object.keys(sent[1].questions), ['reversible', 'covered'])
 })

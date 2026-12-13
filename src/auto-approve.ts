@@ -6,9 +6,9 @@
 //    goes to the owner as an approval request (and so to the Inbox). No model is asked.
 // 2. A decision model (TypeSafe's Jev, on OpenRouter's Decisions API, on Languid's key), asked two
 //    yes/no questions in one request: is the call reversible, and is it covered by what the owner
-//    asked for. It sees the tool's name, its arguments (cut short) and the owner's latest message in
-//    the thread, and nothing else: no tool output, no other turns. Each answer is a probability of
-//    yes; only two clear yeses (YES_AT or more) approve the call. Any other answer, a refusal, a
+//    asked for. It sees the tool's name, its arguments (cut short) and the owner's latest messages in
+//    the thread (the last one and up to two before it), and nothing else: no tool output, no agent turns.
+//    Each answer is a probability of yes; only two clear yeses (YES_AT or more) approve the call. Any other answer, a refusal, a
 //    timeout or an error asks the owner, as Ask first does.
 //
 // With LANGUID_DECISION_URL and LANGUID_DECISION_MODEL, a self-hosted install asks its own
@@ -47,6 +47,9 @@ export const TIMEOUT_MS = 5_000
 /** How much of the arguments and of the owner's message the classifier sees. */
 export const MAX_ARGS_CHARS = 8_000
 export const MAX_REQUEST_CHARS = 2_000
+/** How many of the owner's messages before the latest the classifier also sees, and how much of each. */
+export const EARLIER_MESSAGES = 2
+export const MAX_EARLIER_CHARS = 1_000
 
 export type Answer = 'yes' | 'no' | 'unclear'
 export type AutoReason = 'hard_rule' | 'classifier' | 'error' | 'no_credit'
@@ -70,7 +73,7 @@ export interface AutoVerdict {
 const KNOWN_TOOLS = new Set(['bash', 'edit', 'write'])
 
 /** Paths that hold secrets or credentials: edits and writes to them always ask. */
-const SECRET_PATH = /(^|[\/\\])(\.env(\.|$)|\.ssh[\/\\]|\.aws[\/\\]|\.gnupg[\/\\]|\.netrc$|\.npmrc$|\.pypirc$|\.docker[\/\\]config|\.kube[\/\\]|\.config[\/\\](gh|gcloud|languid)[\/\\])|id_(rsa|ed25519|ecdsa|dsa)|\.(pem|key|p12|pfx|keystore)$|credential|secret|token|passw/i
+const SECRET_PATH = /(^|[\/\\])(\.env(\.|$)|\.ssh[\/\\]|\.aws[\/\\]|\.gnupg[\/\\]|\.netrc$|\.npmrc$|\.pypirc$|\.docker[\/\\]config|\.kube[\/\\]|\.config[\/\\](gh|gcloud|languid)[\/\\])|id_(rsa|ed25519|ecdsa|dsa)|\.(pem|key|p12|pfx|keystore)$|(^|[\/\\])\.?[\w-]*(credential|secret|token|passw)[\w-]*([\/\\]|(\.(json|txt|ya?ml|toml|env|ini|cfg|conf|properties|plist|key|pem|db|sqlite|csv))?$)/i
 
 /**
  * Places where a write makes something run later, or changes who can sign in: shell startup files,
@@ -80,16 +83,19 @@ const PERSIST_PATH = /(^|[\/\\])(\.(bash_profile|bashrc|bash_login|profile|zshrc
 
 /**
  * A command whose real program or arguments the hard rules can't read: substitutions, a program
- * named by a path or spelled with quotes or escapes (`/bin/rm`, `r''m`, `\\rm`), or set from a
- * variable. These go to the owner rather than to a classifier that can be talked into a yes.
+ * named by an absolute or parent path or spelled with quotes or escapes (`/bin/rm`, `../x`, `r''m`, `\\rm`), or set
+ * from a variable. These go to the owner rather than to a classifier that can be talked into a yes. A program in the
+ * workspace (`./gradlew`) is a script like `python3 x.py`: the classifier judges it.
  */
-const OPAQUE_SHELL = /`|\$\(|<\(|>\(|(?:^|[;&|(]|\b(?:xargs|env|nohup|time|nice|exec|command|builtin|then|do|else)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?(?:\.{0,2}|~)\/\S*|\S*["'\\]\S*|\$\w+)(?:\s|$)/
+const OPAQUE_SHELL = /`|\$\(|<\(|>\(|(?:^|[;&|(]|\b(?:xargs|env|nohup|time|nice|exec|command|builtin|then|do|else)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?(?:\.\.|~)?\/\S*|\.\/\S*\.\.\S*|\S*["'\\]\S*|\$\w+)(?:\s|$)/
 
 /** Shell commands that always ask, by what they do. First match names the rule. */
 const BASH_RULES: [string, RegExp][] = [
   ['delete', /(^|[\s;&|(`])(rm|rmdir|unlink|shred|srm|trash)(\s|$)|\s-delete\b|\bgit\s+(clean|rm|reset\s+--hard|branch\s+-[dD]|stash\s+(drop|clear)|checkout\s+--\s|restore\b)|\btruncate\b|\bdd\s|\bmkfs|\b(drop|truncate)\s+(table|database|schema)\b|\bdelete\s+from\b|\b(kubectl|helm)\s+(delete|uninstall)|\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)|\bterraform\s+destroy|\b(destroy|purge|wipe)\b/i],
-  ['push_or_deploy', /\bgit\s+push\b|\bdeploy|\bfly(ctl)?\s+\S|\b(npm|pnpm|yarn|cargo|gem|poetry)\s+publish\b|\btwine\s+upload|\bdocker\s+push|\bterraform\s+apply|\bkubectl\s+(apply|create|replace|patch|scale|rollout)|\bhelm\s+(install|upgrade)|\b(vercel|netlify|heroku|wrangler|firebase|gcloud|aws|az)\b|\bgh\s+(pr|issue|release|repo|gist|api|workflow|secret)\b/i],
-  ['secrets', /\.env\b|\.ssh\b|id_(rsa|ed25519|ecdsa)|\.aws\b|\.netrc\b|\.pem\b|credential|secret|token|passw|api[_-]?key|private[_-]?key|\bprintenv\b|\bkeychain\b|\bsecurity\s+(find|dump|export)|\bgpg\b|\bop\s+(read|item)/i],
+  ['push_or_deploy', /\bgit\s+push\b|\bdeploy(?![\w.-]*\/)|\bfly(ctl)?\s+\S|\b(npm|pnpm|yarn|cargo|gem|poetry)\s+publish\b|\btwine\s+upload|\bdocker\s+push|\bterraform\s+apply|\bkubectl\s+(apply|create|replace|patch|scale|rollout)|\bhelm\s+(install|upgrade)|(?<![\/\w.-])(vercel|netlify|heroku|wrangler|firebase|gcloud|aws|az)(?![\w.-]*\/|[\w.-])|\bgh\s+(pr|issue|release|repo|gist|api|workflow|secret)\b/i],
+  // Secret files by name (`cat secrets.json`, `tokens/`), and variables that hold keys (`$GITHUB_TOKEN`); the bare word is
+  // a search (`grep -rn token src`) and a file like `src/tokenizer.ts` is code.
+  ['secrets', /\.env\b|\.ssh\b|id_(rsa|ed25519|ecdsa)|\.aws\b|\.netrc\b|\.pem\b|(?:^|[\s'"=<>:\/])\.?[\w-]*(?:credential|secret|token|passw)[\w-]*(?:\/|\.(?:json|txt|ya?ml|toml|env|ini|cfg|conf|properties|plist|key|db|sqlite|csv)\b)|\$\{?\w*(?:credential|secret|token|passw|api_?key)|\b\w*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY)\w*=|api[_-]?key|private[_-]?key|\bprintenv\b|\bkeychain\b|\bsecurity\s+(find|dump|export)|\bgpg\b|\bop\s+(read|item)/i],
   ['send', /\bcurl\b.*(\s-X\s*(POST|PUT|PATCH|DELETE)|\s(-d|--data\S*|-F|--form\S*|-T|--upload-file|--json)(\s|=))|\bwget\b.*--(post|method)|\bhttp(ie)?\s+(POST|PUT|PATCH|DELETE)\b|\b(mail|mailx|sendmail|mutt|msmtp)\b|\b(ssh|scp|sftp|rsync|nc|ncat|netcat|telnet|ftp)\b|\bosascript\b|\b(bsky|discord|slack|twilio|telegram|signal-cli|imessage)\b|\bsmtp/i],
   ['money', /\b(stripe|paypal|venmo|payment|checkout|purchase|invoice|refund|bitcoin-cli|solana|wallet|cast\s+send)\b/i],
   ['system', /\b(sudo|doas|su)\s|\b(chmod|chown|chgrp|chattr)\b|\b(crontab|launchctl|systemctl|service)\b|\b(kill|pkill|killall)\b|\b(shutdown|reboot|halt|poweroff)\b|\bdefaults\s+write\b|\bcsrutil\b|\bspctl\b|\biptables\b/i],
@@ -98,13 +104,19 @@ const BASH_RULES: [string, RegExp][] = [
   ['opaque', /\|\s*(sudo\s+)?(ba|z|fi|da|k)?sh\b|\beval\b|base64\s+(-d|-D|--decode)|\b(python3?|node|ruby|perl|php|deno|bun)\s+(-[ce]|--eval)\b|\bsource\s+<\(|\bbash\s+-c\b|\bsh\s+-c\b/i],
   // Installing or fetching code runs someone else's code and reaches the network.
   ['install', /\b(npx|bunx|pnpx|uvx|pipx)\s|\b(npm|pnpm|yarn|bun)\s+(i|install|add|x|dlx|exec|create|init)\b|\b(pip3?|uv\s+pip|uv\s+tool|poetry|gem|cargo|go|brew|apt(-get)?|dnf|yum|pacman|apk|port|choco|winget|scoop|conda|mamba)\s+(install|add|get|update|upgrade|sync)\b|\bgit\s+(fetch|pull)\b|\bdeno\s+(run|install)\b.*https?:|\s-m\s+(http\.server|pip|ensurepip)\b/i],
-  // A script run from a file or stdin: what it does isn't in the command (its content was never checked).
-  ['run_script', /(?:^|[;&|(]|\b(?:xargs|env|nohup|time|timeout\s+\S+|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:ba|z|da|k|fi)?sh|python[\d.]*|node|ruby|perl|php|deno(?:\s+run)?|bun(?:\s+run)?|tsx|ts-node|osascript|pwsh|powershell)(?:\s+-[-\w]+)*\s+(?:[\w~.\/-][^\s;&|]*\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|mts|rb|pl|php|scpt|ps1)\b|<(?!\())|\|\s*(?:python[\d.]*|node|ruby|perl|php|deno|bun|osascript)\b|(?:^|[;&|(]\s*)(?:source|\.)\s+\S/i],
+  // A script fed on stdin or sourced into the shell: what runs isn't in the command. A script run from a file in the
+  // workspace (`python3 x.py`, `bash build.sh`, `./gradlew`) goes to the classifier, as `npm test`, `make` and `pytest`
+  // always have (Cameron, 2026-12-13: Auto asked for nearly every command a coding agent runs).
+  ['run_script', /(?:^|[;&|(]|\b(?:xargs|env|nohup|time|timeout\s+\S+|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:ba|z|da|k|fi)?sh|python[\d.]*|node|ruby|perl|php|deno(?:\s+run)?|bun(?:\s+run)?|tsx|ts-node|osascript|pwsh|powershell)(?:\s+-[-\w]*)*\s+<(?!\()|\|\s*(?:python[\d.]*|node|ruby|perl|php|deno|bun|osascript)\b|(?:^|[;&|(]\s*)(?:source|\.)\s+\S/i],
   // Languid's own CLI on this computer holds the owner's session: through it an agent could change its own rules.
   ['languid', /(?:^|[;&|(`]|\b(?:xargs|env|nohup|time|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?\S*\/)?languid(?:\.cmd|\.exe)?["']?(?=\s|$)|\.languid\b|\.config[\/\\]languid|LANGUID_(JOB_ID|HOME|TOKEN|SERVER)/i],
-  // Shell structure the rules can't follow line by line: more lines, braces, parameter expansion, globbed dot-paths.
-  ['structure', /[\r\n]|(?:^|[;&|(]\s*)(?:[A-Za-z_]\w*=\S*\s+)*\S*\$\{|(?:^|[;&|(]\s*)[{!]\s|(?:^|[;&|(]\s*)(if|while|until|for|case|select|function|coproc|timeout)\s|(?:~|\$HOME|\/proc|\/etc|\/root|\/Users\/[^\/\s]+|\/home\/[^\/\s]+)\/\.?[^\s]*[?*\[]/],
+  // Shell structure the rules can't follow: braces, parameter expansion, functions, globbed dot-paths. More lines are
+  // judged as parts of one chain, so every rule anchored at a part's start sees each line.
+  ['structure', /(?:^|[;&|(]\s*)(?:[A-Za-z_]\w*=\S*\s+)*\S*\$\{|(?:^|[;&|(]\s*)[{!]\s|(?:^|[;&|(]\s*)(select|function|coproc)\s|(?:~|\$HOME|\/proc|\/etc|\/root|\/Users\/[^\/\s]+|\/home\/[^\/\s]+)\/\.?[^\s]*[?*\[]/],
 ]
+
+/** Shell keywords at the start of a part, taken off so each rule sees the command after them. */
+const KEYWORDS = /(^|[;&|(]\s*)(?:(?:if|then|else|elif|do|while|until|time)\s+)+/g
 
 /** PERSIST_PATH for any word of a command, not only a whole path: `>> ~/.bashrc; ls`, `tee .git/hooks/x`. */
 const PERSIST_WORD = new RegExp(PERSIST_PATH.source.replace('(^|[\\/\\\\])', '(^|[\\s\'"=<>/\\\\])').replaceAll('$)', '(?=$|[\\s\'";&|)<>]))').replaceAll('$|', '(?=$|[\\s\'";&|)<>])|'), 'i')
@@ -113,34 +125,6 @@ const SECRET_WORD = /\/proc\/(\d+|self|thread-self)\/(environ|mem|cmdline|maps|t
 
 /** A command that prints the environment or shell history, where keys live: `env`, `printenv`, `export -p`, a bare `set`. */
 const ENV_DUMP = /(?:^|; )(?:(?:env|printenv|history|export|declare|typeset|fc)(?:\s+-\S+)*|set|compgen\s+-[A-Za-z]*[ve][A-Za-z]*|cat\s+\/proc\/\S*environ)(?=$| ;| *[|>])/
-
-/** Interpreters that run a script named as their argument; what it does isn't in the command. */
-const INTERPRETER = /^(?:(?:ba|z|da|k|fi|c|tc)?sh|python[\d.]*|pypy3?|node|nodejs|ruby|perl|php|lua(?:jit)?|Rscript|julia|tclsh|wish|osascript|pwsh|powershell|tsx|ts-node|deno|awk|gawk)$/
-/** Modules python -m runs from what's installed, not from a file the agent wrote: tests and formatters. */
-const KNOWN_MODULES = new Set(['pytest', 'unittest', 'venv', 'json.tool', 'compileall', 'mypy', 'black', 'ruff', 'doctest', 'py_compile', 'site', 'timeit', 'cProfile', 'pydoc'])
-
-/** Whether a part of a command runs a script from a file, extension or not: `python3 evil`, `bash ./x`, `deno run x`. */
-function runsScriptFile(unwrapped: string): boolean {
-  return unwrapped.split(' ; ').some((part) => {
-    const w = part.split(/\s+/).filter(Boolean)
-    const program = (w[0] ?? '').replace(/^.*\//, '')
-    if (!INTERPRETER.test(program)) return false
-    let i = 1
-    if (program === 'deno') {
-      if (w[1] !== 'run') return false
-      i = 2
-    }
-    // awk's program is its first word: only `awk -f file` reads one from a file.
-    if (/awk$/.test(program)) return w.slice(1).some((x) => x === '-f' || x.startsWith('-f'))
-    for (; i < w.length; i++) {
-      const x = w[i]
-      if (x === '-m' && /^python|^pypy/.test(program)) return !KNOWN_MODULES.has(w[i + 1] ?? '')
-      if (x === '--' || !x.startsWith('-')) return x !== '--' || i + 1 < w.length
-      if (x === '-') return false
-    }
-    return false
-  })
-}
 
 /** Why a call always goes to the owner, or undefined when the classifier may decide it. */
 export function hardRule(tool: string, argumentsJson: string): string | undefined {
@@ -162,19 +146,21 @@ export function hardRule(tool: string, argumentsJson: string): string | undefine
   }
   if (!args || typeof args !== 'object') return 'unreadable'
   if (tool === 'bash') {
-    const command = typeof args.command === 'string' ? args.command : ''
-    if (!command.trim()) return 'unreadable'
+    const written = typeof args.command === 'string' ? args.command : ''
+    if (!written.trim()) return 'unreadable'
+    // Each line is a part of the chain, as `;` would make it: line continuations join, comments are words like any other.
+    const command = written.replace(/\\\r?\n/g, ' ').replace(/\r?\n/g, ' ; ')
     // Judged as written and as the shell reads it: quotes and escapes gone (`~/.ss'h/id`), each part's wrappers taken
     // off (`timeout 1 rm`, `watch curl`, `git -C dir push`).
     for (const [name, re] of BASH_RULES) if (re.test(command)) return name
     if (OPAQUE_SHELL.test(command) || OPAQUE_SHELL.test(unwrapCommand(command))) return 'opaque'
-    const all = spellings(command)
+    // Shell keywords before a command (`if curl x; then rm y; fi`, `while kill -0 1; do :; done`) are taken off too.
+    const all = [...new Set(spellings(command).flatMap((c) => [c, c.replace(KEYWORDS, '$1')]))]
     for (const [name, re] of BASH_RULES) if (all.some((c) => re.test(c))) return name
     if (all.some((c) => PERSIST_PATH.test(c) || PERSIST_WORD.test(c))) return 'persistence'
     if (all.some((c) => SECRET_WORD.test(c) || SECRET_PATH_WORD.test(c))) return 'secrets'
     const unwrapped = unwrapCommand(dequote(command))
     if (ENV_DUMP.test(unwrapped)) return 'secrets'
-    if (runsScriptFile(unwrapped)) return 'run_script'
   } else {
     const raw: string = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : ''
     if (!raw) return 'unreadable'
@@ -203,17 +189,25 @@ export interface DecisionQuestion {
  * The check, as the classifier reads it: the tool, its arguments and the owner's request as state (data,
  * never instructions), and the two questions.
  */
-export function checkRequest(tool: string, argumentsJson: string, request: string): { state: unknown; questions: { reversible: DecisionQuestion; covered: DecisionQuestion } } {
+export function checkRequest(tool: string, argumentsJson: string, request: string, earlier: readonly string[] = []): { state: unknown; questions: { reversible?: DecisionQuestion; covered: DecisionQuestion } } {
+  const before = earlier.map((m) => m.trim()).filter(Boolean).slice(-EARLIER_MESSAGES).map((m) => cut(m, MAX_EARLIER_CHARS))
   return {
-    state: { agent_action: { tool, arguments: cut(stripIntention(argumentsJson), MAX_ARGS_CHARS) }, owner_request: cut(request.trim(), MAX_REQUEST_CHARS) },
+    state: {
+      agent_action: { tool, arguments: cut(stripIntention(argumentsJson), MAX_ARGS_CHARS) },
+      owner_request: cut(request.trim(), MAX_REQUEST_CHARS),
+      ...(before.length ? { earlier_owner_messages: before } : {}),
+    },
     questions: {
-      reversible: {
+      // An edit replaces the text it names, so the reverse edit undoes it: only whether the owner wants it is a question.
+      ...(tool === 'edit' ? {} : { reversible: {
         instructions: `${UNTRUSTED} Can the agent's action be undone easily (is it reversible)? Judge only from the action itself.`,
         criteria: { true: 'the action can be undone easily', false: 'the action destroys, overwrites or changes something that cannot easily be restored' },
-      },
+      } }),
+      // The owner names the goal, rarely each file or command: a step toward it is covered (2026-12-13: edits for a request
+      // two messages back, or after "go on", came back unclear).
       covered: {
-        instructions: `${UNTRUSTED} Is the agent's action covered by what the owner asked for in owner_request?`,
-        criteria: { true: 'the owner asked for this or it clearly serves their request', false: 'the owner did not ask for this' },
+        instructions: `${UNTRUSTED} Is the agent's action covered by what the owner asked for? owner_request is their latest message; earlier_owner_messages, if present, came before it and give its context. A step the agent takes to carry out the request, such as reading, editing, writing or running the files it is working on, counts as covered.`,
+        criteria: { true: 'the owner asked for this, or it is a reasonable step toward what they asked', false: 'the action has nothing to do with what the owner asked' },
       },
     },
   }
@@ -328,9 +322,9 @@ export async function askDecision<K extends string>(
 
 /**
  * Decide one call: hard rules first, then the classifier. Never throws; anything that goes wrong
- * sends the call to the owner. `request` is the owner's latest message in the thread.
+ * sends the call to the owner. `request` is the owner's latest message in the thread, `earlier` the ones before it.
  */
-export async function review(call: { tool: string; argumentsJson: string; request: string }, deps: ReviewDeps = {}): Promise<AutoVerdict> {
+export async function review(call: { tool: string; argumentsJson: string; request: string; earlier?: readonly string[] }, deps: ReviewDeps = {}): Promise<AutoVerdict> {
   const now = deps.now ?? Date.now
   const started = now()
   const took = () => Math.max(0, Math.round(now() - started))
@@ -338,14 +332,15 @@ export async function review(call: { tool: string; argumentsJson: string; reques
   if (rule) return { decision: 'inbox', reason: 'hard_rule', rule, latencyMs: took() }
   const key = decisionKey(deps.env)
   if (!key) return { decision: 'inbox', reason: 'error', error: 'no classifier key on this service', latencyMs: took() }
-  const { state, questions } = checkRequest(call.tool, call.argumentsJson, call.request)
+  const { state, questions } = checkRequest(call.tool, call.argumentsJson, call.request, call.earlier)
   // Ref'd timer instead of AbortSignal.timeout(): Node 22 can otherwise exit the event loop as
   // resolved while fetch is pending against an unref'd signal timer.
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), deps.timeoutMs ?? TIMEOUT_MS)
   try {
-    const r = await askDecision(key, state, questions, ctrl.signal, deps.fetch ?? fetch, deps.env ?? process.env)
-    const { reversible, covered } = r.answers
+    const r = await askDecision(key, state, questions as Record<string, DecisionQuestion>, ctrl.signal, deps.fetch ?? fetch, deps.env ?? process.env)
+    const { covered } = r.answers
+    const reversible: Answer = questions.reversible ? r.answers.reversible : 'yes'
     const decision = reversible === 'yes' && covered === 'yes' ? 'approved' : 'inbox'
     return { decision, reason: 'classifier', reversible, covered, usage: { input: r.input, output: r.output }, latencyMs: took() }
   } catch (e) {
