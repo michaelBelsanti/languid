@@ -184,7 +184,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   addWebSession({ did: made.did, handle: 'robin.languid.test' }, robinHomeWeb)
   const robinHome = await (await fetch(`${url}/`, { headers: { ...html, cookie: `languid_session=${robinHomeWeb}` } })).text()
   assert.match(robinHome, /action="\/agents\/new"/)
-  assert.doesNotMatch(robinHome, /Add credit or connect a model/)
+  assert.doesNotMatch(robinHome, /Connect a model\./)
 
   // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit to start.
   // Nothing would pay for their agent's runs, so the welcome page asks for credit or a model before the agent.
@@ -207,14 +207,14 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const wrenCookie = { ...html, cookie: `languid_session=${wrenWeb}` }
     const gated = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
     assert.ok(gated.includes(creditStep), 'the credit step, with its two buttons')
-    assert.match(gated, /<h1>Add credit or connect a model\.<\/h1>/)
+    assert.match(gated, /<h1>Connect a model\.<\/h1>/)
     // A button per connection: the plans and OpenRouter start their sign-in with next=/, Claude opens its key form.
     // A tile per way: Languid's credit, the plans start their sign-in in the card, Claude and OpenRouter open theirs.
     assert.match(gated, /<li class="wide"><a class="wl-prov" href="\/billing\?next=\/"><svg class="logo"[\s\S]*?<b>Languid credit<\/b><small>Buy credit<\/small><\/span><\/a><details class="wl-info"><summary aria-label="About Languid credit">/)
     for (const action of ['connect', 'grok-connect']) assert.match(gated, new RegExp(`name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/"><button class="wl-prov"><svg`), action)
     for (const p of ['claude', 'openrouter']) assert.match(gated, new RegExp(`<a class="wl-prov" href="/\\?connect=${p}"><svg`), p)
 
-    assert.match(gated, /<li class="now" aria-current="step"><span class="dot"><\/span>Credit<\/li><li><span class="dot"><\/span>Agent<\/li>/)
+    assert.match(gated, /<li class="now" aria-current="step"><span class="dot"><\/span>Model<\/li><li><span class="dot"><\/span>Agent<\/li>/)
     assert.doesNotMatch(gated, /action="\/agents\/new"/)
     // Both buttons open for an owner with no agent yet.
     for (const to of ['/billing', '/settings/models']) assert.equal((await fetch(`${url}${to}`, { redirect: 'manual', headers: wrenCookie })).status, 200, to)
@@ -292,7 +292,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal((await get('/settings/models?next=https%3A%2F%2Fevil.example%2F')).status, 200)
     const connected = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
     assert.match(connected, /action="\/agents\/new"/)
-    assert.doesNotMatch(connected, /Add credit or connect a model/)
+    assert.doesNotMatch(connected, /Connect a model\./)
   } finally {
     delete process.env.LANGUID_OPEN_SIGNIN
     // Out of the owner counts below.

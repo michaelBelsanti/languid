@@ -151,6 +151,8 @@ function signInForm(handle: string, next?: string): string {
  * service's own server and then signs in. (POST /oauth/web/create makes one at another host; no UI.)
  */
 function createAccountForm(): string {
+  // New accounts on Languid's PDS closed (Cameron, 2026-12-13): an account of their own, made at Bluesky.
+  if (!pdsAccountsOpen()) return `<form class="create" method="get" action="https://bsky.app/"><button>Get a Bluesky account</button></form>`
   return `<form class="create" method="get" action="/signup"><button>Create an account</button></form>`
 }
 
@@ -181,7 +183,7 @@ export function landingPage(
       (attempt.note ? `<p class="notice" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '', attempt.next) +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
-      (process.env.LANGUID_OPEN_SIGNIN === '1' && pdsAccountsOpen() ? createAccountForm() : '') +
+      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
       // The password is typed on the account's own sign-in page; accounts on this service's server reset it here.
       `<p class="forgot"><a href="/forgot-password">Forgot password?</a></p></div>`
   } else {
@@ -703,7 +705,7 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
   const rail =
     `<ol class="wl-rail" aria-label="Steps"><li class="done"><span class="dot">${ICON_TICK}</span>Sign in</li>` +
-    `<li class="now" aria-current="step"><span class="dot"></span>Credit</li><li><span class="dot"></span>Agent</li></ol>`
+    `<li class="now" aria-current="step"><span class="dot"></span>Model</li><li><span class="dot"></span>Agent</li></ol>`
   const alert = error ? `<p class="error" role="alert">${esc(error)}</p>` : ''
   const hidden = (action: string) => `<input type="hidden" name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/">`
   // https: for OpenRouter's sign-in, which the post redirects to; welcome.js for the device code's copy-and-open.
@@ -752,18 +754,19 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
   const post = (action: string, mark: string, name: string, sub: string) =>
     `<li><form method="post" action="/settings/models">${hidden(action)}<button class="wl-prov">${face(mark, name, sub)}</button></form></li>`
   const link = (href: string, mark: string, name: string, sub: string, cls = '') => `<li${cls ? ` class="${cls}"` : ''}><a class="wl-prov" href="${href}">${face(mark, name, sub)}</a></li>`
+  // Their own model first, Languid credit last (Cameron, 2026-12-13: lead people to their own accounts).
   const tiles =
-    `<ul class="wl-provs" aria-label="Add credit or connect a model">` +
+    `<ul class="wl-provs" aria-label="Connect a model">` +
+    post('connect', MARK_OPENAI, 'ChatGPT', 'Your plan') +
+    link('/?connect=claude', MARK_CLAUDE, 'Claude', 'API key') +
+    post('grok-connect', MARK_GROK, 'Grok', 'Your plan') +
+    (o.openrouter ? link('/?connect=openrouter', MARK_OPENROUTER, 'OpenRouter', 'Your account') : '') +
     // Languid's credit covers few models (Cameron, 2026-12-08): said in an info bubble, a <details> so a tap opens it on phones too.
     `<li class="wide"><a class="wl-prov" href="/billing?next=/">${face(LOGO, 'Languid credit', 'Buy credit')}</a>` +
     `<details class="wl-info"><summary aria-label="About Languid credit">${ICON_INFO}</summary><p role="note">Languid credit covers a small set of models to keep it affordable. For other models, connect a provider.</p></details></li>` +
-    post('connect', MARK_OPENAI, 'ChatGPT', 'Your plan') +
-    post('grok-connect', MARK_GROK, 'Grok', 'Your plan') +
-    link('/?connect=claude', MARK_CLAUDE, 'Claude', 'API key') +
-    (o.openrouter ? link('/?connect=openrouter', MARK_OPENROUTER, 'OpenRouter', 'Your account') : '') +
     `</ul>`
   return page(
-    `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${tiles}${alert}</div>` +
+    `<div class="wl-body"><div class="wl-q"><h1>Connect a model.</h1>${tiles}${alert}</div>` +
       `<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a></div></div>`,
     error ? 400 : 200,
   )

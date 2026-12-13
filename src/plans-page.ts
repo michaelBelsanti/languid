@@ -74,7 +74,7 @@ const CSS =
   '.pl .k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--fg);white-space:nowrap}' +
   '.pl .k-tag i{width:.45rem;height:.45rem;border-radius:50%;background:currentColor}' +
   '.pl-off{font-size:var(--t-sm);color:var(--muted)}' +
-  '.pl .pl-paused{margin-left:0}' +
+  '.pl .pl-paused{margin-left:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.pl-paused-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);margin:0}' +
   '.pl-soon{display:inline-flex;align-items:center;height:1.375rem;margin-left:var(--s-2);padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted);white-space:nowrap;vertical-align:middle}' +
   // Phone: a block per tier.
   '.pl-cards{display:none;list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
@@ -114,7 +114,7 @@ export function plansPage(v: PlansView): Page {
     return page(
       200,
       'Plans · Languid',
-      `<style>${CSS}</style><section class="pl"><h1>Plans</h1>${toast(v.notice)}<p><span class="pl-soon pl-paused">Possibly coming soon</span></p></section>`,
+      `<style>${CSS}</style><section class="pl"><h1>Plans</h1>${toast(v.notice)}<p class="pl-paused-row"><span class="pl-soon pl-paused">Possibly coming soon</span><a class="pl-btn" href="/docs/self-host">Host Languid yourself</a></p></section>`,
       { path: '/plans' },
     )
   const live = v.plan && isActive(v.plan) ? v.plan : undefined
