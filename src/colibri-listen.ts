@@ -555,6 +555,11 @@ export interface ListenHost {
   /** Whether a run is still going (typing lasts as long). */
   running?(run: string): boolean
   log(line: string): void
+  /**
+   * Why a mention or reply didn't start a run, or why the agent isn't listening (2026-12-13: Void left two thread
+   * mentions unanswered and nothing but stdout said why). The service puts these in the ops log, kind inbound.
+   */
+  trouble?(agent: string, line: string): void
   socket?: (url: string) => SocketLike
 }
 
@@ -648,10 +653,18 @@ class Conn {
     }
   }
 
+  /** A line for stdout and the ops log. */
+  private trouble(line: string) {
+    this.l.host.log(`colibri ${this.agent.name}: ${line}`)
+    this.l.host.trouble?.(this.agent.name, line)
+  }
+
   private later(why: string) {
     if (this.stopped) return
     const wait = (this.l.o.backoff ?? backoffMs)(this.attempts++)
     this.l.host.log(`colibri ${this.agent.name}: ${why}; reconnecting in ${Math.round(wait / 1000)}s`)
+    // A drain or a dropped connection is routine; a failure to connect (a dead sign-in, Colibri down) is trouble.
+    if (why.startsWith("couldn't connect")) this.l.host.trouble?.(this.agent.name, `not listening: ${why}`)
     clearTimeout(this.retry)
     this.retry = setTimeout(() => void this.connect(), wait)
   }
@@ -685,7 +698,7 @@ class Conn {
       // A person's own account never listens: mentions of it are theirs, not an agent's.
       // Still marked as in its Spaces, so its tools, the Channels row and the Apps row show (and the page shows Listening: Off).
       if (this.agent.ownersAccount && !(await host.isAgent?.(this.agent.name))) {
-        host.log(`colibri ${this.agent.name}: runs as its owner's own account, which isn't labelled as a bot; not listening`)
+        this.trouble("runs as its owner's own account, which isn't labelled as a bot; not listening")
         const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did?: unknown }[] } | undefined
         const inOne = (r?.communities ?? []).some((c) => str(c?.did))
         if (inOne !== this.agent.member) host.member(this.agent.name, inOne)
@@ -694,7 +707,7 @@ class Conn {
       }
       want = await this.read()
       if (!want) {
-        host.log(`colibri ${this.agent.name}: Colibri lists no Space for it; not listening`)
+        this.trouble('Colibri lists no Space for it; not listening')
         host.member(this.agent.name, false)
         this.l.forget(this.agent.name)
         return
@@ -885,10 +898,12 @@ class Conn {
       got = await run
     } catch (e) {
       // Not seen: the next catch-up tries it again.
-      host.log(`colibri ${this.agent.name}: couldn't wake on a ${h.kind}: ${e instanceof Error ? e.message : e}`)
+      const why = `couldn't wake on a ${h.kind}: ${e instanceof Error ? e.message : e}`
+      if (h.kind === 'message') host.log(`colibri ${this.agent.name}: ${why}`)
+      else this.trouble(why)
       return
     }
-    if (!got.taken && h.kind !== 'message') host.log(`colibri ${this.agent.name}: a ${h.kind} not woken: ${got.why}`)
+    if (!got.taken && h.kind !== 'message') this.trouble(`a ${h.kind} not woken: ${got.why}`)
     if (n) await this.markSeen(n)
   }
 

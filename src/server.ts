@@ -11931,6 +11931,15 @@ export function createService(opts: ServeOptions) {
     inboundFailures.set(key, true)
     ops.event({ level: 'error', kind: 'inbound', message: `${f.app}: a message couldn't start a run: ${error}`, subject: f.agent, method: `inbound ${f.app}` })
   }
+  /** A Colibri mention or reply not answered, or an agent not listening: a warning in the ops log, once per agent and line an hour. */
+  const colibriTroubles = new Lru<string, true>(500, 3600_000)
+  const colibriTrouble = (agent: string, line: string) => {
+    const message = `colibri: ${line.replace(/\s+/g, ' ').slice(0, 300)}`
+    const key = `${agent}|${message}`
+    if (colibriTroubles.has(key)) return
+    colibriTroubles.set(key, true)
+    ops.event({ level: 'warn', kind: 'inbound', message, subject: agent, method: 'inbound colibri' })
+  }
   const discord = new DiscordBots({
     load: chatAppState,
     update: chatAppUpdate,
@@ -12093,6 +12102,7 @@ export function createService(opts: ServeOptions) {
       )
     },
     log,
+    trouble: (agent, line) => colibriTrouble(agent, line),
   })
   colibriHooks.threadOwned = (agent) => colibriListener.refresh(agent)
 

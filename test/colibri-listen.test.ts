@@ -234,11 +234,12 @@ async function until(cond: () => boolean, ms = 2000) {
   }
 }
 
-function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number; bot?: boolean } = {}) {
+function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number; bot?: boolean; settings?: ColibriSettings } = {}) {
   const sockets: FakeSocket[] = []
   const woke: string[] = []
   const seen: unknown[] = []
   const lines: string[] = []
+  const troubles: string[] = []
   // The shared inbound path does dedupe, access and caps; its run starts are stand-ins.
   const inbound = new Inbound<ColibriEntry>({ send: async (_e, _input, beforeRun) => (beforeRun?.('th'), { run: '', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
   let left = 0
@@ -257,11 +258,12 @@ function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; me
     },
     member: (_a, m) => void (m ? joined++ : left++),
     wake: async (agent, h, where, sig) => {
-      const got = await colibriWake(inbound, wakeAgent({ agent }), h, sig, where)
+      const got = await colibriWake(inbound, wakeAgent({ agent, ...(o.settings ? { settings: o.settings } : {}) }), h, sig, where)
       if (got.taken) woke.push(`${h.notification?.id ?? h.message.rkey} ${where.community}/#${where.channel}`)
       return got
     },
     log: (l) => void lines.push(l),
+    trouble: (a, l) => void troubles.push(`${a}: ${l}`),
     socket: () => {
       const s = new FakeSocket()
       sockets.push(s)
@@ -269,7 +271,7 @@ function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; me
     },
   }
   const l = new ColibriListener(host, { heartbeatMs: 20, staggerMs: 1, syncMs: o.syncMs ?? 60_000, backoff: () => 5 })
-  return { l, sockets, woke, seen, lines, left: () => left, joined: () => joined, tokens: () => tokens }
+  return { l, sockets, woke, seen, lines, troubles, left: () => left, joined: () => joined, tokens: () => tokens }
 }
 
 test('a socket subscribes, wakes on a mention once, and marks it seen', async (t) => {
@@ -342,6 +344,28 @@ test('an unmarked account in a Space is marked and listens; one in none is not a
   await tick(60)
   assert.equal(asked, 1)
   assert.equal(none.sockets.length, 0)
+})
+
+// 2026-12-13: Void left two thread mentions unanswered and only stdout (gone within minutes) said why.
+test('an unanswered mention and a listener that does not listen are reported as trouble, not only logged', async (t) => {
+  const h = harness({ settings: { spaces: { [COMMUNITY]: { default: 'off' } } } })
+  t.after(() => h.l.stop())
+  h.l.start()
+  await until(() => h.sockets.length === 1)
+  const ws = h.sockets[0]
+  ws.emit('open')
+  ws.frame({ $type: SYNC.subscribed, communities: [COMMUNITY], channels: [] })
+  ws.frame({ $type: SYNC.notification, notification: note() })
+  await until(() => h.troubles.length === 1)
+  assert.deepEqual(h.troubles, ['scout: a mention not woken: this channel is off'])
+  assert.equal(h.woke.length, 0)
+  // No content in what's reported.
+  assert.ok(!h.troubles.some((l) => l.includes('what time')))
+  const person = harness({ bot: false })
+  t.after(() => person.l.stop())
+  person.l.start()
+  await until(() => person.troubles.length === 1)
+  assert.match(person.troubles[0], /^scout: runs as its owner's own account, which isn't labelled as a bot; not listening$/)
 })
 
 test("an owner's own account listens only when it's labelled as a bot", async (t) => {
