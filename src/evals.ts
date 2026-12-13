@@ -1180,11 +1180,16 @@ const ownRepo = (r: Readers, entry: AgentEntry, did: string) => {
   return actor ? new SpaceRepo(actor, entry.space, did) : undefined
 }
 
-/** The eval repos of an agent's space that these readers can read: the owner's, then the agent's. */
+/**
+ * The eval repos of an agent's space that these readers can read: the owner's, then the agent's. A self agent runs
+ * as its owner's own account, so the two are one repo, listed once as the owner's: read twice, each case ran twice
+ * (cameron-stream's feedback, 2026-12-11: startRun with trials 1 ran 2).
+ */
 export function evalRepos(r: Readers, entry: AgentEntry): { author: 'owner' | 'agent'; repo: SpaceRepo }[] {
   const out: { author: 'owner' | 'agent'; repo: SpaceRepo }[] = []
   const o = ownRepo(r, entry, entry.owner)
   if (o) out.push({ author: 'owner', repo: o })
+  if (o && entry.agent.did === entry.owner) return out
   out.push({ author: 'agent', repo: ownRepo(r, entry, entry.agent.did)! })
   return out
 }
@@ -1205,8 +1210,10 @@ export async function agentCases(readers: Readers, entry: AgentEntry, opts: { on
     })
     all.push(...held.map((r) => fromSpace(r, 'holdout')))
   }
+  // One record is one case, however many repos it was read through.
+  const unique = all.filter((c, i) => all.findIndex((d) => d.uri === c.uri) === i)
   const authors = opts.authors
-  const pool = authors ? all.filter((c) => authors.includes(c.author)) : all
+  const pool = authors ? unique.filter((c) => authors.includes(c.author)) : unique
   const only = opts.only ?? []
   const missing = only.filter((k) => !pool.some((c) => c.rkey === k))
   if (missing.length) throw new Error(`no case ${missing.join(', ')}; the agent has: ${pool.map((c) => c.rkey).join(', ') || 'none'}`)

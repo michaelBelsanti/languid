@@ -52,7 +52,9 @@ export function transferRefusal(state: StateView, name: string, from: string, to
   if (isOpsAgent(state, name)) return 'The ops agent stays with the installation’s owner.'
   if (!entry.agent.password) return `${name} has no account this service can sign in as.`
   if (to === entry.agent.did) return 'An agent can’t own itself.'
-  if (Object.values(state.agents).some((a) => a.agent.did === to)) return 'That account is an agent. Sign in with a person’s account.'
+  // An account an agent runs as is refused, except a person's own account they also run as their agent (a self agent whose
+  // DID is its owner's): that is still a person (kremlin's feedback, 2026-12-12: an owner of an own-account agent was refused).
+  if (Object.values(state.agents).some((a) => a.agent.did === to && !(a.self && a.owner === to))) return 'That account is an agent. Sign in with a person’s account.'
   return undefined
 }
 
