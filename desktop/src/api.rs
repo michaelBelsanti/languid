@@ -494,6 +494,17 @@ impl Client {
         Ok(serde_json::from_value(v)?)
     }
 
+    /// Dictation only returns a draft. Never retry this billed request automatically.
+    pub fn transcribe(&self, agent: &str, wav: &[u8], seconds: u32) -> Result<String> {
+        use base64::Engine as _;
+        let body = json!({ "agent": agent, "audio": base64::engine::general_purpose::STANDARD.encode(wav),
+            "mimeType": "audio/wav", "seconds": seconds });
+        let response = self.post("ai.languid.voice.transcribe", body)?;
+        let text = response["text"].as_str().unwrap_or_default().trim();
+        anyhow::ensure!(!text.is_empty(), "No speech came through. Try again.");
+        Ok(text.to_owned())
+    }
+
     /// Send a message. No permissions mode: the service applies the agent's own setting.
     pub fn send(&self, agent: &str, thread: Option<&str>, prompt: &str, images: &[(String, String)], message_id: &str) -> Result<Started> {
         let mut body = json!({

@@ -30,13 +30,17 @@ impl Languid {
 
     pub(super) fn toggle_split(&mut self, _: &ToggleSplit, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(owner) = &self.owner {
+            self.voice = voice::Voice::Idle;
             let _ = owner.update(cx, |this, cx| this.hide_split(window, cx));
             return;
         }
         if self.client.is_none() || self.agent.is_none() { return; }
         self.view = View::Chat;
         self.clear_palette();
-        if self.split_open { return self.hide_split(window, cx); }
+        if self.split_open {
+            if let Some(side) = &self.side { side.update(cx, |pane, _| pane.voice = voice::Voice::Idle); }
+            return self.hide_split(window, cx);
+        }
         if self.side.is_none() {
             let parent = cx.weak_entity();
             self.side = Some(cx.new(|cx| {

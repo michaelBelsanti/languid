@@ -10,7 +10,9 @@ What works so far:
 - **Home**: what waits on you, and each agent's latest threads.
 - **Memory**: the agent's blocks, with their size against the limit.
 - **Routines**: when each runs, its last run, and a switch to turn it on or off.
-- **Agent switcher**: your agents, from the header.
+- **Agent switcher**: click the agent’s name in the header to switch agents, pick a model or change permissions.
+- **Messages**: on Home and in either chat pane, **+** attaches images. Send appears when you type. Enter also sends an image on its own.
+- **Dictation**: click the mic, speak and choose **Done**. **Cancel** or Escape discards the recording. After four minutes the mic stops automatically. Finished recordings go to your service for [transcription](../docs/site/speech-to-text.md), which uses credit like the web mic. The text goes into the draft for review. Undo removes it. Switching threads dismisses dictation.
 - **Threads**: the agent's threads, most recent first.
 - **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block. Wrap changes how long lines appear and preserves the copied text.
 - **Light and dark**, following the system, in the Foot and shell design system (`docs/design-system.md`).
@@ -35,7 +37,7 @@ cargo run
 On Debian or Ubuntu, install GPUI's libraries first:
 
 ```sh
-sudo apt install build-essential pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1
+sudo apt install build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1
 ```
 
 On macOS you need Xcode's command line tools (`xcode-select --install`). The Metal shaders compile when the app starts (GPUI's `runtime_shaders`), so the Metal toolchain isn't needed.
@@ -52,7 +54,7 @@ Shortcuts (Cmd on a Mac, Ctrl elsewhere):
 | Keys | What it does |
 | --- | --- |
 | Enter, Shift+Enter | Send; a new line in the message |
-| Escape | Stop the agent's run |
+| Escape | Cancel dictation, close a menu or stop the agent’s run |
 | Cmd+K | Search thread names and messages, switch agents or open a page. Choose a matching excerpt to jump to the message. |
 | Cmd+F | Find text in the open thread. Escape closes Find. |
 | Cmd+G / Cmd+Shift+G | Next or previous matching message. Enter and Shift+Enter also work in Find. |
@@ -88,10 +90,10 @@ LANGUID_THEME=light python3 -B dev/smoke.py
 LANGUID_THEME=dark python3 -B dev/smoke.py
 ```
 
-The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It checks recovery from a 503 at startup, Unicode editing and undo, finding a reply, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
+The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It uses synthetic audio instead of a microphone. It checks dictation, cancellation, recovery from a 503 at startup, Unicode editing and undo, finding a reply, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
 
 ## How it talks to Languid
 
-Only through the public API ([docs/site/developer-api.md](../docs/site/developer-api.md)): `ai.languid.session.get`, `ai.languid.thread.list`, `ai.languid.thread.getItems` for history and the current run, `ai.languid.agent.run` to send (with `via: "desktop"`), and `ai.languid.agent.getRun`, polled, to follow the reply. Sign-in uses `/oauth/login/start` and `/oauth/login/poll`, as the CLI does.
+Only through the public API ([docs/site/developer-api.md](../docs/site/developer-api.md)): `ai.languid.session.get`, `ai.languid.thread.list`, `ai.languid.thread.getItems` for history and the current run, `ai.languid.voice.transcribe` for dictated drafts, `ai.languid.agent.run` to send (with `via: "desktop"`), and `ai.languid.agent.getRun`, polled, to follow the reply. Sign-in uses `/oauth/login/start` and `/oauth/login/poll`, as the CLI does.
 
 `src/input.rs` is GPUI's own text field example (Apache-2.0), restyled.

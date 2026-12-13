@@ -237,9 +237,9 @@ impl Render for QuickAsk {
         let field = div().w_full().flex().items_end().gap(px(S2)).p(px(S1)).pl(px(S4))
             .border_1().border_color(t.fg).rounded(px(R_PANEL))
             .child(div().flex_1().min_w_0().py(px(5.)).line_height(px(22.)).child(self.input.clone()))
-            .child(primary("quick-send", action, t).flex_none()
+            .when(!text.trim().is_empty(), |d| d.child(primary("quick-send", action, t).flex_none()
                 .when(!enabled, |d| d.opacity(0.4).cursor_default())
-                .when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.send(cx)))));
+                .when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.send(cx))))));
         // Follow TextInput's native wrapping (through five lines) and any error.
         div().size_full().bg(t.bg).font_family(SANS).text_size(px(T_MD)).text_color(t.fg)
             .key_context("QuickAsk").on_action(|_: &Dismiss, window, _| window.remove_window())

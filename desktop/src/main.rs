@@ -15,6 +15,7 @@ mod quick;
 mod smoke;
 mod conversation;
 mod find;
+mod voice;
 use workspace::{Address, Delivery, Draft, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
@@ -41,6 +42,16 @@ enum PaletteItem {
     Thread(String, String),
 }
 
+struct ComposerTip(&'static str);
+
+impl Render for ComposerTip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx);
+        div().px(px(S3)).py(px(S1)).rounded(px(R_BLOCK)).border_1().border_color(t.line)
+            .bg(t.bg).text_color(t.fg).font_family(SANS).text_size(px(T_XS)).child(self.0)
+    }
+}
+
 struct Assets;
 
 impl AssetSource for Assets {
@@ -60,6 +71,8 @@ impl AssetSource for Assets {
             "copied.svg" => Some(include_bytes!("../assets/copied.svg").as_slice().into()),
             "shield.svg" => Some(include_bytes!("../assets/shield.svg").as_slice().into()),
             "search.svg" => Some(include_bytes!("../assets/search.svg").as_slice().into()),
+            "plus.svg" => Some(include_bytes!("../assets/plus.svg").as_slice().into()),
+            "mic.svg" => Some(include_bytes!("../assets/mic.svg").as_slice().into()),
             "image.svg" => Some(include_bytes!("../assets/image.svg").as_slice().into()),
             "x.svg" => Some(include_bytes!("../assets/x.svg").as_slice().into()),
             "chat.svg" => Some(include_bytes!("../assets/chat.svg").as_slice().into()),
@@ -100,6 +113,9 @@ struct Live {
     waiting: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum AgentMenu { Agents, Model, Permissions }
+
 struct Languid {
     owner: Option<gpui::WeakEntity<Self>>,
     side: Option<Entity<Self>>,
@@ -116,12 +132,11 @@ struct Languid {
     search_note: Option<&'static str>,
     /// Images pasted into the message box, waiting to go with the next message.
     attachments: Vec<std::sync::Arc<gpui::Image>>,
-    /// Each agent's Permissions setting as the service has it, for the pill.
+    voice: voice::Voice,
+    /// Agent settings live in the header menu, never alongside a draft.
     modes: std::collections::HashMap<String, String>,
-    mode_menu: bool,
-    /// The open agent's model menu, from the service, and whether it's open.
     picker: Option<api::Picker>,
-    model_menu: bool,
+    menu: Option<AgentMenu>,
     /// Languid didn't answer the last call: say so quietly and keep trying.
     offline: bool,
     /// What we've seen, to show at once when you go back to it (then refreshed).
@@ -143,7 +158,6 @@ struct Languid {
     handle: String,
     agents: Vec<String>,
     agent: Option<String>,
-    menu_open: bool,
     /// The threads list beside the rail (the rail's Threads button).
     threads_open: bool,
     account_open: bool,
@@ -204,9 +218,9 @@ impl Languid {
             search_note: None,
             attachments: vec![],
             modes: Default::default(),
-            mode_menu: false,
+            voice: voice::Voice::Idle,
             picker: None,
-            model_menu: false,
+            menu: None,
             offline: false,
             turn_cache: Default::default(),
             thread_cache: Default::default(),
@@ -223,7 +237,6 @@ impl Languid {
             handle: String::new(),
             agents: vec![],
             agent: None,
-            menu_open: false,
             threads_open: true,
             account_open: false,
             agent_handles: Default::default(),
@@ -340,6 +353,7 @@ impl Languid {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.voice = voice::Voice::Idle;
         self.approvals.clear();
         self.approvals_poll = None;
         if let Some(owner) = self.owner.clone() {
@@ -369,9 +383,7 @@ impl Languid {
         self.modes.clear();
         self.clear_palette();
         self.account_open = false;
-        self.menu_open = false;
-        self.mode_menu = false;
-        self.model_menu = false;
+        self.menu = None;
         self.error = None;
         self.answering.clear();
         for uri in self.announced.take().unwrap_or_default() { cx.dismiss_system_notification(&uri).detach(); }
@@ -467,7 +479,7 @@ impl Languid {
                     this.offline = false;
                     this.thread_cache.insert(agent.clone(), threads.clone());
                     this.threads = threads;
-                    if open_first && this.fresh_gen == navigation && this.composer.read(cx).text().is_empty() && this.attachments.is_empty() {
+                    if open_first && !this.voice.active() && this.fresh_gen == navigation && this.composer.read(cx).text().is_empty() && this.attachments.is_empty() {
                         let previous = this.workspace.last.get(&agent).filter(|id| this.threads.iter().any(|t| &t.rkey == *id));
                         if let Some(first) = previous.cloned().or_else(|| this.threads.first().map(|t| t.rkey.clone())) {
                             this.open_thread(first, cx);
@@ -482,7 +494,7 @@ impl Languid {
     }
 
     fn choose_agent(&mut self, agent: String, cx: &mut Context<Self>) {
-        self.menu_open = false;
+        self.menu = None;
         if self.agent.as_ref() == Some(&agent) {
             cx.notify();
             return;
@@ -514,7 +526,11 @@ impl Languid {
         let epoch = self.session_epoch;
         let requested = self.agent.clone();
         self.view = view;
-        if view != View::Chat { self.find = None; }
+        self.menu = None;
+        if view != View::Chat {
+            self.find = None;
+            if let Some(side) = &self.side { side.update(cx, |pane, _| pane.voice = voice::Voice::Idle); }
+        }
         self.account_open = false;
         let Some(client) = self.client.clone() else { return };
         let agent = self.agent.clone().unwrap_or_default();
@@ -840,14 +856,13 @@ impl Languid {
     fn stop(&mut self, _: &Stop, window: &mut Window, cx: &mut Context<Self>) {
         let epoch = self.session_epoch;
         if self.palette.is_some() { return self.close_palette(&ClosePalette, window, cx); }
-        if self.mode_menu || self.model_menu || self.menu_open || self.account_open {
-            self.mode_menu = false;
-            self.model_menu = false;
-            self.menu_open = false;
+        if self.menu.is_some() || self.account_open {
+            self.menu = None;
             self.account_open = false;
             cx.notify();
             return;
         }
+        if self.voice.active() { return self.cancel_voice(cx); }
         if self.view != View::Chat { return; }
         let (Some(client), Some(live)) = (self.client.clone(), self.live.as_ref()) else { return };
         if live.run.is_empty() {
@@ -870,6 +885,8 @@ impl Languid {
         if self.palette.is_some() {
             return self.close_palette(&ClosePalette, window, cx);
         }
+        self.menu = None;
+        if self.voice.active() { self.cancel_voice(cx); }
         let field = cx.new(|cx| TextInput::new("Search threads and messages", cx).single_line());
         cx.subscribe_in(&field, window, |this, _, _: &input::Submitted, window, cx| this.palette_choose(window, cx)).detach();
         cx.subscribe(&field, |this, _, _: &input::Changed, cx| {
@@ -1119,7 +1136,7 @@ impl Languid {
         .with_priority(2)
     }
 
-    /// The open agent's Permissions setting, as the service has it (shown on the pill; the service
+    /// The open agent's Permissions setting, as the service has it (the service
     /// applies it to each run, the app never sends it).
     fn mode(&self) -> String {
         self.agent.as_ref().and_then(|a| self.modes.get(a)).cloned().unwrap_or_else(|| "ask".into())
@@ -1169,7 +1186,7 @@ impl Languid {
     /// Put the open agent on a model, or change its reasoning; then read the menu again.
     fn set_model(&mut self, model: Option<(String, String)>, reasoning: Option<String>, cx: &mut Context<Self>) {
         let epoch = self.session_epoch;
-        self.model_menu = model.is_none() && self.model_menu;
+        if model.is_some() { self.menu = None; }
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         let selected = agent.clone();
         let task = cx.background_executor().spawn(async move {
@@ -1194,115 +1211,69 @@ impl Languid {
         cx.notify();
     }
 
-    /// The composer's model pill: the agent's model, and a menu of the ones the service offers.
-    fn model_pill(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(p) = self.picker.clone() else { return div().into_any_element() };
-        let cur = p.current.clone();
-        let mut wrap = div().relative().flex_none().child(
-            div()
-                .id("model")
-                .h(px(CONTROL))
-                .px(px(S3))
-                .flex()
-                .items_center()
-                .rounded_full()
-                .text_size(px(T_SM))
-                .text_color(t.muted)
-                .cursor_pointer()
-                .hover(move |s| s.text_color(t.fg).bg(t.tint))
-                .max_w(px(180.))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(if cur.name.is_empty() { cur.id.clone() } else { cur.name.clone() })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model_menu = !this.model_menu;
-                    this.mode_menu = false;
-                    cx.notify();
-                })),
-        );
-        if self.model_menu {
-            let mut menu = div()
-                .id("model-menu")
-                .absolute()
-                .bottom(px(CONTROL + 8.))
-                .left(px(0.))
-                .w(px(300.))
-                .max_h(px(420.))
-                .overflow_y_scroll()
-                .p(px(6.))
-                .bg(t.bg)
-                .border_1()
-                .border_color(t.line)
-                .rounded(px(R_PANEL))
-                .flex()
-                .flex_col();
-            // The current model's reasoning, when it takes one.
-            if !cur.levels.is_empty() {
-                let now = cur.reasoning.clone().unwrap_or_default();
-                let mut chips = div().flex().flex_wrap().gap(px(S1)).px(px(S2)).pb(px(S2));
-                for (n, lv) in cur.levels.iter().enumerate() {
-                    let on = *lv == now;
-                    let level = lv.clone();
-                    chips = chips.child(
-                        div()
-                            .id(SharedString::from(format!("lvl-{n}")))
-                            .h(px(26.))
-                            .px(px(S2))
-                            .flex()
-                            .items_center()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(if on { t.fg } else { t.line })
-                            .text_size(px(T_XS))
-                            .text_color(if on { t.fg } else { t.muted })
-                            .cursor_pointer()
-                            .child(lv.clone())
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_model(None, Some(level.clone()), cx))),
-                    );
-                }
-                menu = menu.child(div().px(px(S2)).pt(px(S1)).pb(px(S1)).child(label("Reasoning", t))).child(chips);
+    fn model_options(&self, mut menu: gpui::Div, t: Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let Some(p) = self.picker.as_ref() else { return menu };
+        let cur = &p.current;
+        // The current model's reasoning, when it takes one.
+        if !cur.levels.is_empty() {
+            let now = cur.reasoning.clone().unwrap_or_default();
+            let mut chips = div().flex().flex_wrap().gap(px(S1)).px(px(S2)).pb(px(S2));
+            for (n, lv) in cur.levels.iter().enumerate() {
+                let on = *lv == now;
+                let level = lv.clone();
+                chips = chips.child(
+                    div()
+                        .id(SharedString::from(format!("lvl-{n}")))
+                        .h(px(26.))
+                        .px(px(S2))
+                        .flex()
+                        .items_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if on { t.fg } else { t.line })
+                        .text_size(px(T_XS))
+                        .text_color(if on { t.fg } else { t.muted })
+                        .cursor_pointer()
+                        .child(lv.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_model(None, Some(level.clone()), cx))),
+                );
             }
-            for g in &p.groups {
-                menu = menu.child(div().px(px(S2)).pt(px(S2)).pb(px(S1)).child(label(g.label.clone(), t)));
-                for m in &g.models {
-                    let on = m.provider == cur.provider && m.id == cur.id;
-                    let pick = (m.provider.clone(), m.id.clone());
-                    menu = menu.child(
-                        div()
-                            .id(SharedString::from(format!("m-{}-{}-{}", g.label, m.provider, m.id)))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px(px(S2))
-                            .py(px(6.))
-                            .rounded(px(10.))
-                            .text_size(px(T_SM))
-                            .text_color(t.fg)
-                            .when(on, |d| d.bg(t.tint2))
-                            .hover(move |s| s.bg(t.tint2))
-                            .cursor_pointer()
-                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if m.name.is_empty() { m.id.clone() } else { m.name.clone() }))
-                            .when(on, |d| d.child(svg().path("copied.svg").size(px(14.)).flex_none().text_color(t.fg)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.model_menu = false;
-                                this.set_model(Some(pick.clone()), None, cx)
-                            })),
-                    );
-                }
-            }
-            wrap = wrap.child(deferred(menu.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.model_menu = false;
-                cx.notify();
-            }))));
+            menu = menu.child(div().px(px(S2)).pt(px(S1)).pb(px(S1)).child(label("Reasoning", t))).child(chips);
         }
-        wrap.into_any_element()
+        for g in &p.groups {
+            menu = menu.child(div().px(px(S2)).pt(px(S2)).pb(px(S1)).child(label(g.label.clone(), t)));
+            for m in &g.models {
+                let on = m.provider == cur.provider && m.id == cur.id;
+                let pick = (m.provider.clone(), m.id.clone());
+                menu = menu.child(
+                    div()
+                        .id(SharedString::from(format!("m-{}-{}-{}", g.label, m.provider, m.id)))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(S2))
+                        .py(px(6.))
+                        .rounded(px(10.))
+                        .text_size(px(T_SM))
+                        .text_color(t.fg)
+                        .when(on, |d| d.bg(t.tint2))
+                        .hover(move |s| s.bg(t.tint2))
+                        .cursor_pointer()
+                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if m.name.is_empty() { m.id.clone() } else { m.name.clone() }))
+                        .when(on, |d| d.child(svg().path("copied.svg").size(px(14.)).flex_none().text_color(t.fg)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_model(Some(pick.clone()), None, cx)
+                        })),
+                );
+            }
+        }
+        menu
     }
 
     /// Save a new permissions mode for the open agent, as the web chat's Permissions menu does.
     fn set_mode(&mut self, mode: &'static str, cx: &mut Context<Self>) {
         let epoch = self.session_epoch;
-        self.mode_menu = false;
+        self.menu = None;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         let before = self.mode();
         self.modes.insert(agent.clone(), mode.into());
@@ -1330,83 +1301,26 @@ impl Languid {
         .detach();
     }
 
-    /// The composer's Permissions pill: whether the agent asks before commands and file changes.
-    fn permissions_pill(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn permission_options(&self, menu: gpui::Div, t: Theme, cx: &mut Context<Self>) -> gpui::Div {
         let mode = self.mode();
-        let label = match mode.as_str() {
-            "auto" => "Auto",
-            "allow" => "Allow all",
-            _ => "Ask first",
-        };
-        let mut wrap = div().relative().flex_none().child(
+        let option = |id: &'static str, value: &'static str, name: &'static str, note: &'static str, on: bool| {
             div()
-                .id("permissions")
-                .h(px(CONTROL))
-                .px(px(S3))
+                .id(id)
                 .flex()
-                .items_center()
-                .gap(px(S1))
-                .rounded_full()
-                .text_size(px(T_SM))
-                .text_color(t.muted)
+                .flex_col()
+                .px(px(S3))
+                .py(px(S2))
+                .rounded(px(10.))
+                .when(on, |d| d.bg(t.tint2))
+                .hover(move |s| s.bg(t.tint2))
                 .cursor_pointer()
-                .hover(move |s| s.text_color(t.fg).bg(t.tint))
-                .child(svg().path("shield.svg").size(px(16.)).text_color(t.muted))
-                .child(label)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.mode_menu = !this.mode_menu;
-                    cx.notify();
-                })),
-        );
-        if self.mode_menu {
-            let option = |id: &'static str, value: &'static str, name: &'static str, note: &'static str, on: bool| {
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_col()
-                    .px(px(S3))
-                    .py(px(S2))
-                    .rounded(px(10.))
-                    .when(on, |d| d.bg(t.tint2))
-                    .hover(move |s| s.bg(t.tint2))
-                    .cursor_pointer()
-                    .child(div().text_size(px(T_SM)).text_color(t.fg).child(name))
-                    .child(div().text_size(px(T_XS)).text_color(t.muted).child(note))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_mode(value, cx)))
-            };
-            wrap = wrap.child(deferred(
-                div()
-                    .id("permissions-menu")
-                    .absolute()
-                    .bottom(px(CONTROL + 8.))
-                    .right(px(0.))
-                    .w(px(260.))
-                    .p(px(6.))
-                    .bg(t.bg)
-                    .border_1()
-                    .border_color(t.line)
-                    .rounded(px(R_PANEL))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .px(px(S3))
-                            .py(px(S2))
-                            .flex()
-                            .justify_between()
-                            .child(div().text_size(px(T_SM)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child("Permissions"))
-                            .child(div().text_size(px(T_XS)).text_color(t.muted).child("commands and file changes")),
-                    )
-                    .child(option("mode-ask", "ask", "Ask first", "asks every time", mode == "ask"))
-                    .child(option("mode-auto", "auto", "Auto", "asks before risky steps", mode == "auto"))
-                    .child(option("mode-allow", "allow", "Allow all", "never asks", mode == "allow"))
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.mode_menu = false;
-                        cx.notify();
-                    })),
-            ));
-        }
-        wrap
+                .child(div().text_size(px(T_SM)).text_color(t.fg).child(name))
+                .child(div().text_size(px(T_XS)).text_color(t.muted).child(note))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_mode(value, cx)))
+        };
+        menu.child(option("mode-ask", "ask", "Ask first", "asks every time", mode == "ask"))
+            .child(option("mode-auto", "auto", "Auto", "asks before risky steps", mode == "auto"))
+            .child(option("mode-allow", "allow", "Allow all", "never asks", mode == "allow"))
     }
 
     /// What to call an agent: its handle when it's your own account, else its display name or
@@ -2210,11 +2124,11 @@ impl Languid {
                     .child(display(agent, D_SM))
                     .child(div().text_size(px(T_SM)).text_color(t.muted).child("▾"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.menu_open = !this.menu_open;
+                        this.menu = this.menu.is_none().then_some(AgentMenu::Agents);
                         cx.notify();
                     })),
             );
-        if self.menu_open {
+        if let Some(section) = self.menu {
             let items = self.agents.iter().map(|a| {
                 let on = self.agent.as_ref() == Some(a);
                 let name = a.clone();
@@ -2240,26 +2154,36 @@ impl Languid {
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
             });
-            switcher = switcher.child(deferred(
-                anchored().child(
-                    div()
-                        .id("agent-menu")
-                        .mt(px(36.))
-                        .min_w(px(200.))
-                        .p(px(S1))
-                        .bg(t.bg)
-                        .border_1()
-                        .border_color(t.line)
-                        .rounded(px(R_PANEL))
-                        .flex()
-                        .flex_col()
-                        .children(items)
-                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                            this.menu_open = false;
-                            cx.notify();
-                        })),
-                ),
-            ));
+            let choice = |id: &'static str, title: &'static str, target: AgentMenu| {
+                div().id(id).h(px(CONTROL)).flex_none().px(px(S3)).rounded(px(R_BLOCK))
+                    .flex().items_center().gap(px(S2)).cursor_pointer().hover(move |s| s.bg(t.tint2))
+                    .text_size(px(T_SM)).text_color(t.fg).child(title)
+                    .on_click(cx.listener(move |this, _, _, cx| { this.menu = Some(target); cx.notify(); }))
+            };
+            let content = div().flex().flex_col().flex_none();
+            let content = match section {
+                AgentMenu::Agents => content.children(items)
+                    .when(self.agent.is_some(), |d| d.child(div().my(px(S1)).h(px(1.)).bg(t.hair)))
+                    .when_some(self.picker.as_ref(), |d, picker| {
+                        let m = &picker.current;
+                        let name = if m.name.is_empty() { &m.id } else { &m.name };
+                        d.child(choice("model", "Model", AgentMenu::Model).justify_between()
+                            .child(div().min_w_0().truncate().text_color(t.muted).child(name.clone())))
+                    })
+                    .when(self.agent.as_ref().is_some_and(|a| self.modes.contains_key(a)), |d| {
+                        let mode = match self.mode().as_str() { "auto" => "Auto", "allow" => "Allow all", _ => "Ask first" };
+                        d.child(choice("permissions", "Permissions", AgentMenu::Permissions).justify_between()
+                            .child(div().text_color(t.muted).child(mode)))
+                    }),
+                AgentMenu::Model => self.model_options(content.child(choice("back-model", "‹  Model", AgentMenu::Agents)), t, cx),
+                AgentMenu::Permissions => self.permission_options(content.child(choice("back-permissions", "‹  Permissions", AgentMenu::Agents)), t, cx),
+            };
+            switcher = switcher.child(deferred(anchored().snap_to_window().child(
+                div().id("agent-menu").mt(px(36.)).w(px(288.)).max_h(px(360.)).overflow_y_scroll()
+                    .p(px(S1)).bg(t.bg).border_1().border_color(t.line).rounded(px(R_PANEL))
+                    .child(content)
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| { this.menu = None; cx.notify(); })),
+            )));
         }
         titlebar(div().id("titlebar"))
             .h(px(64.))
@@ -2583,16 +2507,26 @@ impl Languid {
             .child(self.composer_box(&format!("Message {to}"), t, cx))
     }
 
-    /// The message box, as the chat and Home both have it: the field, Permissions, and Send (or Stop).
+    /// Home and both chat panes share the same field and draft actions.
     fn composer_box(&mut self, placeholder: &str, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let placeholder = placeholder.to_string();
         self.composer.update(cx, |c, _| c.set_placeholder(placeholder));
-        let empty = self.composer.read(cx).text().trim().is_empty() && self.attachments.is_empty();
+        let has_text = self.composer.read(cx).has_text();
         let pending = self.delivery_note(t, cx);
         let running = self.live.is_some() && self.view == View::Chat;
-        let can_send = self.agent.is_some() && !empty && pending.is_none();
+        let busy = self.voice.active();
+        let ready = self.agent.is_some() && pending.is_none();
+        let symbol = |id: &'static str, icon: &'static str, tip: &'static str| {
+            div().id(id).size(px(CONTROL)).flex_none().flex().items_center().justify_center()
+                .tooltip(move |_, cx| cx.new(|_| ComposerTip(tip)).into())
+                .rounded_full().cursor_pointer().hover(move |s| s.bg(t.tint2))
+                .child(svg().path(icon).size(px(20.)).text_color(t.ink2))
+        };
         let thumbs = self.attachments.clone();
-        div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2)).when_some(pending, |d, row| d.child(row)).when(!thumbs.is_empty(), |d| {
+        div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2))
+            .when_some(pending, |d, row| d.child(row))
+            .when_some(self.voice_note(t, cx), |d, row| d.child(row))
+            .when(!thumbs.is_empty(), |d| {
             let mut row = div().w_full().max_w(px(640.)).flex().gap(px(S2));
             for (k, i) in thumbs.into_iter().enumerate() {
                 row = row.child(
@@ -2631,46 +2565,20 @@ impl Languid {
             }
             d.child(row)
         }).child(
-            div()
-                .w_full()
-                .max_w(px(640.))
-                .p(px(S1))
-                .pl(px(S4))
-                .flex()
-                .items_end()
-                .gap(px(S2))
-                .rounded(px(R_PANEL))
-                .border_1()
-                .border_color(t.muted)
-                .text_size(px(T_MD))
-                .text_color(t.fg)
-                .line_height(px(22.))
-                .child(
-                    div()
-                        .id("attach")
-                        .size(px(CONTROL))
-                        .flex_none()
-                        .ml(px(-S2))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(t.tint))
-                        .child(svg().path("image.svg").size(px(18.)).text_color(t.muted))
-                        .on_click(cx.listener(|this, _, _, cx| this.pick_images(cx))),
-                )
-                .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
-                .child(if running && empty {
-                    // The one filled pill becomes Stop while the agent works.
-                    primary("stop", "Stop", t).on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))
-                } else {
-                    primary("send", "Send", t)
-                        .when(!can_send, |d| d.opacity(0.4).cursor_default())
-                        .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
-                }),
-        ).child(div().w_full().max_w(px(640.)).flex().items_center().justify_between()
-            .child(self.model_pill(t, cx)).child(self.permissions_pill(t, cx)))
+            div().w_full().max_w(px(640.)).p(px(S2)).gap(px(S2)).flex().items_end()
+                .rounded(px(CONTROL / 2. + S2)).bg(t.tint2)
+                .text_size(px(T_MD)).text_color(t.fg).line_height(px(22.))
+                .child(symbol("attach", "plus.svg", "Attach images").on_click(cx.listener(|this, _, _, cx| this.pick_images(cx))))
+                .child(div().flex_1().min_w_0().py(px(5.)).child(self.composer.clone()))
+                .when(!busy && self.agent.is_some(), |d| d.child(symbol("dictate", "mic.svg", "Dictate a draft · Uses Languid credit")
+                    .on_click(cx.listener(|this, _, window, cx| this.dictate(window, cx)))))
+                .when(self.voice.listening(), |d| d.child(primary("finish-voice", "Done", t)
+                    .on_click(cx.listener(|this, _, _, _| this.finish_voice()))))
+                .when(!busy && running && !has_text, |d| d.child(outline("stop", "Stop", t)
+                    .on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))))
+                .when(!busy && has_text && ready, |d| d.child(primary("send", "Send", t)
+                    .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))))
+        )
     }
 }
 
@@ -2842,7 +2750,8 @@ impl Render for Languid {
             .on_action(cx.listener(|this, _: &FindNext, _, cx| this.step_find(1, cx)))
             .on_action(cx.listener(|this, _: &FindPrevious, _, cx| this.step_find(-1, cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.find.is_some() && this.palette.is_none() { this.close_find(window, cx); }
+                if this.voice.active() { this.cancel_voice(cx); }
+                else if this.find.is_some() && this.palette.is_none() { this.close_find(window, cx); }
                 else { this.stop(&Stop, window, cx); }
             }))
             .on_action(cx.listener(Self::stop))

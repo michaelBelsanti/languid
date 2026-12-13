@@ -194,6 +194,28 @@ impl TextInput {
         }
     }
 
+    /// A changed draft or a new selection must never be overwritten by a late transcript.
+    pub(super) fn insert_dictation(&mut self, before: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let at = if self.content.as_ref() == before && self.marked_range.is_none() && self.selected_range.is_empty() {
+            self.cursor_offset()
+        } else { self.content.len() };
+        let left = &self.content[..at];
+        let right = &self.content[at..];
+        let mut insert = String::new();
+        if !left.is_empty() && !left.ends_with(char::is_whitespace) && !left.ends_with(['(', '[', '{'])
+            && !text.starts_with([',', '.', '!', '?', ':', ';']) { insert.push(' '); }
+        insert.push_str(text);
+        if !right.is_empty() && !right.starts_with(char::is_whitespace) && !right.starts_with([',', '.', '!', '?', ':', ';', ')', ']', '}']) { insert.push(' '); }
+        let range = self.range_to_utf16(&(at..at));
+        self.history.boundary();
+        self.replace_text_in_range(Some(range), &insert, window, cx);
+        self.history.boundary();
+    }
+
+    pub fn has_text(&self) -> bool {
+        !self.content.trim().is_empty()
+    }
+
     pub fn text(&self) -> String {
         self.content.to_string()
     }

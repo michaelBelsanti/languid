@@ -9,7 +9,10 @@ recordings” to scroll. Use --fail-first-send to retry a message after a lost r
 """
 
 import argparse
+import base64
+import io
 import json
+import wave
 import math
 import threading
 import time
@@ -291,6 +294,19 @@ class Service:
         agent = data.get("agent")
         if not isinstance(agent, str) or agent not in self.threads:
             raise Failure("no such agent", 404, "AgentNotFound")
+        if method == "voice.transcribe":
+            if data.get("mimeType") != "audio/wav":
+                raise Failure("expected WAV")
+            try:
+                audio = base64.b64decode(data.get("audio", ""), validate=True)
+                with wave.open(io.BytesIO(audio)) as wav:
+                    if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or not wav.getnframes():
+                        raise Failure("expected mono PCM")
+                    if math.ceil(wav.getnframes() / wav.getframerate()) != data.get("seconds"):
+                        raise Failure("wrong duration")
+            except (wave.Error, EOFError, ValueError, TypeError):
+                raise Failure("invalid audio")
+            return {"text": "a spoken draft"}
         if method == "agent.run":
             return self.start(agent, data, now)
         if method == "thread.list":
@@ -409,7 +425,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("authorization") != f"Bearer {TOKEN}":
             raise Failure("sign in", 401, "AuthRequired")
         method = path.removeprefix("/xrpc/ai.languid.")
-        write = method in ("agent.run", "agent.stopRun", "agent.setModel", "agent.setApproval", "approval.answer", "routines.update")
+        write = method in ("agent.run", "voice.transcribe", "agent.stopRun", "agent.setModel", "agent.setApproval", "approval.answer", "routines.update")
         if write != (self.command == "POST"):
             raise Failure("wrong HTTP method", 405, "MethodNotAllowed")
         result = service.call(method, data)

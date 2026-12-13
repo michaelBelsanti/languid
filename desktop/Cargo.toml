@@ -29,3 +29,6 @@ base64 = "0.22"
 global-hotkey = "0.11"
 iana-time-zone = "0.1"
 pulldown-cmark = { version = "0.13", default-features = false }
+cpal = "0.16.0"
+hound = "3.5.1"
+async-channel = "2.5.0"

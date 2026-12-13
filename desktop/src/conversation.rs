@@ -17,6 +17,7 @@ impl Languid {
     pub(super) fn bind_draft(&mut self, window: &Window, cx: &mut Context<Self>) {
         let next = self.destination();
         if self.workspace.bound == next { return; }
+        self.voice = voice::Voice::Idle;
         let old = Draft { text: self.composer.read(cx).text(), images: std::mem::take(&mut self.attachments) };
         let draft = self.workspace.switch(next, old);
         self.attachments = draft.images;
@@ -39,8 +40,8 @@ impl Languid {
         self.poller = None;
         self.loading = false;
         self.error = None;
-        self.mode_menu = false;
-        self.model_menu = false;
+        self.menu = None;
+        self.voice = voice::Voice::Idle;
         self.opened_steps.clear();
         self.opened_output.clear();
         self.opened.clear();
@@ -112,6 +113,7 @@ impl Languid {
     }
 
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.voice.active() { return; }
         let Some(key) = self.destination() else { return };
         if self.client.is_none() || self.workspace.bound.as_ref() != Some(&key) || self.workspace.outbox.contains_key(&key) { return; }
         let text = self.composer.read(cx).text();

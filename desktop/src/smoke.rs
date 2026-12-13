@@ -56,7 +56,57 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         });
     }).unwrap();
     eprintln!("ok: native undo, redo, emoji and composition");
+    until(handle, cx, "agent settings ready", |v| v.picker.is_some() && v.modes.contains_key("scout")).await;
+    for page in [AgentMenu::Agents, AgentMenu::Model, AgentMenu::Permissions] {
+        handle.update(cx, |v, _, _| v.menu = Some(page)).unwrap();
+        draw(handle, cx);
+    }
+    handle.update(cx, |v, window, cx| {
+        v.stop(&Stop, window, cx);
+        assert!(v.menu.is_none());
+        v.composer.update(cx, |field, cx| {
+            field.set_text("   ", window, cx);
+            assert!(!field.has_text());
+        });
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |v, window, cx| {
+        v.composer.update(cx, |field, cx| field.set_text("A note 🐌", window, cx));
+        v.dictate(window, cx);
+    }).unwrap();
+    until(handle, cx, "synthetic mic active", |v| v.voice.listening()).await;
+    handle.update(cx, |v, window, cx| {
+        v.send(window, cx);
+        assert!(v.workspace.outbox.is_empty());
+        v.stop(&Stop, window, cx);
+        assert!(!v.voice.active());
+        assert_eq!(v.composer.read(cx).text(), "A note 🐌");
+        v.dictate(window, cx);
+    }).unwrap();
+    until(handle, cx, "ready to dictate", |v| v.voice.listening()).await;
+    handle.update(cx, |v, _, _| v.finish_voice()).unwrap();
+    until(handle, cx, "speech returned", |v| !v.voice.active()).await;
+    handle.update(cx, |v, window, cx| {
+        assert!(v.workspace.outbox.is_empty());
+        v.composer.update(cx, |field, cx| {
+            assert_eq!(field.text(), "A note 🐌 a spoken draft");
+            assert!(field.has_text());
+            field.restore_edit(false, window, cx);
+            assert_eq!(field.text(), "A note 🐌");
+            field.select_all(&input::SelectAll, window, cx);
+            field.insert_dictation("A note", "kept", window, cx);
+            assert_eq!(field.text(), "A note 🐌 kept");
+            field.clear(window, cx);
+        });
+        v.dictate(window, cx);
+    }).unwrap();
+    until(handle, cx, "recording before switching", |v| v.voice.listening()).await;
+    handle.update(cx, |v, _, _| v.finish_voice()).unwrap();
+    until(handle, cx, "transcribing", |v| matches!(v.voice, voice::Voice::Transcribing { .. })).await;
+    handle.update(cx, |v, window, cx| v.new_thread(&NewThread, window, cx)).unwrap();
+    cx.background_executor().timer(Duration::from_millis(380)).await;
     handle.update(cx, |view, window, cx| {
+        assert!(view.composer.read(cx).text().is_empty() && !view.voice.active());
         view.open_palette(&Palette, window, cx);
         view.palette.as_ref().unwrap().update(cx, |field, cx| field.set_text("Escargot", window, cx));
     }).unwrap();
@@ -137,14 +187,20 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         if handle.update(cx, |v, _, cx| v.side.as_ref().unwrap().read(cx).live.is_some()).unwrap() { break; }
     }
     draw(handle, cx);
-    handle.update(cx, |view, window, cx| {
+    handle.update(cx, |view, _, cx| {
         let side = view.side.as_ref().unwrap().read(cx);
         assert_eq!(side.agent.as_deref(), Some("void"));
         assert!(side.live.is_some() && view.live.is_some());
         assert_eq!(view.thread.as_deref(), Some("3mweek"));
         assert_eq!(view.turns.iter().filter(|t| matches!(t, Turn::You { text, .. } if text == "one delivery")).count(), 1);
+    }).unwrap();
+    let side = handle.update(cx, |view, _, _| view.side.clone().unwrap()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| side.update(cx, |s, cx| s.dictate(window, cx))).unwrap();
+    handle.update(cx, |view, window, cx| {
+        view.dictate(window, cx);
+        assert!(matches!(view.voice, voice::Voice::Error(_)));
         view.toggle_split(&ToggleSplit, window, cx);
-        assert!(!view.split_open);
+        assert!(!view.split_open && !side.read(cx).voice.active());
         view.open_thread("3mlong".into(), cx);
     }).unwrap();
     draw(handle, cx);
