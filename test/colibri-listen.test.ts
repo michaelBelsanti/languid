@@ -347,7 +347,7 @@ test('an unmarked account in a Space is marked and listens; one in none is not a
 })
 
 // 2026-12-13: Void left two thread mentions unanswered and only stdout (gone within minutes) said why.
-test('an unanswered mention and a listener that does not listen are reported as trouble, not only logged', async (t) => {
+test('an unanswered mention is reported as trouble, not only logged; an unlabelled own account is only logged', async (t) => {
   const h = harness({ settings: { spaces: { [COMMUNITY]: { default: 'off' } } } })
   t.after(() => h.l.stop())
   h.l.start()
@@ -364,8 +364,9 @@ test('an unanswered mention and a listener that does not listen are reported as 
   const person = harness({ bot: false })
   t.after(() => person.l.stop())
   person.l.start()
-  await until(() => person.troubles.length === 1)
-  assert.match(person.troubles[0], /^scout: runs as its owner's own account, which isn't labelled as a bot; not listening$/)
+  // A person's own account not listening is the usual case: logged, not reported.
+  await until(() => person.lines.some((l) => /isn't labelled as a bot/.test(l)))
+  assert.deepEqual(person.troubles, [])
 })
 
 test("an owner's own account listens only when it's labelled as a bot", async (t) => {

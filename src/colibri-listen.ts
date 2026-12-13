@@ -698,7 +698,8 @@ class Conn {
       // A person's own account never listens: mentions of it are theirs, not an agent's.
       // Still marked as in its Spaces, so its tools, the Channels row and the Apps row show (and the page shows Listening: Off).
       if (this.agent.ownersAccount && !(await host.isAgent?.(this.agent.name))) {
-        this.trouble("runs as its owner's own account, which isn't labelled as a bot; not listening")
+        // A person's own account not listening is the usual case, not trouble (about 20 of them at every boot).
+        host.log(`colibri ${this.agent.name}: runs as its owner's own account, which isn't labelled as a bot; not listening`)
         const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did?: unknown }[] } | undefined
         const inOne = (r?.communities ?? []).some((c) => str(c?.did))
         if (inOne !== this.agent.member) host.member(this.agent.name, inOne)
