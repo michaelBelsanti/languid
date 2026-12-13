@@ -11,9 +11,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -365,19 +367,43 @@ fun ApprovalRow(m: AppModel, a: Approval, full: Boolean) {
             Box(Modifier.padding(top = 2.dp)) { Glyph(Icons.inbox, c.fg, 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Column(Modifier.clickable { m.openApprovalThread(a) }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    if (full) Text(m.label(a.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+                    if (full) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(m.label(a.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), Modifier.weight(1f, fill = false), maxLines = 1)
+                        a.allowedTag?.let { Tag(it) }
+                    }
                     Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp))
                     if (full && a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
                 }
                 if (full && a.details.isNotBlank()) Code(a.details)
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Btn("Allow", primary = true) { m.answer(a, true) }
-                    if (full) a.alwaysLabel?.let { label -> Btn(label) { m.answer(a, true, always = true) } }
-                    Btn("Deny", quiet = true) { m.answer(a, false) }
-                }
+                ApprovalButtons(m, a, always = full, modifier = Modifier.padding(top = 4.dp))
             }
         }
         Hairline()
+    }
+}
+
+/** A small outlined tag beside a heading, such as "Allowed 4 times". */
+@Composable
+fun Tag(text: String) = Box(Modifier.height(22.dp).clip(Pill).border(1.dp, T.c.line, Pill).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Text(text, T.xs.copy(color = T.c.muted), maxLines = 1)
+}
+
+/**
+ * An approval's buttons: the service's link (a site draft's Preview), then Allow, Always allow when the request has a
+ * rule to save, and Deny. When the service tags the request ("Allowed 4 times"), Always allow comes first, filled.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ApprovalButtons(m: AppModel, a: Approval, always: Boolean = true, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val alwaysLabel = a.alwaysLabel?.takeIf { always }
+    val first = alwaysLabel != null && a.allowedTag != null
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        a.link?.let { (label, url) -> Btn(label) { open(ctx, url) } }
+        if (first) Btn(alwaysLabel!!, primary = true) { m.answer(a, true, always = true) }
+        Btn("Allow", primary = !first) { m.answer(a, true) }
+        if (alwaysLabel != null && !first) Btn(alwaysLabel) { m.answer(a, true, always = true) }
+        Btn("Deny", quiet = true) { m.answer(a, false) }
     }
 }
 
@@ -568,7 +594,7 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
                         Text("Task · ${t.title} · ${t.outcome}", T.sm.copy(color = c.muted))
                         if (t.reply.isNotBlank()) Markdown(t.reply)
                     }
-                    is Turn.Agent -> AgentTurn(t.text, t.steps, t.error)
+                    is Turn.Agent -> AgentTurn(t)
                 }
             }
             if (live != null || asking != null) item {
@@ -599,16 +625,14 @@ fun Steps(steps: List<Step>) {
         shown.forEachIndexed { i, s ->
             val fromEnd = shown.size - 1 - i
             val current = fromEnd == 0 && !s.done
-            Row(
-                Modifier.alpha((1f - fromEnd * 0.2f).coerceAtLeast(0.25f)),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+            // Two lines: the whole title, wrapping, then the tool in faint small text under it (docs/design-system.md, Tool line).
+            Row(Modifier.alpha((1f - fromEnd * 0.2f).coerceAtLeast(0.25f)), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(14.dp, 20.dp), contentAlignment = Alignment.Center) {
                     if (current) Box(Modifier.size(6.dp).clip(CircleShape).background(c.fg)) else Glyph(Icons.done, c.muted, 14.dp)
                 }
-                Text(s.text ?: s.tool, T.sm.copy(color = if (current) c.fg else c.muted), Modifier.weight(1f, fill = false), maxLines = 1)
-                if (s.text != null && s.tool.isNotBlank()) Box(Modifier.height(20.dp).clip(Pill).border(1.dp, c.line, Pill).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                    Text(s.tool, T.xs.copy(color = c.muted, fontSize = 11.5.sp, lineHeight = 14.sp), maxLines = 1)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(s.text ?: s.tool, T.sm.copy(color = if (current) c.fg else c.muted))
+                    if (s.text != null && s.tool.isNotBlank()) Text(s.tool, T.xs.copy(color = c.faint))
                 }
             }
         }
@@ -623,30 +647,72 @@ fun InlineApproval(m: AppModel, a: Approval) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.padding(top = 1.dp)) { Glyph(Icons.inbox, c.fg, 18.dp) }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Approval request", T.label.copy(color = c.muted))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Approval request", T.label.copy(color = c.muted))
+                    a.allowedTag?.let { Tag(it) }
+                }
                 Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp))
                 if (a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
             }
         }
         if (a.details.isNotBlank()) Code(a.details)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Btn("Allow", primary = true) { m.answer(a, true) }
-            a.alwaysLabel?.let { label -> Btn(label) { m.answer(a, true, always = true) } }
-            Btn("Deny", quiet = true) { m.answer(a, false) }
-        }
+        ApprovalButtons(m, a)
     }
 }
 
+/** "34 steps · 1 didn't work": never says the work went fine when a step failed. */
+fun stepCount(steps: Int, calls: List<Call>): String {
+    val failed = calls.count { it.status == "failed" }
+    return (if (steps == 1) "1 step" else "$steps steps") + if (failed > 0) " · $failed didn't work" else ""
+}
+
+/** What the agent said, after its work folded to a count that opens into every step, and why it stopped when it failed. */
 @Composable
-fun AgentTurn(text: String, steps: Int, error: String? = null) {
+fun AgentTurn(t: Turn.Agent) {
     val c = T.c
+    var open by remember(t) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (steps > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Glyph(Icons.done, c.muted, 14.dp)
-            Text(if (steps == 1) "1 step" else "$steps steps", T.sm.copy(color = c.muted))
+        if (t.steps > 0) {
+            val canOpen = t.calls.isNotEmpty()
+            Row(
+                Modifier.clip(Pill).let { if (canOpen) it.clickable { open = !open } else it }.padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Glyph(if (t.calls.any { it.status == "failed" }) Icons.x else Icons.done, c.muted, 14.dp)
+                Text(stepCount(t.steps, t.calls), T.sm.copy(color = c.muted))
+                if (canOpen) Glyph(Icons.down, c.muted, 14.dp, Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f })
+            }
+            AnimatedVisibility(open, enter = fadeIn(quick()) + expandVertically(quick()), exit = fadeOut(quick()) + shrinkVertically(quick())) {
+                Column(Modifier.padding(start = 2.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    t.calls.forEach { CallRow(it) }
+                }
+            }
         }
-        if (text.isNotBlank()) Markdown(text)
-        error?.let { Text(it, T.sm.copy(color = c.muted)) }
+        if (t.text.isNotBlank()) Markdown(t.text)
+        t.error?.let { Text(it, T.sm.copy(color = if (t.errorTone == "action") c.fg else c.muted)) }
+    }
+}
+
+/** One step of a finished turn on two lines: a dot (a ring when it failed) beside its whole title, the tool and computer under it. Tap for the call and its output. */
+@Composable
+fun CallRow(s: Call) {
+    val c = T.c
+    var open by remember(s) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(14.dp, 20.dp), contentAlignment = Alignment.Center) {
+                if (s.status == "failed") Box(Modifier.size(7.dp).clip(CircleShape).border(1.5.dp, c.fg, CircleShape))
+                else Box(Modifier.size(4.dp).clip(CircleShape).background(c.faint))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(s.what.ifBlank { s.call }, T.sm.copy(color = c.muted))
+                if (s.where.isNotBlank()) Text(s.where, T.xs.copy(color = c.faint))
+            }
+        }
+        if (open) Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (s.call.isNotBlank()) Code(s.call)
+            s.output?.takeIf(String::isNotBlank)?.let { Code(it) }
+        }
     }
 }
 

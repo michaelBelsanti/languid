@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 507, date: '2026-12-13', title: 'Every step on Android', body: 'In the Android app, tap the steps under a reply to read each one in full, with the tool and computer under it, and tap a step for what it ran and what came back. Approval requests have Preview for a site, and Always allow comes first once you\'ve allowed the same thing a few times.', href: '/docs/android#threads-and-approvals' },
   { n: 506, date: '2026-12-13', title: 'Paid plans are paused', body: 'Supporter plans, the cloud sandbox and agent accounts aren’t on sale for now, and new accounts on Languid’s own server are closed. Sign in with your own account as before, and make agents on it. Plans and agent accounts you have keep working, and you can still add credit on Billing.', href: '/plans' },
   { n: 505, date: '2026-12-13', title: 'Download the desktop app', body: 'The experimental desktop app now has downloads for Windows and Linux, with the Mac to follow. When a newer version is out, the app shows a dot on your letter in the rail. Click it to download the update.', href: '/docs/desktop' },
   { n: 504, date: '2026-12-13', title: 'Clear word when your PDS is limiting writes', body: 'When your PDS stops taking writes for a while, sending a message fails right away and names the PDS and when to try again, in the web app, the desktop app, the CLI and MCP. Before, it could wait minutes and then show a timeout. A run that hits the limit says so too.', href: '/docs/errors#credit-and-limits' },

@@ -6,7 +6,8 @@ import type { MachineTrigger } from './records.ts'
 import { describeRunError, type RunErrorView } from './run-error.ts'
 import type { RunRecord } from './runs.ts'
 import { triggerWords } from './machines.ts'
-import { recordQuestion } from './record-card.ts'
+import { approvalLink, recordQuestion } from './record-card.ts'
+import { allowedTag, suggestsAlways } from './always-suggest.ts'
 import { cadence } from './schedules-page.ts'
 import { callIntention, callSummary, lowerFirst, TOOL_LABEL } from './web.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
@@ -20,10 +21,14 @@ export interface ApprovalWords {
   alwaysLabel?: string
   /** The call's arguments, one per line (`command: rm drafts/*.md`), without the reason; long values cut. */
   details: string
+  /** Set when the owner keeps saying yes to this rule ("Allowed 4 times"): apps show it as a tag and put Always allow first. */
+  allowedTag?: string
+  /** A button that opens a page, such as a site draft's Preview. HTTPS only. */
+  link?: { label: string; url: string }
 }
 
 /** A call's arguments as lines to show under its question. */
-export function argumentLines(argumentsJson: string): string {
+export function argumentLines(argumentsJson: string, skip: readonly string[] = []): string {
   let a: unknown
   try {
     a = JSON.parse(argumentsJson)
@@ -33,7 +38,7 @@ export function argumentLines(argumentsJson: string): string {
   const cut = (s: string) => (s.length > 600 ? `${s.slice(0, 600)}…` : s)
   if (a && typeof a === 'object' && !Array.isArray(a)) {
     return Object.entries(a as Record<string, unknown>)
-      .filter(([k]) => k !== 'call_intention')
+      .filter(([k]) => k !== 'call_intention' && !skip.includes(k))
       .map(([k, v]) => (typeof v === 'string' ? (v.includes('\n') ? `${k}:\n${cut(v)}` : `${k}: ${cut(v)}`) : `${k}: ${cut(JSON.stringify(v))}`))
       .join('\n')
   }
@@ -42,7 +47,7 @@ export function argumentLines(argumentsJson: string): string {
 
 export function approvalWords(
   who: string,
-  a: { tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string } },
+  a: { tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string }; allowedBefore?: number },
 ): ApprovalWords {
   const on = a.computer ? ` on ${a.computer}` : ''
   const record = recordQuestion(a.tool, a.arguments)
@@ -71,7 +76,17 @@ export function approvalWords(
                 ? `Always allow ${al.command}${on}`
                 : `Always allow ${a.tool}${on}`
               : undefined
-  return { question, sub, ...(alwaysLabel ? { alwaysLabel } : {}), details: argumentLines(a.arguments) }
+  const suggest = suggestsAlways(a, !!alwaysLabel)
+  // The link is a button, so its URL isn't repeated in the details.
+  const link = approvalLink(a.tool, a.arguments)
+  return {
+    question,
+    sub,
+    ...(alwaysLabel ? { alwaysLabel } : {}),
+    ...(suggest ? { allowedTag: allowedTag(a.allowedBefore!) } : {}),
+    ...(link ? { link } : {}),
+    details: argumentLines(a.arguments, link ? ['preview'] : []),
+  }
 }
 
 /** When a routine runs, in words for a list ("Every day", "After a conversation goes quiet for 30 minutes"). */

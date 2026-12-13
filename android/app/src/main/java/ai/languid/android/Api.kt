@@ -75,9 +75,15 @@ sealed interface Turn {
     data class Routine(val name: String, val goal: String) : Turn
     /** A task's result coming back. */
     data class Task(val title: String, val outcome: String, val reply: String) : Turn
-    /** What the agent said, the steps the service counted before it, and why it stopped if it failed. */
-    data class Agent(val text: String, val steps: Int, val error: String? = null) : Turn
+    /**
+     * What the agent said, the steps the service counted before it and each as the service words it, and why it
+     * stopped if it failed. `errorTone` "action" when the owner has something to fix, else quiet.
+     */
+    data class Agent(val text: String, val steps: Int, val calls: List<Call> = emptyList(), val error: String? = null, val errorTone: String? = null) : Turn
 }
+
+/** A step in a finished turn as the service words it: what it did, the call itself, the tool and computer, done, failed or running, and its output cut short. */
+data class Call(val what: String, val call: String, val where: String, val status: String, val output: String?)
 
 data class Approval(
     val agent: String,
@@ -91,6 +97,10 @@ data class Approval(
     val details: String,
     /** The Always allow button's label, when the request offers a rule to save. */
     val alwaysLabel: String?,
+    /** "Allowed 4 times" when the owner keeps saying yes: Always allow comes first, with this tag. */
+    val allowedTag: String? = null,
+    /** A page to open before answering, such as a site draft's Preview: its label and HTTPS address. */
+    val link: Pair<String, String>? = null,
 )
 
 data class Started(val run: String, val thread: String, val since: Long)
@@ -246,7 +256,14 @@ class Client(val login: Login) {
                 "you" -> Turn.User(it.str("text"), it.strOrNull("from"))
                 "routine" -> Turn.Routine(it.str("name"), it.str("goal"))
                 "task" -> Turn.Task(it.str("title"), it.str("outcome"), it.str("reply"))
-                "reply" -> Turn.Agent(it.str("text"), it.optInt("steps", 0), it.strOrNull("error"))
+                "reply" -> {
+                    val calls = it.optJSONArray("calls") ?: JSONArray()
+                    Turn.Agent(
+                        it.str("text"), it.optInt("steps", 0),
+                        List(calls.length()) { i -> calls.getJSONObject(i) }.map { c -> Call(c.str("what"), c.str("call"), c.str("where"), c.str("status"), c.strOrNull("output")) },
+                        it.strOrNull("error"), it.strOrNull("errorTone"),
+                    )
+                }
                 else -> null
             }
         }
@@ -295,6 +312,8 @@ class Client(val login: Login) {
                 sub = it.str("sub"),
                 details = it.str("details"),
                 alwaysLabel = it.strOrNull("alwaysLabel"),
+                allowedTag = it.strOrNull("allowedTag"),
+                link = it.optJSONObject("link")?.let { l -> l.str("label").takeIf(String::isNotBlank)?.let { label -> l.str("url").takeIf { u -> u.startsWith("https://") }?.let { label to it } } },
             )
         }
     }

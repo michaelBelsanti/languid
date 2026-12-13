@@ -16,6 +16,12 @@ If you run your own Languid, choose **Self-hosting?** before **Sign in** and ent
 
 To update, download and install the file again. Your sign-in stays.
 
+## Threads and approvals
+
+Under a reply, **N steps** opens the agent's work: each step's whole title, with the tool and computer under it. Tap a step to see what it ran and what came back.
+
+An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.
+
 ## Notifications
 
 After you sign in, Android asks whether Languid may send notifications. Allow it to get two kinds:
