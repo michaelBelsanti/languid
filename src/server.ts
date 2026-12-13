@@ -169,7 +169,7 @@ import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { FileIndex, PassageIndexer } from './file-index.ts'
-import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -3590,7 +3590,7 @@ export function createService(opts: ServeOptions) {
       return await withLock(name, async () => {
         if (runs.busy(name, th) || threadState.stopping) return undefined
         const policy = machinePolicy(h.policy(), machine?.value)
-        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: permissionsOf(h), via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
+        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: permissionsOf(h), via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy }, key, ...(own ? { record: own } : {}) } })
         launched = true
         return run
       })

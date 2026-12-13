@@ -18,7 +18,7 @@ import { METHOD_TOOLS, piTools } from './tools.ts'
 
 export const DEFAULT_DAILY_RUNS = 50
 export const DEFAULT_QUIET_MINUTES = 30
-/** Replies one run may make, across restarts. */
+/** Replies one eval trial may make, across restarts. Real routine runs have no step cap. */
 export const MAX_STEPS = 8
 /** A Machine's approval requests wait until answered; requests need an expiry, so it's this. */
 export const NEVER_EXPIRES = '9999-12-31T23:59:59.000Z'

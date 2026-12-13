@@ -132,8 +132,9 @@ not offered.
 
 On the routine's own page: its switch, details, recent runs (each opens its thread), its settings
 and Delete. Only the last reply (the one with no tool calls) names the wakeup, so a run cut off by
-a restart or its deadline goes on from its records at the next sweep. Out of steps, the service
-closes the run with a note saying so. Runs go in the background, one per wakeup thread, under the
+a restart or its deadline goes on from its records at the next sweep. A run has no step cap: it
+goes on until the model stops calling tools. Only eval trials have one (`MAX_STEPS`); out of steps,
+a trial closes with a note saying so. Runs go in the background, one per wakeup thread, under the
 owner's rate, concurrent-stream and budget limits like a chat turn. Their model calls are counted
 to the routine too (`usage.machines`; Usage has a by-routine breakdown) and shown as cost on its page
 and on Activity.

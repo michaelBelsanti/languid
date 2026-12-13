@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 // Failed tool calls in one run: what went wrong, said so the model can fix it; a tally that warns
 // the model on the second identical failure (same tool, same arguments, same error) and stops the run on the third, so a model that keeps
-// making the same bad call doesn't spend the owner's credit until the step limit. Ops hear of each
+// making the same bad call doesn't keep spending the owner's credit. Ops hear of each
 // failure by tool and kind only (no arguments, no content).
 
 /** The second identical failure in a run gets a warning in its result; the third stops the run. */

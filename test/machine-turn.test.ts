@@ -15,7 +15,7 @@ import { skipWithoutStack } from './stack.ts'
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('a Machine run is a conversation in the turn loop: its tools, the same asks, a named wakeup, a step limit, resume', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+test('a Machine run is a conversation in the turn loop: its tools, the same asks, a named wakeup, no step cap outside eval trials, resume', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machine-turn-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
@@ -113,7 +113,17 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
     answer = true
   }
 
-  // The step limit: a closing note names the wakeup, so the run doesn't go round again.
+  // A real run has no step cap: it goes on until the model stops calling tools.
+  {
+    const { thread, wakeup } = await wakeupIn('Long.')
+    faux.setResponses([...Array.from({ length: 12 }, (_, i) => fauxAssistantMessage([append(`g${i}`)], { stopReason: 'toolUse' })), fauxAssistantMessage([fauxText('Done.')])])
+    await h.turn(thread).run({}, { machine: { wakeup, policy: free } })
+    const replies = h.liveMessages(thread).filter((m) => m.value.role === 'assistant')
+    assert.equal(replies.length, 13)
+    assert.doesNotMatch(JSON.stringify(named(thread, wakeup)), /used its/)
+  }
+
+  // An eval trial's step limit: a closing note names the wakeup, so the run doesn't go round again.
   {
     const { thread, wakeup } = await wakeupIn('Loop.')
     faux.setResponses(Array.from({ length: 3 }, (_, i) => fauxAssistantMessage([append(`l${i}`)], { stopReason: 'toolUse' })))

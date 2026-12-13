@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-12-13
+
+- **Runs have no step cap** (Cameron, 2026-12-13: "Why do we have a 40 step limit? That's bad for long horizon agents that run async."). Chat and task runs lost their 40-step cap and routine runs their 8-step cap. A run ends when the model stops calling tools, the owner stops it, credit runs out, the repeat-failure stop fires (src/tool-failures.ts) or the optional daily fair-use limit refuses. Eval trials keep `MAX_STEPS` so they stay bounded.
+
 ## 2026-12-12
 
 - **The cloud sandbox includes its volume** (Cameron, 2026-12-12: buying storage apart from compute was "a bad purchasing experience"). One product at $10 a month with 100 hours and 10 GB at `/workspace`; the $3 volume is no longer sold or given from /admin. Volumes from before keep working; a paid one beside a sandbox is cancelled at once with the unused part credited, so nobody pays twice.

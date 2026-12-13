@@ -64,8 +64,6 @@ export type HarnessHooks = StoreHooks & {
   beforeRequest?: () => Promise<void>
 }
 
-const MAX_TURNS_PER_RUN = 40
-
 /** Waits before each retry of a model call that failed in passing: about seven and a half minutes in all. */
 export const RETRY_WAITS_MS = [2_000, 8_000, 20_000, 60_000, 120_000, 240_000]
 
@@ -663,11 +661,12 @@ const errorResult = (text: string) => ({ content: [{ type: 'text' as const, text
  * A thread runs one turn at a time. Each model call is a step (src/step.ts) through a lane; the
  * reply and its calls are written, the calls run, their results are written, and it goes round.
  */
-/** A Machine run worked by a ThreadTurn: its wakeup, its narrowed policy and how many replies it may make. */
+/** A Machine run worked by a ThreadTurn: its wakeup, its narrowed policy and, for eval trials only, how many replies it may make. */
 export interface MachineRun {
   wakeup: SpaceRecord<Wakeup>
   policy: Policy
-  maxSteps: number
+  /** Unset for real runs: they go until the model stops calling tools. Eval trials set it so they stay bounded. */
+  maxSteps?: number
 }
 
 /** A Machine run's output cap per reply. */
@@ -681,7 +680,6 @@ export class ThreadTurn {
   hooks: HarnessHooks = {}
   /** Session options for the current run (e.g. the computer it works on, who sent it). */
   options: SessionOptions = {}
-  private steps = 0
   private lastAssistant?: AssistantMessage
   /** This run's failed calls (src/tool-failures.ts), and the call that stopped it, if one did. */
   private failed = new FailureTally()
@@ -696,7 +694,7 @@ export class ThreadTurn {
   /** The tools the current run offers. */
   private tools: AgentTool<any>[] = []
   private controller?: AbortController
-  /** Set while the turn works a Machine run: its wakeup, its narrowed policy and its step limit. */
+  /** Set while the turn works a Machine run: its wakeup, its narrowed policy and an eval trial's step limit. */
   private machine?: MachineRun
   /** The run's last step was handed to the flexible lane, which answers later (src/flex-lane.ts). */
   deferred = false
@@ -729,7 +727,7 @@ export class ThreadTurn {
   /**
    * Run while the thread is pending: answer its latest user message, and any that arrive meanwhile.
    * Returns whether the thread was answered or handed to a deferred lane. A failed or aborted
-   * model call or a step limit throws; unfinished work stays available to resume.
+   * model call (or an eval trial's step limit) throws; unfinished work stays available to resume.
    * With `resume`, it also goes on from a reply whose calls all have results but that nothing
    * answered yet (a run cut off by a restart, once its calls are closed).
    */
@@ -740,7 +738,6 @@ export class ThreadTurn {
     this.machine = machine
     // A Machine run is a conversation like any other, working on its goal under its own policy.
     this.options = machine ? { ...options, machine: { policy: machine.policy, ...(machine.wakeup.value.kind === 'machine' ? { record: machine.wakeup.value.source } : {}) } } : options
-    this.steps = 0
     this.aborted = false
     this.failed = new FailureTally()
     this.loop = undefined
@@ -859,7 +856,8 @@ export class ThreadTurn {
   }
 
   /**
-   * Steps until a reply calls no tools, a step fails, or the run's step limit. Each failure, in the
+   * Steps until a reply calls no tools, a step fails, or the owner stops it. There's no step count
+   * (an eval trial's maxSteps aside): long async runs go on. Each failure, in the
    * model call or around it, is written as a failed reply (it isn't part of the transcript).
    */
   private async continue(signal: AbortSignal) {
@@ -871,16 +869,13 @@ export class ThreadTurn {
         const m = this.machine
         // A pack loaded in the step before (load_tools) brings its tools to this one.
         if (!m) this.tools = h.agentTools(this.thread)
-        // A Machine run's step limit: close the run with a note of it, so it doesn't go round again.
-        if (m && h.liveMessages(this.thread).filter((x) => x.value.role === 'assistant' && x.value.stopReason !== 'error').length >= m.maxSteps) {
+        // An eval trial's step limit: close the run with a note of it, so it doesn't go round again.
+        if (m?.maxSteps !== undefined && h.liveMessages(this.thread).filter((x) => x.value.role === 'assistant' && x.value.stopReason !== 'error').length >= m.maxSteps) {
           const note = stepLimitMessage(h.model(this.thread), m.maxSteps) as unknown as AssistantMessage
           this.lastAssistant = note
           await h.persistAssistant(this.thread, note, this.options, { wakeup: ref(m.wakeup) })
           return
         }
-        // A final answer on the last step counts. Only the need for another step hits the limit.
-        // Save a resumable failure like a tool loop, keeping the completed results and queued input.
-        if (this.steps >= MAX_TURNS_PER_RUN) throw new Error(`Reached the ${MAX_TURNS_PER_RUN}-step limit`)
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
         // The provider caches this request's prompt from now: idle compaction counts its quiet from here.
@@ -959,7 +954,6 @@ export class ThreadTurn {
         if (calls.length) await this.runCalls(message, calls, signal)
         // One call failed the same way REPEAT_STOP times: end the run rather than ask again.
         if (this.loop) throw this.loop
-        this.steps++
         if (!calls.length) return
       }
     } catch (e) {
