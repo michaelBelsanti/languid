@@ -270,6 +270,8 @@ pub enum Turn {
         calls: Vec<Step>,
         #[serde(default)]
         error: Option<String>,
+        #[serde(default, rename = "errorTone")]
+        error_tone: Option<String>,
     },
     /// A routine's run starting: its name and goal.
     Routine { name: String, goal: String },
@@ -291,6 +293,13 @@ pub struct Step {
     pub status: String,
     #[serde(default)]
     pub output: Option<String>,
+}
+
+pub fn step_count(steps: usize, calls: &[Step]) -> String {
+    let failed = calls.iter().filter(|c| c.status == "failed").count();
+    let mut label = format!("{steps} step{}", if steps == 1 { "" } else { "s" });
+    if failed > 0 { label.push_str(&format!(" · {failed} didn't work")); }
+    label
 }
 
 impl Turn {
@@ -440,11 +449,6 @@ pub struct RunStatus {
     pub next: u64,
     #[serde(default)]
     pub partial: Option<String>,
-    #[serde(default)]
-    pub error: Option<String>,
-    /// Stopped by the owner (Stop), not failed.
-    #[serde(default)]
-    pub stopped: bool,
 }
 
 #[derive(Clone)]
@@ -653,6 +657,24 @@ mod tests {
         .unwrap();
         assert!(matches!(&t[0], Turn::Routine { name, .. } if name == "Memory keeper"));
         assert!(matches!(&t[2], Turn::Reply { steps: 2, .. }));
+    }
+
+    #[test]
+    fn a_step_count_never_claims_the_reply_succeeded() {
+        let h: History = serde_json::from_value(json!({"run":"next", "items":[
+            {"kind":"reply", "text":"", "steps":34, "calls":[{"status":"failed", "output":"log"}],
+             "error":"Reached the 40-step limit", "errorTone":"quiet"},
+            {"kind":"you", "text":"Next"},
+            {"kind":"reply", "text":"Checking.", "steps":1, "calls":[{"status":"running"}]}
+        ]})).unwrap();
+        let Turn::Reply { steps, calls, error, error_tone, .. } = &h.items[0] else { panic!() };
+        assert_eq!(step_count(*steps, calls), "34 steps · 1 didn't work");
+        assert_eq!(calls[0].output.as_deref(), Some("log"));
+        assert_eq!(error.as_deref(), Some("Reached the 40-step limit"));
+        assert_eq!(error_tone.as_deref(), Some("quiet"));
+        let Turn::Reply { steps, calls, error, .. } = &h.items[2] else { panic!() };
+        assert_eq!(step_count(*steps, calls), "1 step");
+        assert!(error.is_none());
     }
 
     #[test]

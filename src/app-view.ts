@@ -3,6 +3,8 @@
 // ai.languid.routines.list; the words match what the web chat says.
 
 import type { MachineTrigger } from './records.ts'
+import { describeRunError, type RunErrorView } from './run-error.ts'
+import type { RunRecord } from './runs.ts'
 import { triggerWords } from './machines.ts'
 import { recordQuestion } from './record-card.ts'
 import { cadence } from './schedules-page.ts'
@@ -86,6 +88,50 @@ export type AppItem =
   | { kind: 'task'; title: string; outcome: string; reply: string; at: string }
   /** What the agent said, and the steps (tool calls) it took since the last thing it said, folded as the web chat folds them. */
   | { kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]; /** A plain label (src/run-error.ts), never a raw code. */ error?: string; /** 'action' when the owner has to fix something. */ errorTone?: 'quiet' | 'action' }
+
+/** Before folding: a message's words precede its own calls. */
+export type AppMessage = Exclude<AppItem, { kind: 'reply' }>
+  | { kind: 'assistant'; text: string; at: string; calls: AppStep[]; stopReason?: string; errorMessage?: string }
+export type AppRunEnd = Pick<RunRecord, 'status' | 'startedAt' | 'finishedAt' | 'error'>
+
+/** A retry can leave several failed messages, or a run can fail without writing one. Only the
+ * last outcome before the next input belongs on this turn. A live continuation supersedes it. */
+export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: boolean): AppItem[] {
+  const ends = [...runs].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
+  let cursor = 0
+  const items: AppItem[] = []
+  let steps: AppStep[] = []
+  function reply(at: string, text: string, failed?: RunErrorView) {
+    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
+    steps = []
+  }
+  for (const [i, m] of messages.entries()) {
+    const next = messages[i + 1]
+    const last = next?.kind !== 'assistant'
+    let failed: RunErrorView | undefined
+    if (last && (next || !active)) {
+      let end: AppRunEnd | undefined
+      while (cursor < ends.length && (!next || ends[cursor].finishedAt < next.at)) end = ends[cursor++]
+      // The user message is committed before the run starts. Assistant messages fall within it.
+      // Don't pin an earlier failure to a later answer or an unrelated run to old progress.
+      if (end && (end.finishedAt < m.at || (m.kind === 'assistant' ? end.startedAt > m.at : end.startedAt < m.at))) end = undefined
+      const saved = m.kind === 'assistant' ? m : undefined
+      if (end?.status === 'stopped' || (!end && saved?.stopReason === 'aborted')) failed = describeRunError('stopped')
+      else if (end?.status === 'error' || (!end && saved?.stopReason === 'error')) failed = describeRunError(end?.error ?? saved?.errorMessage)
+    }
+    if (m.kind !== 'assistant') items.push(m)
+    else {
+      if (m.text) {
+        reply(m.at, m.text, m.calls.length ? undefined : failed)
+        if (!m.calls.length) failed = undefined
+      }
+      steps.push(...m.calls)
+    }
+    // A tool-only tail still belongs here, even after another message arrives.
+    if (last && (steps.length || failed)) reply(m.at, '', failed)
+  }
+  return items
+}
 
 /** One step as the chat's fold line says it: what it did in words, the call itself, where, and how it went. */
 export interface AppStep {

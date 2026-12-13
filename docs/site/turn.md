@@ -13,7 +13,9 @@ Which server does each part of a turn on the hosted service, and what it writes 
 
 ## Step by step
 
-You ask your agent "Which tests fail?" Your agent runs one `bash` command on your laptop, then answers. Steps 6 to 12 repeat up to 40 times in a turn. If your agent still needs another step, the chat shows **Reached the 40-step limit**. Choose **Retry** to continue from the saved results.
+You ask your agent "Which tests fail?" Your agent runs one `bash` command on your laptop, then answers. Steps 6 to 12 repeat up to 40 times in a turn. If your agent still needs another step, the chat shows **Reached the 40-step limit**. In the browser, choose **Retry** to continue from the saved results.
+
+In the experimental desktop app, open the step count to see each action. If your agent stops early, the reason stays with those steps when you reopen the thread.
 
 <!-- turn-map -->
 

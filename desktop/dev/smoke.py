@@ -14,7 +14,18 @@ class RestartingService(Service):
     attempts = 0
     recordings = 0
 
+    limit_finished = False
+
     def call(self, method, data):
+        if method == "agent.getRun" and data.get("run") == "limit":
+            self.limit_finished = True
+            return {"status": "error", "error": "Reached the 40-step limit"}
+        if method == "thread.getItems" and data.get("thread") == "3mlimit":
+            step = {"what": "List files", "output": "notes.md", "status": "done"}
+            tail = {"kind": "reply", "text": "", "steps": 1, "calls": [step]}
+            if self.limit_finished:
+                tail.update(error="Reached the 40-step limit", errorTone="quiet")
+            return {"items": [{"kind": "you", "text": "Check"}, tail], **({} if self.limit_finished else {"run": "limit"})}
         if method == "voice.transcribe":
             if data.get("agent") != "scout" or data.get("seconds") != 1:
                 raise Failure("unexpected recording")

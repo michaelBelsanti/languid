@@ -14,7 +14,7 @@ What works so far:
 - **Messages**: on Home and in either chat pane, **+** attaches images. Send appears when you type. Enter also sends an image on its own.
 - **Dictation**: click the mic, speak and choose **Done**. **Cancel** or Escape discards the recording. After four minutes the mic stops automatically. Finished recordings go to your service for [transcription](../docs/site/speech-to-text.md), which uses credit like the web mic. The text goes into the draft for review. Undo removes it. Switching threads dismisses dictation.
 - **Threads**: the agent's threads, most recent first.
-- **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block. Wrap changes how long lines appear and preserves the copied text.
+- **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and a step count you can open. If a reply stops early, the reason stays with the steps. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block. Wrap changes how long lines appear and preserves the copied text.
 - **Light and dark**, following the system, in the Foot and shell design system (`docs/design-system.md`).
 
 ## Work in two threads

@@ -223,6 +223,19 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     handle.update(cx, |view, _, cx| {
         assert_eq!(view.thread.as_deref(), Some("3mlong"));
         assert_eq!(view.composer.read(cx).text(), "field notes");
+        view.open_thread("3mlimit".into(), cx);
+    }).unwrap();
+    until(handle, cx, "terminal error beside its steps", |v| {
+        v.live.is_none() && matches!(v.turns.last(), Some(Turn::Reply { error: Some(e), .. }) if e == "Reached the 40-step limit")
+    }).await;
+    handle.update(cx, |view, _, _| {
+        assert!(view.error.is_none());
+        assert_eq!(view.turns.len(), 2);
+        view.opened_steps.insert(1);
+        view.opened_output.insert((1, 0));
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |view, _, cx| {
         view.show(View::Memory, cx);
         view.refresh_approvals(cx);
         view.sign_out(cx);

@@ -253,7 +253,7 @@ import { accessCard, describeRequest, needsSignIn, permissionLabels, onlySpaces,
 import { ownerNames } from './space-read.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
-import { appStep, approvalWords, routineWhen, type AppItem, type AppStep } from './app-view.ts'
+import { appHistory, appStep, approvalWords, routineWhen, type AppItem, type AppMessage, type AppRunEnd, type AppStep } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles, writeFileAtomicQuiet } from './durable.ts'
@@ -4958,10 +4958,12 @@ export function createService(opts: ServeOptions) {
       const h = await store(agent, caller.did)
       if (typeof thread !== 'string') throw invalid('thread must be a thread record key')
       requireThread(h, thread)
+      // An idle or compacted thread can have only the message and call headers in memory.
+      await h.hydrate(thread)
       // A run going in it, and a Slow turn waiting at Sail (src/speed.ts): the clients say so in the service's words.
       const live = runs.activeFor(h.entry.name, thread)
       const slow = !live && flexWaiting(reads.view(), h.entry.name, thread).length > 0
-      return { ...appItems(h, thread, caller.did), ...(live ? { run: live.id } : {}), ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
+      return { ...appItems(h, thread, caller.did, !!live || slow), ...(live ? { run: live.id } : {}), ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
@@ -11218,12 +11220,11 @@ export function createService(opts: ServeOptions) {
     return { thread, title, outcome, reply: body, ...(why ? { why } : {}) }
   }
 
-  /** A thread's messages as the chat page shows them, with each assistant turn's tool calls and results. */
   /**
    * A thread as apps draw it (ai.languid.thread.getItems, src/app-view.ts): a routine's start is its name and goal,
    * not the prompt the agent got; the agent's tool calls fold into a count on the reply that follows them.
    */
-  function appItems(h: Harness, thread: string, viewer: string): { items: AppItem[]; hidden: number } {
+  function appItems(h: Harness, thread: string, viewer: string, active: boolean): { items: AppItem[]; hidden: number } {
     // This thread's calls by message, each with its result: one pass over each.
     const mine = new Set<string>()
     for (const m of h.messages) if (m.value.thread === thread && m.value.role !== 'user') mine.add(m.rkey)
@@ -11238,39 +11239,33 @@ export function createService(opts: ServeOptions) {
     }
     const wakeups = new Map(h.recordsOf<Wakeup>(NSID.wakeup).map((w) => [w.uri, w]))
     const machines = new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.uri, m]))
-    const all: AppItem[] = []
-    let steps: AppStep[] = []
-    let last = ''
+    const messages: AppMessage[] = []
     for (const m of h.messages) {
       if (m.value.thread !== thread) continue
       const text = m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
       const at = m.value.createdAt
-      last = at
       if (m.value.role === 'user') {
         const w = m.value.wakeup ? wakeups.get(m.value.wakeup.uri) : undefined
         const machine = w ? machines.get(w.value.source.uri) : undefined
-        if (w) all.push({ kind: 'routine', name: machine?.value.name || 'Routine', goal: w.value.prompt, at })
+        if (w) messages.push({ kind: 'routine', name: machine?.value.name || 'Routine', goal: w.value.prompt, at })
         else if (m.value.task) {
           const t = taskResult(h, m.value.task, text)
-          all.push({ kind: 'task', title: t.title, outcome: t.outcome, reply: t.reply, at })
+          messages.push({ kind: 'task', title: t.title, outcome: t.outcome, reply: t.reply, at })
         } else {
           const images = m.value.parts.filter((p) => p.type === 'image').length
-          all.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
+          messages.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
         }
-        steps = []
-        continue
+      } else {
+        messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage })
       }
-      // A message's words come before its own tool calls, so those count toward what it says next.
-      // Stored as thrown ("UND_ERR_SOCKET error"); clients get the plain label (src/run-error.ts).
-      const failed = m.value.stopReason === 'aborted' ? describeRunError('stopped') : m.value.stopReason === 'error' ? describeRunError(m.value.errorMessage) : undefined
-      if (text || failed) {
-        all.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
-        steps = []
-      }
-      steps.push(...(calls.get(m.rkey) ?? []))
     }
-    // Steps after the last thing it said (a run that ended on a tool call): a reply with no words.
-    if (steps.length) all.push({ kind: 'reply', text: '', at: last, steps: steps.length, calls: steps })
+    const ends: AppRunEnd[] = h.recordsOf<RunRecord>(NSID.run).filter((r) => r.value.thread === thread).map((r) => r.value)
+    // getRun can finish before writeRun has committed. Bridge that gap here, not with a second error in the client.
+    const recent = runs.list().findLast((r) => r.agent === h.entry.name && r.owner === viewer && r.thread === thread && r.finishedAt)
+    if (recent?.finishedAt && recent.status !== 'running' && !ends.some((r) => r.finishedAt === recent.finishedAt)) {
+      ends.push({ startedAt: recent.startedAt, finishedAt: recent.finishedAt, status: recent.stopped ? 'stopped' : recent.status, error: recent.rawError })
+    }
+    const all = appHistory(messages, ends, active)
     const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
     return { items: all.slice(hidden), hidden }
   }

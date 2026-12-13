@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
-import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
+import { createModels, fauxProvider, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -54,6 +54,28 @@ test('a stubbed thread is read back from the PDS for a turn, its context and sea
   await client.runToCompletion('What was the code word?', { thread })
   assert.match(seen, /Remember the code word periwinkle/, 'the stubbed messages were read back for the turn')
   assert.match(seen, /Noted: the code word is periwinkle/)
+
+  // Desktop reads getItems directly, including when all it has is a cold thread.
+  faux.setResponses([
+    fauxAssistantMessage([fauxText('Looking.'), fauxToolCall('memory', { command: 'view', path: 'ai.languid.file/', call_intention: 'List files' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'Reached the 40-step limit' }),
+  ])
+  const stopped = await client.runToCompletion('Look for notes', { thread, pollMs: 50 })
+  assert.equal(stopped.status, 'error')
+  const immediate = await client.threadItems(thread)
+  const tail = immediate.items.at(-1)
+  assert.ok(tail?.kind === 'reply' && tail.steps === 1 && tail.error === 'Reached the 40-step limit')
+  assert.equal(tail.calls[0].what, 'List files')
+  assert.ok(tail.calls[0].output)
+  faux.setResponses([fauxAssistantMessage('Next answer.')])
+  await client.runToCompletion('Next question', { thread, pollMs: 50 })
+  await new Promise((r) => setTimeout(r, 120))
+  await svc.tickWakeups()
+  assert.deepEqual(svc.stubbedThreads(entry.name), [thread])
+  const reopened = await client.threadItems(thread)
+  assert.deepEqual(reopened.items.slice(0, -2), immediate.items)
+  assert.deepEqual(reopened.items.filter((m) => m.kind === 'reply' && m.error), [tail])
+  assert.deepEqual(svc.stubbedThreads(entry.name), [])
 })
 
 test('a long stubbed thread is read back whole by paging the real PDS', { skip: skipWithoutStack(up) }, async (t) => {

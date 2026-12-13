@@ -2357,12 +2357,11 @@ impl Languid {
                     );
                     last_user = false;
                 }
-                Turn::Reply { text, steps, calls, error } => {
+                Turn::Reply { text, steps, calls, error, error_tone } => {
                     let mut reply = div().flex().flex_col().gap(px(S2)).when(last_user, |d| d.mt(px(S2)));
                     if *steps > 0 {
-                        // The fold: one line, Done and the count; open, the steps hang off a hairline.
+                        // A fold can precede progress, a live call or an error. It counts steps, not outcomes.
                         let open = self.opened_steps.contains(&n);
-                        let failed = calls.iter().filter(|c| c.status == "failed").count();
                         reply = reply.child(
                             div()
                                 .id(SharedString::from(format!("fold-{n}")))
@@ -2372,12 +2371,7 @@ impl Languid {
                                 .text_size(px(T_SM))
                                 .text_color(t.muted)
                                 .when(!calls.is_empty(), |d| d.cursor_pointer().hover(move |s| s.text_color(t.fg)))
-                                .child("✓")
-                                .child(format!(
-                                    "Done · {steps} step{}{}",
-                                    if *steps == 1 { "" } else { "s" },
-                                    if failed > 0 { format!(" · {failed} didn't work") } else { String::new() }
-                                ))
+                                .child(api::step_count(*steps, calls))
                                 .when(!calls.is_empty(), |d| d.child(div().text_color(t.faint).child(if open { "▴" } else { "▾" })))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if !this.opened_steps.remove(&n) {
@@ -2447,7 +2441,10 @@ impl Languid {
                             .child(div().flex().ml(px(-S2)).child(copier.button(format!("reply-{n}"), text.clone(), t)));
                     }
                     if let Some(e) = error {
-                        reply = reply.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
+                        let ink = if error_tone.as_deref() == Some("action") { t.red } else { t.ink2 };
+                        reply = reply.child(div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(ink)
+                            .child(svg().path("x.svg").size(px(14.)).flex_none().text_color(ink))
+                            .child(e.clone()));
                     }
                     row = row.child(arrive(format!("{thread_key}.{n}"), fresh, 200, reply));
                     last_user = false;

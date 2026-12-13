@@ -277,10 +277,8 @@ impl Languid {
                         let done = status.status != "running";
                         if done {
                             this.live = None;
+                            // getItems puts the outcome beside its steps, including on a later visit.
                             this.reload_items(cx);
-                            if status.status == "error" && !status.stopped && status.error.as_deref() != Some("stopped") {
-                                this.error = Some(status.error.unwrap_or_else(|| "The run failed.".into()));
-                            }
                             this.load_threads(false, cx);
                         }
                         cx.notify();
