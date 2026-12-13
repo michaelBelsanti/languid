@@ -413,3 +413,13 @@ test('the Threads page lists every thread with search, Active or Archived', asyn
   assert.doesNotMatch(body, /class="th-restore"[^]*data-thread="a"|name="thread" value="a"/)
   assert.match(threadsPage({ agent: 'scout', threads: [], q: '', archived: true, now }).body, /<p class="k-empty th-list">No archived threads\.<\/p>/)
 })
+
+test('a step in a turn\'s work is two lines: its full title, then the tool and computer under it', () => {
+  // Cameron, 2026-12-12: the right-side tool chip cut step titles short on phones.
+  const step = '#log details.work .trail :is(details.tool,details.calls)>summary'
+  const rule = (sel: string) => new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(STYLE_CSS)?.[1] ?? ''
+  assert.match(rule(step), /display:grid;grid-template-columns:8px auto 1fr/)
+  assert.match(rule(`${step} .what`), /grid-row:1;grid-column:2\/-1;[^}]*white-space:normal;overflow:visible/)
+  assert.match(rule(`${step} .tool-name`), /grid-row:2;grid-column:2;color:var\(--faint\);font-size:var\(--t-xs\)/)
+  assert.doesNotMatch(rule(`${step} .tool-name`), /background|opacity|max-width/)
+})

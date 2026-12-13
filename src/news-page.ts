@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 490, date: '2026-12-12', title: 'Read every step in full', body: 'Each step in an agent\'s work now shows its whole title, with the tool and computer on a smaller line under it.', href: '/docs/agents#use-the-browser-chat' },
   { n: 489, date: '2026-12-12', title: 'Eval cases run once each', body: 'If you run your own account as an agent, each eval case ran twice and was listed twice. Now each runs as many times as you ask.', href: '/docs/evals' },
   { n: 488, date: '2026-12-12', title: 'Move an agent to an account that runs itself', body: 'You can move an agent to an account you also run as an agent. Languid had refused it as an agent account.', href: '/docs/agents#move-an-agent-to-another-account' },
   { n: 487, date: '2026-12-12', title: 'The cloud sandbox keeps your files', body: 'The $10 cloud sandbox now includes a 10 GB volume at /workspace, so there is no separate volume to buy. If you paid for a volume beside a sandbox, Languid cancelled it and credited the unused days to your next invoice.', href: '/docs/computers#keep-files-on-a-volume' },
