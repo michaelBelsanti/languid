@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 494, date: '2026-12-13', title: 'Search messages from your app', body: 'Apps can now find a thread by words in a message. The experimental desktop app adds this search to Cmd+K, along with split chats, a floating Quick Ask window and drafts for each thread.', href: '/docs/developer-api#search-threads-and-messages' },
   { n: 493, date: '2026-12-13', title: 'Always allow, when you keep saying yes', body: 'Once you\'ve allowed the same kind of action three times in a month, its approval puts Always allow first and says how many times you\'ve allowed it. Your Inbox now offers Always allow for commands on your computers too.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
   { n: 492, date: '2026-12-13', title: 'Auto asks less', body: 'Auto now lets the checking model approve scripts in your project (python3 test.py, ./gradlew build), multi-line commands and loops, searches for words like token, and edits that follow from an earlier message. Deleting, pushing, installs, network requests and secret files still ask you.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
   { n: 491, date: '2026-12-13', title: 'Recent threads in the menu', body: 'On a phone, the menu now lists your agent\u2019s latest threads under its pages, so you can open one in a tap. The one you have open is marked.', href: '/docs/agents#use-the-browser-chat' },

@@ -11,6 +11,12 @@
           "agent"
         ],
         "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 2048,
+            "maxGraphemes": 512,
+            "description": "Search thread names and messages. Returns up to 30 matching active chat threads."
+          },
           "agent": {
             "type": "string",
             "description": "The agent's name."
@@ -56,6 +62,10 @@
         "archived"
       ],
       "properties": {
+        "excerpt": {
+          "type": "string",
+          "description": "For a search, a matching line or an empty string when the name matches."
+        },
         "rkey": {
           "type": "string",
           "description": "The thread's record key."

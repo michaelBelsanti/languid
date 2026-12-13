@@ -1806,9 +1806,9 @@ export class AgentStore {
    * searchThreads over every thread, stubbed ones too: their messages' text is read from the PDS page by
    * page for this search only and not kept (stubIdle).
    */
-  async searchAllThreads(query: string, limit = 30) {
+  async searchAllThreads(query: string, limit = 30, activeOnly = false) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    if (!words.length || (!this.stubbed.size && !this.cutAt.size)) return this.searchThreads(query, limit)
+    if (!words.length || (!this.stubbed.size && !this.cutAt.size)) return this.searchThreads(query, limit, undefined, activeOnly)
     const stubTexts = new Map<string, string[]>()
     let cursor: string | undefined
     do {
@@ -1823,13 +1823,13 @@ export class AgentStore {
       }
       cursor = page.cursor
     } while (cursor)
-    return this.searchThreads(query, limit, stubTexts)
+    return this.searchThreads(query, limit, stubTexts, activeOnly)
   }
 
   /** Threads matching every word of `query`, by name and message text; `stubTexts` gives stubbed threads' text (searchAllThreads). */
-  searchThreads(query: string, limit = 30, stubTexts?: Map<string, string[]>) {
+  searchThreads(query: string, limit = 30, stubTexts?: Map<string, string[]>, activeOnly = false) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
-    const list = this.threadList({ archived: true })
+    const list = this.threadList({ archived: !activeOnly, runs: activeOnly })
     if (!words.length) return list.filter((t) => !t.archived).slice(0, limit).map((t) => ({ ...t, excerpt: '' }))
     const texts = new Map<string, string[]>(stubTexts)
     for (const m of this.messages) {

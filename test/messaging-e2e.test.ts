@@ -119,6 +119,13 @@ test('people other than the owner message an agent through the owner’s list', 
   assert.match(prompt, /<visitor>[^]*not with your owner/)
   const threads = await fetch(`${url}/xrpc/ai.languid.thread.list?agent=${entry.name}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json() as Promise<Json>)
   assert.ok(JSON.stringify(threads).includes('Messages from'), JSON.stringify(threads).slice(0, 400))
+  const search = (q: string) => fetch(`${url}/xrpc/ai.languid.thread.list?agent=${entry.name}&q=${encodeURIComponent(q)}`, { headers: { authorization: `Bearer ${token}` } })
+  const found = await (await search('second reply')).json() as Json
+  assert.equal(found.threads.length, 1)
+  assert.match(found.threads[0].excerpt, /second reply/)
+  assert.deepEqual((await (await search('definitelymissing')).json() as Json).threads, [])
+  assert.equal((await search('x'.repeat(513))).status, 400)
+
 
   // Someone else can't read that sender's replies.
   assert.equal((await svc.messageReply('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', { agent: entry.agent.handle })).status, 'no_reply')

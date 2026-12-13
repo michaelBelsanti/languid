@@ -71,6 +71,12 @@ Use one of the names in `agents` wherever a request asks for `agent`.
 
 If you get `401 AuthRequired` instead, the key is mistyped, revoked or expired. Make a new one.
 
+## Search threads and messages
+
+To find a reply about field recordings, call `GET /xrpc/ai.languid.thread.list?agent=scout&q=field%20recordings` with your API key.
+
+Use your agent’s name for `agent`. The optional `q` searches thread names and messages. Languid returns up to 30 matches, most recent first. Each match includes an `excerpt` when the name alone didn’t match. Leave out `q` to list all active threads. Both lists exclude archived threads and tasks.
+
 ## Send your agent a message
 
 `ai.languid.agent.run` sends a message, and your agent starts working on it right away.

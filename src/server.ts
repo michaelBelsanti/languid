@@ -4936,9 +4936,14 @@ export function createService(opts: ServeOptions) {
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
-    'ai.languid.thread.list': async ({ agent }, caller) => {
+    'ai.languid.thread.list': async ({ agent, q }, caller) => {
       const h = await store(agent, caller.did)
-      return { threads: h.threadList({ runs: true }).map((t) => ({ ...t, ...threadShell(h.entry.name, t.rkey) })) }
+      if (q !== undefined && (typeof q !== 'string' || Array.from(q).length > 512)) throw invalid('q must be a string of at most 512 characters')
+      const term = typeof q === 'string' ? q.trim() : ''
+      const threads = term
+        ? await h.searchAllThreads(term, 30, true)
+        : h.threadList({ runs: true })
+      return { threads: threads.map((t) => ({ ...t, ...threadShell(h.entry.name, t.rkey) })) }
     },
     // Home for apps: the greeting, the day's ideas for this agent, and every agent with its state (src/home-page.ts says it the same).
     'ai.languid.home.get': async ({ agent, zone }, caller) => {
