@@ -2668,6 +2668,9 @@ fn menus() -> Vec<gpui::Menu> {
         ]),
         Menu::new("File").items([MenuItem::action("New Thread", NewThread), MenuItem::action("Go to…", Palette)]),
         Menu::new("Edit").items([
+            MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", input::Redo, OsAction::Redo),
+            MenuItem::separator(),
             MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
             MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
             MenuItem::os_action("Paste", input::Paste, OsAction::Paste),

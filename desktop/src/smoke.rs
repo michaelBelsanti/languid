@@ -1,7 +1,7 @@
 //! Real GPUI layout and navigation against dev/mock_languid.py. No keychain,
 //! global shortcut, visible window or real account. Run with dev/smoke.py.
 use super::*;
-use gpui::{AsyncApp, WindowHandle};
+use gpui::{AsyncApp, EntityInputHandler, WindowHandle};
 
 pub fn check_environment() {
     let url = std::env::var("LANGUID_URL").unwrap();
@@ -28,6 +28,33 @@ async fn until(handle: WindowHandle<Languid>, cx: &mut AsyncApp, label: &str, re
 
 pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     until(handle, cx, "signed in", |v| !v.loading && v.thread.is_some()).await;
+    handle.update(cx, |v, window, cx| {
+        window.focus(&v.composer.focus_handle(cx), cx);
+        v.composer.update(cx, |field, cx| {
+            field.replace_text_in_range(None, "Köln 🐌", window, cx);
+            field.erase(false, false, window, cx);
+            assert_eq!(field.text(), "Köln ");
+        });
+    }).unwrap();
+    draw(handle, cx);
+    cx.update_window(handle.into(), |_, w, cx| w.dispatch_action(Box::new(input::Undo), cx)).unwrap();
+    handle.update(cx, |v, _, cx| assert_eq!(v.composer.read(cx).text(), "Köln 🐌")).unwrap();
+    cx.update_window(handle.into(), |_, w, cx| w.dispatch_action(Box::new(input::Redo), cx)).unwrap();
+    handle.update(cx, |v, window, cx| {
+        v.composer.update(cx, |field, cx| {
+            assert_eq!(field.text(), "Köln ");
+            field.replace_and_mark_text_in_range(None, "ka", Some(2..2), window, cx);
+            field.replace_and_mark_text_in_range(None, "か", Some(1..1), window, cx);
+            field.replace_text_in_range(None, "蚊", window, cx);
+            assert_eq!(field.text(), "Köln 蚊");
+            field.restore_edit(false, window, cx);
+            assert_eq!(field.text(), "Köln ");
+            field.clear(window, cx);
+            field.restore_edit(false, window, cx);
+            assert!(field.text().is_empty());
+        });
+    }).unwrap();
+    eprintln!("ok: native undo, redo, emoji and composition");
     handle.update(cx, |view, window, cx| {
         view.open_palette(&Palette, window, cx);
         view.palette.as_ref().unwrap().update(cx, |field, cx| field.set_text("Escargot", window, cx));
@@ -63,10 +90,15 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         view.close_find(window, cx);
         assert_eq!(view.composer.read(cx).text(), "field notes");
         view.scroll.set_offset(gpui::point(px(0.), px(-120.)));
+        view.composer.update(cx, |field, cx| {
+            field.replace_text_in_range(None, "!", window, cx);
+            field.erase(false, false, window, cx);
+        });
         view.open_thread("3mweek".into(), cx);
     }).unwrap();
     until(handle, cx, "switched", |v| !v.loading).await;
     handle.update(cx, |view, window, cx| {
+        view.composer.update(cx, |field, cx| field.restore_edit(false, window, cx));
         assert!(view.composer.read(cx).text().is_empty());
         view.composer.update(cx, |input, cx| input.set_text("one delivery", window, cx));
         view.send(window, cx);

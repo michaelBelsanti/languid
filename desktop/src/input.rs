@@ -3,6 +3,7 @@
 // colours come from the Foot and shell theme, Enter submits, Shift+Enter starts a new line, and
 // the field draws no box of its own (its parent draws it).
 
+mod editing;
 use std::ops::Range;
 
 use gpui::{
@@ -17,6 +18,14 @@ use unicode_segmentation::*;
 actions!(
     text_input,
     [
+        Undo,
+        Redo,
+        WordLeft,
+        WordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        DeleteWordLeft,
+        DeleteWordRight,
         Backspace,
         Delete,
         Left,
@@ -42,6 +51,7 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
+    history: editing::History,
     placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -84,6 +94,7 @@ impl TextInput {
         Self {
             focus_handle: cx.focus_handle(),
             content: "".into(),
+            history: Default::default(),
             placeholder: placeholder.into(),
             selected_range: 0..0,
             selection_reversed: false,
@@ -118,6 +129,7 @@ impl TextInput {
 
     /// Text in, then the cursor after it.
     pub fn set_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
+        self.history = Default::default();
         self.content = text.to_string().into();
         self.selected_range = text.len()..text.len();
         self.selection_reversed = false;
@@ -231,30 +243,6 @@ impl TextInput {
         self.move_to(self.content.len(), window, cx);
     }
 
-    fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            let prev = self.previous_boundary(self.cursor_offset());
-            if self.cursor_offset() == prev {
-                window.play_system_bell();
-                return;
-            }
-            self.select_to(prev, window, cx)
-        }
-        self.replace_text_in_range(None, "", window, cx)
-    }
-
-    fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            let next = self.next_boundary(self.cursor_offset());
-            if self.cursor_offset() == next {
-                window.play_system_bell();
-                return;
-            }
-            self.select_to(next, window, cx)
-        }
-        self.replace_text_in_range(None, "", window, cx)
-    }
-
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -264,7 +252,11 @@ impl TextInput {
         self.is_selecting = true;
         window.request_virtual_keyboard();
 
-        if event.modifiers.shift {
+        if event.click_count >= 3 {
+            self.select_all(&SelectAll, window, cx);
+        } else if event.click_count == 2 {
+            self.select_word(self.index_for_mouse_position(event.position), window, cx);
+        } else if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
         } else {
             self.move_to(self.index_for_mouse_position(event.position), window, cx)
@@ -335,6 +327,7 @@ impl TextInput {
     }
 
     fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+        self.history.boundary();
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         window.notify_text_selection_changed(&self.focus_handle);
@@ -369,6 +362,7 @@ impl TextInput {
     }
 
     fn select_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+        self.history.boundary();
         if self.selection_reversed {
             self.selected_range.start = offset
         } else {
@@ -436,17 +430,7 @@ impl TextInput {
     }
 
     fn reset(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.content = "".into();
-        self.selected_range = 0..0;
-        self.selection_reversed = false;
-        self.marked_range = None;
-        self.last_layout = None;
-        self.last_bounds = None;
-        self.scroll_y = px(0.);
-        self.is_selecting = false;
-        window.notify_text_input_changed(&self.focus_handle);
-        cx.emit(Changed);
-        cx.notify();
+        self.set_text("", window, cx);
     }
 }
 
@@ -481,6 +465,7 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.history.boundary();
         self.selected_range = self.range_from_utf16(&range_utf16);
         self.selection_reversed = false;
         window.notify_text_selection_changed(&self.focus_handle);
@@ -525,6 +510,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        self.remember(&range, new_text, false);
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
@@ -550,6 +536,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        self.remember(&range, new_text, true);
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
@@ -889,8 +876,16 @@ impl Render for TextInput {
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(|this, _: &Undo, w, cx| this.restore_edit(false, w, cx)))
+            .on_action(cx.listener(|this, _: &Redo, w, cx| this.restore_edit(true, w, cx)))
+            .on_action(cx.listener(|this, _: &WordLeft, w, cx| this.word(false, false, w, cx)))
+            .on_action(cx.listener(|this, _: &WordRight, w, cx| this.word(true, false, w, cx)))
+            .on_action(cx.listener(|this, _: &SelectWordLeft, w, cx| this.word(false, true, w, cx)))
+            .on_action(cx.listener(|this, _: &SelectWordRight, w, cx| this.word(true, true, w, cx)))
+            .on_action(cx.listener(|this, _: &DeleteWordLeft, w, cx| this.erase(false, true, w, cx)))
+            .on_action(cx.listener(|this, _: &DeleteWordRight, w, cx| this.erase(true, true, w, cx)))
+            .on_action(cx.listener(|this, _: &Backspace, w, cx| this.erase(false, false, w, cx)))
+            .on_action(cx.listener(|this, _: &Delete, w, cx| this.erase(true, false, w, cx)))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::select_left))
@@ -926,7 +921,16 @@ impl Focusable for TextInput {
 
 /// Key bindings for every TextInput. The primary modifier is Cmd on macOS and Ctrl elsewhere.
 pub fn bind_keys(cx: &mut App) {
+    let word = |mac, other| if cfg!(target_os = "macos") { mac } else { other };
     cx.bind_keys([
+        KeyBinding::new(crate::primary_key!("z"), Undo, Some("TextInput")),
+        KeyBinding::new(crate::primary_key!("shift-z"), Redo, Some("TextInput")),
+        KeyBinding::new(word("alt-left", "ctrl-left"), WordLeft, Some("TextInput")),
+        KeyBinding::new(word("alt-right", "ctrl-right"), WordRight, Some("TextInput")),
+        KeyBinding::new(word("alt-shift-left", "ctrl-shift-left"), SelectWordLeft, Some("TextInput")),
+        KeyBinding::new(word("alt-shift-right", "ctrl-shift-right"), SelectWordRight, Some("TextInput")),
+        KeyBinding::new(word("alt-backspace", "ctrl-backspace"), DeleteWordLeft, Some("TextInput")),
+        KeyBinding::new(word("alt-delete", "ctrl-delete"), DeleteWordRight, Some("TextInput")),
         KeyBinding::new("backspace", Backspace, Some("TextInput")),
         KeyBinding::new("delete", Delete, Some("TextInput")),
         KeyBinding::new("left", Left, Some("TextInput")),

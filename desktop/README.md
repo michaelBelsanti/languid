@@ -62,6 +62,9 @@ Shortcuts (Cmd on a Mac, Ctrl elsewhere):
 | Cmd+D | Show or hide the second chat |
 | Cmd+Shift+Space | Quick Ask from any app. Escape dismisses the window |
 | Cmd+C | Copy the text you selected in a reply |
+| Cmd+Z / Cmd+Shift+Z | Undo or redo an edit in the current field. Sending or switching threads clears the field’s undo history. |
+| Option+Left / Option+Right | Move by word. Hold Shift to select. Use Ctrl instead of Option outside macOS. |
+| Option+Backspace / Option+Delete | Delete the previous or next word. |
 
 Notifications: each new approval posts a system notification with Allow and Deny on it. macOS delivers them only from an app bundle: build one with `scripts/bundle-mac.sh`, then `open "target/Languid Desktop.app"` (unsigned, so the first open is right-click, Open).
 
