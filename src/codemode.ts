@@ -139,8 +139,8 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
         if (ok !== true) {
           try {
             m.denied?.((args ?? {}) as Record<string, unknown>, store)
-          } catch (e: any) {
-            console.warn(`${m.nsid}: cleaning up after a denial failed: ${e?.message ?? e}`)
+          } catch (e) {
+            console.warn(`${m.nsid}: cleaning up after a denial failed: ${e instanceof Error ? e.message : e}`)
           }
           const why = `${reason}; not approved: ${ok}`
           finish('denied', why)

@@ -110,10 +110,8 @@ export class SiteDrafts {
     return names
       .filter((n) => ID_RE.test(n))
       .map((id) => {
-        let mtime = 0
-        try {
-          mtime = fs.statSync(path.join(this.dir, id)).mtimeMs
-        } catch {}
+        // Gone meanwhile (another sweep): 0, so it counts as old.
+        const mtime = fs.statSync(path.join(this.dir, id), { throwIfNoEntry: false })?.mtimeMs ?? 0
         return { id, meta: this.meta(id), mtime }
       })
   }

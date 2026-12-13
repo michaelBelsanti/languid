@@ -14,7 +14,8 @@ import { test } from 'node:test'
 import { approvalLink, recordCard } from '../src/record-card.ts'
 import { toHtml } from '../src/machine-card.ts'
 import { DRAFT_TTL_MS, draftId, MAX_DRAFTS_PER_AGENT, previewToken, previewTokenOk, SiteDrafts } from '../src/site-drafts.ts'
-import { filesOf, SiteHost } from '../src/sites.ts'
+import { filesOf, SiteHost, type SiteFile } from '../src/sites.ts'
+import type { AddressInfo } from 'node:net'
 import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -49,7 +50,7 @@ test('drafts are kept by content, dropped on discard, trimmed per agent and swep
   const meta = drafts.meta(id)!
   assert.equal(meta.fileCount, 3)
   assert.deepEqual(meta.root.entries.map((e) => e.name), ['404.html', 'index.html', 'site.css'])
-  const sha = (meta.root.entries[1].node as any).blob.ref.$link
+  const sha = (meta.root.entries[1].node as SiteFile).blob.ref.$link
   assert.ok(drafts.file(id, sha))
   assert.equal(drafts.file(id, '../meta.json'), undefined)
   assert.equal(drafts.meta('../x'), undefined)
@@ -91,7 +92,7 @@ test('the sites host serves a draft only with its handoff or cookie: no cache, n
     await new Promise((r) => server.close(r))
     fs.rmSync(dir, { recursive: true, force: true })
   })
-  const base = `http://127.0.0.1:${(server.address() as any).port}`
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
   const bare = await get(`${base}/_preview/${id}/site.css`)
   assert.equal(bare.status, 303)
@@ -170,7 +171,7 @@ test('a publish request makes a draft; only its owner signed in can preview it; 
   const web = (did: string, handle: string) => {
     const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
     const s = loadState()
-    s.sessions = { ...(s.sessions ?? {}), [hashToken(token)]: { did, handle, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } as any }
+    s.sessions = { ...(s.sessions ?? {}), [hashToken(token)]: { did, handle, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } as NonNullable<typeof s.sessions>[string] }
     saveState(s)
     return `languid_session=${token}`
   }
@@ -180,11 +181,11 @@ test('a publish request makes a draft; only its owner signed in can preview it; 
 
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, discord: false, wakeups: false, telemetry: false, limits: false } as any)
+  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, discord: false, wakeups: false, telemetry: false, limits: false } as Parameters<typeof createService>[0])
   await svc.listen()
   t.after(async () => {
     await svc.close()
-    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const drafts = siteDrafts()!
@@ -238,7 +239,7 @@ test('a publish request makes a draft; only its owner signed in can preview it; 
 
   // Allow: published from the request, and the draft goes.
   h.hooks.approve = async (call) => ((preview = JSON.parse(call.argumentsJson).preview), true)
-  const allowed = (await runScript(h, publish('allowed'), undefined, undefined, callId)) as { text: string; isError: boolean; value?: any }
+  const allowed = (await runScript(h, publish('allowed'), undefined, undefined, callId)) as { text: string; isError: boolean; value?: unknown }
   assert.equal(allowed.isError, false, allowed.text)
   const allowedId = /([a-f0-9]{32})/.exec(preview)![1]
   assert.equal(drafts.meta(allowedId), undefined, 'Allow drops the draft once published')
