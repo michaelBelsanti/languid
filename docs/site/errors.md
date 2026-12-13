@@ -60,6 +60,7 @@ A run is one reply your agent is working on ([Developer API](developer-api.md)).
 | --- | --- | --- |
 | `404 ThreadNotFound` | Your agent has no thread with that ID. | List threads, and use an ID from there. |
 | `404 RunNotFound` | The run ID is wrong, the run ended, or Languid restarted and no longer has it. | Open the thread to see the reply. |
+| `409 ThreadChanged` | The latest reply or the mark changed since you last checked. | Open the thread menu again and check the reply before you change the mark. |
 | `409 ThreadBusy` | Your agent is already working in that thread, or a run there is waiting to resume. | Wait for the run to finish, or stop it, then send again. |
 | `409 ClientMessageConflict` | That `clientMessageId` was used for a different message, or the same message is still being sent. | Use a new `clientMessageId` for a new message. To send the same message again, wait a few seconds. |
 | `409 NothingToResume` | The thread has nothing to pick up again. | Send a new message. |
