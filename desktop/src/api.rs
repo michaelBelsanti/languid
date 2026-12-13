@@ -20,6 +20,40 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+/// A newer build of this app, as the service words it (src/desktop-release.ts).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Update {
+    pub version: String,
+    /// A path on the service.
+    pub url: String,
+    pub label: String,
+    pub detail: String,
+}
+
+/// What this build runs on, as the service names its downloads. Builds it publishes nothing for
+/// (an Intel Mac, an Arm PC) say so, and the service offers them no update.
+pub const PLATFORM: &str = if cfg!(target_os = "windows") && cfg!(target_arch = "x86_64") {
+    "windows"
+} else if cfg!(target_os = "macos") && cfg!(target_arch = "aarch64") {
+    "macos"
+} else if cfg!(target_os = "linux") && cfg!(target_arch = "x86_64") {
+    "linux"
+} else {
+    "other"
+};
+
+/// Whether the service has a newer build of this app for this platform. Needs no sign-in.
+pub fn desktop_update(service: &str) -> Result<Option<Update>> {
+    let v: Value = agent()
+        .get(&format!("{service}/desktop/release.json"))
+        .query("platform", PLATFORM)
+        .query("version", env!("CARGO_PKG_VERSION"))
+        .call()
+        .map_err(describe)?
+        .into_json()?;
+    Ok(serde_json::from_value(v["update"].clone()).ok())
+}
+
 /// An error body: `{ "error": "AgentNotFound", "message": "…" }`.
 fn describe(e: ureq::Error) -> anyhow::Error {
     match e {

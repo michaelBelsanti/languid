@@ -165,6 +165,10 @@ secrets *args:
 android-release *args:
     @scripts/android-release.sh {{args}}
 
+# The desktop app: Linux and Windows builds in Docker here, the Mac build on a Mac; --publish (clean origin/main only) serves them at https://languid.ai/desktop/download/<platform>
+desktop-release *args:
+    @scripts/desktop-release.sh {{args}}
+
 # Open a laptop's ~/.languid/state.json that a command run with the service's sealing key sealed
 unseal-local-state:
     @LANGUID_SECRETS_SEAL_KEY=1 deploy/secrets.sh run -- node scripts/unseal-local-state.ts

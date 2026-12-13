@@ -1,0 +1,29 @@
+# Desktop app
+
+Languid for the desktop shows your agents' threads, Home, your Inbox, memory and routines in a window of its own. You can chat, dictate a draft and answer approvals there.
+
+> The desktop app is new and experimental. Expect rough edges, and tell us what breaks.
+
+## Download
+
+| System | Download |
+| --- | --- |
+| Windows 10 or 11 (x64) | [Languid for Windows](/desktop/download/windows) |
+| macOS 12 or later (Apple silicon) | [Languid for Mac](/desktop/download/macos) |
+| Linux (x86-64; Ubuntu 22.04, Debian 12 or newer) | [Languid for Linux](/desktop/download/linux) |
+
+If a link answers "not found", that system's build isn't out yet.
+
+## Install
+
+**Windows:** unzip the download and open **Languid.exe**. The app isn't signed yet, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+**Mac:** unzip the download and drag **Languid** to Applications. The app isn't notarized yet. The first time, right-click it and choose **Open**, then **Open** again.
+
+**Linux:** unpack the archive and run `languid-desktop`. It works on X11 and Wayland. It keeps your sign-in in the Secret Service keyring (GNOME Keyring or KWallet), and it needs Vulkan graphics drivers.
+
+Then choose **Sign in**. Your browser opens with a code. Approve it there.
+
+## Updates
+
+When a newer version is out, a dot appears on your letter at the bottom of the left rail. Click it and choose **Update to** the new version to download it. Install it the same way. Your sign-in stays.

@@ -1,6 +1,6 @@
 # Languid desktop (GPUI, experimental)
 
-A native desktop client for Languid, built on [GPUI](https://github.com/zed-industries/gpui), Zed's UI framework. It's an experiment: it isn't released, isn't in `just check` or CI, and may change or go away.
+A native desktop client for Languid, built on [GPUI](https://github.com/zed-industries/gpui), Zed's UI framework. It's an experiment: it isn't in `just check` or CI, and may change or go away. Testers download builds from [languid.ai/docs/desktop](https://languid.ai/docs/desktop).
 
 What works so far:
 
@@ -24,6 +24,15 @@ Choose **Split** to keep two chats open. Ctrl+Tab moves the cursor to the other 
 Switch threads while a reply arrives. When you come back, Languid follows the reply again. If a restart changes the run ID, the chat shows **Reconnecting…** until the next thread refresh. Keep typing. The app keeps your draft and doesn’t resend your message. Scroll up to read earlier messages, then choose **Jump to latest** when you’re ready. Quick Ask opens a separate window for a new thread with the main pane’s agent.
 
 Drafts, pasted images, pending sends and reading positions stay in memory for each pane until you quit or sign out. If Languid can’t confirm delivery, choose **Retry**. Languid uses the same message key to prevent duplicates. **Edit** puts the message back in an empty composer. Sending an edited message starts a separate delivery.
+
+## Release a build
+
+Bump `version` in `Cargo.toml` (and `Cargo.lock`), push, then from a fresh worktree of `origin/main`:
+
+- On Linux, `just desktop-release --publish` builds Linux and Windows in Docker (`release/Dockerfile`, `release/build.sh`) and uploads them to the host's volume. Windows is cross-compiled with mingw-w64; GPUI's Direct3D shaders are compiled by `fxc.exe` from Microsoft's Windows SDK NuGet package under Wine, since GPUI only compiles them on Windows.
+- On an Apple silicon Mac, the same command builds and uploads the Mac app (`scripts/bundle-mac.sh`, ad-hoc signed, not notarized).
+
+Without `--publish` it only builds, into `target/release-dist`. Each platform is published once per version. The host serves the current build at `/desktop/download/<windows|macos|linux>` and tells older apps about it through `/desktop/release.json` (`src/desktop-release.ts`); the app shows a dot on the account and an update row in its menu.
 
 ## Run it
 

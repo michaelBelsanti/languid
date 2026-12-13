@@ -39,6 +39,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: '', title: 'Overview', section: 'Get started', file: 'docs/site/index.md', description: 'What Languid is, and where to start for what you want to do.' },
   { slug: 'quickstart', title: 'Quick start', section: 'Get started', file: 'docs/site/quickstart.md', description: 'Sign up, make your first agent, and talk to them in your browser. Nothing to install.' },
   { slug: 'windows', title: 'Windows', section: 'Get started', file: 'docs/site/windows.md', description: 'Set up Languid on a Windows PC: make your account, install the CLI and tray, connect the computer, and use Languid MCP.' },
+  { slug: 'desktop', title: 'Desktop app', section: 'Get started', file: 'docs/site/desktop.md', description: 'Download the experimental desktop app for Windows, Mac or Linux: threads, Home, the Inbox, memory and routines in a window of its own.' },
   { slug: 'android', title: 'Android', section: 'Get started', file: 'docs/site/android.md', description: 'Install Languid for Android: threads, the Inbox, notifications when an agent needs you, and sharing from other apps.' },
   { slug: 'agents', title: 'Agents and memory', section: 'Your agent', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory files, pinning, and instructions.' },
   { slug: 'models', title: 'Models', section: 'Your agent', file: 'docs/site/models.md', description: "Choose an agent's model: Languid's hosted models on your credit, or your own ChatGPT or Grok plan, Anthropic key or OpenRouter account." },

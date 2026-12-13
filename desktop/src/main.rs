@@ -3,6 +3,8 @@
 //! Sign in through the browser (the same flow as `languid login`), pick an agent, read its threads
 //! and chat with it, the reply appearing as it's written. Styled after Foot and shell
 //! (docs/design-system.md), light and dark following the system.
+// A release build on Windows opens no console window beside the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
 mod input;
@@ -161,6 +163,8 @@ struct Languid {
     /// The threads list beside the rail (the rail's Threads button).
     threads_open: bool,
     account_open: bool,
+    /// A newer build of the app, when the service has one for this platform.
+    app_update: Option<api::Update>,
     agent_handles: std::collections::HashMap<String, String>,
     agent_labels: std::collections::HashMap<String, String>,
     threads: Vec<ThreadInfo>,
@@ -241,6 +245,7 @@ impl Languid {
             agent: None,
             threads_open: true,
             account_open: false,
+            app_update: None,
             agent_handles: Default::default(),
             agent_labels: Default::default(),
             threads: vec![],
@@ -438,6 +443,7 @@ impl Languid {
                             this.agent_handles = s.agent_handles;
                             this.agent_labels = s.agent_labels;
                             this.watch_approvals(cx);
+                            this.check_update(cx);
                             this.load_modes(cx);
                             this.load_picker(cx);
                             this.loading = false;
@@ -1507,6 +1513,22 @@ impl Languid {
         div().size_full().flex().items_center().justify_center().child(body)
     }
 
+    /// Ask the service whether a newer build of the app is out (the main pane only). Quiet on failure:
+    /// it is asked again at the next sign-in or start.
+    fn check_update(&mut self, cx: &mut Context<Self>) {
+        if self.owner.is_some() { return; }
+        let service = self.service.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { api::desktop_update(&service) }).await;
+            if let Ok(update) = found {
+                let _ = this.update(cx, |this, cx| {
+                    this.app_update = update;
+                    cx.notify();
+                });
+            }
+        }).detach();
+    }
+
     /// Open one of Languid's web pages (the rail's buttons for what the app doesn't draw yet).
     fn open_web(&self, path: &str) {
         let _ = open::that_detached(format!("{}{}", self.service, path));
@@ -1561,6 +1583,10 @@ impl Languid {
                         .text_color(t.fg)
                         .child(initial),
                 )
+                // A newer build waits: a dot on the account, and the first row of its menu.
+                .when(self.app_update.is_some(), |d| {
+                    d.relative().child(div().absolute().top(px(6.)).right(px(6.)).size(px(8.)).rounded_full().bg(t.fg))
+                })
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.account_open = !this.account_open;
                     cx.notify();
@@ -1594,6 +1620,28 @@ impl Languid {
                         .flex()
                         .flex_col()
                         .child(div().px(px(S3)).py(px(S2)).text_size(px(T_XS)).text_color(t.muted).child(self.handle.clone()))
+                        .when_some(self.app_update.clone(), |d, u| {
+                            let url = u.url.clone();
+                            d.child(
+                                div()
+                                    .id("update")
+                                    .px(px(S3))
+                                    .py(px(S2))
+                                    .rounded(px(10.))
+                                    .hover(move |s| s.bg(t.tint2))
+                                    .cursor_pointer()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().text_size(px(T_SM)).text_color(t.fg).child(u.label))
+                                    .child(div().text_size(px(T_XS)).text_color(t.muted).child(u.detail))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.account_open = false;
+                                        this.open_web(&url);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(div().my(px(S1)).h(px(1.)).bg(t.hair))
+                        })
                         .child(row("open-web", "Open Languid in the browser").on_click(web("/")))
                         .child(row("docs", "Docs").on_click(web("/docs")))
                         .child(div().my(px(S1)).h(px(1.)).bg(t.hair))

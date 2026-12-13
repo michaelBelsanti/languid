@@ -1,12 +1,14 @@
 // What a computer or the CLI fetches to install Languid: /install (/install.sh, /install.ps1), with
 // this service's address filled in, /client-release.json, the release the install pins, and
-// /android/languid.apk, the signed Android app (`just android-release --publish` puts it on the host's volume).
+// /android/languid.apk, the signed Android app (`just android-release --publish` puts it on the host's volume),
+// and the desktop app's downloads (src/desktop-release.ts; `just desktop-release --publish`).
 import fs from 'node:fs'
 import type http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { publishedClientRelease } from '../client-release.ts'
+import { desktopDir, desktopRelease, isDesktopFile, isDesktopPlatform, readDesktopBuild } from '../desktop-release.ts'
 import { installScript } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
@@ -34,32 +36,65 @@ export function installRoutes(ctx: PageCtx, deps: { computersOrigin: () => strin
     res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff' })
     res.end(req.method === 'HEAD' ? undefined : body)
   }
+  /** Streams a published file, or answers 404 when it isn't there. */
+  const sendFile = async (req: http.IncomingMessage, res: http.ServerResponse, file: string, type: string, name: string, missing: string) => {
+    let size: number
+    try {
+      size = (await fs.promises.stat(file)).size
+    } catch {
+      return sendJson(res, 404, { error: 'NotFound', message: missing })
+    }
+    res.writeHead(200, {
+      'content-type': type,
+      'content-length': String(size),
+      'content-disposition': `attachment; filename="${name}"`,
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+    })
+    if (req.method === 'HEAD') return void res.end()
+    try {
+      await pipeline(fs.createReadStream(file), res)
+    } catch (e) {
+      // The download was cut off, or the file was swapped mid-read: drop the connection.
+      if (!res.destroyed) res.destroy(e instanceof Error ? e : undefined)
+    }
+  }
   return [
+    {
+      match: (url, req) => url.pathname === '/desktop/release.json' && getOrHead(req),
+      handle: (url, req, res, ip) => {
+        if (!allowed(res, ip)) return
+        const body = desktopRelease({ platform: url.searchParams.get('platform'), version: url.searchParams.get('version') })
+        return write(req, res, 'application/json; charset=utf-8', 'no-cache', JSON.stringify(body))
+      },
+    },
+    {
+      // A stable link to the current build: /desktop/download/windows, /macos or /linux.
+      match: (url, req) => url.pathname.startsWith('/desktop/download/') && getOrHead(req),
+      handle: (url, _req, res, ip) => {
+        if (!allowed(res, ip)) return
+        const platform = url.pathname.slice('/desktop/download/'.length)
+        const build = isDesktopPlatform(platform) ? readDesktopBuild(platform) : null
+        if (!build) return sendJson(res, 404, { error: 'NotFound', message: 'no desktop build has been published for this platform' })
+        res.writeHead(302, { location: build.url, 'cache-control': 'no-cache' })
+        res.end()
+      },
+    },
+    {
+      match: (url, req) => url.pathname.startsWith('/desktop/files/') && getOrHead(req),
+      handle: async (url, req, res, ip) => {
+        if (!allowed(res, ip)) return
+        const name = url.pathname.slice('/desktop/files/'.length)
+        if (!isDesktopFile(name)) return sendJson(res, 404, { error: 'NotFound', message: 'no such desktop build' })
+        const type = name.endsWith('.zip') ? 'application/zip' : 'application/gzip'
+        return sendFile(req, res, path.join(desktopDir(), name), type, name, 'no such desktop build')
+      },
+    },
     {
       match: (url, req) => url.pathname === ANDROID_APK_PATH && getOrHead(req),
       handle: async (_url, req, res, ip) => {
         if (!allowed(res, ip)) return
-        const file = androidApkFile()
-        let size: number
-        try {
-          size = (await fs.promises.stat(file)).size
-        } catch {
-          return sendJson(res, 404, { error: 'NotFound', message: 'no Android app has been published' })
-        }
-        res.writeHead(200, {
-          'content-type': 'application/vnd.android.package-archive',
-          'content-length': String(size),
-          'content-disposition': 'attachment; filename="languid.apk"',
-          'cache-control': 'no-cache',
-          'x-content-type-options': 'nosniff',
-        })
-        if (req.method === 'HEAD') return void res.end()
-        try {
-          await pipeline(fs.createReadStream(file), res)
-        } catch (e) {
-          // The download was cut off (the phone went away), or the file was swapped mid-read: drop the connection.
-          if (!res.destroyed) res.destroy(e instanceof Error ? e : undefined)
-        }
+        return sendFile(req, res, androidApkFile(), 'application/vnd.android.package-archive', 'languid.apk', 'no Android app has been published')
       },
     },
     {
