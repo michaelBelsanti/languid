@@ -161,7 +161,17 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         assert_eq!(view.scroll.offset().y, px(-120.));
         view.open_thread("3mweek".into(), cx);
     }).unwrap();
-    until(handle, cx, "reattached", |v| v.live.is_some()).await;
+    until(handle, cx, "quiet reconnect after RunNotFound", |v| v.reconnecting).await;
+    handle.update(cx, |view, window, cx| {
+        assert!(view.error.is_none() && view.live.is_none());
+        view.composer.update(cx, |field, cx| field.set_text("still typing", window, cx));
+        view.refresh_states(cx); // The same tick as the regular background refresh.
+    }).unwrap();
+    until(handle, cx, "reattached", |v| v.live.is_some() && !v.reconnecting).await;
+    handle.update(cx, |view, _, cx| {
+        assert!(view.error.is_none());
+        assert_eq!(view.composer.read(cx).text(), "still typing");
+    }).unwrap();
     handle.update(cx, |view, window, cx| {
         let key = view.address().unwrap();
         let delivery = view.workspace.retry(&key).unwrap();

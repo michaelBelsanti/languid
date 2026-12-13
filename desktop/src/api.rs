@@ -25,6 +25,9 @@ fn describe(e: ureq::Error) -> anyhow::Error {
             let body: Value = res.into_json().unwrap_or(Value::Null);
             let msg = body["message"].as_str().unwrap_or("").to_string();
             let err = body["error"].as_str().unwrap_or("").to_string();
+            if code == 404 && err == "RunNotFound" {
+                return anyhow!(RunNotFound);
+            }
             let mut e = anyhow!("{code} {err}: {msg}");
             if code == 401 {
                 e = e.context(Unauthorized);
@@ -32,6 +35,15 @@ fn describe(e: ureq::Error) -> anyhow::Error {
             e
         }
         other => anyhow!("couldn't reach Languid: {other}").context(Offline),
+    }
+}
+
+/// Run IDs can expire during a service restart. The thread still has its history.
+#[derive(Debug)]
+pub struct RunNotFound;
+impl std::fmt::Display for RunNotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This run is no longer available.")
     }
 }
 
@@ -616,6 +628,20 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_run_signals_reconnection() {
+        let error = |code, name| {
+            let body = json!({"error": name, "message": "no run private-id"}).to_string();
+            describe(ureq::Error::Status(code, ureq::Response::new(code, "Error", &body).unwrap()))
+        };
+        let missing = error(404, "RunNotFound");
+        assert!(missing.is::<RunNotFound>());
+        assert!(!format!("{missing:#}").contains("private-id"));
+        assert!(!error(404, "ThreadNotFound").is::<RunNotFound>());
+        assert!(!error(500, "RunNotFound").is::<RunNotFound>());
+        assert!(is_unauthorized(&error(401, "RunNotFound")));
+    }
 
     #[test]
     fn items_from_the_service() {

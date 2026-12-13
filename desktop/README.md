@@ -21,7 +21,7 @@ What works so far:
 
 Choose **Split** to keep two chats open. Ctrl+Tab moves the cursor to the other chat. When the sidebar won’t fit, **Threads** opens search. Use **Threads** on the right to pick another thread. Each pane has an agent switcher. On a narrow window, the second chat moves below the first. **Hide split** keeps the second pane ready for next time.
 
-Switch threads while a reply arrives. When you come back, Languid follows the reply again. Scroll up to read earlier messages, then choose **Jump to latest** when you’re ready. Quick Ask opens a separate window for a new thread with the main pane’s agent.
+Switch threads while a reply arrives. When you come back, Languid follows the reply again. If a restart changes the run ID, the chat shows **Reconnecting…** until the next thread refresh. Keep typing. The app keeps your draft and doesn’t resend your message. Scroll up to read earlier messages, then choose **Jump to latest** when you’re ready. Quick Ask opens a separate window for a new thread with the main pane’s agent.
 
 Drafts, pasted images, pending sends and reading positions stay in memory for each pane until you quit or sign out. If Languid can’t confirm delivery, choose **Retry**. Languid uses the same message key to prevent duplicates. **Edit** puts the message back in an empty composer. Sending an edited message starts a separate delivery.
 

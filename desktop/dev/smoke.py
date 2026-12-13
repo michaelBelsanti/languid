@@ -8,7 +8,9 @@ from mock_languid import Failure, Server, Service
 
 
 class RestartingService(Service):
-    """Simulate a host rollout at startup, before any polling timer can run."""
+    """Simulate a rollout at startup and a live run changing IDs after a restart."""
+    expired_run = False
+    week_sends = 0
     attempts = 0
     recordings = 0
 
@@ -21,7 +23,13 @@ class RestartingService(Service):
             self.attempts += 1
             if self.attempts == 1:
                 raise Failure("Restarting", 503, "Unavailable")
-        return super().call(method, data)
+        if method == "agent.run" and data.get("thread") == "3mweek":
+            self.week_sends += 1
+        result = super().call(method, data)
+        if method == "thread.getItems" and data.get("thread") == "3mweek" and result.get("run") and not self.expired_run:
+            self.expired_run = True
+            return {**result, "run": "before-restart"}
+        return result
 
 
 def main():
@@ -37,6 +45,8 @@ def main():
                                     cwd=desktop, env=env, stderr=subprocess.PIPE, text=True, timeout=300)
             print(result.stderr, end="")
             result.check_returncode()
+            if not server.service.expired_run or server.service.week_sends != 2:
+                raise SystemExit("Expected an expired run, one send and only the explicit Retry")
             if server.service.recordings != 2:
                 raise SystemExit("Expected exactly two completed recordings and no upload on cancel")
             if server.service.attempts != 2:

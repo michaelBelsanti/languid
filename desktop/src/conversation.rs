@@ -36,6 +36,7 @@ impl Languid {
         self.thread = None;
         self.turns.clear();
         self.live = None;
+        self.reconnecting = false;
         self.slow = None;
         self.poller = None;
         self.loading = false;
@@ -96,6 +97,7 @@ impl Languid {
                 if this.history_seq != seq { return; }
                 let first = opening || this.loading;
                 this.loading = false;
+                if !r.as_ref().is_err_and(api::is_offline) { this.reconnecting = false; }
                 let h = match r { Ok(h) => h, Err(e) => return this.fail(e, cx) };
                 this.offline = false;
                 this.turn_cache.insert(key, h.items.clone());
@@ -207,6 +209,7 @@ impl Languid {
     fn follow(&mut self, run: String, mut since: u64, cx: &mut Context<Self>) {
         if self.live.as_ref().is_some_and(|l| l.run == run) { return; }
         let Some(client) = self.client.clone() else { return };
+        self.reconnecting = false;
         self.live = Some(Live { run: run.clone(), since, partial: String::new(), steps: 0, waiting: None });
         self.poller = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -226,6 +229,14 @@ impl Languid {
                                 this.offline = true;
                                 cx.notify();
                                 return false;
+                            }
+                            // The host may resume this thread under a new ID. Let the usual
+                            // thread refresh reattach; never retry the old ID or resend here.
+                            Err(e) if e.is::<api::RunNotFound>() => {
+                                this.live = None;
+                                this.reconnecting = true;
+                                cx.notify();
+                                return true;
                             }
                             Err(e) => {
                                 this.live = None;

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 497, date: '2026-12-13', title: 'A quieter reconnect on desktop', body: 'When Languid restarts during a reply, the desktop app shows “Reconnecting…” until the thread refreshes. You can keep typing.', href: '/docs/turn#the-page-starts-polling' },
   { n: 496, date: '2026-12-13', title: 'Dictate a draft on desktop', body: 'In the experimental desktop app, click the mic, speak and choose Done. Review the words before you send. Send appears when there’s text. Click your agent’s name to change the model or permissions.', href: '/docs/speech-to-text' },
   { n: 495, date: '2026-12-13', title: 'Mark a thread as good', body: 'Open the menu under a thread’s name and choose Mark as good. Your private mark covers the thread through the last completed reply. You can see where the mark ends when you export the thread.', href: '/docs/trajectories#mark-a-thread-as-good' },
   { n: 494, date: '2026-12-13', title: 'Search messages from your app', body: 'Apps can now find a thread by words in a message. The experimental desktop app adds this search to Cmd+K, along with split chats, a floating Quick Ask window and drafts for each thread.', href: '/docs/developer-api#search-threads-and-messages' },

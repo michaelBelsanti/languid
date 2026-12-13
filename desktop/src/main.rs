@@ -168,6 +168,8 @@ struct Languid {
     turns: Vec<Turn>,
     loading: bool,
     live: Option<Live>,
+    /// The last run ID expired. The next thread refresh will pick up any new run.
+    reconnecting: bool,
     error: Option<String>,
     composer: Entity<TextInput>,
     scroll: ScrollHandle,
@@ -246,6 +248,7 @@ impl Languid {
             turns: vec![],
             loading: false,
             live: None,
+            reconnecting: false,
             error: None,
             composer,
             scroll: ScrollHandle::new(),
@@ -392,6 +395,7 @@ impl Languid {
         if std::env::var("LANGUID_API_KEY").is_err() { api::Login::forget(); }
         self.client = None;
         self.live = None;
+        self.reconnecting = false;
         self.poller = None;
         self.agents.clear();
         self.threads.clear();
@@ -2244,7 +2248,7 @@ impl Languid {
         let selected = self.find.as_ref().and_then(find::Find::current);
         if self.turns.is_empty() && self.loading {
             log = log.child(div().pt(px(S5)).child(Self::loading_note(t)));
-        } else if self.turns.is_empty() && self.live.is_none() && self.error.is_none() && !self.offline {
+        } else if self.turns.is_empty() && self.live.is_none() && self.error.is_none() && !self.offline && !self.reconnecting {
             log = log.child(
                 div()
                     .pt(px(96.))
@@ -2474,6 +2478,9 @@ impl Languid {
                 block = block.child(markdown::render(&markdown::parse(&live.partial), t, &format!("{thread_key}.live"), &copier).text_color(t.fg));
             }
             log = log.child(line().child(block));
+        } else if self.reconnecting && !self.offline {
+            log = log.child(line().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted)
+                .child(running(t)).child("Reconnecting…"));
         }
         if let Some(waiting) = &self.slow {
             log = log.child(line().text_color(t.muted).text_size(px(T_SM)).child(format!("{} · {}", waiting.tag, waiting.label)));
