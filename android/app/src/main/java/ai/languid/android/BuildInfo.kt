@@ -1,5 +1,5 @@
 package ai.languid.android
 
 object BuildInfo {
-    const val VERSION = "0.3.3"
+    const val VERSION = "0.3.4"
 }

@@ -1605,8 +1605,10 @@ export const ICON_FEEDBACK = ICON_NAV('<path d="M4.5 10a1 1 0 0 1 1-1h2.5l9.5-4.
 /** The address of the feedback page, remembering the page someone came from. */
 export const feedbackHref = (from: string) => `/feedback?from=${encodeURIComponent(from.split(/[?#]/)[0])}`
 export const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
-/** The rail's Threads: a spool, thread wound on a slant between two flanges. Its Memory: a page of notes (never the shell). */
-export const RAIL_THREADS = ICON_NAV('<path d="M5.5 4.5h13M5.5 19.5h13M8.5 4.5v15M15.5 4.5v15M8.5 10.5l7-3M8.5 14l7-3M8.5 17.5l7-3"/>')
+/** Threads in the rail and search: a single thread loops into a speech bubble. */
+export const THREAD_PATH = 'M4.5 20c5.2 0 8.5-2.6 8.5-5.6a2.5 2.5 0 0 0-5 0c0 2.5 2.8 3.4 5.4 3.4 4.2 0 7.1-2.8 7.1-6.7C20.5 7 17 4 12 4s-8.5 3.1-8.5 7.2c0 1.7.5 3 1.5 4'
+export const RAIL_THREADS = ICON_NAV(`<path d="${THREAD_PATH}"/>`)
+/** Memory: a page of notes (never the shell). */
 export const RAIL_MEMORY = ICON_NAV('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>')
 export const RAIL_ROUTINES = ICON_NAV('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')
 /** Training (src/training.ts): a curve settling, over a baseline. */

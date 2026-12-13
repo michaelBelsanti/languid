@@ -18,6 +18,7 @@ import {
   ICON_SENT,
   ICON_SPIN,
   RULE_WORDS,
+  THREAD_PATH,
   THUMB_DOWN,
   THUMB_UP,
   TOOL_LABEL,
@@ -281,7 +282,7 @@ export const NAV_JS = String.raw`(() => {
     return svg
   }
   const ICONS = {
-    thread: () => svgIcon(['M5.5 4.5h13M5.5 19.5h13M8.5 4.5v15M15.5 4.5v15M8.5 10.5l7-3M8.5 14l7-3M8.5 17.5l7-3']),
+    thread: () => svgIcon([${JSON.stringify(THREAD_PATH)}]),
     plus: () => svgIcon(['M12 5v14M5 12h14']),
     inbox: () => svgIcon(['M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z', 'M4 13h5l1 2h4l1-2h5']),
     agent: () => svgIcon(['M5 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5'], { cx: '12', cy: '9', r: '3.5' }),

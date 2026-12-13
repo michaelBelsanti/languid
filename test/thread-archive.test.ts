@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { AgentStore } from '../src/store.ts'
 import { NSID } from '../src/records.ts'
-import { APP_RAIL, NAV_JS, appRail, chatPage, CHAT_JS, type ChatView } from '../src/web.ts'
+import { APP_AGENT, APP_RAIL, NAV_JS, agentSwitch, appRail, chatPage, CHAT_JS, type ChatView } from '../src/web.ts'
 
 function fakeStore() {
   const store = Object.create(AgentStore.prototype) as AgentStore
@@ -59,9 +59,11 @@ test('the chat page\'s ⌘K palette finds a thread and opens it, and archives on
   const now = new Date().toISOString()
   const threads = [{ rkey: 'a', title: 'Deploy lock', name: 'Deploy lock', preview: '', updatedAt: now }, { rkey: 'b', title: 'Berlin trip', name: 'Berlin trip', preview: '', updatedAt: now }]
   const agents = [{ name: 'scout', handle: 'scout.test' }]
+  const rail = { handle: 'me.test', agents, path: '/agents/scout', agent: 'scout' }
   const render = (thread: string | undefined) =>
     String(chatPage({ agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread, threads, items: [], hidden: 0 } as ChatView).body)
-      .replace(APP_RAIL, () => appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout' }))
+      .replace(APP_RAIL, () => appRail(rail))
+      .replace(APP_AGENT, () => agentSwitch(rail))
   const body = render('a')
   const fresh = render(undefined)
   const posts: { thread: string; archived: boolean }[] = []
@@ -90,6 +92,9 @@ test('the chat page\'s ⌘K palette finds a thread and opens it, and archives on
   await page.waitForSelector('.find-dlg[open] .find-list [role=option]')
   assert.deepEqual(await page.locator('.find-list .find-group').allTextContents(), ['Threads', 'Go to'])
   assert.deepEqual(await page.locator('.find-list [role=option] .t').allTextContents(), ['Deploy lock', 'Berlin trip', 'New thread', 'Inbox', 'Switch agent'])
+  const threadsIcon = await page.locator('.rail [data-nav="threads"] path').getAttribute('d')
+  assert.ok(threadsIcon)
+  assert.equal(await page.locator('.find-list [role=option] .pi path').first().getAttribute('d'), threadsIcon)
   assert.deepEqual(await page.locator('.find-list kbd.m').allTextContents(), ['⌘N', '⌘I', '⌘J'])
   assert.deepEqual(await page.locator('.find-foot span').allTextContents(), ['↑↓ Move', '↵ Open', '⌘⌫ Archive', 'esc Close'])
   // ⌘⌫ archives the picked thread: its row says so and offers Undo, which stays (no timer) and puts it back.

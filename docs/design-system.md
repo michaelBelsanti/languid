@@ -120,6 +120,8 @@ One filled button per page.
 
 ## Icons
 
+**Threads** uses Loop: one thread curls into a speech bubble. Use the same path in navigation and search on the web (`THREAD_PATH`), desktop (`threads.svg`) and Android (`Icons.threads`).
+
 Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `currentColor`, no fills except dots (`ICON_NAV` and `icon()` in `src/web.ts`). Show them at 16, 20 or 24px. Draw new icons in the same hand; don't pull in an icon library. Memory is the shell itself; the Inbox icon starts as a curl of shell.
 
 ## The logo

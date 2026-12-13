@@ -30,7 +30,7 @@ object Icons {
     const val down = "M7 10l5 5 5-5" // ICON_CARET
     const val home = "M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z" // NAV_HOME
     const val inbox = "M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5zM4.5 13.5H9l1 2h4l1-2h4.5" // ICON_INBOX: the Inbox, and anything waiting on the owner (docs/design-system.md)
-    const val threads = "M5.5 4.5h13M5.5 19.5h13M8.5 4.5v15M15.5 4.5v15M8.5 10.5l7-3M8.5 14l7-3M8.5 17.5l7-3" // RAIL_THREADS
+    const val threads = "M4.5 20c5.2 0 8.5-2.6 8.5-5.6a2.5 2.5 0 0 0-5 0c0 2.5 2.8 3.4 5.4 3.4 4.2 0 7.1-2.8 7.1-6.7C20.5 7 17 4 12 4s-8.5 3.1-8.5 7.2c0 1.7.5 3 1.5 4" // RAIL_THREADS
     const val new = "M12 5.5v13M5.5 12h13" // NAV_PLUS
     const val send = "M12 19V5.5M6.5 11 12 5.5l5.5 5.5" // ICON_SEND
     const val done = "M5.5 12.5l4 4 9-9" // NAV_CHECK
