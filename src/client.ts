@@ -45,6 +45,10 @@ export interface ApprovalRequestView {
   intention?: string
   computer?: string
   always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }
+  /** The owner's yeses in the last 30 days to the same always rule (src/always-suggest.ts). */
+  allowedBefore?: number
+  /** Auto's check sent the call here: why. */
+  auto?: { reason: string; rule?: string; reversible?: string; covered?: string }
   /** A Machine run's ask: the Machine. It waits with no run. */
   machine?: { uri: string; cid: string }
   expiresAt: string
@@ -146,7 +150,7 @@ export type RunEvent =
   | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
   /** Only in runs that ask the owner (the web chat). */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; request?: string; always?: ApprovalRequestView['always'] }
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; request?: string; always?: ApprovalRequestView['always']; allowedBefore?: number }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
 /** How the service took a message (ai.languid.agent.run). */

@@ -90,6 +90,16 @@
             "type": "ref",
             "ref": "#scopeChange",
             "description": "More OAuth access for an agent on its owner's account, raised with no run waiting: allowing it keeps the scopes for the account's next sign-in."
+          },
+          "auto": {
+            "type": "ref",
+            "ref": "#autoVerdict",
+            "description": "Auto's check sent this call to the owner: why. With the owner's answer (ai.languid.tool.approval), a labelled example for the Auto judge."
+          },
+          "allowedBefore": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many times in the last 30 days the owner said yes to a request with the same always rule on this agent. Absent when none. From 3, clients offer Always allow first."
           }
         }
       }
@@ -280,6 +290,44 @@
           "type": "string",
           "maxLength": 40,
           "description": "kind \"mcp-server\": a short name the agent gave it."
+        }
+      }
+    },
+    "autoVerdict": {
+      "type": "object",
+      "description": "Why Auto sent a call to the owner: a hard rule (rule names it), the classifier's answers, an error, or no credit. Names only, never the request text.",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "knownValues": [
+            "hard_rule",
+            "classifier",
+            "error",
+            "no_credit"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "reversible": {
+          "type": "string",
+          "knownValues": [
+            "yes",
+            "no",
+            "unclear"
+          ]
+        },
+        "covered": {
+          "type": "string",
+          "knownValues": [
+            "yes",
+            "no",
+            "unclear"
+          ]
         }
       }
     }

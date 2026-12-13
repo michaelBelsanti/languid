@@ -6,6 +6,7 @@ import { ATTACH_FILE, ATTACH_TRAY } from './attachments.ts'
 import type { ChannelPost } from './channel-post.ts'
 import { machineCardHtml, machineLineHtml, toHtml, type CardNode, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { changeCardHtml } from './change-card.ts'
+import { allowedTag, suggestsAlways } from './always-suggest.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import type { RunErrorView } from './run-error.ts'
 import { cardOf, REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
@@ -481,7 +482,9 @@ function repeatHtml(run: ChatCall[]): string {
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
 /** "Always allow": this call, and from now on the rule it offers (a bash command, tool on a computer, or ATProto service). */
 const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
-const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }) => {
+const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }, first = false) =>
+  first ? alwaysButtonOf(agent, tool, computer, always).replace('<button type="button"', '<button type="button" class="yes"') : alwaysButtonOf(agent, tool, computer, always)
+const alwaysButtonOf = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }) => {
   if (always.xrpc) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} call ${always.xrpc} without asking`)}">Always allow <code>${esc(always.xrpc)}</code></button>`
   if (always.mcp) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} without asking`)}">Always allow</button>`
   if (always.service) {
@@ -532,7 +535,7 @@ export function xrpcQuestionHtml(who: string, x: XrpcCallView): string {
 export const mcpSub = (m: { server: string; tool: string; where: string; local?: boolean }) =>
   m.local ? `${esc(m.tool)} · MCP server ${esc(m.where)}` : `${esc(m.server)} · ${esc(m.tool)} · acts as you on ${esc(m.where)}`
 
-export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; record?: CardNode; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
+export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; record?: CardNode; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean }; allowedBefore?: number }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
   const card = machine && machineCardHtml(run, a, machine)
   if (card) return card
@@ -543,16 +546,19 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   // An XRPC call: the method it calls, where, the agent's reason, and its parameters (xrpcQuestionHtml).
   const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
   const scopes = a.record ? toHtml(a.record) : a.tool === REQUEST_SCOPES ? scopeQuestionHtml(agent, a.arguments) : undefined
+  const always = a.always && (a.computer || a.always.service || a.always.xrpc || a.always.domain || a.always.mcp) ? a.always : undefined
+  // Said yes to this rule a few times already: Always allow comes first, filled (src/always-suggest.ts). chat.js does the same.
+  const suggest = suggestsAlways(a, !!always)
   return (
-    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_INBOX}Approval request</p>` +
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_INBOX}Approval request${suggest ? `<span class="k-tag">${esc(allowedTag(a.allowedBefore!))}</span>` : ''}</p>` +
     (scopes ??
       (xrpc
       ? xrpcQuestionHtml(agent, xrpc)
       : `<p class="q">${esc(agent)} would like to ${intention ? esc(clipUrls(lowerFirst(intention))) : `run ${esc(a.tool)}`}</p>` +
         `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
         argsHtml(a.tool, a.arguments))) +
-    `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
-    (a.always && (a.computer || a.always.service || a.always.xrpc || a.always.domain || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
+    `<div class="buttons">` +
+    (suggest && always ? `${alwaysButton(agent, a.tool, a.computer, always, true)}<button type="button" data-approve="yes">Allow</button>` : `<button type="button" class="yes" data-approve="yes">Allow</button>${always ? alwaysButton(agent, a.tool, a.computer, always) : ''}`) +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
 }

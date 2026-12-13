@@ -1004,8 +1004,20 @@ export interface ApprovalRequest {
   fix?: StrongRef
   /** A scope change raised by server code (server.ts raiseScopeChange), with no run waiting: allowing it declares the scopes. */
   scopeChange?: import('./scope-change.ts').ScopeChange
+  /** Auto's check sent the call here: why (names only). With the owner's answer, a labelled example for the Auto judge. */
+  auto?: AutoAsked
+  /** The owner's yeses in the last 30 days to requests with the same always rule on this agent (src/always-suggest.ts); absent when none. */
+  allowedBefore?: number
   expiresAt: string
   createdAt: string
+}
+
+/** Why Auto sent a call to the owner (src/auto-approve.ts AutoVerdict, without usage or timing). */
+export interface AutoAsked {
+  reason: string
+  rule?: string
+  reversible?: string
+  covered?: string
 }
 
 /**

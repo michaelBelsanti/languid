@@ -7,6 +7,7 @@ import { MODEL_PICKER_JS } from './model-picker.ts'
 import { REQUEST_SCOPES, scopeQuestion } from './scope-change.ts'
 import { TILES_JS_HREF } from './tiles-js.ts'
 import { XRPC_CALL } from './xrpc-view.ts'
+import { SUGGEST_ALWAYS_AFTER } from './always-suggest.ts'
 import {
   AGENT_ONLY_OUTPUT,
   COPY_INNER,
@@ -2486,6 +2487,10 @@ ${ATTACHMENTS_JS}
     const need = el('p', 'need', 'Approval request')
     need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_INBOX)})
     box.appendChild(need)
+    // As approvalHtml: said yes to this rule a few times already, Always allow comes first (src/always-suggest.ts).
+    const hasAlways = !!(e.always && (e.computer || e.always.service || e.always.xrpc || e.always.domain || e.always.mcp))
+    const suggest = hasAlways && (e.allowedBefore || 0) >= ${SUGGEST_ALWAYS_AFTER}
+    if (suggest) need.appendChild(el('span', 'k-tag', 'Allowed ' + e.allowedBefore + ' times'))
     const said = intention(e.arguments)
     const x = e.tool === ${JSON.stringify(XRPC_CALL)} ? xrpcView(e.arguments) : undefined
     const sc = e.tool === ${JSON.stringify(REQUEST_SCOPES)} ? parse(e.arguments) : undefined
@@ -2551,9 +2556,9 @@ ${ATTACHMENTS_JS}
     const no = el('button', null, 'Deny')
     no.type = 'button'
     no.dataset.approve = 'no'
-    buttons.append(yes)
+    if (!suggest) buttons.append(yes)
     // As alwaysButton in web.ts.
-    if (e.always && (e.computer || e.always.service || e.always.xrpc || e.always.domain || e.always.mcp)) {
+    if (hasAlways) {
       const always = el('button', null, 'Always allow')
       if (e.always.xrpc) {
         always.textContent = 'Always allow '
@@ -2580,7 +2585,11 @@ ${ATTACHMENTS_JS}
       }
       always.type = 'button'
       always.dataset.approve = 'always'
-      buttons.append(always)
+      if (suggest) {
+        always.className = 'yes'
+        yes.removeAttribute('class')
+        buttons.append(always, yes)
+      } else buttons.append(always)
     }
     buttons.append(no)
     box.appendChild(buttons)
@@ -3514,7 +3523,8 @@ ${ATTACHMENTS_JS}
     if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
       ev.preventDefault()
       ev.stopImmediatePropagation()
-      box.querySelector('button[data-approve=yes]')?.click()
+      // The filled button: Allow, or Always allow when the card offers it first.
+      ;(box.querySelector('.buttons button.yes[data-approve]') ?? box.querySelector('button[data-approve=yes]'))?.click()
     } else if (ev.key === 'Escape' && box.classList.contains('editing')) {
       // Editing a Machine card: Esc leaves the fields as the agent wrote them.
       ev.preventDefault()

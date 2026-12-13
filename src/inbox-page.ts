@@ -6,6 +6,7 @@
 import type { PairingRow } from './inbound/pairing.ts'
 import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-card.ts'
 import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
+import { allowedTag, suggestsAlways } from './always-suggest.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_INBOX, lowerFirst, mcpSub, page, scopeQuestionHtml, toast, xrpcQuestionHtml, type Page } from './web.ts'
@@ -31,6 +32,8 @@ export interface PendingApproval {
   computer?: string
   /** The rule "Always allow" would save, when one fits (e.g. approving an ATProto service once). */
   always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }
+  /** The owner's earlier yeses to the same rule: from a few, Always allow comes first (src/always-suggest.ts). */
+  allowedBefore?: number
   /** An MCP tool's call: its server, tool, and where it acts. */
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
@@ -214,9 +217,15 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       )
     }
     const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
-    const always = a.always?.xrpc ? form(a, 'always', `Always allow <code>${esc(a.always.xrpc)}</code>`) : a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.domain ? form(a, 'always', `Always allow <code>${esc(a.always.domain)}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
+    // A computer tool's rule (a bash command, or the tool on that computer) is saved for a run that waits; a routine's run has none.
+    const label = a.always?.xrpc ? `Always allow <code>${esc(a.always.xrpc)}</code>` : a.always?.service ? `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>` : a.always?.domain ? `Always allow <code>${esc(a.always.domain)}</code>` : a.always?.mcp ? 'Always allow' : a.always && a.computer && !a.machine ? (a.always.command ? `Always allow <code>${esc(a.always.command)}</code>` : 'Always allow') : ''
+    // Said yes to this rule a few times already: Always allow comes first (src/always-suggest.ts).
+    const suggest = suggestsAlways(a, !!label)
+    const buttons = suggest
+      ? `${form(a, 'always', label, 'yes')}${form(a, 'allow', 'Allow')}${form(a, 'deny', 'Deny', 'no')}`
+      : `${form(a, 'allow', 'Allow', 'yes')}${label ? form(a, 'always', label) : ''}${form(a, 'deny', 'Deny', 'no')}`
     return (
-      `<li><div class="approval"><p class="need">${ICON_INBOX}Approval request${many}</p>` +
+      `<li><div class="approval"><p class="need">${ICON_INBOX}Approval request${many}${suggest ? `<span class="k-tag">${esc(allowedTag(a.allowedBefore!))}</span>` : ''}</p>` +
       whereLine(where, a.createdAt) +
       ((a.record ? toHtml(a.record) : undefined) ??
       (a.tool === REQUEST_SCOPES ? scopeQuestionHtml(a.askName ?? a.agentName, a.arguments) : undefined) ??
@@ -225,7 +234,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
         : `<p class="q">${esc(a.askName ?? a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
           `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
           argsHtml(a.tool, a.arguments))) +
-      `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
+      `<div class="buttons">${buttons}</div></div></li>`
     )
   }
   const groups = groupApprovals(items)

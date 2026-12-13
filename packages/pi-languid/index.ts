@@ -35,6 +35,7 @@ import { LanguidClient, type ApprovalMode, type RecordedCall, type ServiceModel,
 import { CONNECTION_IDS, connectDevice, connectHint, connectionId, connectionLine, KEY_PAGES } from '../../src/connect.ts'
 import { createAssistantMessageEventStream, type AssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { formatApprovalPrompt, formatStreamToolApprovalPrompt, previewApprovalPrompt } from '../../src/pi-approval.ts'
+import { allowedTag, suggestsAlways } from '../../src/always-suggest.ts'
 import { recordWhenFree } from '../../src/pi-busy.ts'
 import { WakeWatcher } from '../../src/pi-wake.ts'
 import { languidFlag, saveModels, savedModels } from '../../src/pi-models.ts'
@@ -279,8 +280,11 @@ export default function languid(pi: ExtensionAPI) {
                 const serviceName = service ? (service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service) : undefined
                 // A web page: Always adds the site to the agent's sites it reads without asking (the owner's own answer).
                 const site = question.always?.domain
-                const alwaysChoice = nsid ? `Always allow ${nsid}` : serviceName ? `Always allow ${serviceName}` : site ? `Always allow ${site}` : undefined
-                const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
+                const offered = nsid ? `Always allow ${nsid}` : serviceName ? `Always allow ${serviceName}` : site ? `Always allow ${site}` : undefined
+                // Said yes to this rule a few times already (the service's count): Always allow comes before Allow once, with the tag.
+                const suggest = suggestsAlways(question, !!offered)
+                const alwaysChoice = offered && suggest ? `${offered} · ${allowedTag(question.allowedBefore!)}` : offered
+                const choices = alwaysChoice ? (suggest ? ['Deny', alwaysChoice, 'Allow once'] : ['Deny', 'Allow once', alwaysChoice]) : ['Deny', 'Allow once']
                 // Long arguments: the first rows here, and a choice that shows them all (answered here or in the Inbox, whichever is first).
                 const prompt = formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args })
                 const preview = previewApprovalPrompt(prompt, { width: (process.stdout.columns || 100) - 4 })

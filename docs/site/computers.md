@@ -239,6 +239,8 @@ Auto is the default while you have credit, since each check uses credit. Without
 - **pi:** type `/auto`. The status line says **auto** while it's on, and `/auto off` goes back to asking first.
 - **One `languid run` command:** add `--auto`. Actions Auto doesn't approve wait in your [Inbox](/inbox).
 
+When you've allowed the same kind of action three times in the last 30 days, its approval puts **Always allow** first, tagged with how many times.
+
 Languid saves the setting on your agent, so pi and the browser chat follow the same one. Your rules still come first. An action they allow runs, and an action they block doesn't run.
 
 ### Actions Auto never approves

@@ -121,6 +121,8 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(open.computer, 'box')
   assert.equal(open.intention, 'Make a file')
   assert.deepEqual(open.always, { command: 'touch' })
+  assert.equal(open.allowedBefore, undefined, 'never allowed before: no count')
+  assert.equal(open.auto, undefined, 'asked by an Ask first run, not Auto')
   assert.equal(open.run, started.run)
   assert.equal(open.expiresAt, '9999-12-31T23:59:59.000Z', 'it waits in the Inbox until answered: no timeout')
   assert.match(open.call.uri, new RegExp(`/${NSID.toolCall}/`))
@@ -162,6 +164,9 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   faux.setResponses([touch(denied), fauxAssistantMessage([fauxText('OK, not then.')])])
   const second = await client.run('make another', { computer: 'box', approval: 'ask' })
   const asked2 = (await until(second.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
+  // The owner said yes to touch on box once before: the request and its event count it (src/always-suggest.ts).
+  assert.equal(asked2.allowedBefore, 1)
+  assert.equal((await client.listApprovals())[0].allowedBefore, 1)
   // The Inbox lists it, linked to its thread, and its Deny answers it.
   const cookie = `languid_session=${ownerWeb}`
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
@@ -459,6 +464,9 @@ test('the approval lexicons are valid, and describe what the service writes', as
   const ref = { uri: 'at://did:plc:owner/space/ai.languid.space.agent/af19710/did:plc:agent/ai.languid.tool.call/3n2mfyvlmvk4d', cid: 'bafyreibhsjwgnyx6j3fbctolocdhpk7glj6u74g5ud2djwht2lczzfrogq' }
   const at = new Date().toISOString()
   lex.assertValidRecord('ai.languid.approval.request', { $type: 'ai.languid.approval.request', thread: '3n2mfyvlmvk4c', call: ref, tool: 'bash', arguments: '{"command":"ls"}', intention: 'List', computer: 'box', always: { command: 'ls' }, expiresAt: at, createdAt: at })
+  lex.assertValidRecord('ai.languid.approval.request', { $type: 'ai.languid.approval.request', thread: '3n2mfyvlmvk4c', call: ref, tool: 'bash', arguments: '{"command":"npm i x"}', computer: 'box', always: { command: 'npm i' }, auto: { reason: 'hard_rule', rule: 'install' }, allowedBefore: 4, expiresAt: at, createdAt: at })
+  lex.assertValidRecord('ai.languid.approval.request', { $type: 'ai.languid.approval.request', thread: '3n2mfyvlmvk4c', call: ref, tool: 'edit', arguments: '{}', computer: 'box', always: {}, auto: { reason: 'classifier', reversible: 'yes', covered: 'unclear' }, expiresAt: at, createdAt: at })
+  assert.throws(() => lex.assertValidRecord('ai.languid.approval.request', { $type: 'ai.languid.approval.request', thread: '3n2mfyvlmvk4c', call: ref, tool: 'bash', arguments: '{}', allowedBefore: 0, expiresAt: at, createdAt: at }))
   lex.assertValidRecord('ai.languid.approval.request', { $type: 'ai.languid.approval.request', thread: '3n2mfyvlmvk4c', call: ref, n: 1, method: 'com.atproto.repo.createRecord', tool: 'com.atproto.repo.createRecord', arguments: '{}', expiresAt: at, createdAt: at })
   lex.assertValidRecord('ai.languid.tool.approval', { $type: 'ai.languid.tool.approval', request: ref, call: ref, approved: false, by: 'did:plc:owner', via: 'discord', createdAt: at })
   assert.throws(() => lex.assertValidRecord('ai.languid.tool.approval', { $type: 'ai.languid.tool.approval', request: ref, call: ref, by: 'did:plc:owner', via: 'web', createdAt: at }))

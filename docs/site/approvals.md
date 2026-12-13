@@ -115,7 +115,7 @@ The response is `{ run, thread, status, events, next, … }`, with `status` `run
 | Event | Meaning |
 |---|---|
 | `text`, `tool_call`, `tool_result` | Reply text, an action your agent takes, and what it returned. |
-| `approval` | An action is waiting for an answer: answer with its `request`. `arguments` is a JSON string whose `call_intention` is your agent's reason. For a script's write, `tool` is the XRPC method (such as `com.atproto.repo.putRecord`). |
+| `approval` | An action is waiting for an answer: answer with its `request`. `arguments` is a JSON string whose `call_intention` is your agent's reason. For a script's write, `tool` is the XRPC method (such as `com.atproto.repo.putRecord`). `allowedBefore` is how many times in the last 30 days you said yes to a request with the same `always` rule; from 3, Languid's own cards put Always allow first. |
 | `decision` | The action was answered. `reason` appears when no person answered: `"no answer in time"`, `"the run was stopped"`, `"approved by Auto"` (with no `approval` event first), or the rule an Always allow saved. |
 
 ## List what's waiting
@@ -144,6 +144,11 @@ Call this on page load. `thread` is optional. You get the requests still waiting
 ```
 
 `intention`, `computer`, `always` and `run` appear when they apply; a script's write adds `n` (which of its questions) and `method`. Follow `run` with `getRun` after you answer.
+
+| Field | Meaning |
+|---|---|
+| `allowedBefore` | How many times in the last 30 days you said yes to a request with the same `always` rule on this agent. Absent when none. From 3, Languid's own cards put Always allow first. |
+| `auto` | [Auto](computers.md#let-a-model-approve-safe-actions-auto) sent this action to you: `reason` is `hard_rule` (with `rule`, such as `install`), `classifier` (with `reversible` and `covered`: `yes`, `no` or `unclear`), `error` or `no_credit`. |
 
 A request with `elicitation` is an MCP server's question ([Questions from a server](tools.md#questions-from-a-server)): `mode` is `form` (fields in `schema`, as JSON) or `url` (a link in `url`). `approved: true` answers a `url` question as done; a form needs its fields, sent from the [Inbox](/inbox). `approved: false` answers no.
 

@@ -246,6 +246,8 @@ const FOOT_AND_SHELL = [
   // The external-link glyph after Docs: small and quiet, at the icons' line weight for its size; at the row's end in the sidebar.
   'svg.ext{width:11px;height:11px;flex:none;margin-left:.3rem;stroke-width:2.3;opacity:.6;vertical-align:-1px}.app-nav a.item>svg.ext:not(.shell){display:block;width:12px;height:12px;margin-left:auto;color:inherit}',
   '.approval:has(.answer) .need{display:none}',
+  // "Allowed 4 times" (src/always-suggest.ts): a badge after the head, as KIT_CSS .k-tag, for pages without the kit.
+  '.approval .need .k-tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);white-space:nowrap;letter-spacing:0;text-transform:none;font-weight:var(--w-regular)}',
   '.approval .q{font-weight:400;color:var(--ink2)}',
   '.approval pre,.approval .diff{border-radius:10px}',
   '.approval .buttons{flex-wrap:wrap}.approval .buttons button{height:1.9rem;padding:0 .85rem;border-radius:999px;border:1px solid var(--muted);background:transparent;font-size:.82rem}',

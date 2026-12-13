@@ -2790,6 +2790,11 @@ export class AgentStore {
    * Note who decided whether a call ran (src/trace.ts). Kept on the call's result when it's written.
    * Merged with what was noted before, so the Auto judge's verdict stays when the owner then decides.
    */
+  /** What was noted about a call's decision so far (noteDecision): Auto's verdict, before the owner answers. */
+  decisionOf(callId: string): CallOutcome | undefined {
+    return this.decisions.get(callId)
+  }
+
   noteDecision(callId: string, d: CallOutcome) {
     const prior = this.decisions.get(callId)
     this.decisions.delete(callId)

@@ -13,6 +13,8 @@ export interface MethodApprovalQuestion {
   tool: string
   arguments: string
   always?: { command?: string; service?: string; xrpc?: string; domain?: string }
+  /** The owner's earlier yeses to the same rule (src/always-suggest.ts): from a few, Always allow comes first. */
+  allowedBefore?: number
   expiresAt: string
 }
 

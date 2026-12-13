@@ -54,7 +54,7 @@ export interface CallOutcome {
   /** Why, in a few words (a rule's reason, the owner's refusal, "no answer in time"). */
   reason?: string
   /** The Auto judge's verdict when it looked at the call, even if the owner then decided. */
-  auto?: { decision: string; reason: string }
+  auto?: { decision: string; reason: string; rule?: string; reversible?: string; covered?: string }
 }
 
 /** JSON with object keys sorted, so the same value always has the same bytes. */

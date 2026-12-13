@@ -69,7 +69,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type AutoAsked, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepHostStateOutOfState, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
@@ -133,6 +133,7 @@ import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
+import { allowedBefore, autoAnswerLine, autoAsked } from './always-suggest.ts'
 import { isDecisionModel, } from './decision-judge.ts'
 import { chargeSearch, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providersFor, SearchError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { servicesSummary } from './services-summary.ts'
@@ -487,8 +488,8 @@ export type RunEvent =
    * `always` is the rule an "Always allow" would save, when one fits: a bash command by its leading
    * words, or (without `command`) the whole tool on that computer.
    */
-  /** `request`: the ai.languid.approval.request record behind it, to answer with ai.languid.approval.answer. */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule; request?: string; mcp?: McpCallInfo }
+  /** `request`: the ai.languid.approval.request record behind it, to answer with ai.languid.approval.answer. `allowedBefore`: the request's count of the owner's earlier yeses to the same rule. */
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule; request?: string; mcp?: McpCallInfo; allowedBefore?: number }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
   /** A message the owner queued during the run (see Queued) is in the thread now: the next model request sees it. */
   | { seq: number; type: 'queued_sent'; id: string; text: string; images: number; message: string }
@@ -3336,7 +3337,8 @@ export function createService(opts: ServeOptions) {
               approvalWaiters.addRun(rec.uri, { run: run.id, callId: call.callId })
             }
             const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
-            push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}), ...(mcp ? { mcp } : {}) })
+            const before = rec?.value.allowedBefore
+            push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}), ...(mcp ? { mcp } : {}), ...(before ? { allowedBefore: before } : {}) })
           })
       })
 
@@ -3346,7 +3348,7 @@ export function createService(opts: ServeOptions) {
      */
     const autoReview = async (call: { callId: string; tool: string; argumentsJson: string }): Promise<boolean> => {
       const v = await autoCheck(h, run.owner, th, call, `run ${run.id}`)
-      h.noteDecision(call.callId, { by: 'auto', approved: v.decision === 'approved', reason: v.reason, auto: { decision: v.decision, reason: v.reason } })
+      h.noteDecision(call.callId, { by: 'auto', approved: v.decision === 'approved', reason: v.reason, auto: { decision: v.decision, ...autoAsked(v)! } })
       if (v.decision !== 'approved') return false
       tally.note('auto', call.tool)
       push({ type: 'decision', id: call.callId, approved: true, reason: 'approved by Auto' })
@@ -4017,11 +4019,14 @@ export function createService(opts: ServeOptions) {
       n = Number(call.callId.slice(dot + 1))
     }
     if (!rec) return undefined
+    // Auto's check sent it here (autoReview): why, kept on the request as a label for the owner's answer.
+    const verdict = h.decisionOf(call.callId)?.auto
+    const auto = verdict?.decision === 'inbox' ? autoAsked(verdict) : undefined
     // A script's ask is attested too: after a restart, the owner's yes to it runs its method call (adoptParked).
-    return writeCallRequest(h, rec, call, always, expires, n, n !== undefined || needsApproval(rec.value.tool), machine)
+    return writeCallRequest(h, rec, call, always, expires, n, n !== undefined || needsApproval(rec.value.tool), machine, auto)
   }
 
-  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false, machine?: SpaceRecord<Machine>) {
+  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false, machine?: SpaceRecord<Machine>, auto?: AutoAsked) {
     let intention: unknown
     try {
       intention = JSON.parse(call.argumentsJson)?.call_intention
@@ -4039,6 +4044,12 @@ export function createService(opts: ServeOptions) {
       ...((() => {
         const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
         return mcp ? { mcp } : {}
+      })()),
+      ...(auto ? { auto } : {}),
+      ...((() => {
+        // The owner's earlier yeses to the same rule: from a few, the cards offer Always allow first (src/always-suggest.ts).
+        const before = always ? allowedBefore({ tool: call.tool, computer: call.assignedComputer, always }, h.approvalRequests(), h.approverApprovals(), h.approvers()) : 0
+        return before ? { allowedBefore: before } : {}
       })()),
       expiresAt: new Date(expires).toISOString(),
       createdAt: now(),
@@ -4077,7 +4088,10 @@ export function createService(opts: ServeOptions) {
       throw new XrpcHttpError(403, 'SignInAgain', `Sign in again to answer. ${sentence(e instanceof Error ? e.message : String(e))}`)
     }
     try {
-      return await h.writeApproval(req, value, actor)
+      const rec = await h.writeApproval(req, value, actor)
+      // Auto sent it to the owner: their answer labels Auto's verdict (the request and answer records are the data).
+      if (req.value.auto) ops.event({ level: 'info', kind: 'auto_approval', subject: h.entry.agent.did, message: autoAnswerLine(req.value.method ?? req.value.tool, req.value.auto, value.approved, !!value.always) })
+      return rec
     } catch (e: unknown) {
       if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) {
         approverActors.delete(owner)
@@ -5042,6 +5056,8 @@ export function createService(opts: ServeOptions) {
           ...(r.value.intention ? { intention: r.value.intention } : {}),
           ...(r.value.computer ? { computer: r.value.computer } : {}),
           ...(r.value.always ? { always: r.value.always } : {}),
+          ...(r.value.allowedBefore ? { allowedBefore: r.value.allowedBefore } : {}),
+          ...(r.value.auto ? { auto: r.value.auto } : {}),
           ...(r.value.machine ? { machine: r.value.machine } : {}),
           ...(r.value.elicitation ? { elicitation: r.value.elicitation } : {}),
           expiresAt: r.value.expiresAt,
@@ -9263,7 +9279,7 @@ export function createService(opts: ServeOptions) {
           if (signal.aborted || !current()) return stop()
           finish(Date.now() >= expires ? NO_ANSWER : approved ? true : 'the owner denied it')
         })
-        push({ type: 'approval', request: rec.uri, tool, arguments: argumentsJson, ...(always ? { always } : {}), expiresAt: rec.value.expiresAt })
+        push({ type: 'approval', request: rec.uri, tool, arguments: argumentsJson, ...(always ? { always } : {}), ...(rec.value.allowedBefore ? { allowedBefore: rec.value.allowedBefore } : {}), expiresAt: rec.value.expiresAt })
       })
     }
     // Keep the stream open through HTTP intermediaries while the owner decides.
@@ -10805,6 +10821,7 @@ export function createService(opts: ServeOptions) {
             arguments: shownArguments(r),
             ...(r.value.computer ? { computer: r.value.computer } : {}),
             ...(r.value.always ? { always: r.value.always } : {}),
+            ...(r.value.allowedBefore ? { allowedBefore: r.value.allowedBefore } : {}),
             ...(r.value.mcp ? { mcp: r.value.mcp } : {}),
             ...(r.value.elicitation ? { elicitation: r.value.elicitation } : {}),
             createdAt: r.value.createdAt,
