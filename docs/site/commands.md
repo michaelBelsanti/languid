@@ -75,6 +75,8 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid import letta <letta agent id> --agent <name>` | [Import a whole Letta agent](import.md#import-a-letta-agent) with `LETTA_API_KEY`, making the agent if needed. `--restart` sends it again from the start |
 | `languid import status [job]` | [How an import is going](import.md#check-on-an-import), or your latest imports |
 | `languid thread list <handle>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
+| `languid thread mark-good <handle> <thread> [--note text]` | [Mark a thread as good](trajectories.md#mark-a-thread-as-good) through the last completed reply |
+| `languid thread unmark <handle> <thread>` | Remove the mark on a thread |
 | `languid thread export <handle> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
 | `languid import cancel [job]` | Stop an import on Languid. What it already saved stays |
 | `languid agent instructions <handle>` | Show the agent's instructions. `--set "…"` replaces them, `--append "…"` adds lines, and `--undo` puts back the text before the last change |

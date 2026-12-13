@@ -16,13 +16,30 @@ const info = { name: 'scout', did: 'did:plc:scout', handle: 'scout.test', space:
 
 test('a signed-in computer reads blocks, threads and agents from the service', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-remote-'))
-  const server = http.createServer((req, res) => {
+  let marked = false
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://x')
     const json = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     if (url.pathname === '/xrpc/_health') return json({ version: 'test' })
     if (req.headers.authorization !== 'Bearer tok') return res.writeHead(401).end()
     if (url.pathname === '/xrpc/ai.languid.session.get') return json({ agents: ['scout', 'blip'] })
     if (url.pathname === '/xrpc/ai.languid.agent.describe') return json(info)
+    if (url.pathname === '/xrpc/ai.languid.thread.mark') {
+      let body = ''
+      for await (const chunk of req) body += chunk
+      const input = JSON.parse(body)
+      assert.equal(input.agent, 'scout')
+      assert.equal(input.thread, '3mid')
+      if (input.good === true) {
+        assert.equal(input.message, 'reply')
+        assert.equal(input.note, 'clear')
+        marked = true
+      } else if (input.good === false) {
+        assert.equal(input.through, 'reply')
+        marked = false
+      }
+      return json({ thread: input.thread, marked, message: 'reply', ...(marked ? { through: 'reply' } : {}) })
+    }
     if (url.pathname === '/xrpc/ai.languid.thread.list') {
       return json({ threads: [thread('3new', 'Fix the tests', '2026-12-01T10:00:00Z'), thread('3mid', 'Plan', '2026-11-30T10:00:00Z'), thread('3old', 'Hello', '2026-11-29T10:00:00Z')] })
     }
@@ -56,6 +73,14 @@ test('a signed-in computer reads blocks, threads and agents from the service', a
   assert.doesNotMatch(threads.stdout, /3old/)
   assert.match(threads.stdout, /1 older; --limit 3 shows all/)
   assert.equal(JSON.parse((await run('thread', 'list', 'scout', '--json')).stdout).length, 3)
+
+  const mark = await run('thread', 'mark-good', 'scout.test', '3mid', '--note', 'clear', '--json')
+  assert.equal(mark.status, 0, mark.stderr)
+  assert.equal(JSON.parse(mark.stdout).through, 'reply')
+  assert.equal(marked, true)
+  const undo = await run('thread', 'unmark', 'scout.test', '3mid')
+  assert.equal(undo.status, 0, undo.stderr)
+  assert.equal(marked, false)
 
   const agents = JSON.parse((await run('agent', 'list', '--json')).stdout)
   assert.deepEqual(agents[0], { name: 'scout', handle: 'scout.test', did: 'did:plc:scout', model: 'languid/inkling-2-small', computers: ['laptop'] })

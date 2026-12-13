@@ -16,6 +16,21 @@ languid thread export <agent> <thread> > trajectory.json
 
 The file is one ATIF v1.8 trajectory. Tasks your agent started from the thread are inside it, under `subagent_trajectories`.
 
+## Mark a thread as good
+
+In the menu under a thread's name, choose **Mark as good**. The mark covers the thread through the last completed reply. To move the mark to a later reply, choose **Remove good mark**, then mark the thread again.
+
+From the terminal:
+
+```sh
+languid thread mark-good <agent> <thread> --note 'A useful example'
+languid thread unmark <agent> <thread>
+```
+
+An export still contains the entire thread. For a marked example, take only the steps up to and including `extra.trace_mark.through_step_id`. The mark also holds `kind` (`good`), `at`, the message URI and CID in `through`, and any `note`. A mark alone never starts training or labels later replies.
+
+`ai.languid.thread.mark` takes `agent` and `thread`. Send those alone for status. To save, add `good: true` and the returned `message` key. To remove, add `good: false` and the returned `through` key. If the reply changed, read the status again before deciding. Each mark is an `ai.languid.train.mark` record in the owner's private holdout Space. An older sign-in may need a new grant to save marks or include them in exports.
+
 ## Export every thread
 
 ```sh

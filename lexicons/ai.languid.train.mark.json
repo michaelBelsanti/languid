@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.mark",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One owner's mark in the agent's private holdout space. One record per ref and optional eval, or, with through, one separate trace mark per thread.",
+      "record": {
+        "type": "object",
+        "required": ["ref", "at"],
+        "properties": {
+          "ref": { "type": "string", "maxLength": 512, "description": "A thread key, an episode id or a wake's record. Always the thread key for a trace." },
+          "kind": { "type": "string", "knownValues": ["bad", "silent", "good"], "description": "bad (the default): a known-bad moment; silent: silence was right there; good: the owner confirmed a reply or endorsed a trace." },
+          "eval": { "type": "string", "maxLength": 130, "description": "An eval's check (eval:<name>) the moment is known-bad for." },
+          "through": { "type": "ref", "ref": "ai.languid.conversation.defs#spaceRef", "description": "A trace endorsement ends at this message, inclusive. Only with kind good and no eval. Not an episode validation mark." },
+          "note": { "type": "string", "maxGraphemes": 500, "maxLength": 2000 },
+          "at": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

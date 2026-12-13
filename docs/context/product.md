@@ -137,6 +137,8 @@ After the "Hi" thread (Cameron, 2026-12-03: his reply to Void was answered by Bl
 
 ## Threads: search and archive
 
+- **Mark as good** (Cameron, 2026-12-13): an owner-only mark through a specific completed reply (space URI and CID), included as `extra.trace_mark` with the original step number on owner ATIF exports. Keep it out of agent context and episode validation: a later reply is outside the mark. One private holdout `ai.languid.train.mark` per mark, no 500-mark rolling limit; old `ai.languid.train.marks/self` entries remain readable.
+
 - **Archive, not delete** (Cameron, 2026-11-26; from the chat's thread menu since the rail replaced the sidebar, 2026-12-07): archive takes effect at once; delete exists only for archived threads, on the agent's Settings → Threads, confirmed in the row. An archived thread comes back on its own when a newer message lands in it (`archivedAt` on the thread record).
 - **The switcher (⌘K) searches message text, current agent only** (Cameron, 2026-11-26). Today it scans the messages the host already holds in memory (`AgentStore.searchThreads`); no index of message text is written anywhere. Cameron wants **semantic search** later, which needs an embeddings index: where it lives and how it stays derived from the PDS and private is **not decided**.
 

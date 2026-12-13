@@ -172,28 +172,7 @@ export async function loadCorrections(owner: Actor, space: string) {
   })
 }
 
-/** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
-export interface Marks {
-  /** bad (the default): a known-bad moment; silent: silence was right there (an unanswered wake is never silent otherwise). */
-  marks: { ref: string; /** bad (default); silent: silence was right; good: the owner confirmed a reply a check had failed. */ kind?: 'bad' | 'silent' | 'good'; /** An eval's check (eval:<name>) the moment is known-bad for. */ eval?: string; note?: string; at: string }[]
-}
-export async function loadMarks(owner: Actor, space: string): Promise<Marks['marks']> {
-  const r = await new SpaceRepo(owner, space, owner.did).get<Marks>(NSID.trainMarks, 'self').catch((e) => {
-    if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound')) return null
-    throw e
-  })
-  // Marks saved before Standards became Evals name their check in `standard` (standard:<name>); the next write saves them as `eval`.
-  return (r?.value.marks ?? []).map(({ standard, ...m }: Marks['marks'][number] & { standard?: string }) => {
-    const check = m.eval ?? standard
-    return { ...m, ...(check ? { eval: renamedCheck(check) } : {}) }
-  })
-}
-export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' | 'good' = 'bad', check?: string) {
-  const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref || m.eval !== check)
-  marks.push({ ref, ...(kind !== 'bad' ? { kind } : {}), ...(check ? { eval: check } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
-  await new SpaceRepo(owner, space, owner.did).put(NSID.trainMarks, 'self', { marks: marks.slice(-500) } as unknown as Record<string, unknown>)
-  return marks.length
-}
+export { addMark, getTraceMark, loadMarks, setTraceMark, type Marks, type TraceMark } from './train-marks.ts'
 
 /** The agent's last validation: its questions and each check's verdict. */
 export async function loadValidation(owner: Actor, space: string): Promise<{ episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; disputed?: import('./episode-checks.ts').Disputed[]; at: string } | undefined> {

@@ -1105,6 +1105,7 @@ const STYLE = [
   'form.composer{position:sticky;bottom:0;z-index:2;margin:0 calc(var(--s-4) * -1);padding:var(--s-3) var(--s-4) var(--s-5);background:var(--bg)}',
   'form.composer .activity{margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}',
   'form.composer .activity:has(#status:empty){display:none}',
+  'form.composer .activity .mark-status{display:block}',
   'form.composer .activity button{padding:0;border:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;cursor:pointer}',
   'form.composer .wrap{position:relative}',
 
@@ -1379,7 +1380,8 @@ const STYLE = [
   'body.rt .thread-menu .act{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer}',
   // Its buttons sit in a column: no button+button gap (Archive stood 8px right of Rename).
   'body.rt .thread-menu .act{margin:0}',
-  'body.rt .thread-menu .act:hover,body.rt .thread-menu .act:focus-visible{background:var(--tint2)}body.rt .thread-menu svg{width:16px;height:16px;flex:none;color:var(--muted)}',
+  'body.rt .thread-menu .act:disabled{color:var(--muted);cursor:default;opacity:1}',
+  'body.rt .thread-menu .act:not(:disabled):hover,body.rt .thread-menu .act:focus-visible{background:var(--tint2)}body.rt .thread-menu svg{width:16px;height:16px;flex:none;color:var(--muted)}',
   'body.rt .head-acts{flex:none;display:flex;align-items:center;gap:8px;color:var(--muted)}',
   // Send feedback is the header's megaphone on a computer (Cameron, 2026-12-09: "next to the magnifying glass"), the thread menu's on a phone.
   '@media(min-width:48rem){body.rt .thread-menu .fb-menu{display:none}}',

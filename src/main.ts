@@ -3294,10 +3294,21 @@ async function main() {
         console.log(c.dim(`${n(shown.length)} thread${shown.length === 1 ? '' : 's'}${!values.source && imported ? `, ${n(imported)} imported (--source claude-code etc. lists only those)` : ''}${shown.length > limit ? `; ${n(shown.length - limit)} older; --limit ${shown.length} shows all` : ''}`))
         return
       }
-      if (action !== 'export' || !name || !thread) throw new UsageError(action === 'export' ? 'use thread export <handle> <thread>' : 'use thread list <handle> or thread export <handle> <thread>', cmd)
+      if (action === 'mark-good' || action === 'unmark') {
+        if (!name || !thread) throw new UsageError(`use thread ${action} <handle> <thread>`, cmd)
+        if (!(await serviceUp(state))) throw new UsageError(`thread ${action} needs a running languid service`, cmd)
+        const client = clientFromState(state, await agentName(state, name, cmd, true))
+        let status = await client.threadMark(thread)
+        if (action === 'mark-good') {
+          if (!status.message) throw new UsageError('This thread has no completed reply yet.', cmd)
+          status = await client.threadMark(thread, { good: true, message: status.message, note: values.note })
+        } else if (status.through) status = await client.threadMark(thread, { good: false, through: status.through })
+        return console.log(values.json ? JSON.stringify(status) : status.marked ? `Marked ${thread} as good through ${status.through}.` : `${thread} has no mark.`)
+      }
+      if (action !== 'export' || !name || !thread) throw new UsageError(action === 'export' ? 'use thread export <handle> <thread>' : 'use thread list, mark-good, unmark or export', cmd)
       if (values.format !== undefined && values.format !== 'atif') throw new UsageError('the only format is atif', cmd)
       if (!(await serviceUp(state))) throw new UsageError('thread export needs a running languid service', cmd)
-      return console.log(JSON.stringify(await clientFromState(state, name).exportTrajectory(thread), null, 2))
+      return console.log(JSON.stringify(await clientFromState(state, await agentName(state, name, cmd, true)).exportTrajectory(thread), null, 2))
     }
 
     case 'records': {

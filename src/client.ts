@@ -656,6 +656,11 @@ export class LanguidClient {
     return (await this.get<{ threads: ThreadInfo[] }>('ai.languid.thread.list', {})).threads
   }
 
+  /** Without a change, read the current cutoff and the latest completed reply. */
+  threadMark(thread: string, change?: import('./thread-mark.ts').ThreadMarkChange) {
+    return this.post<import('./thread-mark.ts').ThreadMarkStatus>('ai.languid.thread.mark', { thread, ...change })
+  }
+
   /** A thread as an ATIF trajectory, its task threads embedded (docs/site/trajectories.md). */
   async exportTrajectory(thread: string) {
     return (await this.get<{ trajectory: AtifTrajectory }>('ai.languid.conversation.exportTrajectory', { thread, format: 'atif' })).trajectory

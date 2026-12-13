@@ -9,15 +9,17 @@ const VOID = 'did:plc:mxzuau6m53jtdsbqe6f4laov'
 test('a grant covers a space: scope whose self authority the host wrote out as the account’s DID', async () => {
   const { grantCoversScope } = await import('../src/scope-cover.ts')
   const { TRIAL_DELETE_SCOPE } = await import('../src/evals.ts')
-  const { TRAINING_SPACE_SCOPE } = await import('../src/oauth.ts')
+  const { TRACE_MARK_SCOPE, TRAINING_SPACE_SCOPE } = await import('../src/oauth.ts')
   // As the PDS's token endpoint writes them (oauth-provider buildTokenScope: collections written out, self resolved).
   const granted = [
     'atproto',
     `space:ai.languid.space.agent?authority=${VOID}&action=read_self&manage=create&manage=update&manage=delete`,
-    `space:ai.languid.space.agent?authority=${VOID}&collection=ai.languid.eval.case&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.marks&action=read_self&action=create&action=update&action=delete`,
+    `space:ai.languid.space.agent?authority=${VOID}&collection=ai.languid.eval.case&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.mark&collection=ai.languid.train.marks&action=read_self&action=create&action=update&action=delete`,
   ].join(' ')
   assert.ok(grantCoversScope(granted, TRIAL_DELETE_SCOPE, VOID))
   assert.ok(grantCoversScope(granted, TRAINING_SPACE_SCOPE, VOID))
+  assert.ok(grantCoversScope(granted, TRACE_MARK_SCOPE, VOID))
+  assert.ok(!grantCoversScope(granted, TRACE_MARK_SCOPE, 'did:plc:someoneelse0000000000000'))
   // Without the DID, `self` can't be matched (the reason the card stayed).
   assert.ok(!grantCoversScope(granted, TRIAL_DELETE_SCOPE))
   // Another account's spaces aren't this grant's.

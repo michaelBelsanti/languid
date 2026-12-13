@@ -5,11 +5,12 @@
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "Moments the owner marked bad (languid train episodes mark-bad), in the agent's holdout space: known-bad cases every episode check must fail before it counts.",
+      "description": "Legacy owner marks in the agent's private holdout space. New marks are individual ai.languid.train.mark records.",
       "record": {
         "type": "object",
         "required": ["marks"],
         "properties": {
+          "migratedCount": { "type": "integer", "minimum": 0, "description": "Number of distinct (ref, eval) pairs already moved, in first appearance order after renaming standards to evals. Ignore that prefix even if an individual mark is later deleted." },
           "marks": {
             "type": "array",
             "maxLength": 500,

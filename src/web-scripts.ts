@@ -3352,17 +3352,106 @@ ${ATTACHMENTS_JS}
       b.setAttribute('aria-label', 'Rename thread: ' + name)
     }
   }
-  // The header's agent / thread button opens the thread's menu: Rename, Archive, Send feedback.
+  // The header's thread button opens the thread's menu.
   const crumb = bar && bar.querySelector('.crumb-btn')
   const threadMenu = document.getElementById('thread-menu')
-  const showMenu = (open) => {
+  const markButton = threadMenu?.querySelector('[data-mark]')
+  const markStatus = el('span', 'mark-status')
+  let markRequest, markAction
+  // Only the service picks a completed reply. Hold on to that exact choice while the menu
+  // is open, and to the saved cutoff for Undo, even if another reply arrives meanwhile.
+  async function threadMark(body) {
+    if (!markButton || !thread || body.thread !== thread || titleButton.dataset.thread !== thread) return
+    // Opening the menu again supersedes a read, but must never race an outstanding save.
+    if (markRequest?.thread === thread && markRequest.good !== undefined) return
+    markRequest = body
+    const writing = body.good !== undefined
+    const current = () => markRequest === body && body.thread === thread && titleButton.dataset.thread === thread && (writing || !threadMenu.hidden)
+    const label = markButton.querySelector('span')
+    markButton.disabled = true
+    markButton.removeAttribute('title')
+    markAction = null
+    label.textContent = !writing ? 'Checking mark…' : body.good ? 'Saving mark…' : 'Removing mark…'
+    if (writing) {
+      markStatus.textContent = label.textContent
+      status.append(markStatus)
+    }
+    try {
+      const saved = await api('/threads/mark', body)
+      if (!current()) return
+      if (saved.thread !== thread || typeof saved.marked !== 'boolean' || (saved.marked && !saved.through) ||
+          (writing && (saved.marked !== body.good || (body.good && saved.through !== body.message)))) throw new Error('Open the thread menu to check the mark.')
+      // Another tab may already have a reply this page has never shown. Never endorse it
+      // unseen. Removing an old mark still works when its reply has scrolled out of history.
+      const cutoff = saved.marked ? saved.through : saved.message
+      const reply = cutoff && [...log.querySelectorAll('.feedback')].find((b) => b.dataset.message === cutoff)?.previousElementSibling
+      if (reply) {
+        const text = reply.textContent.trim().replace(/\s+/g, ' ')
+        markButton.title = 'Through “' + (text.length > 80 ? text.slice(0, 79) + '…' : text) + '”'
+      }
+      if (saved.marked) markAction = { thread, good: false, through: saved.through }
+      else if (reply) markAction = { thread, good: true, message: saved.message }
+      label.textContent = saved.marked ? 'Remove good mark' : reply ? 'Mark as good' : saved.message ? 'Reload to mark' : 'No reply to mark'
+      markButton.disabled = !markAction
+      if (!writing) {
+        if (!saved.marked || markStatus.dataset.through !== saved.through) markStatus.remove()
+        return
+      }
+      if (saved.marked) {
+        const remove = markAction
+        markStatus.dataset.through = saved.through
+        const undo = el('button', '', 'Undo')
+        undo.type = 'button'
+        undo.addEventListener('click', () => { crumb.focus(); void threadMark(remove) })
+        markStatus.replaceChildren('Thread marked as good. ', undo)
+      } else markStatus.textContent = 'Good mark removed.'
+      status.append(markStatus)
+    } catch (err) {
+      if (!current()) return
+      label.textContent = 'Mark unavailable'
+      if (!writing && [401, 403, 404].includes(err.status)) { markButton.hidden = true; return }
+      const what = !writing ? 'check' : body.good ? 'save' : 'remove'
+      markStatus.textContent = 'Couldn’t ' + what + ' the mark. '
+      if (err.code === 'SignInNeeded') inline(markStatus, err.message)
+      else markStatus.append(err.status ? upper(err.message) : 'Open the thread menu to try again.')
+      status.append(markStatus)
+    } finally {
+      if (markRequest === body) markRequest = null
+    }
+  }
+  markButton?.addEventListener('click', () => {
+    if (!markAction) return
+    crumb.focus()
+    void threadMark(markAction)
+  })
+  const threadItems = () => [...threadMenu.querySelectorAll('[role=menuitem]')].filter((item) => !item.disabled && item.getClientRects().length)
+  const showMenu = (open, last = false) => {
     if (!crumb || !threadMenu) return
     threadMenu.hidden = !open
     crumb.setAttribute('aria-expanded', open ? 'true' : 'false')
-    if (open) threadMenu.querySelector('[role=menuitem]:not([hidden])')?.focus()
+    if (!open) return
+    if (markButton) {
+      markButton.hidden = !thread
+      if (thread) void threadMark({ thread })
+    }
+    threadItems().at(last ? -1 : 0)?.focus()
   }
   if (crumb && threadMenu) {
     crumb.addEventListener('click', () => showMenu(threadMenu.hidden))
+    crumb.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      e.preventDefault()
+      showMenu(true, e.key === 'ArrowUp')
+    })
+    threadMenu.addEventListener('keydown', (e) => {
+      const items = threadItems()
+      const i = items.indexOf(document.activeElement)
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key]
+      if (to === undefined) return
+      e.preventDefault()
+      items[(to + items.length) % items.length]?.focus()
+    })
+    document.addEventListener('focusin', (e) => { if (!threadMenu.hidden && !e.target.closest('.crumb')) showMenu(false) })
     document.addEventListener('click', (e) => { if (!threadMenu.hidden && !e.target.closest('.crumb')) showMenu(false) })
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !threadMenu.hidden) { showMenu(false); crumb.focus() } })
     threadMenu.addEventListener('click', (e) => { if (e.target.closest('[role=menuitem]')) showMenu(false) })
@@ -3499,6 +3588,7 @@ ${ATTACHMENTS_JS}
       list.insertBefore(li, after ? after.nextSibling : list.firstChild)
     }
     if (bar && titleButton) {
+      showMenu(false)
       titleButton.dataset.thread = rkey
       nameBar(rkey, preview)
       for (const b of document.querySelectorAll('#thread-menu [data-rename], #thread-menu [data-archive]')) b.hidden = false

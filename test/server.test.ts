@@ -413,6 +413,8 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   const imagePath = path.join(dir, 'clipboard.png')
   fs.writeFileSync(imagePath, Buffer.from(png, 'base64'))
   await client.recordMessage(imageThread, { role: 'user', content: 'inspect the clipboard image', timestamp: Date.now() })
+  assert.deepEqual(await client.threadMark(imageThread), { thread: imageThread, marked: false })
+  await assert.rejects(client.threadMark(imageThread, { good: true, message: 'missing' }), /no completed reply/)
   const imageArgs = { call_intention: 'Read the clipboard image', path: imagePath }
   await client.recordMessage(imageThread, assistant([{ type: 'toolCall', id: 'pi-image', name: 'read', arguments: imageArgs }]), { computer: 'box' })
   const imageResult = await client.executeTool('pi-image', 'read', imageArgs)
@@ -436,10 +438,34 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.ok(clientTraj.agent.tool_definitions?.some((d) => d.function.name === 'read'), 'the tools the call was offered, computer tools included')
   assert.equal(clientTraj.steps[0].source, 'system')
   assert.notEqual(clientTraj.steps[0].extra?.reconstructed, true, 'the system prompt sent, not one reconstructed')
+  // A good thread ends at a particular reply, even when the thread grows.
+  const firstKey = (await client.threadMark(imageThread)).message!
+  assert.equal(firstKey, String(streamedStep.extra?.record).split('/').at(-1))
+  assert.ok(firstKey)
+  assert.equal(clientTraj.extra?.trace_mark, undefined)
+  await assert.rejects(client.threadMark(imageThread, { good: true, message: 'wrong' }), /thread changed/i)
+  const savedMark = await client.threadMark(imageThread, { good: true, message: firstKey, note: 'nice sk-123456789abcdef' })
+  assert.deepEqual(savedMark, { thread: imageThread, marked: true, through: firstKey, message: firstKey })
   // A reply the service didn't make (no held call with its timestamp) gets no context.
   await client.recordMessage(imageThread, { role: 'user', content: 'and again', timestamp: Date.now() })
   await client.recordMessage(imageThread, assistant([{ type: 'text', text: 'made elsewhere' }], 'stop'))
-  const unheld = (await client.exportTrajectory(imageThread)).steps.filter((x) => x.source === 'agent').at(-1)!
+  const extended = await client.exportTrajectory(imageThread)
+  const unheld = extended.steps.filter((x) => x.source === 'agent').at(-1)!
+  const mark = extended.extra?.trace_mark as { kind: string; through: { uri: string; cid: string }; through_step_id: number; note: string }
+  assert.equal(mark.kind, 'good')
+  assert.equal(mark.note, 'nice [key]')
+  assert.equal(mark.through.uri, streamedStep.extra?.record)
+  assert.ok(mark.through.cid)
+  assert.equal(mark.through_step_id, streamedStep.step_id)
+  assert.ok(unheld.step_id > mark.through_step_id)
+  const nextKey = (await client.threadMark(imageThread)).message!
+  assert.notEqual(firstKey, nextKey)
+  await assert.rejects(client.threadMark(imageThread, { good: true, message: firstKey }), /thread changed/i)
+  assert.equal((await client.threadMark(imageThread, { good: true, message: nextKey })).through, nextKey)
+  await assert.rejects(client.threadMark(imageThread, { good: false, through: firstKey }), /thread changed/i)
+  assert.equal((await client.threadMark(imageThread, { good: false, through: nextKey })).marked, false)
+  assert.equal((await client.exportTrajectory(imageThread)).extra?.trace_mark, undefined)
+  await assert.rejects(new LanguidClient(url, 'wrong', entry.name).threadMark(imageThread), /401|AuthRequired/)
   assert.equal(unheld.extra?.tools_sha256, undefined)
   await assert.rejects(new LanguidClient(url, 'wrong', entry.name).getContext(imageThread), /401|AuthRequired/)
   const { AgentStore } = await import('../src/store.ts')

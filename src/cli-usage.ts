@@ -88,6 +88,8 @@ export const COMMANDS: Record<string, string[]> = {
   ],
   thread: [
     'languid thread list <handle> [--limit 20] [--source tool] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes; imported ones say their tool',
+    'languid thread mark-good <handle> <thread> [--note text]  mark a thread as good through the last completed reply',
+    'languid thread unmark <handle> <thread>  remove the mark on a thread',
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   import: [

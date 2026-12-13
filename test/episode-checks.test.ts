@@ -194,7 +194,7 @@ test('the training lexicons are valid and the records the service writes fit the
   // Every lexicon, since the training methods' lexicons refer to others; the records checked below are the ones the service writes.
   const docs = fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8')))
   const records = docs.filter((d) => d.id.startsWith('ai.languid.train.') && d.defs.main?.type === 'record').map((d) => d.id).sort()
-  for (const id of ['ai.languid.train.checks', 'ai.languid.train.correction', 'ai.languid.train.episodes', 'ai.languid.train.marks', 'ai.languid.train.metrics']) assert.ok(records.includes(id), id)
+  for (const id of ['ai.languid.train.checks', 'ai.languid.train.correction', 'ai.languid.train.episodes', 'ai.languid.train.mark', 'ai.languid.train.marks', 'ai.languid.train.metrics']) assert.ok(records.includes(id), id)
   const lex = new Lexicons(docs)
   lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'reward/stopped', points: [[1, 5000], [2, 7500]] }] })
   lex.assertValidRecord('ai.languid.train.correction', { $type: 'ai.languid.train.correction', source: { thread: 't', message: 'm' }, original: { reply: 'a' }, corrected: { reply: 'b', how: 'rewritten' }, createdAt: at })

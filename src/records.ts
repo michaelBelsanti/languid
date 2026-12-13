@@ -68,6 +68,8 @@ export const NSID = {
   trainMetrics: 'ai.languid.train.metrics',
   trainEpisodes: 'ai.languid.train.episodes',
   trainChecks: 'ai.languid.train.checks',
+  /** Owner-written in the holdout space. The old marks/self is kept for read-through and rollback. */
+  trainMark: 'ai.languid.train.mark',
   trainMarks: 'ai.languid.train.marks',
   trainCorrection: 'ai.languid.train.correction',
   /** One change the agent made to its account through ai.languid.account.applyWrites, with the record before and after (src/account-writes.ts). */

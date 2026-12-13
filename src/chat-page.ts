@@ -989,6 +989,7 @@ export function chatPage(v: ChatView): Page {
     `<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>` +
     `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +
     `<button type="button" role="menuitem" class="act" data-archive${v.thread ? '' : ' hidden'}>${ICON_ARCHIVE}Archive</button>` +
+    `<button type="button" role="menuitem" class="act" data-mark hidden disabled>${ICON_UP}<span aria-live="polite">Mark as good</span></button>` +
     `<a role="menuitem" class="act" href="${base}/settings">${NAV_GEAR}Agent settings</a>` +
     // On a phone, where the header has no room for the megaphone, Send feedback is here instead.
     `<a role="menuitem" class="act fb-menu" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +

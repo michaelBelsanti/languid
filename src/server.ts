@@ -4806,6 +4806,35 @@ export function createService(opts: ServeOptions) {
   const imports = createImportRunner({ store: (agent, owner) => store(agent, owner), withLock, log, failed: (agent, what, e) => jobFailed(what, agent, e) })
   setTimeout(() => imports.resume(), 20_000).unref()
 
+  const missingMarkScope = (e: unknown) => e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message))
+  const markThread: Handler = async (input, caller) => {
+    const h = await store(input.agent, caller.did)
+    const th = requireThread(h, input.thread)
+    const owner = await ownerActor(caller.did)
+    const { threadMark, latestReply } = await import('./thread-mark.ts')
+    const { TRACE_MARK_SCOPE } = await import('./oauth.ts')
+    try {
+      if (input.good === undefined) return await threadMark(owner, h, th, input)
+      const status = await withLock(h.entry.name, () => threadMark(owner, h, requireThread(h, th), input))
+      if (reads.view().oauthScopes?.allowed?.[owner.did]?.includes(TRACE_MARK_SCOPE)) {
+        changeOauthScopes((o) => {
+          const left = (o.allowed?.[owner.did] ?? []).filter((x) => x !== TRACE_MARK_SCOPE)
+          if (o.allowed) left.length ? (o.allowed[owner.did] = left) : delete o.allowed[owner.did]
+        })
+      }
+      return status
+    } catch (e) {
+      if (!missingMarkScope(e)) throw e
+      // Merely opening a thread menu must never request a grant. The owner opts in on save.
+      if (input.good === undefined) {
+        return { thread: th, marked: false, message: latestReply(h.messages, th)?.rkey }
+      }
+      keepScopes(owner.did, [TRACE_MARK_SCOPE])
+      const link = h.entry.self && h.entry.agent.did === owner.did ? scopeSignInUrl(h.entry.name) : `${serviceOrigin()}/`
+      throw new XrpcHttpError(403, 'SignInNeeded', `To mark threads, sign in again at ${link}, then try again.`)
+    }
+  }
+
   const queries: Record<string, Handler> = {
     // The reply to a message sent with ai.languid.agent.message (src/messaging.ts): the sender's own only.
     [MESSAGE_REPLY_METHOD]: async (input, caller) => messageReply(caller.did, { agent: input?.agent, message: input?.message }),
@@ -4963,7 +4992,15 @@ export function createService(opts: ServeOptions) {
       if (format !== undefined && format !== 'atif') throw invalid('format must be atif')
       const h = await store(agent, caller.did)
       if (typeof thread !== 'string' || !h.threads.some((t) => t.rkey === thread)) throw new XrpcHttpError(404, 'ThreadNotFound', 'no such thread')
-      return { trajectory: await h.exportTrajectory(thread) }
+      const trajectory = await h.exportTrajectory(thread)
+      try {
+        const { markExport } = await import('./thread-mark.ts')
+        await markExport(await ownerActor(caller.did), h, thread, trajectory)
+      } catch (e) {
+        // An older sign-in can still export the transcript without private annotations.
+        if (!missingMarkScope(e) && !(e instanceof XrpcHttpError && e.error === 'OwnerUnavailable')) throw e
+      }
+      return { trajectory }
     },
     // What pi's idle watcher asks (as the chat page asks /tasks): tasks out from a thread, and the
     // service-side run answering in it now (a finished task's result waking it, say).
@@ -5961,6 +5998,7 @@ export function createService(opts: ServeOptions) {
         return { thread: t.rkey }
       })
     },
+    'ai.languid.thread.mark': markThread,
     'ai.languid.thread.rename': async ({ agent, thread, title }, caller) => {
       const s = await store(agent, caller.did)
       const th = requireThread(s, thread)
@@ -6590,9 +6628,9 @@ export function createService(opts: ServeOptions) {
     try {
       const out = await fn()
       // It worked: the sign-in covers it, so nothing waits on a sign-in for it any more (no Inbox card).
-      const { TRAINING_SPACE_SCOPE } = await import('./oauth.ts')
-      // Any training scope kept before (an older one named fewer collections) is settled by a write that works.
-      const training = (x: string) => x === TRAINING_SPACE_SCOPE || x.startsWith(`space:${NSID.spaceAgent}?collection=ai.languid.train.`)
+      const { TRAINING_SPACE_SCOPE, TRACE_MARK_SCOPE } = await import('./oauth.ts')
+      // A training write settles older training grants, not a separate request to mark threads.
+      const training = (x: string) => x === TRAINING_SPACE_SCOPE || (x !== TRACE_MARK_SCOPE && x.startsWith(`space:${NSID.spaceAgent}?collection=ai.languid.train.`))
       if (reads.view().oauthScopes?.allowed?.[ownerDid]?.some(training)) {
         changeOauthScopes((o) => {
           const left = (o.allowed?.[ownerDid] ?? []).filter((x) => !training(x) && x !== 'blob:*/*')
@@ -11299,6 +11337,7 @@ export function createService(opts: ServeOptions) {
    *   POST resume {thread, computer?, approval?}
    *                                         pick up a thread a restart cut off (resumeRun)
    *   POST threads/rename {thread, title}   name a thread
+   *   POST threads/mark {thread, good?, message?, through?, note?}
    *   POST threads/archive {thread, archived}
    *                                         archive a thread, or bring it back
    *   POST threads/delete {thread}          delete an archived thread
@@ -11550,6 +11589,11 @@ export function createService(opts: ServeOptions) {
         const rec = await withLock(h.entry.name, () => h.renameThread(th, clean))
         log(`chat: ${who.handle} named ${name}'s thread ${th} "${rec.value.title}"`)
         return send(200, { thread: th, title: rec.value.title })
+      }
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'mark') {
+        own()
+        const input = await readJson(req, MAX_BODY.register)
+        return send(200, await markThread({ ...input, agent: name }, caller))
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'archive') {
         own()

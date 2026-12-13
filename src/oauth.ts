@@ -83,7 +83,10 @@ export const OAUTH_SCOPE = [
  * Grants made before these collections were in the agent space type don't reach them (ScopeMissingError, 2026-12-10:
  * Void's import), so the first write that is refused keeps this for the owner's next sign-in (server.ts holdoutWrite).
  */
-export const TRAINING_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.trainEpisodes}&collection=${NSID.trainChecks}&collection=${NSID.trainMarks}&collection=${NSID.trainCorrection}&action=read_self&action=create&action=update&action=delete`
+export const TRAINING_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.trainEpisodes}&collection=${NSID.trainChecks}&collection=${NSID.trainMarks}&collection=${NSID.trainMark}&collection=${NSID.trainCorrection}&action=read_self&action=create&action=update&action=delete`
+
+/** Marking a thread in chat needs only this collection, not episodes, old marks, checks, corrections or blobs. */
+export const TRACE_MARK_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.trainMark}&action=read_self&action=create&action=update&action=delete`
 
 /**
  * Memory files (ai.languid.file) in an agent space. A grant from before files were in the agent space type doesn't reach

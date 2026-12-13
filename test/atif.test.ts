@@ -98,6 +98,23 @@ test('compaction: a summary step marks the boundary, then copies of what it kept
   assert.equal(t.final_metrics?.extra?.llm_calls, 3, 'copies are not counted')
 })
 
+test('an owner mark ends at the original completed reply, never a copy or a different version', async () => {
+  const { attachMark, latestReply } = await import('../src/thread-mark.ts')
+  const src = source()
+  const t = toAtif(src, 't1')
+  const reply = latestReply(src.messages, 't1')!
+  assert.equal(reply.rkey, 'm6')
+  const uri = reply.uri.replace('at://did:plc:owner/space/', 'at:space/did:plc:owner/')
+  const mark = { ref: 't1', kind: 'good' as const, at: reply.value.createdAt, through: { uri, cid: reply.cid } }
+  attachMark(t, src.messages, { ...mark, through: { uri, cid: 'changed' } })
+  assert.equal(t.extra?.trace_mark, undefined)
+  attachMark(t, src.messages, mark)
+  const original = t.steps.find((s) => !s.is_copied_context && s.extra?.record === reply.uri)!
+  assert.equal(pick(t.extra, 'trace_mark.through_step_id'), original.step_id)
+  assert.deepEqual(atifProblems(t), [])
+  assert.equal(toAtif(src, 't1').extra?.trace_mark, undefined)
+})
+
 test('task threads are embedded and linked from the call that started them', () => {
   const t = toAtif(source(), 't1')
   assert.equal(t.subagent_trajectories?.length, 1)
