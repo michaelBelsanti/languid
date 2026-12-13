@@ -112,9 +112,12 @@ test('boot picks up every noted run, not one the owner stopped, and holds the cr
   }
   const last = (x: InstanceType<typeof Harness>, th: string) => x.liveMessages(th).at(-1)?.value
   let after!: InstanceType<typeof Harness>
+  // A run saves its reply a moment before it drops its note, so wait for both (CI, 2026-12-13: a slow runner
+  // checked in between).
+  const notesGone = () => [midCall, unanswered, deployed].every((th) => hs.getKv(OPEN_RUNS_NS, `${entry.name}/${th}`) === undefined)
   for (let i = 0; i < 150; i++) {
     after = await fresh()
-    if (last(after, midCall)?.role === 'assistant' && last(after, midCall)?.stopReason !== 'toolUse' && last(after, unanswered)?.role === 'assistant' && last(after, deployed)?.role === 'assistant') break
+    if (last(after, midCall)?.role === 'assistant' && last(after, midCall)?.stopReason !== 'toolUse' && last(after, unanswered)?.role === 'assistant' && last(after, deployed)?.role === 'assistant' && notesGone()) break
     await new Promise((r) => setTimeout(r, 100))
   }
   assert.deepEqual(last(after, midCall)?.parts[0], { type: 'text', text: 'picked up after the call' }, 'the cut-off call got its Interrupted result and the agent went on')
