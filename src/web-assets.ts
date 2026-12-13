@@ -1349,6 +1349,8 @@ const STYLE = [
   // ring of the page colour. Longhands: `font:600 10px/16px inherit` is invalid, so the badge took the rail's 14px text.
   'body:is(.rt,.app) .rail .rb .state.count{position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);box-shadow:0 0 0 2px var(--bg);font-size:10px;font-weight:600;line-height:16px;font-variant-numeric:tabular-nums;letter-spacing:0;text-align:center}',
   'body:is(.rt,.app) .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
+  // Recent threads (Cameron, 2026-12-13): only in the phone drawer; the 64px rail has no room for titles.
+  'body:is(.rt,.app) .rail-recent{display:none}',
   'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
   `body:is(.rt,.app) .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
   // The rail's menus open to its right.
@@ -1474,6 +1476,14 @@ const STYLE = [
     'body:is(.rt,.app) .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
     'body:is(.rt,.app) .rail .rb .state.count{position:static;margin-left:auto}body:is(.rt,.app) .rail .rb .dot{position:static;margin-left:auto}' +
     'body:is(.rt,.app) .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
+    // Recent threads: under the pages, scrolling on their own so Settings and the account stay at the foot.
+    'body:is(.rt,.app) .rail-recent{display:flex;flex-direction:column;gap:2px;flex:0 1 auto;min-height:0;overflow-y:auto;margin-top:var(--s-4);overscroll-behavior:contain}' +
+    'body:is(.rt,.app) .rail-recent h2{margin:0 10px var(--s-1);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+    'body:is(.rt,.app) .rail-recent a{flex:none;display:flex;align-items:center;height:44px;padding:0 10px;border-radius:12px;color:var(--muted);font-size:var(--t-sm);text-decoration:none}' +
+    'body:is(.rt,.app) .rail-recent a span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    'body:is(.rt,.app) .rail-recent a:hover{background:var(--tint);color:var(--fg)}body:is(.rt,.app) .rail-recent a[aria-current]{background:var(--tint2);color:var(--fg)}' +
+    'body:is(.rt,.app) .rail-recent a:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
+    'body:is(.rt,.app) .rail-recent+.rail-foot{padding-top:var(--s-2)}' +
     // In the drawer's flow, but above the open menu's click-away cover (.who[open] summary::before, z-index 4), which otherwise
     // takes every tap in it: switching accounts just closed the menu (Cameron, 2026-12-09).
     'body:is(.rt,.app) .rail .rail-who>.menu{position:relative;inset:auto;z-index:5;width:auto;max-height:none;margin:4px 0}' +
@@ -1706,6 +1716,8 @@ export interface RailView {
   groups?: { label: string; href: string; waiting?: number }[]
   /** Show Training (only LANGUID_TRAINING_HANDLES, src/training.ts). */
   training?: boolean
+  /** The current agent's most recently active threads, for the phone drawer's Recent list; the open one is current. */
+  recent?: { title: string; href: string; current?: boolean }[]
 }
 
 /** The first letter or digit of a name, as the rail's circles show it. */

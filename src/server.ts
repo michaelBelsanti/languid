@@ -9859,8 +9859,14 @@ export function createService(opts: ServeOptions) {
         const sideGroups = did && groupsEnabled().on
           ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
           : []
+        // The phone drawer's Recent: the agent's latest threads, from its store if it's loaded (no PDS read on a page view).
+        // The open one is marked: the chat's ?thread, else the newest, which the chat opens with none.
+        const loaded = agent ? loadedStores.get(agent) : undefined
+        const query = new URL(req.url ?? '/', 'http://x').searchParams
+        const open = agent && path === agentBase(agent) && !query.has('new') ? (query.get('thread') ?? loaded?.recentThreads()[0]?.rkey) : undefined
+        const recent = loaded ? loaded.recentThreads().map((t) => ({ title: t.name, href: `${agentBase(agent!)}?thread=${encodeURIComponent(t.rkey)}`, ...(t.rkey === open ? { current: true } : {}) })) : []
         // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
-        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: canTrain(who.did, who.handle) }
+        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: canTrain(who.did, who.handle), recent }
         nav = appRail(railView)
         // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
         // account pages (Inbox, Settings) are no one agent's.

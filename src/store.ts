@@ -1765,6 +1765,19 @@ export class AgentStore {
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
   }
 
+  private recentMemo?: { key: string; list: { rkey: string; name: string }[] }
+
+  /**
+   * The n most recently active listed threads, names only, for the app's nav on every page view (the phone drawer's Recent).
+   * threadList reads every message, so the answer is kept until a thread, a message or a wakeup changes.
+   */
+  recentThreads(n = 6): { rkey: string; name: string }[] {
+    let key = `${n}|${this.messages.length}|${this.messages.at(-1)?.cid ?? ''}|${this.recordsOf(NSID.wakeup).length}|${this.threads.length}`
+    for (const t of this.threads) key += `|${t.cid ?? t.rkey}`
+    if (this.recentMemo?.key !== key) this.recentMemo = { key, list: this.threadList().slice(0, n).map((t) => ({ rkey: t.rkey, name: t.name })) }
+    return this.recentMemo.list
+  }
+
   /** A thread's name as lists show it (an owner's name, else its first words); undefined for a thread with neither. */
   threadName(rkey: string): string | undefined {
     const listed = this.threadList({ runs: true, archived: true }).find((t) => t.rkey === rkey)?.name

@@ -228,12 +228,26 @@ export function appRail(v: RailView): string {
     (v.training ? btn('/training', RAIL_TRAINING, 'Training', v.path === '/training' || v.path.startsWith('/training/')) + `</a>` : '') +
     (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href, '', 'group') + (g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${g.waiting}</span>` : '') + `</a>`).join('') +
     `</nav>` +
+    recentThreads(v.recent) +
     `<div class="rail-foot">` +
     (v.notices ? btn('/notifications', NAV_BELL, 'Notifications', v.path === '/notifications') + `<span class="state count" title="${v.notices} unread">${v.notices}</span></a>` : '') +
     btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + `</a>` +
     accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, path: v.path }) +
     `</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
+  )
+}
+
+/**
+ * The current agent's recent threads, under the pages in the phone drawer (Cameron, 2026-12-13: jump straight to a
+ * thread). Titles only, the open one marked; nothing at all when there are none. The desktop rail is icons only and hides it.
+ */
+function recentThreads(list: RailView['recent']): string {
+  if (!list?.length) return ''
+  return (
+    `<nav class="rail-recent" aria-label="Recent threads"><h2>Recent</h2>` +
+    list.map((t) => `<a href="${esc(t.href)}" title="${esc(t.title)}" data-nav="recent"${t.current ? ' aria-current="page"' : ''}><span>${esc(t.title)}</span></a>`).join('') +
+    `</nav>`
   )
 }
 

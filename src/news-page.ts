@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 491, date: '2026-12-13', title: 'Recent threads in the menu', body: 'On a phone, the menu now lists your agent\u2019s latest threads under its pages, so you can open one in a tap. The one you have open is marked.', href: '/docs/agents#use-the-browser-chat' },
   { n: 490, date: '2026-12-12', title: 'Read every step in full', body: 'Each step in an agent\'s work now shows its whole title, with the tool and computer on a smaller line under it.', href: '/docs/agents#use-the-browser-chat' },
   { n: 489, date: '2026-12-12', title: 'Eval cases run once each', body: 'If you run your own account as an agent, each eval case ran twice and was listed twice. Now each runs as many times as you ask.', href: '/docs/evals' },
   { n: 488, date: '2026-12-12', title: 'Move an agent to an account that runs itself', body: 'You can move an agent to an account you also run as an agent. Languid had refused it as an agent account.', href: '/docs/agents#move-an-agent-to-another-account' },
