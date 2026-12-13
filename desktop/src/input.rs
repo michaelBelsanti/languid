@@ -108,10 +108,23 @@ impl TextInput {
         }
     }
 
+    /// Wipe the previous account's text without changing focus or subscribers.
+    pub fn forget(&mut self, cx: &mut Context<Self>) {
+        let focus = self.focus_handle.clone();
+        *self = Self::new("Message", cx);
+        self.focus_handle = focus;
+        cx.notify();
+    }
+
     /// Text in, then the cursor after it.
     pub fn set_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
         self.content = text.to_string().into();
         self.selected_range = text.len()..text.len();
+        self.selection_reversed = false;
+        self.is_selecting = false;
+        self.scroll_y = px(0.);
+        self.last_layout = None;
+        self.last_bounds = None;
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(Changed);

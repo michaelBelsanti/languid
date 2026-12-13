@@ -3,10 +3,10 @@
 
 use crate::theme::*;
 use gpui::{
-    App, ElementId, FontStyle, FontWeight, ParentElement,
-    StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, div, font, px,
+    App, ElementId, FontStyle, FontWeight, IntoElement, ParentElement, RenderOnce, ScrollHandle,
+    StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, Window, div, font, px,
 };
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -42,11 +42,20 @@ impl Inline {
 pub enum Block {
     Para(Inline),
     Heading(u8, Inline),
-    Code(String),
+    Code { language: Option<String>, text: String },
     Quote(Vec<Block>),
     List { start: Option<u64>, items: Vec<Vec<Block>> },
     Rule,
-    Table(Vec<Vec<Inline>>),
+    Table { align: Vec<Alignment>, rows: Vec<Vec<Inline>> },
+}
+
+/// As in web chat, label a fence only with a short language name, never the rest of its info string.
+fn language(kind: CodeBlockKind<'_>) -> Option<String> {
+    let CodeBlockKind::Fenced(info) = kind else { return None };
+    let name = info.split_whitespace().next()?;
+    (name.len() <= 24 && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b".+#_-".contains(&b)))
+        .then(|| name.to_owned())
 }
 
 /// Where the parser is: a stack of open containers, each collecting blocks.
@@ -76,16 +85,18 @@ pub fn parse(src: &str) -> Vec<Block> {
     let mut stack = vec![Frame::Root(vec![])];
     let mut inline: Option<Inline> = None;
     let mut heading: Option<u8> = None;
-    let mut code: Option<String> = None;
+    let mut code = None;
     let mut marks = Marks::default();
+    let mut outer_marks = vec![];
     let mut link_start: Vec<(usize, String)> = vec![];
-    let mut table: Option<Vec<Vec<Inline>>> = None;
+    let mut table: Option<(Vec<Alignment>, Vec<Vec<Inline>>)> = None;
 
     // Flush loose inline text (a tight list item's text has no paragraph) as a paragraph.
     fn flush(stack: &mut [Frame], inline: &mut Option<Inline>, heading: &mut Option<u8>) {
+        let level = heading.take();
         if let Some(i) = inline.take() {
             if !i.is_empty() {
-                let b = match heading.take() {
+                let b = match level {
                     Some(l) => Block::Heading(l, i),
                     None => Block::Para(i),
                 };
@@ -111,9 +122,9 @@ pub fn parse(src: &str) -> Vec<Block> {
                     });
                     inline = Some(Inline::default());
                 }
-                Tag::CodeBlock(_) => {
+                Tag::CodeBlock(kind) => {
                     flush(&mut stack, &mut inline, &mut heading);
-                    code = Some(String::new());
+                    code = Some((language(kind), String::new()));
                 }
                 Tag::BlockQuote(_) => {
                     flush(&mut stack, &mut inline, &mut heading);
@@ -127,21 +138,26 @@ pub fn parse(src: &str) -> Vec<Block> {
                     flush(&mut stack, &mut inline, &mut heading);
                     stack.push(Frame::Item(vec![]));
                 }
-                Tag::Emphasis => marks.em = true,
-                Tag::Strong => marks.strong = true,
-                Tag::Strikethrough => marks.strike = true,
+                Tag::Emphasis | Tag::Strong | Tag::Strikethrough => {
+                    outer_marks.push(marks);
+                    match tag {
+                        Tag::Emphasis => marks.em = true,
+                        Tag::Strong => marks.strong = true,
+                        _ => marks.strike = true,
+                    }
+                }
                 Tag::Link { dest_url, .. } => {
                     marks.link = true;
                     let at = inline.as_ref().map(|i| i.text.len()).unwrap_or(0);
                     link_start.push((at, dest_url.to_string()));
                 }
-                Tag::Table(_) => {
+                Tag::Table(align) => {
                     flush(&mut stack, &mut inline, &mut heading);
-                    table = Some(vec![]);
+                    table = Some((align, vec![]));
                 }
                 Tag::TableHead | Tag::TableRow => {
-                    if let Some(t) = table.as_mut() {
-                        t.push(vec![]);
+                    if let Some((_, rows)) = table.as_mut() {
+                        rows.push(vec![]);
                     }
                 }
                 Tag::TableCell => inline = Some(Inline::default()),
@@ -150,8 +166,12 @@ pub fn parse(src: &str) -> Vec<Block> {
             Event::End(tag) => match tag {
                 TagEnd::Paragraph | TagEnd::Heading(_) => flush(&mut stack, &mut inline, &mut heading),
                 TagEnd::CodeBlock => {
-                    if let Some(c) = code.take() {
-                        stack.last_mut().unwrap().blocks().push(Block::Code(c.trim_end_matches('\n').to_string()));
+                    if let Some((language, mut text)) = code.take() {
+                        // Drop just the line ending before the fence. Any blank lines are code.
+                        if text.ends_with('\n') {
+                            text.pop();
+                        }
+                        stack.last_mut().unwrap().blocks().push(Block::Code { language, text });
                     }
                 }
                 TagEnd::BlockQuote(_) => {
@@ -174,9 +194,9 @@ pub fn parse(src: &str) -> Vec<Block> {
                         stack.last_mut().unwrap().blocks().push(Block::List { start, items });
                     }
                 }
-                TagEnd::Emphasis => marks.em = false,
-                TagEnd::Strong => marks.strong = false,
-                TagEnd::Strikethrough => marks.strike = false,
+                TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => {
+                    marks = outer_marks.pop().unwrap_or_default();
+                }
                 TagEnd::Link => {
                     marks.link = false;
                     if let (Some((start, url)), Some(i)) = (link_start.pop(), inline.as_mut()) {
@@ -187,20 +207,20 @@ pub fn parse(src: &str) -> Vec<Block> {
                     }
                 }
                 TagEnd::TableCell => {
-                    if let (Some(i), Some(row)) = (inline.take(), table.as_mut().and_then(|t| t.last_mut())) {
+                    if let (Some(i), Some(row)) = (inline.take(), table.as_mut().and_then(|(_, rows)| rows.last_mut())) {
                         row.push(i);
                     }
                 }
                 TagEnd::Table => {
-                    if let Some(t) = table.take() {
-                        stack.last_mut().unwrap().blocks().push(Block::Table(t));
+                    if let Some((align, rows)) = table.take() {
+                        stack.last_mut().unwrap().blocks().push(Block::Table { align, rows });
                     }
                 }
                 _ => {}
             },
             Event::Text(s) => {
-                if let Some(c) = code.as_mut() {
-                    c.push_str(&s);
+                if let Some((_, text)) = code.as_mut() {
+                    text.push_str(&s);
                 } else {
                     inline.get_or_insert_with(Inline::default).push(&s, marks);
                 }
@@ -246,39 +266,68 @@ pub struct Copier {
     pub copy: std::rc::Rc<dyn Fn(String, String, &mut App)>,
 }
 
+fn block_button(id: ElementId, label: &'static str, t: Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .focusable()
+        .tab_stop(true)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S1))
+        .px(px(S2))
+        .h(px(28.))
+        .rounded_full()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .font_family(SANS)
+        .text_size(px(T_SM))
+        .whitespace_nowrap()
+        .text_color(t.muted)
+        .cursor_pointer()
+        .hover(move |s| s.text_color(t.fg).border_color(t.fg))
+        .focus_visible(move |s| s.text_color(t.fg).border_color(t.fg))
+}
+
 impl Copier {
     /// A Copy button: the copy icon and "Copy", then the check and "Copied" (Foot and shell's Block).
     pub fn button(&self, key: String, text: String, t: Theme) -> gpui::Stateful<gpui::Div> {
         let done = self.copied.as_deref() == Some(key.as_str());
         let copy = self.copy.clone();
-        div()
-            .id(ElementId::Name(format!("copy:{key}").into()))
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .px(px(S2))
-            .h(px(24.))
-            .rounded_full()
-            .text_size(px(T_XS))
-            .text_color(t.muted)
-            .cursor_pointer()
-            .hover(move |s| s.text_color(t.fg))
-            .child(gpui::svg().path(if done { "copied.svg" } else { "copy.svg" }).size(px(14.)).text_color(t.muted))
-            .child(if done { "Copied" } else { "Copy" })
+        let label = if done { "Copied" } else { "Copy" };
+        block_button(ElementId::Name(format!("copy:{key}").into()), label, t)
+            .child(gpui::svg().path(if done { "copied.svg" } else { "copy.svg" }).size(px(16.)).text_color(t.muted))
+            .child(label)
             .on_click(move |_, _, cx| copy(key.clone(), text.clone(), cx))
     }
 }
 
-fn runs(i: &Inline, t: Theme, base_family: &'static str) -> Vec<TextRun> {
-    let mut out = Vec::new();
-    let mut at = 0;
+#[derive(Clone, Copy, PartialEq)]
+enum Face {
+    Body,
+    Heading,
+    TableHead,
+    Code,
+}
+
+fn styled(i: &Inline, t: Theme, face: Face) -> (String, Vec<TextRun>) {
+    let mut display = i.text.clone();
+    let mut out = Vec::with_capacity(i.spans.len());
     for (range, m) in &i.spans {
-        if range.start > at {
-            out.push(plain(range.start - at, t, base_family));
+        // Keep the source for Cmd+C. ASCII case changes preserve every byte offset for links
+        // and hit testing, including when a header also contains Unicode or inline code.
+        if face == Face::TableHead && !m.code {
+            display[range.clone()].make_ascii_uppercase();
         }
-        let m = *m;
-        let mut f = font(if m.code { MONO } else { base_family });
-        if m.strong {
+        let mut f = font(match face {
+            Face::Code => MONO,
+            _ if m.code => MONO,
+            Face::Heading => DISPLAY,
+            _ => SANS,
+        });
+        if m.strong || face == Face::TableHead {
             f.weight = FontWeight::MEDIUM;
         }
         if m.em {
@@ -287,21 +336,13 @@ fn runs(i: &Inline, t: Theme, base_family: &'static str) -> Vec<TextRun> {
         out.push(TextRun {
             len: range.len(),
             font: f,
-            color: t.fg,
+            color: if face == Face::TableHead { t.muted } else { t.fg },
             background_color: m.code.then_some(t.code),
             underline: m.link.then_some(UnderlineStyle { thickness: px(1.), color: Some(t.muted), wavy: false }),
             strikethrough: m.strike.then_some(StrikethroughStyle { thickness: px(1.), color: Some(t.fg) }),
         });
-        at = range.end;
     }
-    if i.text.len() > at {
-        out.push(plain(i.text.len() - at, t, base_family));
-    }
-    out
-}
-
-fn plain(len: usize, t: Theme, family: &'static str) -> TextRun {
-    TextRun { len, font: font(family), color: t.fg, background_color: None, underline: None, strikethrough: None }
+    (display, out)
 }
 
 /// Text selected with the mouse in a reply: which run of text, and from where to where. One
@@ -375,14 +416,15 @@ fn with_selection(runs: Vec<TextRun>, sel: Range<usize>, color: gpui::Hsla) -> V
 
 /// A run of text you can select with the mouse (drag; double-click for a word, three for all),
 /// with its links clickable.
-fn inline_el(id: String, i: &Inline, t: Theme, family: &'static str, copier: &Copier) -> gpui::Stateful<gpui::Div> {
-    let mut runs = runs(i, t, family);
+fn inline_el(id: String, i: &Inline, t: Theme, face: Face, copier: &Copier) -> gpui::Stateful<gpui::Div> {
+    let (display, mut runs) = styled(i, t, face);
     if let Some((key, range)) = &copier.selection {
-        if *key == id {
+        // A streaming reply can reparse under the same key. Never split a new UTF-8 character.
+        if *key == id && display.get(range.clone()).is_some() {
             runs = with_selection(runs, range.clone(), t.selection);
         }
     }
-    let styled = StyledText::new(i.text.clone()).with_runs(runs);
+    let styled = StyledText::new(display).with_runs(runs);
     let layout = styled.layout().clone();
     let (l1, l2, l3) = (layout.clone(), layout.clone(), layout);
     let (k1, k2) = (id.clone(), id.clone());
@@ -437,7 +479,95 @@ fn inline_el(id: String, i: &Inline, t: Theme, family: &'static str, copier: &Co
 pub fn selectable(id: String, text: &str, t: Theme, copier: &Copier) -> gpui::Stateful<gpui::Div> {
     let mut i = Inline::default();
     i.push(text, Marks::default());
-    inline_el(id, &i, t, SANS, copier)
+    inline_el(id, &i, t, Face::Body, copier)
+}
+
+/// Only the contents scroll. The language and buttons stay above the first line, even
+/// when scrolled all the way to the right. GPUI keeps this state for the visible block.
+#[derive(Default)]
+struct BlockState {
+    scroll: ScrollHandle,
+    wrapped: bool,
+}
+
+struct CodeTools {
+    language: Option<String>,
+    copy: gpui::Stateful<gpui::Div>,
+}
+
+#[derive(IntoElement)]
+struct WideBlock {
+    id: String,
+    t: Theme,
+    body: gpui::Div,
+    code: Option<CodeTools>,
+}
+
+impl RenderOnce for WideBlock {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { id, t, body, code } = self;
+        let key = ElementId::Name(format!("block:{id}").into());
+        let state = window.use_keyed_state(key.clone(), cx, |_, _| BlockState::default());
+        let scroll = state.read(cx).scroll.clone();
+        let wide = scroll.max_offset().x > px(0.);
+        let mut block = div().id(key).min_w_0();
+        let mut pane = div().flex().min_w_0();
+        let mut body = body.flex_none();
+        if let Some(CodeTools { language, copy }) = code {
+            let wrapped = state.read(cx).wrapped;
+            let mut toolbar = div()
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .py(px(S1))
+                .pl(px(S4))
+                .pr(px(S2))
+                .border_b_1()
+                .border_color(t.line)
+                .child(div().flex_1().min_w_0().truncate().text_size(px(T_XS)).text_color(t.muted)
+                    .font_family(MONO).child(language.unwrap_or_default()));
+            if wide || wrapped {
+                let label = if wrapped { "Unwrap" } else { "Wrap" };
+                toolbar = toolbar.child(block_button("wrap".into(), label, t).child(label).on_click(move |_, _, cx| {
+                    state.update(cx, |s, cx| {
+                        s.wrapped = !s.wrapped;
+                        cx.notify();
+                    });
+                }));
+            }
+            block = block.bg(t.code).rounded(px(R_BLOCK)).child(toolbar.child(copy));
+            pane = pane.px(px(S4)).py(px(S3)).text_size(px(T_SM)).line_height(px(22.));
+            // Wrapping only changes layout. The selection, Copy and the parser share the same text.
+            body = if wrapped { body.w_full().whitespace_normal() } else { body.whitespace_nowrap() };
+        }
+        let measured = scroll.clone();
+        block.child(pane
+            .on_children_prepainted(move |_, window, _| {
+                // Recheck after layout on first draw, resize and each chunk of a streaming reply.
+                if wide != (measured.max_offset().x > px(0.)) {
+                    window.request_animation_frame();
+                }
+            })
+            .id("contents")
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&scroll)
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .when(wide, |d| d.focusable().tab_stop(true).focus_visible(move |s| s.border_color(t.fg))
+                .on_key_down(move |e, window, cx| {
+                    let mut offset = scroll.offset();
+                    match e.keystroke.key.as_str() {
+                        "left" => offset.x += px(S6),
+                        "right" => offset.x -= px(S6),
+                        _ => return,
+                    }
+                    scroll.set_offset(offset);
+                    window.refresh();
+                    cx.stop_propagation();
+                }))
+            .child(body))
+    }
 }
 
 /// Draw blocks; `key` keeps element ids unique within the window.
@@ -446,7 +576,7 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
     for (n, b) in blocks.iter().enumerate() {
         let id = format!("{key}.{n}");
         out = out.child(match b {
-            Block::Para(i) => div().child(inline_el(id, i, t, SANS, copier)),
+            Block::Para(i) => div().child(inline_el(id, i, t, Face::Body, copier)),
             Block::Heading(level, i) => div()
                 .when(n > 0, |d| d.pt(px(S2)))
                 .text_size(px(match level {
@@ -454,18 +584,16 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
                     2 => D_SM,
                     _ => T_LG,
                 }))
-                .child(inline_el(id, i, t, DISPLAY, copier)),
-            Block::Code(c) => div()
-                .relative()
-                .bg(t.code)
-                .rounded(px(R_BLOCK))
-                .px(px(S4))
-                .py(px(S3))
-                .pr(px(80.))
-                .font_family(MONO)
-                .text_size(px(T_SM))
-                .child(c.clone())
-                .child(div().absolute().top(px(6.)).right(px(6.)).font_family(SANS).child(copier.button(id.clone(), c.clone(), t))),
+                .child(inline_el(id, i, t, Face::Heading, copier)),
+            Block::Code { language, text } => {
+                let mut i = Inline::default();
+                i.push(text, Marks::default());
+                let body = div().child(inline_el(id.clone(), &i, t, Face::Code, copier));
+                let copy = copier.button(id.clone(), i.text, t);
+                div().min_w_0().child(WideBlock {
+                    id, t, body, code: Some(CodeTools { language: language.clone(), copy }),
+                })
+            }
             Block::Quote(inner) => div()
                 .pl(px(S4))
                 .border_l_2()
@@ -490,24 +618,28 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
                 list
             }
             Block::Rule => div().h(px(1.)).bg(t.hair),
-            Block::Table(rows) => {
-                let mut table = div().flex().flex_col().text_size(px(T_SM));
+            Block::Table { align, rows } => {
+                let mut table = div().flex().flex_col().w_full().min_w(px(80. * align.len() as f32)).text_size(px(T_SM));
                 for (r, row) in rows.iter().enumerate() {
-                    let mut line = div().flex().border_b_1().border_color(t.hair);
+                    let face = if r == 0 { Face::TableHead } else { Face::Body };
+                    let mut line = div().flex()
+                        .when(r == 0, |d| d.text_size(px(T_XS)))
+                        .when(r + 1 < rows.len(), |d| d.border_b_1().border_color(if r == 0 { t.line } else { t.hair }));
                     for (c, cell) in row.iter().enumerate() {
-                        line = line.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .px(px(S2))
-                                .py(px(S2))
-                                .when(r == 0, |d| d.font_weight(FontWeight::MEDIUM))
-                                .child(inline_el(format!("{id}.{r}.{c}"), cell, t, SANS, copier)),
-                        );
+                        // Position the selectable element itself: GPUI's text-align affects paint
+                        // but not index_for_position, so it would shift links away from their targets.
+                        let slot = div().flex_1().min_w_0().flex().flex_col().py(px(S2))
+                            .when(c + 1 < row.len(), |d| d.pr(px(S4)));
+                        let slot = match align.get(c) {
+                            Some(Alignment::Right) => slot.items_end(),
+                            Some(Alignment::Center) => slot.items_center(),
+                            _ => slot.items_start(),
+                        };
+                        line = line.child(slot.child(inline_el(format!("{id}.{r}.{c}"), cell, t, face, copier).max_w_full()));
                     }
                     table = table.child(line);
                 }
-                table
+                div().min_w_0().child(WideBlock { id, t, body: table, code: None })
             }
         });
     }
@@ -539,7 +671,62 @@ mod tests {
         let Block::Para(p) = &b[1] else { panic!() };
         assert_eq!(p.links, vec![(4..12, "https://languid.ai/docs".to_string())]);
         assert!(matches!(&b[2], Block::Quote(q) if q.len() == 1));
-        assert!(matches!(&b[3], Block::Code(c) if c == "ls"));
+        assert!(matches!(&b[3], Block::Code { language: Some(lang), text } if lang == "sh" && text == "ls"));
+    }
+
+    #[test]
+    fn fence_preserves_copy_text_and_only_labels_the_language() {
+        let body = format!("  print(\"🐌\")  \n\t{}\n\n", "x".repeat(400));
+        let b = parse(&format!("~~~c++ title=example.cpp\n{body}\n~~~"));
+        let [Block::Code { language, text }] = b.as_slice() else { panic!("{b:?}") };
+        assert_eq!(language.as_deref(), Some("c++"));
+        assert_eq!(text, &body);
+        let mut i = Inline::default();
+        i.push(text, Marks::default());
+        let (display, runs) = styled(&i, Theme::light(), Face::Code);
+        assert_eq!(display, body);
+        assert_eq!(runs[0].font.family.as_ref(), MONO);
+        let selection = Selection { key: Some("code".into()), anchor: body.len(), head: 2, text: i.text, ..Default::default() };
+        assert_eq!(selection.selected().as_deref(), Some(&body[2..]));
+    }
+
+    #[test]
+    fn incomplete_and_unlabelled_code() {
+        let b = parse("```rust\r\nlet x = 1;\r\nlet y =");
+        assert!(matches!(&b[0], Block::Code { language: Some(lang), text } if lang == "rust" && text == "let x = 1;\nlet y ="));
+        for src in ["    hi", "```\nhi\n```", "```<tag>\nhi\n```", "~~~abcdefghijklmnopqrstuvwxyz\nhi\n~~~"] {
+            let b = parse(src);
+            assert!(matches!(&b[0], Block::Code { language: None, text } if text == "hi"), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn table_alignment_and_header_case_preserve_links_code_and_selection() {
+        let b = parse("| 🐌 [file](https://example.org) `aB` | status | count |\n| :-- | :-: | --: |\n| a\\|b | **ok** | 12 |\n| c | | |");
+        let [Block::Table { align, rows }] = b.as_slice() else { panic!("{b:?}") };
+        assert_eq!(align, &[Alignment::Left, Alignment::Center, Alignment::Right]);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1][0].text, "a|b");
+        assert!(rows[1][1].spans[0].1.strong);
+        assert!(rows[2][2].is_empty());
+        let head = &rows[0][0];
+        let (display, runs) = styled(head, Theme::dark(), Face::TableHead);
+        assert_eq!(display, "🐌 FILE aB");
+        assert_eq!(head.text, "🐌 file aB");
+        let link = head.links[0].0.clone();
+        assert_eq!(&head.text[link.clone()], "file");
+        assert_eq!(&display[link.clone()], "FILE");
+        let selected = with_selection(runs, link, Theme::dark().selection);
+        assert!(selected.iter().any(|r| r.underline.is_some() && r.background_color == Some(Theme::dark().selection)));
+        StyledText::new(display).with_runs(selected);
+    }
+
+    #[test]
+    fn empty_heading_and_nested_emphasis_do_not_leak() {
+        let b = parse("##\n\n**one __two__ three** four");
+        let [Block::Para(p)] = b.as_slice() else { panic!("{b:?}") };
+        assert!(p.spans.iter().any(|(r, m)| m.strong && p.text[r.clone()].contains("three")));
+        assert!(!p.spans.last().unwrap().1.strong);
     }
 
     #[test]

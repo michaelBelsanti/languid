@@ -167,6 +167,7 @@ pub struct Session {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct ThreadInfo {
+    pub excerpt: Option<String>,
     pub rkey: String,
     #[serde(default)]
     pub name: String,
@@ -388,7 +389,22 @@ pub struct Approval {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct History {
+    pub items: Vec<Turn>,
+    pub run: Option<String>,
+    pub waiting: Option<Waiting>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Waiting {
+    pub label: String,
+    pub tag: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct Started {
+    #[serde(default)]
+    pub accepted: String,
     pub run: String,
     pub thread: String,
     #[serde(default)]
@@ -458,18 +474,23 @@ impl Client {
         Ok(serde_json::from_value(v["threads"].clone())?)
     }
 
+    pub fn search_threads(&self, agent: &str, q: &str) -> Result<Vec<ThreadInfo>> {
+        let v = self.get("ai.languid.thread.list", &[("agent", agent), ("q", q)])?;
+        Ok(serde_json::from_value(v["threads"].clone())?)
+    }
+
     /// A thread as the service lays it out for apps (`ai.languid.thread.getItems`).
-    pub fn turns(&self, agent: &str, thread: &str) -> Result<Vec<Turn>> {
+    pub fn turns(&self, agent: &str, thread: &str) -> Result<History> {
         let v = self.get("ai.languid.thread.getItems", &[("agent", agent), ("thread", thread)])?;
-        Ok(serde_json::from_value(v["items"].clone())?)
+        Ok(serde_json::from_value(v)?)
     }
 
     /// Send a message. No permissions mode: the service applies the agent's own setting.
-    pub fn send(&self, agent: &str, thread: Option<&str>, prompt: &str, images: &[(String, String)]) -> Result<Started> {
+    pub fn send(&self, agent: &str, thread: Option<&str>, prompt: &str, images: &[(String, String)], message_id: &str) -> Result<Started> {
         let mut body = json!({
             "agent": agent,
             "prompt": prompt,
-            "clientMessageId": uuid::Uuid::new_v4().to_string(),
+            "clientMessageId": message_id,
             "via": "desktop",
         });
         if let Some(t) = thread {
@@ -586,6 +607,16 @@ mod tests {
         .unwrap();
         assert!(matches!(&t[0], Turn::Routine { name, .. } if name == "Memory keeper"));
         assert!(matches!(&t[2], Turn::Reply { steps: 2, .. }));
+    }
+
+    #[test]
+    fn opening_a_thread_keeps_the_service_state() {
+        let h: History = serde_json::from_value(json!({"items": [], "run": "abc"})).unwrap();
+        assert_eq!(h.run.as_deref(), Some("abc"));
+        let h: History = serde_json::from_value(json!({"items": [], "waiting": {"label":"Waiting", "tag":"Slow"}})).unwrap();
+        assert!(h.run.is_none());
+        assert_eq!(h.waiting.unwrap().tag, "Slow");
+        assert!(serde_json::from_value::<History>(json!({"items":[]})).unwrap().waiting.is_none());
     }
 
     #[test]

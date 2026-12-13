@@ -8,6 +8,13 @@ mod api;
 mod input;
 mod markdown;
 mod theme;
+mod workspace;
+mod split;
+mod quick;
+#[cfg(feature = "mock-smoke")]
+mod smoke;
+mod conversation;
+use workspace::{Address, Delivery, Draft, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
 use gpui::{
@@ -22,7 +29,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
+actions!(languid, [Quit, NewThread, ToggleSplit, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
 
 /// Something the palette can do.
 #[derive(Clone)]
@@ -93,6 +100,14 @@ struct Live {
 }
 
 struct Languid {
+    owner: Option<gpui::WeakEntity<Self>>,
+    side: Option<Entity<Self>>,
+    split_open: bool,
+    workspace: Workspace,
+    session_epoch: u64,
+    history_seq: u64,
+    list_seq: u64,
+    slow: Option<api::Waiting>,
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
     /// Images pasted into the message box, waiting to go with the next message.
@@ -115,6 +130,9 @@ struct Languid {
     /// announces nothing: those were waiting before the app opened).
     announced: Option<std::collections::HashSet<String>>,
     palette_ix: usize,
+    palette_scroll: ScrollHandle,
+    search: Option<Task<()>>,
+    matches: Vec<ThreadInfo>,
     service: String,
     client: Option<Client>,
     sign_in: SignIn,
@@ -160,13 +178,22 @@ struct Languid {
 }
 
 impl Languid {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn blank(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| TextInput::new("Message", cx));
         cx.subscribe_in(&composer, window, |this, _, _: &input::Submitted, window, cx| this.send(window, cx))
             .detach();
         cx.subscribe(&composer, |this, _, e: &input::PastedImages, cx| this.attach(e.0.clone(), cx)).detach();
+        cx.subscribe(&composer, |_, _, _: &input::Changed, cx| cx.notify()).detach();
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
-        let mut this = Self {
+        Self {
+            owner: None,
+            side: None,
+            split_open: false,
+            workspace: Workspace::default(),
+            session_epoch: 0,
+            history_seq: 0,
+            list_seq: 0,
+            slow: None,
             palette: None,
             attachments: vec![],
             modes: Default::default(),
@@ -180,6 +207,9 @@ impl Languid {
             fresh_gen: 0,
             announced: None,
             palette_ix: 0,
+            palette_scroll: ScrollHandle::new(),
+            search: None,
+            matches: Vec::new(),
             service,
             client: None,
             sign_in: SignIn::default(),
@@ -214,7 +244,11 @@ impl Languid {
             home: None,
             agent_states: Default::default(),
             copied_reset: None,
-        };
+        }
+    }
+
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::blank(window, cx);
         if let Some(login) = api::Login::saved() {
             this.service = login.url.clone();
             this.client = Some(Client::new(login));
@@ -229,9 +263,7 @@ impl Languid {
             // Not an error to read: the header says Offline, and the next poll tries again.
             self.offline = true;
         } else if api::is_unauthorized(&e) && std::env::var("LANGUID_API_KEY").is_err() {
-            api::Login::forget();
-            self.client = None;
-            self.live = None;
+            self.sign_out(cx);
             self.sign_in = SignIn { error: Some("Your sign-in ran out. Sign in again.".into()), ..Default::default() };
         } else {
             self.error = Some(format!("{e:#}"));
@@ -303,8 +335,42 @@ impl Languid {
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.approvals.clear();
         self.approvals_poll = None;
+        if let Some(owner) = self.owner.clone() {
+            cx.defer(move |cx| { let _ = owner.update(cx, |this, cx| this.sign_out(cx)); });
+            return;
+        }
+        self.side = None;
+        self.split_open = false;
+        self.session_epoch += 1;
+        self.history_seq += 1;
+        self.list_seq += 1;
+        self.workspace = Workspace::default();
+        self.attachments.clear();
+        self.composer.update(cx, |c, cx| c.forget(cx));
+        self.turn_cache.clear();
+        self.thread_cache.clear();
+        self.agent = None;
+        self.agent_labels.clear();
+        self.agent_handles.clear();
+        self.agent_states.clear();
+        self.handle.clear();
+        self.home = None;
+        self.routines = None;
+        self.memory = None;
+        self.slow = None;
+        self.picker = None;
+        self.modes.clear();
+        self.clear_palette();
+        self.account_open = false;
+        self.menu_open = false;
+        self.mode_menu = false;
+        self.model_menu = false;
+        self.error = None;
+        self.answering.clear();
+        for uri in self.announced.take().unwrap_or_default() { cx.dismiss_system_notification(&uri).detach(); }
+        cx.global_mut::<markdown::Selection>().clear();
         self.view = View::Chat;
-        api::Login::forget();
+        if std::env::var("LANGUID_API_KEY").is_err() { api::Login::forget(); }
         self.client = None;
         self.live = None;
         self.poller = None;
@@ -313,16 +379,22 @@ impl Languid {
         self.turns.clear();
         self.thread = None;
         self.sign_in = SignIn::default();
+        self.scroll = ScrollHandle::new();
+        self.opened_steps.clear();
+        self.opened_output.clear();
+        self.opened.clear();
         cx.notify();
     }
 
     fn load_session(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         let Some(client) = self.client.clone() else { return };
         self.loading = true;
         let task = cx.background_executor().spawn(async move { client.session() });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
+                _ if this.session_epoch != epoch => return,
                 Ok(s) => {
                     if !s.handle.is_empty() {
                         this.handle = s.handle;
@@ -352,6 +424,9 @@ impl Languid {
             cx.notify();
             return;
         };
+        self.list_seq += 1;
+        let seq = self.list_seq;
+        let navigation = self.fresh_gen;
         if self.threads.is_empty() {
             if let Some(cached) = self.thread_cache.get(&agent) {
                 self.threads = cached.clone();
@@ -364,16 +439,14 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
-                // Another agent was chosen meanwhile: keep this for later only.
-                Ok(threads) if this.agent.as_ref() != Some(&agent) => {
-                    this.thread_cache.insert(agent.clone(), threads);
-                }
+                _ if this.list_seq != seq || this.agent.as_ref() != Some(&agent) => return,
                 Ok(threads) => {
                     this.offline = false;
                     this.thread_cache.insert(agent.clone(), threads.clone());
                     this.threads = threads;
-                    if open_first {
-                        if let Some(first) = this.threads.first().map(|t| t.rkey.clone()) {
+                    if open_first && this.fresh_gen == navigation && this.composer.read(cx).text().is_empty() && this.attachments.is_empty() {
+                        let previous = this.workspace.last.get(&agent).filter(|id| this.threads.iter().any(|t| &t.rkey == *id));
+                        if let Some(first) = previous.cloned().or_else(|| this.threads.first().map(|t| t.rkey.clone())) {
                             this.open_thread(first, cx);
                         }
                     }
@@ -391,22 +464,25 @@ impl Languid {
             cx.notify();
             return;
         }
+        self.clear_palette();
+        self.reset_chat();
         self.agent = Some(agent);
-        self.thread = None;
-        self.turns.clear();
         self.threads.clear();
-        self.live = None;
-        self.poller = None;
+        self.picker = None;
+        self.home = None;
         self.load_threads(true, cx);
         self.load_picker(cx);
+        cx.notify();
         // An agent's page follows the switch.
-        if matches!(self.view, View::Memory | View::Routines) {
+        if matches!(self.view, View::Home | View::Memory | View::Routines) {
             self.show(self.view, cx);
         }
     }
 
     /// Go to one of the rail's pages, loading what it shows.
     fn show(&mut self, view: View, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
+        let requested = self.agent.clone();
         self.view = view;
         self.account_open = false;
         let Some(client) = self.client.clone() else { return };
@@ -420,6 +496,7 @@ impl Languid {
                 cx.spawn(async move |this, cx| {
                     let r = task.await;
                     let _ = this.update(cx, |this, cx| match r {
+                        _ if this.session_epoch != epoch || this.agent != requested || this.view != view => return,
                         Ok(b) => {
                             this.memory = Some(b);
                             cx.notify()
@@ -435,6 +512,7 @@ impl Languid {
                 cx.spawn(async move |this, cx| {
                     let r = task.await;
                     let _ = this.update(cx, |this, cx| match r {
+                        _ if this.session_epoch != epoch || this.agent != requested || this.view != view => return,
                         Ok(list) => {
                             this.routines = Some(list);
                             cx.notify()
@@ -449,6 +527,7 @@ impl Languid {
                 cx.spawn(async move |this, cx| {
                     let r = task.await;
                     let _ = this.update(cx, |this, cx| match r {
+                        _ if this.session_epoch != epoch || this.agent != requested || this.view != view => return,
                         Ok(h) => {
                             this.home = Some(h);
                             cx.notify()
@@ -463,6 +542,7 @@ impl Languid {
     }
 
     fn set_routine_enabled(&mut self, rkey: String, enabled: bool, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         if let Some(r) = self.routines.as_mut().and_then(|l| l.iter_mut().find(|r| r.rkey == rkey)) {
             r.value.enabled = enabled;
@@ -472,247 +552,13 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update(cx, |this, cx| {
+                    if this.session_epoch != epoch { return; }
                     this.fail(e, cx);
                     this.show(View::Routines, cx);
                 });
             }
         })
         .detach();
-    }
-
-    fn open_thread(&mut self, rkey: String, cx: &mut Context<Self>) {
-        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
-        if self.live.is_some() && self.thread.as_ref() != Some(&rkey) {
-            // Leave the run going on the service; stop following it here.
-            self.live = None;
-            self.poller = None;
-        }
-        if self.thread.as_ref() != Some(&rkey) {
-            self.opened_steps.clear();
-            self.opened_output.clear();
-        }
-        self.thread = Some(rkey.clone());
-        self.error = None;
-        let key = (agent.clone(), rkey.clone());
-        // What we saw last time shows at once; the service's copy replaces it when it comes.
-        match self.turn_cache.get(&key) {
-            Some(cached) => {
-                self.turns = cached.clone();
-                self.loading = false;
-            }
-            None => {
-                self.turns.clear();
-                self.loading = true;
-            }
-        }
-        self.fresh_from = self.turns.len();
-        self.fresh_gen += 1;
-        self.scroll.scroll_to_bottom();
-        cx.notify();
-        let task = cx.background_executor().spawn(async move { client.turns(&agent, &rkey) });
-        cx.spawn(async move |this, cx| {
-            let r = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let here = this.agent.as_ref() == Some(&key.0) && this.thread.as_ref() == Some(&key.1);
-                match r {
-                    Ok(turns) => {
-                        this.offline = false;
-                        this.turn_cache.insert(key.clone(), turns.clone());
-                        // Only if you're still here, and not while a run is adding to it.
-                        if here && this.live.is_none() {
-                            let grew = turns.len() != this.turns.len();
-                            this.turns = turns;
-                            this.loading = false;
-                            // History on load stays still.
-                            this.fresh_from = this.turns.len();
-                            if grew {
-                                this.scroll.scroll_to_bottom();
-                            }
-                            cx.notify();
-                        }
-                    }
-                    Err(e) if here => {
-                        this.loading = false;
-                        this.fail(e, cx)
-                    }
-                    Err(_) => {}
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn new_thread(&mut self, _: &NewThread, window: &mut Window, cx: &mut Context<Self>) {
-        self.fresh_from = 0;
-        self.fresh_gen += 1;
-        self.thread = None;
-        self.turns.clear();
-        self.live = None;
-        self.poller = None;
-        self.error = None;
-        window.focus(&self.composer.focus_handle(cx), cx);
-        cx.notify();
-    }
-
-    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.composer.read(cx).text();
-        // The pasted images go with it, as base64 and their type.
-        let images: Vec<(String, String)> = std::mem::take(&mut self.attachments)
-            .into_iter()
-            .map(|i| {
-                use base64::Engine as _;
-                (base64::engine::general_purpose::STANDARD.encode(&i.bytes), image_mime(i.format).to_string())
-            })
-            .collect();
-        let count = images.len();
-        // From Home, a message starts a new thread.
-        if self.view == View::Home && (!text.trim().is_empty() || count > 0) {
-            self.new_thread(&NewThread, window, cx);
-            self.view = View::Chat;
-        }
-        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
-        if text.trim().is_empty() && count == 0 {
-            return;
-        }
-        // While the agent works, a message joins the run in progress (the service queues it).
-        if self.live.as_ref().is_some_and(|l| !l.run.is_empty()) {
-            self.composer.update(cx, |c, cx| c.clear(window, cx));
-            self.turns.push(Turn::you(text.clone(), count));
-            self.scroll.scroll_to_bottom();
-            cx.notify();
-            let thread = self.thread.clone();
-            let task = cx.background_executor().spawn(async move { client.send(&agent, thread.as_deref(), &text, &images) });
-            cx.spawn(async move |this, cx| {
-                if let Err(e) = task.await {
-                    let _ = this.update(cx, |this, cx| this.fail(e, cx));
-                }
-            })
-            .detach();
-            return;
-        }
-        if self.live.is_some() {
-            return;
-        }
-        self.composer.update(cx, |c, cx| c.clear(window, cx));
-        self.turns.push(Turn::you(text.clone(), count));
-        self.error = None;
-        self.live = Some(Live { run: String::new(), since: 0, partial: String::new(), steps: 0, waiting: None });
-        self.scroll.scroll_to_bottom();
-        cx.notify();
-        let thread = self.thread.clone();
-        let sent = cx.background_executor().spawn({
-            let client = client.clone();
-            async move { client.send(&agent, thread.as_deref(), &text, &images) }
-        });
-        self.poller = Some(cx.spawn(async move |this, cx| {
-            let started = match sent.await {
-                Ok(s) => s,
-                Err(e) => {
-                    let _ = this.update(cx, |this, cx| {
-                        this.live = None;
-                        this.fail(e, cx)
-                    });
-                    return;
-                }
-            };
-            let new_thread = this
-                .update(cx, |this, cx| {
-                    let new = this.thread.is_none();
-                    this.thread = Some(started.thread.clone());
-                    if let Some(live) = this.live.as_mut() {
-                        live.run = started.run.clone();
-                        live.since = started.since;
-                    }
-                    cx.notify();
-                    new
-                })
-                .unwrap_or(false);
-            if new_thread {
-                let _ = this.update(cx, |this, cx| this.load_threads(false, cx));
-            }
-            if started.run.is_empty() {
-                // A duplicate: the message is already in the thread.
-                let _ = this.update(cx, |this, cx| {
-                    this.live = None;
-                    cx.notify()
-                });
-                return;
-            }
-            let mut since = started.since;
-            loop {
-                let poll = cx.background_executor().spawn({
-                    let (client, run) = (client.clone(), started.run.clone());
-                    async move { client.run(&run, since) }
-                });
-                let r = poll.await;
-                let finished = this
-                    .update(cx, |this, cx| {
-                        let status = match r {
-                            Ok(s) => s,
-                            // The network dropped or Languid restarted: the run goes on there; keep asking.
-                            Err(e) if api::is_offline(&e) => {
-                                this.offline = true;
-                                cx.notify();
-                                return false;
-                            }
-                            Err(e) => {
-                                this.live = None;
-                                this.fail(e, cx);
-                                return true;
-                            }
-                        };
-                        this.offline = false;
-                        since = status.next;
-                        let Some(live) = this.live.as_mut() else { return true };
-                        let mut refresh = false;
-                        // Something new said: read the thread again as the service lays it out.
-                        let said = status.events.iter().any(|e| e.kind == "text");
-                        for ev in status.events {
-                            match ev.kind.as_str() {
-                                "text" => {
-                                    live.steps = 0;
-                                    live.partial.clear();
-                                }
-                                "tool_call" => live.steps += 1,
-                                "approval" => {
-                                    live.waiting = ev.tool.or(Some("an action".into()));
-                                    refresh = true;
-                                }
-                                "tool_result" => live.waiting = None,
-                                _ => {}
-                            }
-                        }
-                        live.partial = status.partial.unwrap_or_default();
-                        live.since = since;
-                        if refresh {
-                            this.refresh_approvals(cx);
-                        }
-                        if said {
-                            this.reload_items(cx);
-                        }
-                        this.scroll.scroll_to_bottom();
-                        let done = status.status != "running";
-                        if done {
-                            this.live = None;
-                            this.reload_items(cx);
-                            if let (Some(a), Some(th)) = (this.agent.clone(), this.thread.clone()) {
-                                this.turn_cache.insert((a, th), this.turns.clone());
-                            }
-                            if status.status == "error" && !status.stopped && status.error.as_deref() != Some("stopped") {
-                                this.error = Some(status.error.unwrap_or_else(|| "The run failed.".into()));
-                            }
-                            this.load_threads(false, cx);
-                        }
-                        cx.notify();
-                        done
-                    })
-                    .unwrap_or(true);
-                if finished {
-                    return;
-                }
-                cx.background_executor().timer(Duration::from_millis(400)).await;
-            }
-        }));
     }
 
     /// Keep the Inbox current: now, then every 20 seconds while signed in.
@@ -722,6 +568,14 @@ impl Languid {
                 .update(cx, |this, cx| {
                     this.refresh_approvals(cx);
                     this.refresh_states(cx);
+                    if this.split_open && this.view == View::Chat {
+                        if let Some(side) = &this.side {
+                            side.update(cx, |pane, cx| {
+                                pane.load_threads(false, cx);
+                                if pane.live.is_none() && !pane.loading { pane.reload_items(cx); }
+                            });
+                        }
+                    }
                 })
                 .is_err()
             {
@@ -733,15 +587,20 @@ impl Languid {
 
     /// Every agent's state and the threads' (the shells), from the service.
     fn refresh_states(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         let task = cx.background_executor().spawn(async move { anyhow::Ok((client.home(&agent)?, client.threads(&agent)?, agent)) });
         cx.spawn(async move |this, cx| {
             if let Ok((home, threads, agent)) = task.await {
                 let _ = this.update(cx, |this, cx| {
+                    if this.session_epoch != epoch { return; }
                     this.agent_states = home.agents.iter().map(|a| (a.name.clone(), a.state.clone())).collect();
                     if this.agent.as_ref() == Some(&agent) {
                         this.thread_cache.insert(agent, threads.clone());
                         this.threads = threads;
+                        if this.live.is_none() && this.thread.is_some() && !this.loading && this.view == View::Chat {
+                            this.reload_items(cx);
+                        }
                         if this.view == View::Home {
                             this.home = Some(home);
                         }
@@ -754,6 +613,11 @@ impl Languid {
     }
 
     fn refresh_approvals(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
+        if let Some(owner) = self.owner.clone() {
+            cx.defer(move |cx| { let _ = owner.update(cx, |this, cx| this.refresh_approvals(cx)); });
+            return;
+        }
         let Some(client) = self.client.clone() else { return };
         let agents = self.agents.clone();
         let task = cx.background_executor().spawn(async move {
@@ -766,10 +630,12 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
+                _ if this.session_epoch != epoch => return,
                 Ok(all) => {
                     this.offline = false;
                     this.announce(&all, cx);
                     this.approvals = all;
+                    this.sync_inbox(cx);
                     cx.notify();
                 }
                 Err(e) if api::is_unauthorized(&e) => this.fail(e, cx),
@@ -827,10 +693,16 @@ impl Languid {
     }
 
     fn answer(&mut self, a: Approval, approved: bool, always: bool, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         let Some(client) = self.client.clone() else { return };
+        if let Some(owner) = self.owner.clone() {
+            cx.defer(move |cx| { let _ = owner.update(cx, |this, cx| this.answer(a, approved, always, cx)); });
+            return;
+        }
         if !self.answering.insert(a.uri.clone()) {
             return;
         }
+        self.sync_inbox(cx);
         cx.notify();
         let task = cx.background_executor().spawn({
             let a = a.clone();
@@ -839,18 +711,20 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.session_epoch != epoch { return; }
                 this.answering.remove(&a.uri);
                 match r {
                     Ok(()) => {
                         this.approvals.retain(|x| x.uri != a.uri);
-                        if let Some(live) = this.live.as_mut() {
-                            live.waiting = None;
+                        if this.agent.as_ref() == Some(&a.agent) && this.thread == a.thread {
+                            if let Some(live) = this.live.as_mut() { live.waiting = None; }
                         }
                     }
                     // Answered elsewhere already (409 NotWaiting): it's gone either way.
                     Err(e) if format!("{e:#}").contains("NotWaiting") => this.approvals.retain(|x| x.uri != a.uri),
                     Err(e) => this.fail(e, cx),
                 }
+                this.sync_inbox(cx);
                 this.refresh_approvals(cx);
                 cx.notify();
             });
@@ -863,10 +737,11 @@ impl Languid {
         self.view = View::Chat;
         if self.agent.as_deref() != Some(a.agent.as_str()) {
             // Switch agents without opening its latest thread: this one opens instead.
+            self.reset_chat();
             self.agent = Some(a.agent.clone());
             self.threads.clear();
-            self.live = None;
-            self.poller = None;
+            self.picker = None;
+            self.load_picker(cx);
             self.load_threads(false, cx);
         }
         if let Some(t) = a.thread.clone() {
@@ -901,28 +776,9 @@ impl Languid {
         }
     }
 
-    /// Read the open thread again from the service, keeping what's on screen until it comes.
-    fn reload_items(&mut self, cx: &mut Context<Self>) {
-        let (Some(client), Some(agent), Some(thread)) = (self.client.clone(), self.agent.clone(), self.thread.clone()) else { return };
-        let key = (agent.clone(), thread.clone());
-        let task = cx.background_executor().spawn(async move { client.turns(&agent, &thread) });
-        cx.spawn(async move |this, cx| {
-            if let Ok(turns) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.turn_cache.insert(key.clone(), turns.clone());
-                    if this.agent.as_ref() == Some(&key.0) && this.thread.as_ref() == Some(&key.1) {
-                        this.turns = turns;
-                        this.scroll.scroll_to_bottom();
-                        cx.notify();
-                    }
-                });
-            }
-        })
-        .detach();
-    }
-
     /// Images for the next message: PNG, JPEG, GIF and WebP, as the service takes, four at most.
     fn attach(&mut self, images: Vec<gpui::Image>, cx: &mut Context<Self>) {
+        if self.workspace.bound.is_none() { return; }
         for i in images {
             if self.attachments.len() < 4 && matches!(i.format, gpui::ImageFormat::Png | gpui::ImageFormat::Jpeg | gpui::ImageFormat::Gif | gpui::ImageFormat::Webp) {
                 self.attachments.push(std::sync::Arc::new(i));
@@ -933,18 +789,31 @@ impl Languid {
 
     /// The attach button: pick images from disk.
     fn pick_images(&mut self, cx: &mut Context<Self>) {
+        let bound = self.workspace.bound.clone();
+        let epoch = self.session_epoch;
         let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
                 let images: Vec<gpui::Image> = paths.iter().filter_map(|p| input::image_file(p)).collect();
-                let _ = this.update(cx, |this, cx| this.attach(images, cx));
+                let _ = this.update(cx, |this, cx| { if this.session_epoch == epoch && this.workspace.bound == bound { this.attach(images, cx); } });
             }
         })
         .detach();
     }
 
     /// Stop the run in this thread (Stop, or Escape).
-    fn stop(&mut self, _: &Stop, _: &mut Window, cx: &mut Context<Self>) {
+    fn stop(&mut self, _: &Stop, window: &mut Window, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
+        if self.palette.is_some() { return self.close_palette(&ClosePalette, window, cx); }
+        if self.mode_menu || self.model_menu || self.menu_open || self.account_open {
+            self.mode_menu = false;
+            self.model_menu = false;
+            self.menu_open = false;
+            self.account_open = false;
+            cx.notify();
+            return;
+        }
+        if self.view != View::Chat { return; }
         let (Some(client), Some(live)) = (self.client.clone(), self.live.as_ref()) else { return };
         if live.run.is_empty() {
             return;
@@ -953,7 +822,7 @@ impl Languid {
         let task = cx.background_executor().spawn(async move { client.stop(&run) });
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
-                let _ = this.update(cx, |this, cx| this.fail(e, cx));
+                let _ = this.update(cx, |this, cx| { if this.session_epoch == epoch { this.fail(e, cx); } });
             }
         })
         .detach();
@@ -966,21 +835,51 @@ impl Languid {
         if self.palette.is_some() {
             return self.close_palette(&ClosePalette, window, cx);
         }
-        let field = cx.new(|cx| TextInput::new("Go to a thread, an agent or a page", cx).single_line());
+        let field = cx.new(|cx| TextInput::new("Search threads and messages", cx).single_line());
         cx.subscribe_in(&field, window, |this, _, _: &input::Submitted, window, cx| this.palette_choose(window, cx)).detach();
         cx.subscribe(&field, |this, _, _: &input::Changed, cx| {
             this.palette_ix = 0;
+            this.palette_scroll.scroll_to_item(0);
+            this.search_messages(cx);
             cx.notify();
         })
         .detach();
         window.focus(&field.focus_handle(cx), cx);
+        self.palette_scroll = ScrollHandle::new();
         self.palette = Some(field);
         self.palette_ix = 0;
         cx.notify();
     }
 
-    fn close_palette(&mut self, _: &ClosePalette, window: &mut Window, cx: &mut Context<Self>) {
+    fn clear_palette(&mut self) {
         self.palette = None;
+        self.search = None;
+        self.matches.clear();
+    }
+
+    // Drop a superseded search, even on agent switches and dismissal.
+    fn search_messages(&mut self, cx: &mut Context<Self>) {
+        self.search = None;
+        self.matches.clear();
+        let (Some(client), Some(agent), Some(field)) = (self.client.clone(), self.agent.clone(), self.palette.as_ref()) else { return };
+        let query = field.read(cx).text().trim().to_owned();
+        if query.is_empty() || query.chars().count() > 512 { return; }
+        self.search = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            let requested = agent.clone();
+            let rows = cx.background_executor().spawn(async move { client.search_threads(&requested, &query) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.agent.as_ref() != Some(&agent) || this.palette.is_none() { return; }
+                // Servers predating search ignore q and return the unfiltered list.
+                this.matches = rows.unwrap_or_default().into_iter().filter(|t| t.excerpt.is_some()).collect();
+                this.search = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn close_palette(&mut self, _: &ClosePalette, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_palette();
         window.focus(&self.composer.focus_handle(cx), cx);
         cx.notify();
     }
@@ -996,7 +895,7 @@ impl Languid {
         if hit("New thread") {
             out.push(PaletteItem::NewThread);
         }
-        for (v, name) in pages {
+        for (v, name) in pages.into_iter().filter(|_| self.owner.is_none()) {
             if hit(name) {
                 out.push(PaletteItem::Page(v, name));
             }
@@ -1006,8 +905,12 @@ impl Languid {
                 out.push(PaletteItem::Agent(a.clone()));
             }
         }
-        let threads = self.threads.iter().filter(|t| hit(&t.name)).take(if q.is_empty() { 6 } else { 20 });
-        out.extend(threads.map(|t| PaletteItem::Thread(t.rkey.clone(), t.name.clone())));
+        let mut seen = std::collections::HashSet::new();
+        let threads = self.threads.iter().filter(|t| hit(&t.name)).chain(&self.matches)
+            .filter(|t| seen.insert(&t.rkey)).take(if q.is_empty() { 6 } else { 60 });
+        let mut results = threads.map(|t| PaletteItem::Thread(t.rkey.clone(), t.name.clone())).collect::<Vec<_>>();
+        if q.is_empty() { results.append(&mut out); return results; }
+        out.append(&mut results);
         out
     }
 
@@ -1015,6 +918,7 @@ impl Languid {
         let n = self.palette_items(cx).len();
         if n > 0 {
             self.palette_ix = (self.palette_ix as isize + by).rem_euclid(n as isize) as usize;
+            self.palette_scroll.scroll_to_item(self.palette_ix);
         }
         cx.notify();
     }
@@ -1046,16 +950,14 @@ impl Languid {
         }
     }
 
-    /// The quick-ask shortcut, from anywhere: Languid comes forward on a new thread, ready to type.
     fn quick_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.activate(true);
-        window.activate_window();
-        if self.client.is_none() {
+        if self.client.is_none() || self.agent.is_none() {
+            cx.activate(true);
+            window.activate_window();
             return;
         }
-        self.palette = None;
-        self.view = View::Chat;
-        self.new_thread(&NewThread, window, cx);
+        let owner = cx.entity();
+        cx.defer(move |cx| quick::open(owner, cx));
     }
 
     /// Cmd+1 … Cmd+9: the nth agent.
@@ -1069,9 +971,9 @@ impl Languid {
         let field = self.palette.clone().unwrap();
         let items = self.palette_items(cx);
         let ix = self.palette_ix.min(items.len().saturating_sub(1));
-        let mut list = div().flex().flex_col().p(px(6.)).gap(px(2.));
+        let mut list = div().id("palette-list").overflow_y_scroll().track_scroll(&self.palette_scroll).min_h_0().flex().flex_col().p(px(6.)).gap(px(2.));
         if items.is_empty() {
-            list = list.child(div().px(px(S3)).py(px(S2)).text_size(px(T_SM)).text_color(t.muted).child("Nothing matches."));
+            list = list.child(div().px(px(S3)).py(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(if self.search.is_some() { "Searching…" } else { "Nothing matches." }));
         }
         for (n, item) in items.into_iter().enumerate() {
             let (icon, text, hint): (&str, String, String) = match &item {
@@ -1094,9 +996,14 @@ impl Languid {
                 PaletteItem::Thread(_, name) => ("threads.svg", if name.is_empty() { "Untitled".into() } else { name.clone() }, "Thread".into()),
             };
             let on = n == ix;
+            let excerpt = match &item {
+                PaletteItem::Thread(id, _) => self.matches.iter().find(|row| &row.rkey == id)
+                    .and_then(|row| row.excerpt.clone()).filter(|text| !text.is_empty()),
+                _ => None,
+            };
             list = list.child(
                 div()
-                    .id(SharedString::from(format!("pal-{n}")))
+                    .id(SharedString::from(format!("pal-{n}"))).flex_none()
                     .flex()
                     .items_center()
                     .gap(px(S3))
@@ -1107,7 +1014,9 @@ impl Languid {
                     .hover(move |s| s.bg(t.tint2))
                     .cursor_pointer()
                     .child(svg().path(icon).size(px(16.)).flex_none().text_color(if on { t.fg } else { t.muted }))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(T_SM)).text_color(t.fg).child(text))
+                    .child(div().flex_1().min_w_0().flex().flex_col()
+                        .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(T_SM)).text_color(t.fg).child(text))
+                        .when_some(excerpt, |d, text| d.child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(T_XS)).text_color(t.muted).child(text))))
                     .child(div().flex_none().text_size(px(T_XS)).text_color(t.muted).child(hint))
                     .on_click(cx.listener(move |this, _, window, cx| this.palette_run(item.clone(), window, cx))),
             );
@@ -1128,7 +1037,7 @@ impl Languid {
                         .on_action(cx.listener(|this, _: &input::Up, _, cx| this.palette_move(-1, cx)))
                         .on_action(cx.listener(|this, _: &input::Down, _, cx| this.palette_move(1, cx)))
                         .on_action(cx.listener(Self::close_palette))
-                        .w(px(560.))
+                        .w(px(560.)).max_w_full()
                         .max_h(px(460.))
                         .flex()
                         .flex_col()
@@ -1152,7 +1061,7 @@ impl Languid {
                                 .child(svg().path("search.svg").size(px(18.)).flex_none().text_color(t.muted))
                                 .child(div().flex_1().child(field)),
                         )
-                        .child(div().id("palette-list").overflow_y_scroll().child(list)),
+                        .child(list),
                 ),
         )
         .with_priority(2)
@@ -1166,6 +1075,7 @@ impl Languid {
 
     /// Every agent's saved permissions mode.
     fn load_modes(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         let Some(client) = self.client.clone() else { return };
         let agents = self.agents.clone();
         let task = cx.background_executor().spawn(async move {
@@ -1174,6 +1084,7 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             let modes = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.session_epoch != epoch { return; }
                 this.modes.extend(modes);
                 cx.notify();
             });
@@ -1183,6 +1094,7 @@ impl Languid {
 
     /// The model menu for the open agent.
     fn load_picker(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         let task = cx.background_executor().spawn({
             let agent = agent.clone();
@@ -1191,6 +1103,7 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             if let Ok(p) = task.await {
                 let _ = this.update(cx, |this, cx| {
+                    if this.session_epoch != epoch { return; }
                     if this.agent.as_ref() == Some(&agent) {
                         this.picker = Some(p);
                         cx.notify();
@@ -1203,15 +1116,25 @@ impl Languid {
 
     /// Put the open agent on a model, or change its reasoning; then read the menu again.
     fn set_model(&mut self, model: Option<(String, String)>, reasoning: Option<String>, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         self.model_menu = model.is_none() && self.model_menu;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
+        let selected = agent.clone();
         let task = cx.background_executor().spawn(async move {
             client.set_model(&agent, model.as_ref().map(|(p, i)| (p.as_str(), i.as_str())), reasoning.as_deref())
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
-                Ok(()) => this.load_picker(cx),
+                _ if this.session_epoch != epoch => return,
+                Ok(()) => {
+                    if this.agent.as_ref() == Some(&selected) { this.load_picker(cx); }
+                    if let Some(peer) = this.peer() {
+                        let _ = peer.update(cx, |pane, cx| {
+                            if pane.agent.as_ref() == Some(&selected) { pane.load_picker(cx); }
+                        });
+                    }
+                }
                 Err(e) => this.fail(e, cx),
             });
         })
@@ -1251,7 +1174,7 @@ impl Languid {
                 .id("model-menu")
                 .absolute()
                 .bottom(px(CONTROL + 8.))
-                .right(px(0.))
+                .left(px(0.))
                 .w(px(300.))
                 .max_h(px(420.))
                 .overflow_y_scroll()
@@ -1326,6 +1249,7 @@ impl Languid {
 
     /// Save a new permissions mode for the open agent, as the web chat's Permissions menu does.
     fn set_mode(&mut self, mode: &'static str, cx: &mut Context<Self>) {
+        let epoch = self.session_epoch;
         self.mode_menu = false;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         let before = self.mode();
@@ -1338,8 +1262,16 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update(cx, |this, cx| {
+                    if this.session_epoch != epoch { return; }
                     this.modes.insert(agent, before);
                     this.fail(e, cx)
+                });
+            } else {
+                let _ = this.update(cx, |this, cx| {
+                    if this.session_epoch != epoch { return; }
+                    if let Some(peer) = this.peer() {
+                        let _ = peer.update(cx, |pane, cx| { pane.modes.insert(agent, mode.into()); cx.notify(); });
+                    }
                 });
             }
         })
@@ -1776,6 +1708,10 @@ impl Languid {
         let rows = self.threads.iter().map(|th| {
             let on = current.as_ref() == Some(&th.rkey);
             let rkey = th.rkey.clone();
+            let key = Address(self.agent.clone().unwrap_or_default(), Some(rkey.clone()));
+            let note = if let Some(d) = self.workspace.outbox.get(&key) {
+                Some(if d.failure.is_some() { "Retry" } else { "Sending…" })
+            } else if self.workspace.drafts.contains_key(&key) { Some("Draft") } else { None };
             let name = if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() };
             div()
                 .id(SharedString::from(format!("th-{}", th.rkey)))
@@ -1793,6 +1729,7 @@ impl Languid {
                 .items_center()
                 .gap(px(S2))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
+                .when_some(note, |d, text| d.child(div().text_size(px(T_XS)).text_color(t.muted).child(text)))
                 // The shell says its state: turning while it runs, the Inbox icon while it waits on you, X when it failed.
                 .when_some(th.state.clone(), |d, s| d.child(shell_state(&s, t)))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -2055,6 +1992,11 @@ impl Languid {
             .flex_col()
             .child(titlebar(div().id("home-top")).h(px(64.)).flex_none().px(px(S5)).flex().items_center().child(display("Home", D_SM).text_color(t.fg)))
             .child(Self::page_body("home", body))
+            .when(!following(&self.scroll), |d| d.child(div().flex().justify_center().child(
+                outline("latest", "Jump to latest", t).on_click(cx.listener(|this, _, _, cx| {
+                    this.scroll.scroll_to_bottom();
+                    cx.notify();
+                })))))
             .child(self.composer_box(&format!("Message {to}"), t, cx))
     }
 
@@ -2065,7 +2007,8 @@ impl Languid {
             self.open_thread(t, cx);
             return;
         }
-        let text = idea.text.clone();
+        let draft = self.composer.read(cx).text();
+        let text = if draft.is_empty() { idea.text.clone() } else { format!("{draft}\n{}", idea.text) };
         self.composer.update(cx, |c, cx| c.set_text(&text, window, cx));
         window.focus(&self.composer.focus_handle(cx), cx);
     }
@@ -2323,7 +2266,7 @@ impl Languid {
                                 .child("Offline · trying again"),
                         )
                     })
-                    .when(page.is_none(), |d| d.child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
+                    .when(page.is_none(), |d| d.child(self.split_control(t, cx)).child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
             )
     }
 
@@ -2347,7 +2290,7 @@ impl Languid {
         let copier = self.copier(cx);
         let mut last_user = false;
         // Keyed by when the thread was opened, so a new thread getting its key doesn't replay them.
-        let thread_key = self.fresh_gen;
+        let thread_key = format!("{:?}.{}", cx.entity_id(), self.fresh_gen);
         let fresh_from = self.fresh_from;
         for (n, turn) in self.turns.iter().enumerate() {
             let fresh = n >= fresh_from;
@@ -2385,7 +2328,7 @@ impl Languid {
                                             .child(if pics == 1 { "1 image".to_string() } else { format!("{pics} images") }),
                                     )
                                 })
-                                .when(!text.trim().is_empty(), |d| d.child(markdown::selectable(format!("u{n}"), text, t, &copier))),
+                                .when(!text.trim().is_empty(), |d| d.child(markdown::selectable(format!("{thread_key}.u{n}"), text, t, &copier))),
                         ),
                     ));
                     last_user = true;
@@ -2420,7 +2363,7 @@ impl Languid {
                                 .border_color(t.hair)
                                 .text_size(px(T_SM))
                                 .text_color(t.ink2)
-                                .child(markdown::render(&markdown::parse(goal), t, &format!("g{n}"), &copier)),
+                                .child(markdown::render(&markdown::parse(goal), t, &format!("{thread_key}.g{n}"), &copier)),
                         );
                     }
                     log = log.child(marker);
@@ -2433,7 +2376,7 @@ impl Languid {
                             .flex_col()
                             .gap(px(S2))
                             .child(div().text_size(px(T_SM)).text_color(t.muted).child(format!("Task · {title} · {outcome}")))
-                            .child(markdown::render(&markdown::parse(reply), t, &format!("k{n}"), &copier).text_color(t.fg)),
+                            .child(markdown::render(&markdown::parse(reply), t, &format!("{thread_key}.k{n}"), &copier).text_color(t.fg)),
                     );
                     last_user = false;
                 }
@@ -2523,7 +2466,7 @@ impl Languid {
                     // The reply: full ink, and the only thing with Copy.
                     if !text.is_empty() {
                         reply = reply
-                            .child(markdown::render(&markdown::parse(text), t, &format!("t{n}"), &copier).text_color(t.fg))
+                            .child(markdown::render(&markdown::parse(text), t, &format!("{thread_key}.t{n}"), &copier).text_color(t.fg))
                             .child(div().flex().ml(px(-S2)).child(copier.button(format!("reply-{n}"), text.clone(), t)));
                     }
                     if let Some(e) = error {
@@ -2554,9 +2497,12 @@ impl Languid {
                     .child(doing),
             );
             if !live.partial.is_empty() {
-                block = block.child(markdown::render(&markdown::parse(&live.partial), t, "live", &copier).text_color(t.fg));
+                block = block.child(markdown::render(&markdown::parse(&live.partial), t, &format!("{thread_key}.live"), &copier).text_color(t.fg));
             }
             log = log.child(block);
+        }
+        if let Some(waiting) = &self.slow {
+            log = log.child(div().text_color(t.muted).text_size(px(T_SM)).child(format!("{} · {}", waiting.tag, waiting.label)));
         }
         let here: Vec<Approval> = self
             .approvals
@@ -2583,8 +2529,14 @@ impl Languid {
                     .flex_1()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                     .child(div().w_full().flex().justify_center().px(px(S5)).child(div().w_full().max_w(px(640.)).child(log))),
             )
+            .when(!following(&self.scroll), |d| d.child(div().flex().justify_center().child(
+                outline("latest", "Jump to latest", t).on_click(cx.listener(|this, _, _, cx| {
+                    this.scroll.scroll_to_bottom();
+                    cx.notify();
+                })))))
             .child(self.composer_box(&format!("Message {to}"), t, cx))
     }
 
@@ -2593,10 +2545,11 @@ impl Languid {
         let placeholder = placeholder.to_string();
         self.composer.update(cx, |c, _| c.set_placeholder(placeholder));
         let empty = self.composer.read(cx).text().trim().is_empty() && self.attachments.is_empty();
+        let pending = self.delivery_note(t, cx);
         let running = self.live.is_some() && self.view == View::Chat;
-        let can_send = self.agent.is_some() && !empty && (!running || self.live.as_ref().is_some_and(|l| !l.run.is_empty()));
+        let can_send = self.agent.is_some() && !empty && pending.is_none();
         let thumbs = self.attachments.clone();
-        div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2)).when(!thumbs.is_empty(), |d| {
+        div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2)).when_some(pending, |d, row| d.child(row)).when(!thumbs.is_empty(), |d| {
             let mut row = div().w_full().max_w(px(640.)).flex().gap(px(S2));
             for (k, i) in thumbs.into_iter().enumerate() {
                 row = row.child(
@@ -2665,8 +2618,6 @@ impl Languid {
                         .on_click(cx.listener(|this, _, _, cx| this.pick_images(cx))),
                 )
                 .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
-                .child(self.model_pill(t, cx))
-                .child(self.permissions_pill(t, cx))
                 .child(if running && empty {
                     // The one filled pill becomes Stop while the agent works.
                     primary("stop", "Stop", t).on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))
@@ -2675,7 +2626,8 @@ impl Languid {
                         .when(!can_send, |d| d.opacity(0.4).cursor_default())
                         .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
                 }),
-        )
+        ).child(div().w_full().max_w(px(640.)).flex().items_center().justify_between()
+            .child(self.model_pill(t, cx)).child(self.permissions_pill(t, cx)))
     }
 }
 
@@ -2706,6 +2658,7 @@ fn menus() -> Vec<gpui::Menu> {
             MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
         ]),
         Menu::new("View").items([
+            MenuItem::action("Toggle Split", ToggleSplit),
             MenuItem::action("Home", GoHome),
             MenuItem::action("Inbox", GoInbox),
             MenuItem::action("Threads", GoThreads),
@@ -2832,12 +2785,14 @@ impl Render for Languid {
             .key_context("Languid")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_thread))
+            .on_action(cx.listener(Self::toggle_split))
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::open_palette))
             // Image files dropped on the window go with the next message.
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                 let images: Vec<gpui::Image> = paths.paths().iter().filter_map(|p| input::image_file(p)).collect();
                 this.attach(images, cx);
+                cx.stop_propagation();
             }))
             .on_action(cx.listener(|this, _: &GoHome, _, cx| this.show(View::Home, cx)))
             .on_action(cx.listener(|this, _: &GoInbox, _, cx| this.show(View::Inbox, cx)))
@@ -2875,21 +2830,25 @@ impl Render for Languid {
             .text_color(t.fg)
             .font_family(SANS)
             .text_size(px(T_MD));
-        let _ = window;
+        self.bind_draft(window, cx);
         if self.client.is_none() {
             return root.child(self.render_sign_in(t, cx)).into_any_element();
         }
-        let threads = self.threads_open && self.agent.is_some() && self.view == View::Chat;
+        let split = self.split_open && self.view == View::Chat;
+        let width = window.viewport_size().width;
+        let stacked = split && width < px(920.);
+        let threads = self.threads_open && self.agent.is_some() && self.view == View::Chat && split::show_sidebar(width, split);
         let palette = self.palette.is_some();
         root.flex()
             .relative()
-            .child(self.render_rail(t, cx))
+            .when(self.owner.is_none(), |d| d.child(self.render_rail(t, cx)))
             .when(threads, |d| d.child(self.render_sidebar(t, cx)))
+            .child(div().flex_1().min_w_0().min_h_0().flex().when(stacked, |d| d.flex_col())
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h_full()
+                    .min_h_0()
                     .flex()
                     .flex_col()
                     .when(self.view == View::Chat, |d| d.child(self.render_header(None, t, cx)).child(self.render_chat(t, cx)))
@@ -2898,12 +2857,17 @@ impl Render for Languid {
                     .when(self.view == View::Memory, |d| d.child(self.render_header(Some("Memory"), t, cx)).child(self.render_memory(t, cx)))
                     .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), t, cx)).child(self.render_routines(t, cx))),
             )
+            .when_some(self.side.clone().filter(|_| split), |d, side| d.child(
+                div().id("side-pane").min_w_0().min_h_0().flex_1().border_color(t.hair)
+                    .when(stacked, |d| d.border_t_1()).when(!stacked, |d| d.border_l_1()).child(side))))
             .when(palette, |d| d.child(self.render_palette(t, cx)))
             .into_any_element()
     }
 }
 
 fn main() {
+    #[cfg(feature = "mock-smoke")]
+    smoke::check_environment();
     application()
         .with_assets(Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -2916,6 +2880,7 @@ fn main() {
             cx.bind_keys([
                 KeyBinding::new(crate::primary_key!("q"), Quit, None),
                 KeyBinding::new(crate::primary_key!("n"), NewThread, None),
+                KeyBinding::new(crate::primary_key!("d"), ToggleSplit, Some("Languid")),
                 KeyBinding::new("escape", Stop, None),
                 KeyBinding::new(crate::primary_key!("k"), Palette, None),
                 KeyBinding::new(crate::primary_key!("c"), CopySelection, None),
@@ -2937,6 +2902,9 @@ fn main() {
             let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    focus: !cfg!(feature = "mock-smoke"),
+                    show: !cfg!(feature = "mock-smoke"),
+                    window_min_size: Some(size(px(580.), px(480.))),
                     app_id: Some("ai.languid.desktop".into()),
                     // The paper runs to the top of the window; the Mac's buttons sit in the 64px header row.
                     titlebar: Some(gpui::TitlebarOptions {
@@ -2968,6 +2936,8 @@ fn main() {
             );
             cx.spawn(async move |cx| {
                 let Ok(window) = opening.await else { return };
+                #[cfg(feature = "mock-smoke")]
+                if cfg!(feature = "mock-smoke") { return smoke::run(window, cx).await; }
                 cx.update(|cx| cx.activate(true));
                 // Quick ask: a shortcut that works from any app (Cmd+Shift+Space, Ctrl+Shift+Space elsewhere).
                 let Some(hotkeys) = quick_ask_hotkey() else { return };

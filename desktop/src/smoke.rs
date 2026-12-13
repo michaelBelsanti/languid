@@ -1,0 +1,111 @@
+//! Real GPUI layout and navigation against dev/mock_languid.py. No keychain,
+//! global shortcut, visible window or real account. Run with dev/smoke.py.
+use super::*;
+use gpui::{AsyncApp, WindowHandle};
+
+pub fn check_environment() {
+    let url = std::env::var("LANGUID_URL").unwrap();
+    assert!(url.strip_prefix("http://127.0.0.1:").is_some_and(|p| p.parse::<u16>().is_ok()));
+    assert_eq!(std::env::var("LANGUID_API_KEY").as_deref(), Ok("mock-token"));
+    assert_eq!(std::env::var("LANGUID_AGENT").as_deref(), Ok("scout"));
+}
+
+fn draw(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+}
+
+async fn until(handle: WindowHandle<Languid>, cx: &mut AsyncApp, label: &str, ready: impl Fn(&Languid) -> bool) {
+    for _ in 0..150 {
+        cx.background_executor().timer(Duration::from_millis(50)).await;
+        if handle.update(cx, |view, _, _| ready(view)).unwrap() {
+            draw(handle, cx);
+            eprintln!("ok: {label}");
+            return;
+        }
+    }
+    panic!("timed out: {label}");
+}
+
+pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
+    until(handle, cx, "signed in", |v| !v.loading && v.thread.is_some()).await;
+    handle.update(cx, |view, window, cx| {
+        view.open_palette(&Palette, window, cx);
+        view.palette.as_ref().unwrap().update(cx, |field, cx| field.set_text("Escargot", window, cx));
+    }).unwrap();
+    until(handle, cx, "found a thread by reply text", |v| v.matches.iter().any(|t| t.rkey == "3mnames")).await;
+    handle.update(cx, |view, window, cx| {
+        view.close_palette(&ClosePalette, window, cx);
+        view.open_thread("3mlong".into(), cx);
+    }).unwrap();
+    until(handle, cx, "long thread", |v| !v.loading && v.turns.len() > 8).await;
+    handle.update(cx, |view, window, cx| {
+        assert!(view.scroll.max_offset().y > px(150.));
+        view.scroll.set_offset(gpui::point(px(0.), px(-120.)));
+        view.composer.update(cx, |input, cx| input.set_text("field notes", window, cx));
+        view.open_thread("3mweek".into(), cx);
+    }).unwrap();
+    until(handle, cx, "switched", |v| !v.loading).await;
+    handle.update(cx, |view, window, cx| {
+        assert!(view.composer.read(cx).text().is_empty());
+        view.composer.update(cx, |input, cx| input.set_text("one delivery", window, cx));
+        view.send(window, cx);
+        view.open_thread("3mlong".into(), cx);
+    }).unwrap();
+    until(handle, cx, "lost receipt retained", |v| v.workspace.outbox.values().any(|d| d.failure.is_some())).await;
+    handle.update(cx, |view, _, cx| {
+        assert_eq!(view.composer.read(cx).text(), "field notes");
+        assert_eq!(view.scroll.offset().y, px(-120.));
+        view.open_thread("3mweek".into(), cx);
+    }).unwrap();
+    until(handle, cx, "reattached", |v| v.live.is_some()).await;
+    handle.update(cx, |view, window, cx| {
+        let key = view.address().unwrap();
+        let delivery = view.workspace.retry(&key).unwrap();
+        view.deliver(key, delivery, cx);
+        view.toggle_split(&ToggleSplit, window, cx);
+    }).unwrap();
+    until(handle, cx, "retry acknowledged", |v| v.workspace.outbox.is_empty()).await;
+    handle.update(cx, |view, window, cx| {
+        view.side.as_ref().unwrap().update(cx, |side, cx| {
+            side.choose_agent("void".into(), cx);
+            side.new_thread(&NewThread, window, cx);
+            side.composer.update(cx, |input, cx| input.set_text("other pane", window, cx));
+            side.send(window, cx);
+        });
+    }).unwrap();
+    for _ in 0..60 {
+        cx.background_executor().timer(Duration::from_millis(50)).await;
+        if handle.update(cx, |v, _, cx| v.side.as_ref().unwrap().read(cx).live.is_some()).unwrap() { break; }
+    }
+    draw(handle, cx);
+    handle.update(cx, |view, window, cx| {
+        let side = view.side.as_ref().unwrap().read(cx);
+        assert_eq!(side.agent.as_deref(), Some("void"));
+        assert!(side.live.is_some() && view.live.is_some());
+        assert_eq!(view.thread.as_deref(), Some("3mweek"));
+        assert_eq!(view.turns.iter().filter(|t| matches!(t, Turn::You { text, .. } if text == "one delivery")).count(), 1);
+        view.toggle_split(&ToggleSplit, window, cx);
+        assert!(!view.split_open);
+        view.open_thread("3mlong".into(), cx);
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |view, window, cx| view.quick_ask(window, cx)).unwrap();
+    for _ in 0..40 {
+        cx.background_executor().timer(Duration::from_millis(50)).await;
+        if cx.update(quick::smoke_send) { break; }
+    }
+    until(handle, cx, "floating Quick Ask delivered independently", |v| v.threads.iter().any(|t| t.name.contains("separate question"))).await;
+    handle.update(cx, |view, _, cx| {
+        assert_eq!(view.thread.as_deref(), Some("3mlong"));
+        assert_eq!(view.composer.read(cx).text(), "field notes");
+        view.show(View::Memory, cx);
+        view.refresh_approvals(cx);
+        view.sign_out(cx);
+        assert!(view.side.is_none() && view.workspace.drafts.is_empty() && view.composer.read(cx).text().is_empty());
+    }).unwrap();
+    draw(handle, cx);
+    cx.background_executor().timer(Duration::from_millis(300)).await;
+    handle.update(cx, |v, _, _| assert!(v.approvals.is_empty() && v.memory.is_none() && v.client.is_none())).unwrap();
+    eprintln!("ok: simultaneous runs, deduplication, sign-out");
+    cx.update(|cx| cx.quit());
+}

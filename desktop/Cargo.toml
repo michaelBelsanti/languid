@@ -10,6 +10,9 @@ publish = false
 name = "languid-desktop"
 path = "src/main.rs"
 
+[features]
+mock-smoke = []
+
 [dependencies]
 gpui = "0.3"
 gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }

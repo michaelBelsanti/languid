@@ -12,8 +12,16 @@ What works so far:
 - **Routines**: when each runs, its last run, and a switch to turn it on or off.
 - **Agent switcher**: your agents, from the header.
 - **Threads**: the agent's threads, most recent first.
-- **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block.
+- **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block. Wrap changes how long lines appear and preserves the copied text.
 - **Light and dark**, following the system, in the Foot and shell design system (`docs/design-system.md`).
+
+## Work in two threads
+
+Choose **Split** to keep two chats open. Use **Threads** on the right to pick another thread. Each pane has an agent switcher. On a narrow window, the second chat moves below the first. **Hide split** keeps the second pane ready for next time.
+
+Switch threads while a reply arrives. When you come back, Languid follows the reply again. Scroll up to read earlier messages, then choose **Jump to latest** when you’re ready. Quick Ask opens a separate window for a new thread with the main pane’s agent.
+
+Drafts, pasted images, pending sends and reading positions stay in memory for each pane until you quit or sign out. If Languid can’t confirm delivery, choose **Retry**. Languid uses the same message key to prevent duplicates. **Edit** puts the message back in an empty composer. Sending an edited message starts a separate delivery.
 
 ## Run it
 
@@ -45,10 +53,11 @@ Shortcuts (Cmd on a Mac, Ctrl elsewhere):
 | --- | --- |
 | Enter, Shift+Enter | Send; a new line in the message |
 | Escape | Stop the agent's run |
-| Cmd+K | Go to a thread, an agent or a page |
+| Cmd+K | Search thread names and messages, switch agents or open a page |
 | Cmd+1 … Cmd+9 | Switch to that agent |
 | Cmd+N | New thread |
-| Cmd+Shift+Space | Quick ask, from any app: Languid comes forward on a new thread |
+| Cmd+D | Show or hide the second chat |
+| Cmd+Shift+Space | Quick Ask from any app. Escape dismisses the window |
 | Cmd+C | Copy the text you selected in a reply |
 
 Notifications: each new approval posts a system notification with Allow and Deny on it. macOS delivers them only from an app bundle: build one with `scripts/bundle-mac.sh`, then `open "target/Languid Desktop.app"` (unsigned, so the first open is right-click, Open).
@@ -62,8 +71,21 @@ python3 dev/mock_languid.py 8787 &
 LANGUID_URL=http://127.0.0.1:8787 LANGUID_API_KEY=mock-token cargo run
 ```
 
+## Test with the mock service
+
+From `desktop`, run:
+
+```sh
+cargo test --locked
+python3 -B -m unittest discover -s dev
+LANGUID_THEME=light python3 -B dev/smoke.py
+LANGUID_THEME=dark python3 -B dev/smoke.py
+```
+
+The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It checks search, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
+
 ## How it talks to Languid
 
-Only through the public API ([docs/site/developer-api.md](../docs/site/developer-api.md)): `ai.languid.session.get`, `ai.languid.thread.list`, `ai.languid.agent.getContext` for a thread's history, `ai.languid.agent.run` to send (with `via: "desktop"`), and `ai.languid.agent.getRun`, polled, to follow the reply. Sign-in uses `/oauth/login/start` and `/oauth/login/poll`, as the CLI does.
+Only through the public API ([docs/site/developer-api.md](../docs/site/developer-api.md)): `ai.languid.session.get`, `ai.languid.thread.list`, `ai.languid.thread.getItems` for history and the current run, `ai.languid.agent.run` to send (with `via: "desktop"`), and `ai.languid.agent.getRun`, polled, to follow the reply. Sign-in uses `/oauth/login/start` and `/oauth/login/poll`, as the CLI does.
 
 `src/input.rs` is GPUI's own text field example (Apache-2.0), restyled.
