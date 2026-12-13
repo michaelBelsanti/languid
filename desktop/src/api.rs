@@ -437,26 +437,35 @@ pub struct RunStatus {
 
 #[derive(Clone)]
 pub struct Client {
+    // Clones share this session's pool, including the two panes and the run poller.
+    http: ureq::Agent,
     pub login: Login,
 }
 
 impl Client {
     pub fn new(login: Login) -> Self {
-        Self { login }
+        Self { login, http: agent() }
     }
 
     fn get(&self, method: &str, query: &[(&str, &str)]) -> Result<Value> {
-        let mut req = agent()
+        let mut req = self.http
             .get(&format!("{}/xrpc/{method}", self.login.url))
             .set("Authorization", &format!("Bearer {}", self.login.token));
         for (k, v) in query {
             req = req.query(k, v);
         }
-        Ok(req.call().map_err(describe)?.into_json()?)
+        let response = req.call().map_err(|e| {
+            // A host rollout can briefly return a gateway error even when the
+            // network works. Reads may resume; never replay a write here.
+            let retryable = matches!(&e, ureq::Error::Status(502..=504, _));
+            let error = describe(e);
+            if retryable { error.context(Offline) } else { error }
+        })?;
+        Ok(response.into_json()?)
     }
 
     fn post(&self, method: &str, body: Value) -> Result<Value> {
-        Ok(agent()
+        Ok(self.http
             .post(&format!("{}/xrpc/{method}", self.login.url))
             .set("Authorization", &format!("Bearer {}", self.login.token))
             .send_json(body)

@@ -108,6 +108,7 @@ struct Languid {
     session_epoch: u64,
     history_seq: u64,
     list_seq: u64,
+    inbox_seq: u64,
     slow: Option<api::Waiting>,
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
@@ -196,6 +197,7 @@ impl Languid {
             session_epoch: 0,
             history_seq: 0,
             list_seq: 0,
+            inbox_seq: 0,
             slow: None,
             palette: None,
             find: None,
@@ -398,33 +400,46 @@ impl Languid {
         let epoch = self.session_epoch;
         let Some(client) = self.client.clone() else { return };
         self.loading = true;
-        let task = cx.background_executor().spawn(async move { client.session() });
+        self.error = None;
+        cx.notify();
         cx.spawn(async move |this, cx| {
-            let r = task.await;
-            let _ = this.update(cx, |this, cx| match r {
-                _ if this.session_epoch != epoch => return,
-                Ok(s) => {
-                    if !s.handle.is_empty() {
-                        this.handle = s.handle;
+            let mut pause = 1;
+            loop {
+                let read = client.clone();
+                let result = cx.background_executor().spawn(async move { read.session() }).await;
+                let retry = result.as_ref().is_err_and(api::is_offline);
+                let active = this.update(cx, |this, cx| {
+                    if this.session_epoch != epoch { return false; }
+                    match result {
+                        Ok(s) => {
+                            this.offline = false;
+                            if !s.handle.is_empty() {
+                                this.handle = s.handle;
+                            }
+                            let wanted = std::env::var("LANGUID_AGENT").ok();
+                            this.agent = wanted.filter(|a| s.agents.contains(a)).or_else(|| s.agents.first().cloned());
+                            this.agents = s.agents;
+                            this.agent_handles = s.agent_handles;
+                            this.agent_labels = s.agent_labels;
+                            this.watch_approvals(cx);
+                            this.load_modes(cx);
+                            this.load_picker(cx);
+                            this.loading = false;
+                            this.load_threads(true, cx);
+                        }
+                        Err(e) => {
+                            this.loading = retry;
+                            this.fail(e, cx);
+                        }
                     }
-                    let wanted = std::env::var("LANGUID_AGENT").ok();
-                    this.agent = wanted.filter(|a| s.agents.contains(a)).or_else(|| s.agents.first().cloned());
-                    this.agents = s.agents;
-                    this.agent_handles = s.agent_handles;
-                    this.agent_labels = s.agent_labels;
-                    this.watch_approvals(cx);
-                    this.load_modes(cx);
-                    this.load_picker(cx);
-                    this.loading = false;
-                    this.load_threads(true, cx);
-                }
-                Err(e) => {
-                    this.loading = false;
-                    this.fail(e, cx)
-                }
-            });
-        })
-        .detach();
+                    retry
+                }).unwrap_or(false);
+                if !active { break; }
+                cx.background_executor().timer(Duration::from_secs(pause)).await;
+                if !this.update(cx, |v, _| v.session_epoch == epoch && v.client.is_some()).unwrap_or(false) { break; }
+                pause = (pause * 2).min(30);
+            }
+        }).detach();
     }
 
     fn load_threads(&mut self, open_first: bool, cx: &mut Context<Self>) {
@@ -489,6 +504,13 @@ impl Languid {
 
     /// Go to one of the rail's pages, loading what it shows.
     fn show(&mut self, view: View, cx: &mut Context<Self>) {
+        // The app menu targets the focused view. Pages belong to the main
+        // workspace; opening one in a rail-less pane strands the user there.
+        if let Some(owner) = self.owner.clone() {
+            cx.defer(move |cx| { let _ = owner.update(cx, |main, cx| main.show(view, cx)); });
+            return;
+        }
+        self.clear_palette();
         let epoch = self.session_epoch;
         let requested = self.agent.clone();
         self.view = view;
@@ -597,6 +619,7 @@ impl Languid {
     /// Every agent's state and the threads' (the shells), from the service.
     fn refresh_states(&mut self, cx: &mut Context<Self>) {
         let epoch = self.session_epoch;
+        let seq = self.list_seq;
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         let task = cx.background_executor().spawn(async move { anyhow::Ok((client.home(&agent)?, client.threads(&agent)?, agent)) });
         cx.spawn(async move |this, cx| {
@@ -604,7 +627,7 @@ impl Languid {
                 let _ = this.update(cx, |this, cx| {
                     if this.session_epoch != epoch { return; }
                     this.agent_states = home.agents.iter().map(|a| (a.name.clone(), a.state.clone())).collect();
-                    if this.agent.as_ref() == Some(&agent) {
+                    if this.list_seq == seq && this.agent.as_ref() == Some(&agent) {
                         this.thread_cache.insert(agent, threads.clone());
                         this.threads = threads;
                         if this.live.is_none() && this.thread.is_some() && !this.loading && this.view == View::Chat {
@@ -628,6 +651,8 @@ impl Languid {
             return;
         }
         let Some(client) = self.client.clone() else { return };
+        self.inbox_seq += 1;
+        let seq = self.inbox_seq;
         let agents = self.agents.clone();
         let task = cx.background_executor().spawn(async move {
             let mut all = vec![];
@@ -639,7 +664,7 @@ impl Languid {
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
-                _ if this.session_epoch != epoch => return,
+                _ if this.session_epoch != epoch || this.inbox_seq != seq => return,
                 Ok(all) => {
                     this.offline = false;
                     this.announce(&all, cx);
@@ -2293,7 +2318,9 @@ impl Languid {
             .gap(px(S4)).py(px(S5)).px(px(S5)).overflow_y_scroll().track_scroll(&self.scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let selected = self.find.as_ref().and_then(find::Find::current);
-        if self.turns.is_empty() && !self.loading && self.live.is_none() {
+        if self.turns.is_empty() && self.loading {
+            log = log.child(div().pt(px(S5)).child(Self::loading_note(t)));
+        } else if self.turns.is_empty() && self.live.is_none() && self.error.is_none() && !self.offline {
             log = log.child(
                 div()
                     .pt(px(96.))
@@ -2863,10 +2890,21 @@ impl Render for Languid {
         if self.client.is_none() {
             return root.child(self.render_sign_in(t, cx)).into_any_element();
         }
+        if self.agent.is_none() && (self.loading || self.error.is_some()) {
+            let mut status = div().size_full().flex().flex_col().items_center().justify_center().gap(px(S3));
+            if self.loading {
+                status = status.child(running(t)).child(if self.offline { "Can’t reach Languid. Trying again…" } else { "Connecting to Languid…" });
+            } else {
+                status = status.child(self.error.clone().unwrap_or_default())
+                    .child(outline("session-retry", "Try again", t).on_click(cx.listener(|this, _, _, cx| this.load_session(cx))));
+            }
+            return root.child(status.child(quiet_id("session-out".into(), "Sign out", t)
+                .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))).into_any_element();
+        }
         let split = self.split_open && self.view == View::Chat;
         let width = window.viewport_size().width;
         let stacked = split && width < px(920.);
-        let threads = self.threads_open && self.agent.is_some() && self.view == View::Chat && split::show_sidebar(width, split);
+        let threads = self.owner.is_none() && self.threads_open && self.agent.is_some() && self.view == View::Chat && split::show_sidebar(width, split);
         let palette = self.palette.is_some();
         root.flex()
             .relative()

@@ -66,7 +66,7 @@ Shortcuts (Cmd on a Mac, Ctrl elsewhere):
 | Option+Left / Option+Right | Move by word. Hold Shift to select. Use Ctrl instead of Option outside macOS. |
 | Option+Backspace / Option+Delete | Delete the previous or next word. |
 
-Notifications: each new approval posts a system notification with Allow and Deny on it. macOS delivers them only from an app bundle: build one with `scripts/bundle-mac.sh`, then `open "target/Languid Desktop.app"` (unsigned, so the first open is right-click, Open).
+Notifications: each new approval posts a system notification with Allow and Deny on it. macOS delivers them only from an app bundle: build one with `scripts/bundle-mac.sh`, then `open "target/Languid Desktop.app"` (locally signed, not notarized).
 
 ## Work on it without an account
 
@@ -88,7 +88,7 @@ LANGUID_THEME=light python3 -B dev/smoke.py
 LANGUID_THEME=dark python3 -B dev/smoke.py
 ```
 
-The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It checks search, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
+The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It checks recovery from a 503 at startup, Unicode editing and undo, finding a reply, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
 
 ## How it talks to Languid
 

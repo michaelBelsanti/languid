@@ -27,7 +27,8 @@ async fn until(handle: WindowHandle<Languid>, cx: &mut AsyncApp, label: &str, re
 }
 
 pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
-    until(handle, cx, "signed in", |v| !v.loading && v.thread.is_some()).await;
+    until(handle, cx, "recovering from startup 503", |v| v.offline && v.loading && v.agent.is_none()).await;
+    until(handle, cx, "signed in", |v| !v.offline && !v.loading && v.thread.is_some()).await;
     handle.update(cx, |v, window, cx| {
         window.focus(&v.composer.focus_handle(cx), cx);
         v.composer.update(cx, |field, cx| {
