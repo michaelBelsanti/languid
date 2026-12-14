@@ -363,7 +363,8 @@ export class AgentMemory {
     const prev = this.host.files.get(p)
     if (prev) {
       if (prev.value.blob) throw new Error(`${shown(p)} isn't a text file`)
-      const next = await this.fromDocument(prev.value, doc)
+      let next = await this.fromDocument(prev.value, doc)
+      if (init.limit && init.limit > limitOf(prev.value)) next = { ...next, limit: init.limit }
       this.checkWritable(prev.value, next)
       return { rec: await this.putFile(next, prev, how), created: false }
     }

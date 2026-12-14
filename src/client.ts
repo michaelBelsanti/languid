@@ -1001,6 +1001,20 @@ export class LanguidClient {
     return (await this.get<{ imports: import('./import-cli.ts').ImportStatus[] }>('ai.languid.agent.getImport')).imports
   }
 
+  /** This agent's memory files (src/files.ts), paths as ai.languid.file/<path>. */
+  async listFiles() {
+    return (await this.get<{ files: { path: string }[] }>('ai.languid.file.list')).files
+  }
+
+  readFile(path: string) {
+    return this.get<{ body: string; description: string; pinned: boolean }>('ai.languid.file.read', { path })
+  }
+
+  /** Create or replace a memory file from its whole text; `limit` raises its character limit. */
+  writeFile(path: string, text: string, limit?: number) {
+    return this.post<{ path: string; created: boolean }>('ai.languid.file.write', { path, text, ...(limit ? { limit } : {}) })
+  }
+
   /** Write a batch of imported records into this agent (src/letta-import.ts); `finish` on the last one. */
   importRecords(writes: { collection: string; rkey: string; value: Record<string, unknown> }[], finish = false) {
     return this.post<{ written: number; unchanged?: number }>('ai.languid.agent.importRecords', { writes, ...(finish ? { finish: true } : {}) })

@@ -52,9 +52,30 @@ The messages, tool calls, titles and file paths stay on this computer.
 | `opencode` | A file from `opencode export <session>`, the storage folder or the database | `~/.local/share/opencode` |
 | `pi` | A sessions folder or one session file | `~/.pi/agent/sessions` |
 | `hermes` | Hermes's home, its `state.db`, a file from `hermes sessions export`, a `/save json` file, or an older `sessions` folder | `~/.hermes` (or `HERMES_HOME`), with every profile |
-| `letta-code` | A conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` and `~/.letta/transcripts` |
+| `letta-code` | An agent's ID (`agent-…`) for the agent's memory and conversations ([below](#import-a-letta-code-agent)), the agent's `memory` folder, a conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` and `~/.letta/transcripts` (`LETTA_CONFIG_DIR` and `LETTA_LOCAL_BACKEND_DIR` change them) |
 | `letta` | A Letta agent's ID (`agent-…`) for the whole agent ([below](#import-a-letta-agent)), or a `messages.jsonl` of its messages | |
 | `atif` | An [ATIF trajectory](trajectories.md), or a file of them one per line | |
+
+## Import a Letta Code agent
+
+Letta Code keeps each agent's memory as a folder of files on your computer. Give the agent's ID, and the agent's memory and conversations come over:
+
+```sh
+languid import letta-code <letta agent id> --agent <name>
+```
+
+If you don't have an agent called `<name>`, Languid makes one.
+
+- Each file in the memory folder becomes a [memory file](agents.md#memory-files) at the same path. Files in `system/` are pinned, so your agent reads them every turn, like Letta Code's in-context memory. The first 30 are pinned.
+- Each file keeps its description. A long file keeps a limit that fits it, up to 100,000 characters.
+- If your agent already has a file at that path with other text, Languid keeps your agent's file and puts the imported one under `letta/`, like `letta/system/persona.md`.
+- A local agent's system prompt comes over as `letta/system-prompt.md`, unpinned.
+- Run it again to bring what changed. Files that are already there are left alone.
+- `--dry-run` counts the memory files and sends nothing.
+- A file longer than 100,000 characters comes in parts: the first at its own path, then `<name>.part-2.md` and so on beside it.
+- Files that aren't text, and Letta Code's own `.git` and `.letta` folders, stay behind. The command lists what it left out.
+
+Give the `memory` folder instead of the ID to bring only the memory. Without an ID or a folder, the command brings every conversation, and the memory too when this computer has only one Letta Code agent. When it has more, the command lists them with their IDs.
 
 ## Import a Letta agent
 
@@ -73,6 +94,7 @@ The command reads the Letta agent a page at a time and sends each page as it goe
 - `--restart` reads the agent again from the start.
 - `--dry-run` reads and counts everything and sends nothing.
 - For a Letta server you run yourself, set `LETTA_BASE_URL` to its address, for example `http://localhost:8283`. `LETTA_API_KEY` is needed only if that server has a password.
+- If Letta Code on this computer has a memory folder for the agent, the memory comes from that folder, as with [`letta-code`](#import-a-letta-code-agent). Letta's own copies of those files are left behind.
 - You can also give an export folder made by an older Languid in place of the ID.
 
 | From Letta | In Languid |

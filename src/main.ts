@@ -1694,6 +1694,38 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
 }
 
 /**
+ * A Letta Code memory folder (memfs) into an agent's memory files (src/letta-memfs.ts): same paths, system/ pinned.
+ * A file the agent already has with other text goes under letta/ instead; a rerun writes only what changed.
+ */
+async function importLettaMemory(state: ReturnType<typeof loadState>, name: string, dir: string, o: { id?: string; dryRun?: boolean }) {
+  const m = await import('./letta-memfs.ts')
+  const { plural } = await import('./letta-import-cli.ts')
+  const { files, skipped } = m.readMemfs(dir)
+  const system = o.id ? m.localAgent(o.id)?.system : undefined
+  if (system && system.length <= m.MEMFS_TEXT_MAX) {
+    files.push({ path: `${m.MOVED_ROOT}/system-prompt.md`, description: "The system prompt this agent ran with in Letta Code, kept for reference. It describes Letta's tools, not Languid's.", pinned: false, text: system })
+  }
+  const pinned = files.filter((f) => f.pinned).length
+  const what = `${plural(files.length, 'memory file')} (${pinned.toLocaleString('en-US')} pinned)`
+  const left = skipped.length ? c.dim(`left out: ${skipped.slice(0, 5).map((s) => `${s.path} (${s.why})`).join(', ')}${skipped.length > 5 ? `, and ${(skipped.length - 5).toLocaleString('en-US')} more` : ''}`) : ''
+  if (o.dryRun) {
+    console.log(`Letta Code memory in ${dir}: ${what}; dry run, nothing sent`)
+    if (left) console.log(left)
+    return
+  }
+  if (!files.length) return
+  if (!(await fetchOwnerAgents(state)).includes(name)) console.log(`made ${(await makeAgent(state, name)).handle}`)
+  const p = progress()
+  p.step(`memory: 0 of ${files.length.toLocaleString('en-US')} files`)
+  const r = await m.writeMemfs(clientFromState(state, name), files, (k) => p.step(`memory: ${k.toLocaleString('en-US')} of ${files.length.toLocaleString('en-US')} files`))
+  p.done()
+  console.log(`memory from ${dir}: ${what}; ${r.written.toLocaleString('en-US')} saved${r.unchanged ? `, ${r.unchanged.toLocaleString('en-US')} already there` : ''}`)
+  if (r.moved.length) console.log(c.dim(`${plural(r.moved.length, 'file')} the agent already had with other text went under ${m.MOVED_ROOT}/: ${r.moved.slice(0, 5).join(', ')}${r.moved.length > 5 ? ', …' : ''}`))
+  if (left) console.log(left)
+  if (r.failed.length) console.log(c.yellow(`${plural(r.failed.length, 'file')} not saved: ${r.failed.slice(0, 5).map((f) => `${f.path}: ${f.error}`).join('; ')}`))
+}
+
+/**
  * A whole Letta agent (src/letta-export.ts, src/letta-import-cli.ts): pulled through Letta's API when given its ID,
  * streamed page by page into the agent, or read from an export folder; the agent is made first if it doesn't exist
  * (docs/site/import.md). A dry run reads and converts it all and sends nothing.
@@ -1710,13 +1742,20 @@ async function importLettaAgent(state: ReturnType<typeof loadState>, name: strin
   }
   const target = o.dryRun ? undefined : clientFromState(state, name)
   let r: { written: number; unchanged: number; stats: import('./letta-import.ts').ImportStats }
+  let memfs: string | undefined
   if (lettaId) {
+    const { blockLabel } = await import('./letta-import.ts')
     // The key comes from the environment only, so it stays out of shell history.
     // A Letta server you run yourself (LETTA_BASE_URL) may take no key; Letta's cloud always does.
     const key = process.env.LETTA_API_KEY ?? (process.env.LETTA_BASE_URL ? '' : undefined)
     if (key === undefined) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys); for a Letta server you run, set LETTA_BASE_URL to its address, like http://localhost:8283', 'import')
     const { pullLetta, lettaApi, LETTA_URL, pullDir } = await import('./letta-export.ts')
-    const pulled = await pullLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, target, progress(), { agentName: name, dir: pullDir(home(), lettaId), restart: o.restart === true })
+    // Letta Code keeps newer agents' memory in a folder on this computer (memfs): when it's here, it's the memory, and
+    // the blocks Letta mirrors from it stay behind.
+    const mem = await import('./letta-memfs.ts')
+    memfs = mem.memfsOf(lettaId)
+    const inMemfs = new Set(memfs ? mem.readMemfs(memfs).files.flatMap((f) => [f.path.replace(/\.md$/, ''), blockLabel(f.path.replace(/\.md$/, ''))]) : [])
+    const pulled = await pullLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, target, progress(), { agentName: name, dir: pullDir(home(), lettaId), restart: o.restart === true, ...(inMemfs.size ? { skipBlock: (label: string) => inMemfs.has(label) || inMemfs.has(blockLabel(label)) } : {}) })
     if (pulled.damaged) console.log(c.dim(`${plural(pulled.damaged, 'tool result')} Letta stored without output`))
     r = pulled
   } else {
@@ -1732,6 +1771,7 @@ async function importLettaAgent(state: ReturnType<typeof loadState>, name: strin
   const { leftOut } = await import('./import-cli.ts')
   const left = [...Object.entries(stats.skipped).map(([k, v]) => leftOut(v, k.replace(/_/g, ' '))), ...(stats.orphanResults ? [`${plural(stats.orphanResults, 'tool result')} with no call`] : [])]
   if (left.length) console.log(c.dim(`left out: ${left.join(', ')}`))
+  if (memfs && lettaId) await importLettaMemory(state, name, memfs, { id: lettaId, dryRun: o.dryRun === true })
   const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
   if (web && !o.dryRun) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${handle} --source letta`)
 }
@@ -3288,13 +3328,44 @@ async function main() {
       if (source === 'letta' && (!where || !fs.existsSync(where))) {
         throw new UsageError(`${where ? `${where} isn't a Letta agent ID or a file here. ` : ''}Give the Letta agent's ID (agent-…, in Letta's agent settings): languid import letta agent-… ${agentArg ?? '<handle>'}. For a Letta server you run, set LETTA_BASE_URL (like http://localhost:8283). For Letta Code's conversations on this computer: languid import letta-code`, cmd)
       }
+      // Letta Code: an agent's ID brings its memory folder (memfs) and its conversations; a memory folder brings only
+      // the memory; with neither, the one agent's memory when this computer has one (src/letta-memfs.ts).
+      let lettaAgent: string | undefined
+      if (source === 'letta-code') {
+        const m = await import('./letta-memfs.ts')
+        let memory: string | undefined
+        let id: string | undefined
+        let memoryOnly = false
+        if (m.isLettaAgentId(where) && !fs.existsSync(where)) {
+          id = lettaAgent = where
+          where = undefined
+          memory = m.memfsOf(id)
+          if (!memory) console.log(c.dim(`No Letta Code memory folder for ${id} on this computer; importing its conversations`))
+        } else if (where && fs.existsSync(where) && (path.basename(path.resolve(where)) === 'memory' || fs.existsSync(path.join(where, 'system')))) {
+          memory = where
+          memoryOnly = true
+          const up = path.basename(path.dirname(path.resolve(where)))
+          if (m.isLettaAgentId(up)) id = up
+        } else if (!where) {
+          const all = m.memfsAgents()
+          if (all.length === 1) {
+            memory = all[0].dir
+            id = all[0].id
+          } else if (all.length > 1) {
+            const shown = all.slice(0, 5).map((a) => `  ${a.id}${a.name ? `  ${a.name}` : ''}`).join('\n')
+            console.log(`Letta Code keeps memory for each agent: ${all.length.toLocaleString('en-US')} on this computer, most recent first:\n${shown}\nBring one's memory and conversations: languid import letta-code <agent id> ${agentArg ?? '<handle>'}`)
+          }
+        }
+        if (memory) await importLettaMemory(state, agent, memory, { ...(id ? { id } : {}), dryRun: values['dry-run'] === true })
+        if (memoryOnly) return
+      }
       let since: number | undefined
       if (values.since !== undefined) {
         since = Date.parse(values.since)
         if (!Number.isFinite(since)) throw new UsageError('--since takes a date, like 2026-01-31', cmd)
       }
       const client = clientFromState(state, agent)
-      const filters = { ...(since !== undefined ? { since } : {}), ...(values.project ? { project: values.project } : {}) }
+      const filters = { ...(since !== undefined ? { since } : {}), ...(values.project ? { project: values.project } : {}), ...(lettaAgent ? { lettaAgent } : {}) }
       if (values.sync) {
         // From now on, its new conversations come as they finish (src/import-sync.ts); this import brings the rest.
         if (values['dry-run']) throw new UsageError('--sync turns a sync on; leave out --dry-run', cmd)

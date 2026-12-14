@@ -193,7 +193,7 @@ import { analyticsReport, Projects } from './analytics-projects.ts'
 import { isBot, referrerOf, SITE_DAY_COLLECTION, SITE_JS, SITE_JS_HREF, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, type StripeEventLike, trafficReport, trafficText } from './site-traffic.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
-import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
+import { FILE_ROOT, FILE_TEXT_MAX, limitOf, normalizePath, shown } from './files.ts'
 import { boolParam, intParam, whereParam, withoutInternalKeys } from './xrpc-params.ts'
 
 /** A file method's work, with the store's refusals (a missing file, a taken path, a limit) as InvalidRequest. */
@@ -6865,11 +6865,13 @@ export function createService(opts: ServeOptions) {
     return { spaces: await straySpaces(await ownerActor(caller.did), names as string[], inUse, input?.delete === true) }
   }
 
-  procedures['ai.languid.file.write'] = async ({ agent, path, text }, caller) => {
+  procedures['ai.languid.file.write'] = async ({ agent, path, text, limit }, caller) => {
     const s = await store(agent, caller.did)
     if (typeof text !== 'string') throw invalid('text is required (a string)')
+    // A limit raises the file's (an import of longer memory: src/letta-memfs.ts); it never lowers one.
+    const max = intParam(limit, 'limit', 1, FILE_TEXT_MAX)
     return fileCall(async () => {
-      const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(String(path ?? ''), text, { by: caller.did, via: 'api' })))
+      const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(String(path ?? ''), text, { by: caller.did, via: 'api' }, max ? { limit: max } : {})))
       return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
     })
   }

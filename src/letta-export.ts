@@ -270,7 +270,7 @@ export interface PullResult {
  * A whole Letta agent into a Languid agent, streamed (see the top of this file). With no `target` it's a dry run:
  * everything is read and converted, nothing is sent and nothing is kept.
  */
-export async function pullLetta(api: LettaApi, agentId: string, target: ImportTarget | undefined, p: Progress, o: { agentName: string; dir?: string; restart?: boolean; concurrency?: number; sleep?: (ms: number) => Promise<void> }): Promise<PullResult> {
+export async function pullLetta(api: LettaApi, agentId: string, target: ImportTarget | undefined, p: Progress, o: { agentName: string; dir?: string; restart?: boolean; concurrency?: number; sleep?: (ms: number) => Promise<void>; skipBlock?: (label: string) => boolean }): Promise<PullResult> {
   if (!/^agent-[0-9a-f-]+$/.test(agentId)) throw new Error('a Letta agent id looks like agent-…')
   const dir = target ? o.dir : undefined
   if (dir && o.restart) rmSync(dir, { recursive: true, force: true })
@@ -282,6 +282,8 @@ export async function pullLetta(api: LettaApi, agentId: string, target: ImportTa
   p.step('reading memory blocks')
   let blocks = ((agent.memory as { blocks?: LettaRow[] } | undefined)?.blocks ?? (agent.blocks as LettaRow[] | undefined) ?? []) as LettaRow[]
   if (!blocks.length) blocks = await listAll<LettaRow>(api, `/v1/agents/${agentId}/core-memory/blocks`, {})
+  // Blocks Letta Code mirrors from its memory folder, which is imported from the folder itself.
+  if (o.skipBlock) blocks = blocks.filter((b) => !o.skipBlock!(String(b?.label ?? '')))
   // The conversation list is kept, so a rerun goes through the same ones in the same order (and makes the same batches).
   const listFile = dir ? join(dir, 'conversations.json') : undefined
   let conversations = (listFile && existsSync(listFile) ? readJson(listFile, []) : undefined) as { id?: string; name?: string; summary?: string }[] | undefined

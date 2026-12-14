@@ -9,6 +9,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { XrpcError } from './atproto/xrpc.ts'
 import { TRANSCRIPT_SOURCES, type TranscriptSource } from './import/types.ts'
+import { lettaBackendDir, lettaConfigDir } from './letta-memfs.ts'
 import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
 import { checkRules, stripText, type StripRules } from './import/strip.ts'
 import type { ImportTally } from './import/write.ts'
@@ -68,6 +69,8 @@ export interface Filters {
   until?: number
   /** Only transcripts whose project (folder or working directory) contains this. */
   project?: string
+  /** Letta Code: only this agent's conversations (its ID, agent-…). */
+  lettaAgent?: string
 }
 
 /** Bytes of JSON per upload call: the service takes 16 MB. */
@@ -84,7 +87,7 @@ export const DEFAULT_PATHS: Partial<Record<TranscriptSource, string[]>> = {
   codex: [path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'sessions'), path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'archived_sessions')],
   opencode: [path.join(process.env.XDG_DATA_HOME ?? path.join(HOME, '.local', 'share'), 'opencode')],
   pi: [path.join(HOME, '.pi', 'agent', 'sessions')],
-  'letta-code': [path.join(HOME, '.letta', 'lc-local-backend', 'conversations'), path.join(HOME, '.letta', 'transcripts')],
+  'letta-code': [path.join(lettaBackendDir(), 'conversations'), path.join(lettaConfigDir(), 'transcripts')],
   hermes: [process.env.HERMES_HOME ?? path.join(HOME, '.hermes')],
 }
 
@@ -187,9 +190,21 @@ async function* lettaCode(roots: string[], f: Filters): AsyncGenerator<LocalTran
     for (const d of [...dirs].sort()) {
       const files = LETTA_FILES.map((n) => path.join(d, n)).filter(exists)
       if (!files.some((p) => sinceOk(f, p)) || !projectOk(f, d)) continue
+      if (f.lettaAgent && lettaCodeAgentOf(root, d) !== f.lettaAgent) continue
       yield { name: prefix + (path.relative(root, d) || path.basename(d)), files: files.map((p) => fileOf(p)) }
     }
   }
+}
+
+/** Which Letta Code agent a conversation folder is: its conversation.json says, else ~/.letta/transcripts/<agent>/<conversation>. */
+function lettaCodeAgentOf(root: string, dir: string): string | undefined {
+  try {
+    const id = JSON.parse(fs.readFileSync(path.join(dir, 'conversation.json'), 'utf8'))?.agent_id
+    if (typeof id === 'string' && id) return id
+  } catch {
+    // No conversation.json: the folder says.
+  }
+  return path.relative(root, dir).split(path.sep)[0] || undefined
 }
 
 /** Letta's message rows: one transcript per conversation file, cut into parts of about 32 MB at a day's end. */

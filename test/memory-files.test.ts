@@ -210,6 +210,10 @@ test('blocks become files once, the memory tool works on them, and every change 
   await assert.rejects(mem({ command: 'create', path: 'people', file_text: '' }), /is a folder/)
   await assert.rejects(mem({ command: 'create', path: 'projects.md/x.md', file_text: '' }), /is a file/)
   await assert.rejects(mem({ command: 'create', path: 'big.md', file_text: 'x'.repeat(5001) }), /limit is 5000/)
+  // An import may raise a limit (ai.languid.file.write's limit, src/letta-memfs.ts), never lower one.
+  assert.equal((await again.writeFile('big.md', 'x'.repeat(7000), {}, { limit: 7000 })).rec.value.limit, 7000)
+  assert.equal((await again.writeFile('big.md', 'y'.repeat(6000), {}, { limit: 6000 })).rec.value.limit, 7000)
+  await again.deleteFiles('big.md')
   assert.match(await mem({ command: 'rename', old_path: 'people', new_path: 'contacts' }), /Successfully renamed ai\.languid\.file\/people to ai\.languid\.file\/contacts \(2 files\)/)
   assert.ok(again.files.has('contacts/bob.md') && !again.files.has('people/bob.md'))
 

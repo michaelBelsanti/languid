@@ -27,6 +27,12 @@
             "text": {
               "type": "string",
               "description": "The whole file: optional frontmatter, then the text."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "Raise the file's character limit to this (a new file's is 5,000). It never lowers a limit."
             }
           }
         }
