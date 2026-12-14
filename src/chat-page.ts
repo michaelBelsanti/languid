@@ -808,7 +808,7 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
   let steps: (WorkStep & { rkey?: string })[] = []
-  let errors: RunErrorView[] = []
+  let endError: RunErrorView | undefined
   const pushCalls = (calls: ChatCall[]) => {
     const prev = steps[steps.length - 1]
     if (prev && 'calls' in prev) prev.calls.push(...calls)
@@ -836,9 +836,9 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
       const graded = i === said.length - 1 && s.rkey ? gradeOf(s.rkey) : undefined
       html += (graded && s.rkey ? gradeMarginHtml(s.rkey, graded) : '') + `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey, graded) : '')
     })
-    html += errors.map((e) => runEndHtml(e)).join('')
+    if (endError && !liveTurn) html += runEndHtml(endError)
     steps = []
-    errors = []
+    endError = undefined
   }
   for (const item of items) {
     if (item.role === 'user') {
@@ -853,7 +853,8 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
       continue
     }
     if (item.text) steps.push({ text: item.text, rkey: item.rkey })
-    if (item.error) errors.push(item.error)
+    // A retry leaves the failed attempt in history. Only the last assistant step ends the turn.
+    endError = item.error
     const calls = item.calls.map((c) => {
       const now = running.get(c.id) ?? c
       running.delete(c.id)

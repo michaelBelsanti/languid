@@ -54,6 +54,30 @@ test('raw codes and messages map to short plain labels', () => {
   assert.equal(runFailureText('model error: UND_ERR_SOCKET error'), 'Connection dropped')
 })
 
+test('chat shows only the final failure of a turn, not an attempt it retried', () => {
+  const at = '2026-12-14T20:37:01Z'
+  const view = {
+    agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread: 't', threads: [], hidden: 0,
+    items: [
+      { role: 'user', text: 'continue', at },
+      { role: 'assistant', text: '', at, calls: [], error: describeRunError('WebSocket closed 1012') },
+    ],
+  } as ChatView
+  const log = (v: ChatView) => {
+    const body = String(chatPage(v).body)
+    return body.slice(body.indexOf('id="log"'), body.indexOf('id="queued"'))
+  }
+  assert.match(log(view), /Connection dropped/)
+  assert.doesNotMatch(log({ ...view, run: { id: 'retry', since: 0, approvals: [] } }), /Connection dropped/)
+  const retry = { role: 'assistant' as const, text: 'Done.', at: '2026-12-14T20:37:08Z', calls: [] }
+  const recovered = log({ ...view, items: [...view.items, retry] })
+  assert.match(recovered, /Done\./)
+  assert.doesNotMatch(recovered, /Connection dropped|WebSocket closed/)
+  const failed = log({ ...view, items: [...view.items, { ...retry, text: '', error: describeRunError('stopped') }] })
+  assert.match(failed, /Stopped/)
+  assert.doesNotMatch(failed, /Connection dropped/)
+})
+
 test('an old stored error shows as a quiet row, never the raw code', () => {
   const now = '2026-12-10T00:00:00Z'
   const view = {

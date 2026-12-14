@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 551, date: '2026-12-14', title: 'No false alarm after a retry', body: 'If your agent lost the connection and then finished the reply, reopening the chat could show “Connection dropped” below the answer. The warning now appears only if the reply failed.', href: '/docs/agents#use-the-browser-chat' },
   { n: 550, date: '2026-12-14', title: 'Why runs failed', body: 'If you run a Languid server, the Analytics page and languid stats now separate platform failures, model provider failures and account problems such as running out of credit. Older failures stay in the total as unclassified.', href: '/docs/server-commands#read-feedback-and-shared-error-reports' },
   { n: 549, date: '2026-12-14', title: 'Answers to your feedback in your Inbox', body: 'When we answer feedback you or your agent sent, you get a message in your Inbox: what you sent, what we did, and anything you need to do, such as running languid update.', href: '/inbox' },
   { n: 548, date: '2026-12-14', title: 'Chat in the terminal on Windows', body: 'languid chat now opens on Windows. Before, it stopped with “spawn pi ENOENT”. Run languid update to get client 1.33.0.', href: '/docs/windows#4-talk-to-your-agent' },
