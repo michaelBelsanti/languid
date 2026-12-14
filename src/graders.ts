@@ -398,6 +398,80 @@ export async function migrateRepo(repo: SpaceRepo, author: GraderAuthor, now = n
   return counts
 }
 
+/** A record's value compared by content: keys in order, less its $type. */
+const same = (v: unknown): string => {
+  const canon = (x: unknown): unknown => (Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter((k) => k !== '$type').sort().map((k) => [k, canon((x as Record<string, unknown>)[k])])) : x)
+  return JSON.stringify(canon(v))
+}
+
+/** The split rule a migration ran: 2 keeps a case's own situation checks with it (sharedOf). */
+export const SPLIT_RULE = 2
+
+/**
+ * Split a repo again under the current rule, after a migration under the first (which made every judge check a
+ * grader: 76 on Void, one per situation). Each grader a case names that came out of a case (`provenance.from`) is read
+ * back into it as the check it was, then the case is split again; graders that came out of a case still there and
+ * that nothing names any more are deleted. Graders written by the owner or the agent, and those of hand-written evals
+ * (their case is gone), stay as they are. Idempotent: a repo split under the current rule comes out the same.
+ */
+export async function resplitRepo(repo: SpaceRepo, author: GraderAuthor, o: { dry?: boolean; now?: string } = {}): Promise<MigrationCounts & { removed: number; dangling: number; before: { graders: number; cases: number }; after: { graders: number } }> {
+  const now = o.now ?? new Date().toISOString()
+  const counts = { graders: 0, cases: 0, dropped: 0, removed: 0, dangling: 0, before: { graders: 0, cases: 0 }, after: { graders: 0 } }
+  const cases = await repo.list<AnyCase>(NSID.evalCase).catch((e: unknown) => (missing(e) ? ([] as SpaceRecord<AnyCase>[]) : Promise.reject(e)))
+  const stored = await storedGraders(repo, author)
+  const byKey = new Map(stored.map((g) => [g.rkey, g]))
+  counts.before = { graders: stored.length, cases: cases.length }
+  // Nothing lost so far: every grader a case names is there.
+  counts.dangling = cases.reduce((n, c) => n + (c.value?.graders ?? []).filter((r) => !byKey.has(rkeyOf(r.uri))).length, 0)
+  const fromSplit = (g: GraderRec | undefined) => !!g?.value.provenance?.from && g.value.kind === 'judge'
+  // Each case as it was: split-out judge graders back as checks on their step.
+  const raw = cases.map((c) => {
+    const v = c.value
+    if (!Array.isArray(v?.steps) || !v.graders?.length) return c
+    const lastRun = v.steps.reduce((n, st, i) => (runs(st) ? i : n), v.steps.length - 1)
+    const steps = v.steps.map((st) => ({ ...st, checks: [...(st.checks ?? [])] }))
+    const keep: GraderRef[] = []
+    for (const ref of v.graders) {
+      const g = byKey.get(rkeyOf(ref.uri))
+      // A standard (the case's own description) is a grader under any rule.
+      if (!g || !fromSplit(g) || (v.description && rubricKey(g.value.text) === rubricKey(v.description))) {
+        keep.push(ref)
+        continue
+      }
+      const at = ref.step !== undefined && ref.step < steps.length ? ref.step : lastRun
+      steps[at].checks.push({ id: g.rkey, description: g.value.name, ...(ref.advisory ? { advisory: true } : {}), grader: { $type: `${DEFS}#judgeCheck`, rubric: g.value.text } })
+    }
+    const { graders: _g, ...rest } = v
+    return { ...c, value: { ...rest, ...(keep.length ? { graders: keep } : {}), steps: steps.map(({ checks, ...st }) => (checks.length ? { ...st, checks } : st)) } as AnyCase }
+  })
+  const shared = sharedOf(raw, stored.filter((g) => !fromSplit(g)).map((g) => g.value))
+  const named = new Set<string>()
+  for (const c of raw) {
+    const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now, shared)
+    for (const g of s.graders) {
+      if (byKey.has(g.rkey)) continue
+      if (!o.dry) await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...g.value } as unknown as Record<string, unknown>)
+      byKey.set(g.rkey, { uri: graderUri(c.uri, g.rkey), rkey: g.rkey, author, value: g.value })
+      counts.graders++
+    }
+    const next = s.case ?? c.value
+    for (const r of next.graders ?? []) named.add(rkeyOf(r.uri))
+    const before = cases.find((x) => x.rkey === c.rkey)!.value
+    if (same(next) !== same(before)) {
+      if (!o.dry) await repo.put(NSID.evalCase, c.rkey, { ...next, $type: NSID.evalCase } as Record<string, unknown>)
+      counts.cases++
+    }
+  }
+  const caseUris = new Set(cases.map((c) => c.uri))
+  for (const g of stored) {
+    if (!fromSplit(g) || named.has(g.rkey) || !caseUris.has(g.value.provenance!.from!)) continue
+    if (!o.dry) await repo.delete(NSID.evalGrader, g.rkey)
+    counts.removed++
+  }
+  counts.after = { graders: stored.length + counts.graders - counts.removed }
+  return counts
+}
+
 /**
  * A case with its graders written as their own records (for anything that makes cases: the sleep pass, the
  * examiner): the graders it holds, new ones as `proposed` (disabled, for the owner to turn on) and the thin case.

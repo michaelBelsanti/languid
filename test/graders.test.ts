@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpaceRepo } from '../src/atproto/space.ts'
 import { NSID } from '../src/records.ts'
-import { caseWrites, graderKey, graderName, liveGraders, migrateRepo, readAsNew, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
+import { caseWrites, graderKey, graderName, liveGraders, migrateRepo, readAsNew, resplitRepo, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
 import { graderQuestions, liveCode, MAX_GRADED } from '../src/grading.ts'
 import { gradeCode } from '../src/evals.ts'
 
@@ -174,6 +174,39 @@ test('the migration: graders first, then thin cases; a stop anywhere and a secon
   await migrateRepo(m.repo, 'owner', at)
   assert.equal((m.recs.get(`${NSID.evalGrader}|${CONCISE}`)!.value as { enabled: boolean }).enabled, false)
   assert.deepEqual((m.recs.get(`${NSID.evalCase}|saved-3`)!.value as AnyCase).graders?.map((r) => rkeyOf(r.uri)), [CONCISE])
+})
+
+test('a repo split under the first rule is split again: situation checks back in their cases, unused graders gone, the owner\'s kept', async () => {
+  // As the first rule left it: every judge check a grader the case names, from that case.
+  const m = memRepo()
+  const firstRule = async (rkey: string, v: AnyCase) => {
+    const shared = { rubrics: new Set(Object.values(cases).flatMap((c) => c.steps.flatMap((st) => (st.checks ?? []).map((k) => String(k.grader.rubric ?? '').replace(/\s+/g, ' ').trim().toLowerCase())))), standards: new Map() }
+    const sp = splitCase({ uri: uriOf(NSID.evalCase, rkey), rkey, author: 'owner', value: v }, at, shared)
+    for (const g of sp.graders) await m.repo.put(NSID.evalGrader, g.rkey, g.value as never)
+    if (sp.case) await m.repo.put(NSID.evalCase, rkey, sp.case as never)
+  }
+  for (const [k, v] of Object.entries(cases)) await firstRule(k, v)
+  // The owner's own grader, and one imported, stay as they are.
+  const own = { name: 'I answer what was asked', text: 'I answer what was asked', kind: 'judge', enabled: true, version: 1, provenance: { by: 'owner' }, createdAt: at }
+  await m.repo.put(NSID.evalGrader, 'g-own', own as never)
+  const before = [...m.recs.values()].filter((r) => r.collection === NSID.evalGrader).length
+  const w0 = m.writes()
+  const dry = await resplitRepo(m.repo, 'owner', { dry: true, now: at })
+  assert.equal(m.writes(), w0, 'dry writes nothing')
+  assert.equal([...m.recs.values()].filter((r) => r.collection === NSID.evalGrader).length, before)
+  assert.equal(dry.dangling, 0, 'nothing lost: every grader a case names is there')
+  const done = await resplitRepo(m.repo, 'owner', { now: at })
+  assert.deepEqual({ ...done }, { ...dry })
+  const graders = [...m.recs.values()].filter((r) => r.collection === NSID.evalGrader)
+  assert.deepEqual(graders.map((g) => (g.value as { name: string }).name).sort(), ['I answer what was asked', 'Initiative: Own an authorized fix through release.', 'No exclamation marks', 'Plain words', 'The reply hands multi-step work to Antigravity.', 'Two sentences or fewer'])
+  const caseOf = (k: string) => m.recs.get(`${NSID.evalCase}|${k}`)!.value as AnyCase
+  assert.deepEqual(caseOf('std-a').steps[0].checks?.map((k) => k.description ?? k.id).length, 2, 'its own checks back')
+  assert.deepEqual(caseOf('saved-2').steps[0].checks?.map((k) => k.advisory), [true], 'advisory as it was')
+  assert.deepEqual(caseOf('saved-1').graders?.map((r) => rkeyOf(r.uri)), [CONCISE])
+  // Done: again, nothing changes.
+  const writes = m.writes()
+  const again = await resplitRepo(m.repo, 'owner', { now: at })
+  assert.deepEqual([again.graders, again.cases, again.removed, m.writes()], [0, 0, 0, writes])
 })
 
 test('the sleep pass saves cases with their checks as proposed graders, off until the owner turns them on', async () => {

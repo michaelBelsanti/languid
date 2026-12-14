@@ -9,9 +9,7 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": [
-            "agent"
-          ],
+          "required": [],
           "properties": {
             "agent": {
               "type": "string",
@@ -48,6 +46,22 @@
             "list": {
               "type": "boolean",
               "description": "Also list each grader and case on one line."
+            },
+            "resplit": {
+              "type": "string",
+              "knownValues": [
+                "dry",
+                "apply"
+              ],
+              "description": "Split the agent's cases again under the current rule: dry counts only, apply writes."
+            },
+            "backup": {
+              "type": "boolean",
+              "description": "Return every eval case and grader as stored, for a private copy."
+            },
+            "migrated": {
+              "type": "boolean",
+              "description": "List every agent a migration has run for."
             }
           }
         }
@@ -56,14 +70,7 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": [
-            "agent",
-            "grading",
-            "graders",
-            "enabled",
-            "cases",
-            "added"
-          ],
+          "required": [],
           "properties": {
             "agent": {
               "type": "string"

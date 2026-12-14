@@ -3118,7 +3118,8 @@ export function createService(opts: ServeOptions) {
     const name = h.entry.name
     if (gradersMigrated.has(name)) return Promise.resolve(undefined)
     const hs = hostStore()
-    const kept = hs?.getKv<{ at?: string; needsScope?: string; tried?: string }>('graderMigration', name)
+    const kept = hs?.getKv<{ at?: string; rule?: number; needsScope?: string; tried?: string }>('graderMigration', name)
+    // Done, under either rule: a split under the first is redone only from the host, after a backup (admin graders resplit).
     if (kept?.at) {
       gradersMigrated.add(name)
       return Promise.resolve(undefined)
@@ -3139,7 +3140,7 @@ export function createService(opts: ServeOptions) {
       add(await gr.migrateRepo(new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), 'holdout'))
       // What there is now, for the log and the report.
       const now = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
-      const counts = { ...total, nowGraders: now.graders.length, nowCases: now.cases.length, at: new Date().toISOString() }
+      const counts = { ...total, nowGraders: now.graders.length, nowCases: now.cases.length, at: new Date().toISOString(), rule: 2 }
       hs?.setKv('graderMigration', name, counts)
       graderSignIn.delete(name)
       gradersMigrated.add(name)
@@ -6189,8 +6190,10 @@ export function createService(opts: ServeOptions) {
     // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
     // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
     // Never changes the agent's grading switch.
-    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list }, caller) => {
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, migrated: listMigrated }, caller) => {
       requireInstallOwner(caller)
+      // Every agent a migration has run for, and under which rule.
+      if (listMigrated === true) return { migrated: hostStore()?.allKv('graderMigration') ?? {} }
       const name = typeof agent === 'string' ? (agentNameOf(reads.view(), agent) ?? agent) : ''
       const known = reads.agent(name)
       if (!known) throw new XrpcHttpError(404, 'AgentNotFound', `no agent ${String(agent)}`)
@@ -6198,6 +6201,30 @@ export function createService(opts: ServeOptions) {
       const [gr, evals] = await Promise.all([import('./graders.ts'), import('./evals.ts')])
       const migrated = migrate === true ? await migrateGraders(h) : undefined
       const owner = await ownerActor(known.owner)
+      const repos = () => [...evals.evalRepos({ owner, agent: h.session }, h.entry), { author: 'holdout' as const, repo: new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) }]
+      // Every eval case and grader as stored, for a private copy before a re-split.
+      if (backup === true) {
+        const out: Record<string, unknown> = {}
+        for (const { author, repo } of repos()) {
+          const ok = (e: unknown) => (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound') ? [] : Promise.reject(e))
+          out[author] = { space: repo.space, repo: repo.repo, cases: await repo.list(NSID.evalCase).catch(ok), graders: await repo.list(NSID.evalGrader).catch(ok) }
+        }
+        return { agent: name, backup: out, at: new Date().toISOString() }
+      }
+      // Split again under the current rule, dry (counts only) or for good.
+      if (resplit === 'dry' || resplit === 'apply') {
+        const out: Record<string, unknown> = {}
+        for (const { author, repo } of repos()) out[author] = await gr.resplitRepo(repo, author, { dry: resplit === 'dry' })
+        if (resplit === 'apply') {
+          const kept = hostStore()?.getKv<Record<string, unknown>>('graderMigration', name)
+          hostStore()?.setKv('graderMigration', name, { ...(kept ?? {}), rule: 2, resplitAt: new Date().toISOString() })
+          gradersMigrated.add(name)
+          gradeQuestionsCache.delete(name)
+          invalidateWatch(name, NSID.evalCase)
+          log(`${caller.handle ?? caller.did} split ${name}'s cases again: ${JSON.stringify(out)}`)
+        }
+        return { agent: name, resplit, repos: out }
+      }
       let added = 0
       if (Array.isArray(add) && add.length) {
         if (add.length > 50) throw invalid('at most 50 graders at a time')

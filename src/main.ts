@@ -1261,8 +1261,10 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
   }
   if (rest[0] === 'graders') {
     // languid admin graders <agent> [--migrate] [--add <file.json, or base64 of it>] [--enabled]: [{ "text", "group" }].
-    const [, who] = rest
-    if (!who) throw new UsageError('languid admin graders <agent> [--migrate] [--add <file.json | base64>] [--enabled] [--json]', 'admin')
+    const [, who, sub] = rest
+    if (who === 'migrated') return console.log(JSON.stringify(await client.adminGraders({ migrated: true }), null, 2))
+    if (!who) throw new UsageError('languid admin graders <agent> [resplit-dry | resplit | backup] [--migrate] [--add <file.json | base64>] [--enabled] [--json]', 'admin')
+    if (sub === 'backup' || sub === 'resplit-dry' || sub === 'resplit') return console.log(JSON.stringify(await client.adminGraders({ agent: who, ...(sub === 'backup' ? { backup: true } : { resplit: sub === 'resplit' ? 'apply' : 'dry' }) })))
     let add: { text: string; group?: string }[] | undefined
     if (values.add) {
       const raw = fs.existsSync(values.add) ? fs.readFileSync(values.add, 'utf8') : Buffer.from(values.add, 'base64').toString('utf8')
