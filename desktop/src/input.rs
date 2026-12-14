@@ -128,6 +128,16 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Empty the field, keeping its placeholder, focus and kind (after a post is sent).
+    pub fn empty(&mut self, cx: &mut Context<Self>) {
+        let (focus, placeholder, single) = (self.focus_handle.clone(), self.placeholder.clone(), self.single_line);
+        *self = Self::new(placeholder, cx);
+        self.focus_handle = focus;
+        self.single_line = single;
+        cx.emit(Changed);
+        cx.notify();
+    }
+
     /// Text in, then the cursor after it.
     pub fn set_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
         self.history = Default::default();

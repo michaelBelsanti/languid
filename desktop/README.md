@@ -5,11 +5,12 @@ A native desktop client for Languid, built on [GPUI](https://github.com/zed-indu
 What works so far:
 
 - **Sign in** through your browser, the same way `languid login` does: the app shows a code, opens the sign-in page, and waits for you to approve. The sign-in is kept in the system keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows). Without a keychain it lasts until you quit.
-- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory and Routines, then Settings and your account at the foot. Settings opens on the web; the rest are in the app.
+- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory, Routines and Bluesky, then Settings and your account at the foot. Settings opens on the web; the rest are in the app.
 - **Inbox**: what waits on you from every agent, with a count on the rail. Allow or deny each action there, or in the chat under the thread it came from.
 - **Home**: what waits on you, and each agent's latest threads.
 - **Memory**: the agent's blocks, with their size against the limit.
 - **Routines**: when each runs, its last run, and a switch to turn it on or off.
+- **Bluesky**: your own Following and Notifications, a post box with the count left, Reply, Repost and Like, and Load more, from `ai.languid.bluesky.getFeed` and `.act`. Reconnect opens /bluesky in the browser.
 - **Agent switcher**: click the agent’s name in the header to switch agents, pick a model or change permissions.
 - **Messages**: on Home and in either chat pane, **+** attaches images. Send appears when you type. Enter also sends an image on its own.
 - **Dictation**: click the mic, speak and choose **Done**. **Cancel** or Escape discards the recording. After four minutes the mic stops automatically. Finished recordings go to your service for [transcription](../docs/site/speech-to-text.md), which uses credit like the web mic. The text goes into the draft for review. Undo removes it. Switching threads dismisses dictation.

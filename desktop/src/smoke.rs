@@ -247,6 +247,14 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         view.opened_output.insert((1, 0));
     }).unwrap();
     draw(handle, cx);
+    handle.update(cx, |view, _, cx| view.show(View::Bluesky, cx)).unwrap();
+    until(handle, cx, "Bluesky's Following", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.posts.len() == 1 && f.cursor.is_some())).await;
+    handle.update(cx, |view, _, cx| view.bluesky_load(Some("c2".into()), cx)).unwrap();
+    until(handle, cx, "Bluesky's Load more", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.posts.len() == 2 && f.cursor.is_none())).await;
+    handle.update(cx, |view, _, cx| view.bluesky_toggle("like", "at://did:plc:bob/app.bsky.feed.post/1".into(), "bafy1".into(), cx)).unwrap();
+    until(handle, cx, "a like, then the page again", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.posts.len() == 1 && f.posts[0].liked.is_some())).await;
+    handle.update(cx, |view, _, cx| view.bluesky_open(bluesky::Tab::Notifications, cx)).unwrap();
+    until(handle, cx, "Bluesky's Notifications", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.notices.len() == 2)).await;
     handle.update(cx, |view, _, cx| {
         view.show(View::Memory, cx);
         view.refresh_approvals(cx);

@@ -32,6 +32,10 @@ The line beside the spinning shell shows what your agent is doing. Between steps
 
 The Threads list beside the rail groups your threads by when they were last active: Today, Yesterday, This week and Earlier. It shows the nine most recent. Choose **Show all** to see the rest.
 
+## Bluesky
+
+**Bluesky** in the rail is your own Bluesky account, as on the web: **Following** with a box to post, and **Notifications**. Reply, Repost and Like sit under each post, and **Load more** shows older posts. If it shows **Reconnect**, choose it to sign in again in your browser.
+
 ## Zoom
 
 Press Cmd and + on a Mac, or Ctrl and + on Windows and Linux, to make everything bigger. Cmd or Ctrl and - makes it smaller, and Cmd or Ctrl and 0 goes back to 100%. The size stays when you quit and open the app again. The View menu on a Mac has the same choices.

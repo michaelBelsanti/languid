@@ -590,6 +590,20 @@ impl Client {
             .into_json()?)
     }
 
+    /// The owner's own Bluesky, as the service lays it out (`ai.languid.bluesky.getFeed`).
+    pub fn bluesky_feed(&self, view: &str, cursor: Option<&str>) -> Result<Value> {
+        let mut q = vec![("view", view)];
+        if let Some(c) = cursor {
+            q.push(("cursor", c));
+        }
+        self.get("ai.languid.bluesky.getFeed", &q)
+    }
+
+    /// Post, reply, like, repost or undo one (`ai.languid.bluesky.act`). Never retried: a post must not go twice.
+    pub fn bluesky_act(&self, body: Value) -> Result<Value> {
+        self.post("ai.languid.bluesky.act", body)
+    }
+
     pub fn session(&self) -> Result<Session> {
         Ok(serde_json::from_value(self.get("ai.languid.session.get", &[])?)?)
     }

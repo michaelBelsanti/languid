@@ -294,6 +294,31 @@ class Service:
             fields = ("id", "agent", "thread", "status", "partial", "startedAt", "finishedAt", "stopped")
             return {**{k: r[k] for k in fields if k in r}, "run": r["id"], "owner": OWNER,
                     "events": r["events"][since:], "next": len(r["events"])}
+        # Bluesky is the owner's own account: no agent.
+        if method == "bluesky.getFeed":
+            self.bluesky_reads = getattr(self, "bluesky_reads", 0) + 1
+            author = {"did": "did:plc:bob", "handle": "bob.test", "name": "Bob"}
+            root = {"uri": "at://did:plc:bob/app.bsky.feed.post/1", "cid": "bafy1"}
+            if data.get("view") == "notifications":
+                return {"notices": [
+                    {"uri": "at://did:plc:bob/app.bsky.feed.like/k", "reason": "like", "author": author, "words": "liked your post", "time": "2m", "read": False, "subject": "My post"},
+                    {"uri": "at://did:plc:bob/app.bsky.feed.post/r", "reason": "reply", "author": author, "words": "replied", "time": "10m", "read": True,
+                     "post": {"uri": "at://did:plc:bob/app.bsky.feed.post/r", "cid": "bafyr", "root": root, "text": "Agreed."}},
+                ]}
+            posts = [{"uri": root["uri"], "cid": "bafy1", "root": root, "author": author, "text": "Hello from Bluesky", "time": "4m",
+                      "url": "https://bsky.app/profile/bob.test/post/1", "replies": 2, "reposts": 1, "likes": 1234,
+                      **({"liked": "at://did:plc:scout/app.bsky.feed.like/l"} if getattr(self, "bluesky_liked", False) else {}),
+                      "context": "Reposted by Carol", "replyTo": "Reply to dan.test",
+                      "external": {"url": "https://example.com", "title": "A story", "host": "example.com"},
+                      "quote": {"name": "Dan", "handle": "dan.test", "text": "Quoted words"}}]
+            return {"posts": posts, **({} if data.get("cursor") else {"cursor": "c2"})}
+        if method == "bluesky.act":
+            if data.get("action") == "like":
+                self.bluesky_liked = True
+                return {}
+            if data.get("action") == "post":
+                return {"message": "Replied." if data.get("parent") else "Posted."}
+            return {}
         agent = data.get("agent")
         if not isinstance(agent, str) or agent not in self.threads:
             raise Failure("no such agent", 404, "AgentNotFound")
@@ -428,7 +453,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("authorization") != f"Bearer {TOKEN}":
             raise Failure("sign in", 401, "AuthRequired")
         method = path.removeprefix("/xrpc/ai.languid.")
-        write = method in ("agent.run", "voice.transcribe", "agent.stopRun", "agent.setModel", "agent.setApproval", "approval.answer", "routines.update")
+        write = method in ("agent.run", "voice.transcribe", "agent.stopRun", "agent.setModel", "agent.setApproval", "approval.answer", "routines.update", "bluesky.act")
         if write != (self.command == "POST"):
             raise Failure("wrong HTTP method", 405, "MethodNotAllowed")
         result = service.call(method, data)

@@ -21,6 +21,7 @@ mod find;
 mod voice;
 mod zoom;
 mod sidebar;
+mod bluesky;
 use workspace::{Address, Delivery, Draft, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
@@ -84,6 +85,14 @@ impl AssetSource for Assets {
             "x.svg" => Some(include_bytes!("../assets/x.svg").as_slice().into()),
             "chat.svg" => Some(include_bytes!("../assets/chat.svg").as_slice().into()),
             "shell-up.svg" => Some(include_bytes!("../assets/shell-up.svg").as_slice().into()),
+            "bluesky.svg" => Some(include_bytes!("../assets/bluesky.svg").as_slice().into()),
+            "reply.svg" => Some(include_bytes!("../assets/reply.svg").as_slice().into()),
+            "repost.svg" => Some(include_bytes!("../assets/repost.svg").as_slice().into()),
+            "like.svg" => Some(include_bytes!("../assets/like.svg").as_slice().into()),
+            "liked.svg" => Some(include_bytes!("../assets/liked.svg").as_slice().into()),
+            "follow.svg" => Some(include_bytes!("../assets/follow.svg").as_slice().into()),
+            "mention.svg" => Some(include_bytes!("../assets/mention.svg").as_slice().into()),
+            "quote.svg" => Some(include_bytes!("../assets/quote.svg").as_slice().into()),
             _ => None,
         })
     }
@@ -108,6 +117,7 @@ enum View {
     Inbox,
     Memory,
     Routines,
+    Bluesky,
 }
 
 /// The run the agent is working on in the open thread.
@@ -207,6 +217,8 @@ struct Languid {
     opened_output: std::collections::HashSet<(usize, usize)>,
     /// Routine markers opened to show the goal, by turn.
     opened: std::collections::HashSet<usize>,
+    /// The owner's own Bluesky (the rail's Bluesky).
+    bluesky: bluesky::Bluesky,
 }
 
 impl Languid {
@@ -282,6 +294,7 @@ impl Languid {
             home: None,
             agent_states: Default::default(),
             copied_reset: None,
+            bluesky: bluesky::Bluesky::new(cx),
         }
     }
 
@@ -396,6 +409,12 @@ impl Languid {
         self.home = None;
         self.routines = None;
         self.memory = None;
+        self.bluesky.feed = None;
+        self.bluesky.reply = None;
+        self.bluesky.said = None;
+        self.bluesky.pictures.clear();
+        self.bluesky.composer.update(cx, |c, cx| c.empty(cx));
+        self.bluesky.reply_box.update(cx, |c, cx| c.empty(cx));
         self.slow = None;
         self.picker = None;
         self.modes.clear();
@@ -556,6 +575,7 @@ impl Languid {
         let agent = self.agent.clone().unwrap_or_default();
         match view {
             View::Chat => {}
+            View::Bluesky => self.bluesky_open(self.bluesky.tab, cx),
             View::Inbox => self.refresh_approvals(cx),
             View::Memory => {
                 self.memory = None;
@@ -970,7 +990,7 @@ impl Languid {
         let q = q.trim();
         let hit = |s: &str| q.is_empty() || s.to_lowercase().contains(q);
         let mut out = vec![];
-        let pages = [(View::Home, "Home"), (View::Inbox, "Inbox"), (View::Memory, "Memory"), (View::Routines, "Routines")];
+        let pages = [(View::Home, "Home"), (View::Inbox, "Inbox"), (View::Memory, "Memory"), (View::Routines, "Routines"), (View::Bluesky, "Bluesky")];
         if hit("New thread") {
             out.push(PaletteItem::NewThread);
         }
@@ -1548,7 +1568,7 @@ impl Languid {
     }
 
     /// The rail (Foot and shell, "Rail + Trail"): a 64px column of 40px icon buttons. The snail at
-    /// the top, then Home, Inbox, Threads, Memory and Routines; Settings and the account at the foot.
+    /// the top, then Home, Inbox, Threads, Memory, Routines and Bluesky; Settings and the account at the foot.
     /// Threads shows the list beside it. Settings opens on the web.
     fn render_rail(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let button = |id: &'static str, icon: &'static str, on: bool| {
@@ -1701,6 +1721,7 @@ impl Languid {
                 .child(button("rail-memory", "memory.svg", self.view == View::Memory).on_click(cx.listener(|this, _, _, cx| this.show(View::Memory, cx))))
                 .child(button("rail-routines", "routines.svg", self.view == View::Routines).on_click(cx.listener(|this, _, _, cx| this.show(View::Routines, cx))))
             })
+            .child(button("rail-bluesky", "bluesky.svg", self.view == View::Bluesky).on_click(cx.listener(|this, _, _, cx| this.show(View::Bluesky, cx))))
             .child(div().flex_1())
             .child(button("rail-settings", "settings.svg", false).on_click(web("/settings")))
             .child(account)
@@ -2887,7 +2908,8 @@ impl Render for Languid {
                     .when(self.view == View::Inbox, |d| d.child(self.render_inbox(t, cx)))
                     .when(self.view == View::Home, |d| d.child(self.render_home(t, cx)))
                     .when(self.view == View::Memory, |d| d.child(self.render_header(Some("Memory"), t, cx)).child(self.render_memory(t, cx)))
-                    .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), t, cx)).child(self.render_routines(t, cx))),
+                    .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), t, cx)).child(self.render_routines(t, cx)))
+                    .when(self.view == View::Bluesky, |d| d.child(self.render_bluesky(t, cx))),
             )
             .when_some(self.side.clone().filter(|_| split), |d, side| d.child(
                 div().id("side-pane").min_w_0().min_h_0().flex_1().border_color(t.hair)
