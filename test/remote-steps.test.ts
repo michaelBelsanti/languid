@@ -46,8 +46,14 @@ function fakeModels() {
 }
 
 /** The service's worker endpoints, as server.ts serves them. */
-async function serve(steps: RemoteSteps, secret: string) {
+async function serve(steps: RemoteSteps, secret: string, o: { dropEvents?: number } = {}) {
+  let drop = o.dropEvents ?? 0
   const server = http.createServer(async (req, res) => {
+    // A dropped connection (UND_ERR_SOCKET on the worker), as a restart or a network blip gives.
+    if (req.url === '/xrpc/ai.languid.step.events' && drop > 0) {
+      drop--
+      return req.socket.destroy()
+    }
     const send = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
     if (!workerAuthorized(req.headers.authorization, secret)) return send(401, {})
     let body = ''
@@ -306,4 +312,61 @@ test('a worker that starts but never polls pauses remote steps after one wait', 
   assert.ok(Date.now() - t < 25, 'the second step did not wait')
   assert.equal(local.length, 2)
   assert.equal(spawns, 1)
+})
+
+test("a streamed step's events that don't get through once are sent again, and the reply still comes from the worker", async () => {
+  const secret = 'x'
+  const steps = new RemoteSteps({ spawn: async () => undefined })
+  const s = await serve(steps, secret, { dropEvents: 1 })
+  const worker = work({ host: s.host, secret, idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
+  try {
+    while (!steps.status().workers) await new Promise((r) => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 20))
+    const { models, local } = fakeModels()
+    const deltas: string[] = []
+    const step = await advance(
+      { thread: 't', latency: 'now', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: 'now' }, onEvent: (e) => e.type === 'text_delta' && deltas.push(e.delta) },
+      [directLane(steps.wrap(models), 0)],
+      0,
+    )
+    assert.equal(step.message.content[0].text, 'Hello there')
+    assert.equal(local.length, 0)
+    assert.equal(deltas.join(''), 'Hello there')
+  } finally {
+    await worker
+    s.server.close()
+  }
+})
+
+test('a worker gone partway through a streamed reply: the step runs again here from its start, not a failed run', async () => {
+  const steps = new RemoteSteps({ spawn: async () => undefined, leaseMs: 60 })
+  const local: unknown[] = []
+  const models = {
+    getAuth: async () => ({ auth: { apiKey: 'sk-test' } }),
+    streamSimple: (_m: unknown, _c: unknown, options: unknown) => {
+      local.push(options)
+      return wordsStream(['loc', 'al'], 1)
+    },
+  } as unknown as Models
+  // A worker is polling, so the `now` step is handed to it.
+  const claiming = steps.claim('w', 2000)
+  await new Promise((r) => setTimeout(r, 10))
+  const seen: string[] = []
+  const done = advance(
+    { thread: 't', latency: 'now', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: 'now' }, onEvent: (e) => seen.push(e.type === 'text_delta' ? e.delta : e.type) },
+    [directLane(steps.wrap(models), 0)],
+    0,
+  )
+  const claimed = await claiming
+  assert.ok(claimed)
+  // Half a reply streams from the worker, then it goes quiet and its lease lapses.
+  assert.equal(steps.events(claimed.lease, [{ type: 'start', partial: reply('') }, { type: 'text_delta', contentIndex: 0, delta: 'half a ' }]), true)
+  // The service's timers don't hold the process open; the test does.
+  const keep = setInterval(() => undefined, 1000)
+  const step = await done.finally(() => clearInterval(keep))
+  assert.equal(step.message.content[0].text, 'local')
+  assert.equal(local.length, 1)
+  assert.equal(steps.stats.restarted, 1)
+  // The local run's own start comes after what the worker sent: a listener drops the half reply there.
+  assert.deepEqual(seen, ['start', 'half a ', 'start', 'loc', 'al', 'done'])
 })

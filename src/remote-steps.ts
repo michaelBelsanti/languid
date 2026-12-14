@@ -96,7 +96,7 @@ export class RemoteSteps {
   private lastPoll = 0
   private opts: RemoteStepsOptions
   private now: () => number
-  readonly stats = { remote: 0, local: 0, spawns: 0, spawnFailures: 0 }
+  readonly stats = { remote: 0, local: 0, spawns: 0, spawnFailures: 0, restarted: 0 }
 
   constructor(opts: RemoteStepsOptions) {
     this.opts = opts
@@ -194,9 +194,11 @@ export class RemoteSteps {
         return out.end()
       }
       if (message === undefined && forwarded) {
-        // Half a reply is already on the page: running it again here would say it twice.
-        out.push({ type: 'error', reason: 'error', error: failed(model, new Error('the step worker stopped partway through the reply')) })
-        return out.end()
+        // The worker stopped partway (gone, or it couldn't reach the service): the step runs again here, from its
+        // start. Its own `start` event tells a listener to drop the text streamed so far (harness onTextReset).
+        this.stats.restarted++
+        this.opts.log?.('remote step: the worker stopped partway through the reply, running it again here')
+        return local()
       }
       if (message === undefined) return local()
       this.stats.remote++

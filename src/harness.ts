@@ -58,6 +58,8 @@ import { describeRunError, isTransientModelError } from './run-error.ts'
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
   onThinkingDelta?: (delta: string) => void
+  /** The step's reply starts (again): text streamed before it is dropped. */
+  onTextReset?: () => void
   /** A model call failed in a way that usually passes (overloaded, rate limited, 5xx, network); it's tried again after `waitMs`. */
   onRetry?: (attempt: number, error: string, waitMs: number) => void
   /** Before each model request: write the messages the owner queued during the run, so the request sees them. */
@@ -907,7 +909,9 @@ export class ThreadTurn {
               // STEP_OPTION: counted as a step, after the fair-use check (meter.ts).
               options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: latency === 'now' ? 'now' : 'soon', [STEP_OPTION]: true, ...h.cacheSession(this.thread, model) },
               onEvent: (e) => {
-                if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
+                // A step that starts again (its remote worker stopped partway, src/remote-steps.ts): drop what streamed so far.
+                if (e.type === 'start') hooks().onTextReset?.()
+                else if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
                 else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)
               },
             },

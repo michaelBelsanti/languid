@@ -3668,6 +3668,7 @@ export function createService(opts: ServeOptions) {
     turn.hooks = {
       beforeRequest: deliverQueued,
       onTextDelta: (d: string) => (run.partial = (run.partial ?? '') + d),
+      onTextReset: () => (run.partial = undefined),
       onAssistantDone: (msg?: { content?: { type: string; text?: string }[] }) => {
         // The saved reply's text, not what streamed: a tool call written as text (text-tool-call.ts) is no reply.
         const text = (msg?.content ? msg.content.map((c) => (c.type === 'text' ? c.text ?? '' : '')).join('') : run.partial ?? '').trim()

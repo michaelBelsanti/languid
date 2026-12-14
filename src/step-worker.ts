@@ -22,7 +22,16 @@ const MAX_LIFE_MS = 25 * 60_000
 /** Mirrors WORKER_SLOTS and LEASE_MS in remote-steps.ts. */
 const SLOTS = 16
 const STEP_TIMEOUT_MS = 9 * 60_000
+/**
+ * How long a streamed step keeps trying to send its events, and a finished one its reply, while the service doesn't
+ * answer (a dropped socket, a restart): past it, the step is given up and the service's lease runs it again. Only a
+ * LeaseGone answer stops it at once. On 2026-12-14 one failed events POST (UND_ERR_SOCKET) stopped a task's step,
+ * which then waited out the 10-minute lease and failed "stopped partway through the reply".
+ */
+const SEND_PATIENCE_MS = Number(process.env.LANGUID_STEP_SEND_PATIENCE_MS ?? 60_000)
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** The service said the lease is gone: the step runs elsewhere, so stop. Anything else may pass. */
+const leaseGone = (e: unknown) => (e as { status?: number })?.status === 409
 
 export interface WorkerOptions {
   host: string
@@ -44,8 +53,21 @@ export async function work(o: WorkerOptions): Promise<number> {
       headers: { 'content-type': 'application/json', authorization: `Bearer ${o.secret}` },
       body: JSON.stringify(body),
     })
-    if (!res.ok) throw new Error(`${method}: ${res.status} ${(await res.text()).slice(0, 200)}`)
+    if (!res.ok) throw Object.assign(new Error(`${method}: ${res.status} ${(await res.text()).slice(0, 200)}`), { status: res.status })
     return res.json() as Promise<{ lease?: string; job?: StepJob }>
+  }
+  /** `call`, tried again with backoff while the service is unreachable or failing, up to SEND_PATIENCE_MS; never past a LeaseGone. */
+  const patient = async (method: string, body: unknown, stop?: AbortSignal) => {
+    const until = Date.now() + SEND_PATIENCE_MS
+    for (let i = 0; ; i++) {
+      try {
+        return await call(method, body)
+      } catch (e) {
+        if (leaseGone(e) || stop?.aborted || Date.now() >= until) throw e
+        log(`${method} failed, trying again: ${errorText(e)}`)
+        await new Promise((r) => setTimeout(r, Math.min(5_000, 250 * 2 ** i)))
+      }
+    }
   }
   const lanes = [directLane({ streamSimple: o.stream ?? streamSimple }, 0)]
   const started = Date.now()
@@ -64,9 +86,9 @@ export async function work(o: WorkerOptions): Promise<number> {
       if (flushing || !pending.length || stop.signal.aborted) return
       const batch = pending
       pending = []
-      flushing = call('events', { lease, events: batch })
+      flushing = patient('events', { lease, events: batch }, stop.signal)
         .then(() => undefined, (e) => {
-          log(`events refused, stopping the step: ${errorText(e)}`)
+          log(`events ${leaseGone(e) ? 'refused' : 'not delivered'}, stopping the step: ${errorText(e)}`)
           stop.abort()
         })
         .finally(() => {
@@ -106,7 +128,7 @@ export async function work(o: WorkerOptions): Promise<number> {
       if (e instanceof StepError) message = e.output
       else {
         log(`step failed: ${errorText(e)}`)
-        await call('complete', { lease, error: errorText(e) }).catch((err) => log(`failure not reported: ${errorText(err)}`))
+        await patient('complete', { lease, error: errorText(e) }).catch((err) => log(`failure not reported: ${errorText(err)}`))
         return
       }
     }
@@ -114,7 +136,7 @@ export async function work(o: WorkerOptions): Promise<number> {
     await flushing
     if (stop.signal.aborted) return
     try {
-      await call('complete', { lease, message, ...(pending.length ? { events: pending } : {}) })
+      await patient('complete', { lease, message, ...(pending.length ? { events: pending } : {}) })
       ran++
     } catch (e) {
       log(`complete refused: ${errorText(e)}`)
