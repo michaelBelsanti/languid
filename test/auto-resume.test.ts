@@ -91,7 +91,8 @@ test('boot picks up every noted run, not one the owner stopped, and holds the cr
   const put = (th: string, over: Partial<OpenRun> = {}) =>
     hs.setKv(OPEN_RUNS_NS, `${entry.name}/${th}`, note({ agent: entry.name, thread: th, caller: { did: owner.did, via: 'session' }, approval: 'deny', from, startedAt: past, ...over }))
   put(midCall)
-  put(unanswered, { clean: true })
+  // Cut off by a deploy while an app followed it as run old-run-id, 3 events in.
+  put(unanswered, { clean: true, run: 'old-run-id', seq: 3 })
   put(crashLoop, { resumes: MAX_AUTO_RESUMES })
   put(deployed, { resumes: MAX_AUTO_RESUMES, clean: true })
   // stoppedByOwner: a stopped run drops its note (checked live below), so it has none.
@@ -124,6 +125,13 @@ test('boot picks up every noted run, not one the owner stopped, and holds the cr
   assert.match(after.results.find((r) => r.value.thread === midCall)!.value.output, /Interrupted/)
   assert.deepEqual(last(after, unanswered)?.parts[0], { type: 'text', text: 'picked up' })
   assert.deepEqual(last(after, deployed)?.parts[0], { type: 'text', text: 'picked up' }, 'deploys never use up the cap')
+  // The app following the cut-off run finds it under the same id, numbered on from where it was, placeholders unsent.
+  const picked = await client.getRun('old-run-id', 3)
+  assert.equal(picked.thread, unanswered)
+  assert.equal(picked.status, 'done')
+  assert.ok(picked.next > 3)
+  assert.ok(picked.events.length >= 1 && picked.events.every((e: { type: string }) => e.type !== 'resumed'))
+  assert.ok((await client.getRun('old-run-id', 0)).events.every((e: { type: string }) => e.type !== 'resumed'))
   assert.equal(after.pending(crashLoop), true, 'past the crash cap: left for Continue')
   assert.equal(after.pending(stoppedByOwner), true, 'no note, nothing picked up')
   assert.equal(hs.getKv(OPEN_RUNS_NS, `${entry.name}/${crashLoop}`), undefined, 'the capped note is dropped')
@@ -145,4 +153,6 @@ test('boot picks up every noted run, not one the owner stopped, and holds the cr
   // The faux model ignores the stop's abort, so the stopped run above still counts as going here.
   assert.ok((await svc.interruptRuns('a test stop', 2000)) >= 1)
   assert.equal(hs.getKv<OpenRun>(OPEN_RUNS_NS, cutKey)?.clean, true)
+  assert.equal(hs.getKv<OpenRun>(OPEN_RUNS_NS, cutKey)?.run, cut.run, 'the next process picks it up under the id the app follows')
+  assert.equal(typeof hs.getKv<OpenRun>(OPEN_RUNS_NS, cutKey)?.seq, 'number')
 })

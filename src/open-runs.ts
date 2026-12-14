@@ -29,6 +29,14 @@ export interface OpenRun {
   clean?: boolean
   /** This go of the run: only it drops the note when it ends. */
   id: string
+  /**
+   * The run id clients follow (getRun). The next process picks the run up under it, so an app following the run
+   * across a deploy finds it going on rather than gone (Cameron's Android app, 2026-12-14: a stale spinner, then
+   * "Reply failed", for a run that resumed).
+   */
+  run?: string
+  /** How many events the run had when its process stopped: the picked-up run's numbering goes on from there. */
+  seq?: number
   startedAt: string
 }
 

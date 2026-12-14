@@ -3505,7 +3505,7 @@ export function createService(opts: ServeOptions) {
     runs.prune(MAX_RUNS_KEPT)
     // Noted in host.sqlite until it ends, so the next process picks it up if a restart cuts it off (src/open-runs.ts).
     // A Machine run's open wakeup does that for it.
-    const openNote = o.machine ? undefined : noteOpenRun(h, caller, th, o, runSession)
+    const openNote = o.machine ? undefined : noteOpenRun(h, caller, th, o, runSession, run.id)
     for (const r of runs.list()) {
       if (r.trimmed || r.status === 'running' || !r.finishedAt || Date.now() - Date.parse(r.finishedAt) < RUN_TRIM_AFTER_MS) continue
       trimRunEvents(r.events)
@@ -3742,6 +3742,7 @@ export function createService(opts: ServeOptions) {
       turn.hooks = {}
     }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source === 'configured API key' ? 'configured model endpoint' : auth.source}, writes: ${approval}${o.machine ? `, Machine ${o.machine.key}` : ''})`)
+    let interrupted = false
     withRunTally(tally, () => void (async () => {
       try {
         let resume = !!o.resume
@@ -3791,13 +3792,17 @@ export function createService(opts: ServeOptions) {
           }
         }
       } catch (e: unknown) {
+        // Cut off by the service stopping, with a note the next process picks it up by: an interruption, not a result.
+        // Clients keep seeing it going, and find it under the same id after the restart (pickedUpRun).
+        interrupted = !stopped && threadState.stopping && !!openNote
         await withLock(name, async () => {
           // A terminal run error is visible to the caller. A shutdown is not a terminal outcome.
           if (o.durable && !threadState.stopping) await h.retireChatIntent(th).catch((err) => log(`run ${run.id}: could not retire chat intent: ${errMsg(err)}`))
           releaseThread()
-          run.status = stopped ? 'done' : 'error'
+          run.status = stopped ? 'done' : interrupted ? 'running' : 'error'
         })
-        if (!stopped) {
+        if (interrupted) log(`run ${run.id}: cut off by the restart (${errMsg(e)}); the next process picks it up under the same id`)
+        else if (!stopped) {
           const raw = errMsg(e)
           // Plain words for the person; the raw error stays in the log line and the run record.
           const shown = describeRunError(raw)
@@ -3823,13 +3828,16 @@ export function createService(opts: ServeOptions) {
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runs.dropControls(run.id)
-        log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.rawError ?? run.error ? `: ${run.rawError ?? run.error}` : ''}`)
-        const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
-        // The share of failed runs, across every source: one ops event when it spikes (src/health.ts).
-        health.run(o.machine ? 'machine' : typeof via === 'string' && via ? via : chatKind(via), outcome === 'error')
-        writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.rawError ?? run.error, startedAt, finishedAt: run.finishedAt }), tally)
-        // A task's run ended: its result wakes the thread that started it (deliverTask).
-        if (taskEntry(name, th)) void deliverTask(name, th)
+        log(`run ${run.id} ${stopped ? 'stopped' : interrupted ? 'interrupted' : run.status}${run.rawError ?? run.error ? `: ${run.rawError ?? run.error}` : ''}`)
+        // An interrupted run goes on in the next process, which records how it ends.
+        if (!interrupted) {
+          const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
+          // The share of failed runs, across every source: one ops event when it spikes (src/health.ts).
+          health.run(o.machine ? 'machine' : typeof via === 'string' && via ? via : chatKind(via), outcome === 'error')
+          writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.rawError ?? run.error, startedAt, finishedAt: run.finishedAt }), tally)
+          // A task's run ended: its result wakes the thread that started it (deliverTask).
+          if (taskEntry(name, th)) void deliverTask(name, th)
+        }
       }
     })(), o.machine ? { machine: o.machine.key, source: 'machine' } : { source: runSource(chatKind(via), via) })
     return run
@@ -3931,7 +3939,7 @@ export function createService(opts: ServeOptions) {
 
   const openRun = (key: string) => hostStore()?.getKv<OpenRun>(OPEN_RUNS_NS, key)
   /** Note a run as going; returns its note's id, which drops it when the run ends. */
-  function noteOpenRun(h: Harness, caller: Caller, th: string, o: { approval: ApprovalMode; via: unknown; resumes?: number }, runSession: SessionOptions): string | undefined {
+  function noteOpenRun(h: Harness, caller: Caller, th: string, o: { approval: ApprovalMode; via: unknown; resumes?: number }, runSession: SessionOptions, runId?: string): string | undefined {
     const hs = hostStore()
     if (!hs) return undefined
     const id = crypto.randomUUID()
@@ -3946,6 +3954,7 @@ export function createService(opts: ServeOptions) {
       ...(runSession.cwd ? { cwd: runSession.cwd } : {}),
       resumes: o.resumes ?? 0,
       id,
+      ...(runId ? { run: runId } : {}),
       startedAt: new Date().toISOString(),
     }
     try {
@@ -3969,7 +3978,19 @@ export function createService(opts: ServeOptions) {
   function markOpenRunsClean() {
     const hs = hostStore()
     if (!hs) return
-    for (const [key, rec] of Object.entries(hs.allKv<OpenRun>(OPEN_RUNS_NS))) if (!rec.clean) hs.setKv(OPEN_RUNS_NS, key, { ...rec, clean: true })
+    for (const [key, rec] of Object.entries(hs.allKv<OpenRun>(OPEN_RUNS_NS))) {
+      const seq = rec.run ? runs.get(rec.run)?.events.length : undefined
+      if (!rec.clean || (seq !== undefined && seq !== rec.seq)) hs.setKv(OPEN_RUNS_NS, key, { ...rec, clean: true, ...(seq !== undefined ? { seq } : {}) })
+    }
+  }
+  /**
+   * A run the last process was going when it stopped, as this one picks it up: the same id, and placeholder events up
+   * to where it was, so a client polling getRun with its `since` gets what comes next rather than nothing.
+   */
+  function pickedUpRun(rec: OpenRun, agent: string, thread: string): Run {
+    const seq = Math.min(Math.max(0, rec.seq ?? 0), 100_000)
+    const events = Array.from({ length: seq }, (_, i) => ({ seq: i, type: 'resumed' }) as unknown as RunEvent)
+    return { id: rec.run!, agent, owner: rec.caller.did, thread, status: 'running', events, startedAt: rec.startedAt }
   }
   /** Notes the last process left, that this one is still to pick up (the chat shows "picking up from there"). */
   const pickUpKeys = new Set<string>()
@@ -4060,7 +4081,8 @@ export function createService(opts: ServeOptions) {
         const closed = await h.closeInterrupted(th, bootedAt)
         if (closed) log(`${key}: ${closed} interrupted call(s) closed to pick the thread up`)
         const approval = (['allow', 'auto', 'ask', 'deny'] as const).includes(rec.approval as ApprovalMode) ? (rec.approval as ApprovalMode) : 'ask'
-        const run = launchRun(h, caller, th, { model, auth, approval, via: rec.via, runSession, release: end, resume: !h.pending(th), computer: session.computer, resumes })
+        // Under the id clients were following, its events numbered on from where they stopped (pickedUpRun).
+        const run = launchRun(h, caller, th, { model, auth, approval, via: rec.via, runSession, release: end, resume: !h.pending(th), computer: session.computer, resumes, ...(rec.run && !runs.get(rec.run) ? { run: pickedUpRun(rec, name, th) } : {}) })
         release = undefined
         return run
       })
@@ -4982,7 +5004,9 @@ export function createService(opts: ServeOptions) {
     const { events, ...rest } = r
     // Messages waiting for the run's next model request, so every open chat shows them.
     const waiting = r.status === 'running' ? queues.list(runKey(r.agent, r.thread)).map((m) => ({ id: m.id, text: m.text, images: m.images.length })) : []
-    return { ...rest, run: r.id, events: events.slice(from), next: events.length, ...(waiting.length ? { queued: waiting } : {}) }
+    // A picked-up run's placeholders (pickedUpRun) only hold its numbering: never sent.
+    const shown = events.slice(from).filter((e) => (e.type as string) !== 'resumed')
+    return { ...rest, run: r.id, events: shown, next: events.length, ...(waiting.length ? { queued: waiting } : {}) }
   }
 
   /** Approve an ATProto service in the agent's policy so future GET and POST calls to it run without asking. */
