@@ -119,7 +119,10 @@ export function validateBrowserLoginUrl(rawUrl: unknown, serviceUrl: string, opt
     throw new Error('didn\'t open the sign-in link: it has a username or password in it')
   }
   if (parsed.origin === 'null' || parsed.origin !== expected.origin) {
-    throw new Error(`didn't open the sign-in link: it points to ${parsed.origin}, and your Languid is ${expected.origin}`)
+    // A saved service on another address of the same Languid (an old tailnet name, say) sends its public sign-in
+    // link: say how to sign in there, instead of following it on the service's word.
+    const there = parsed.protocol === 'https:' && parsed.origin !== 'null' ? `\nTo sign in at ${parsed.origin} instead, run: languid login --url ${parsed.origin}` : ''
+    throw new Error(`didn't open the sign-in link: it points to ${parsed.origin}, and your Languid is ${expected.origin}${there}`)
   }
   const canonical = parsed.href
   if (/[\x00-\x1f\x7f\s]/.test(canonical)) throw new Error('service returned an unsafe login URL')

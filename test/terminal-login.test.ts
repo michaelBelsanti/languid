@@ -305,6 +305,11 @@ test('validateBrowserLoginUrl and browserOpener reject unsafe URLs and avoid she
   for (const [candidate, service] of badUrls) {
     assert.throws(() => validateBrowserLoginUrl(candidate, service), `expected rejection for ${JSON.stringify(candidate)}`)
   }
+  // A saved tailnet address whose service signs in at its public origin: the refusal says how to sign in there.
+  assert.throws(
+    () => validateBrowserLoginUrl('https://languid.ai/oauth/login?flow=abc', 'http://box.tail123.ts.net:2590'),
+    /run: languid login --url https:\/\/languid\.ai$/,
+  )
 
   // validateServiceUrl enforces HTTPS for non-loopback/non-Tailscale hosts unless --insecure-http is set (L7).
   assert.equal(validateServiceUrl('https://languid.ai').origin, 'https://languid.ai')
