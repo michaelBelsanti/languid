@@ -41,6 +41,9 @@ export interface Grade {
   failed: number
   /** The decision model, provider/model. */
   judge: string
+  /** The reply's prompt held the agent's <graders> block (rubric-aware), and that block's version. */
+  rubricShown?: boolean
+  rubric?: string
   /** A failing reply is sleep-time pass material: the examiner picks these up by this source. */
   source?: 'graded-reply'
   createdAt: string
@@ -170,10 +173,11 @@ export interface GradingSummary {
 }
 
 /** How the agent is doing, from its grades. */
-export function summarize(grades: Grade[], now = Date.now()): GradingSummary {
+export function summarize(grades: Grade[], now = Date.now(), o: { shown?: boolean } = {}): GradingSummary {
   const DAY = 86_400_000
   const today = Math.floor(now / DAY)
-  const recent = grades.filter((g) => now - Date.parse(g.createdAt) <= 30 * DAY)
+  // Shown or not shown the rubric (a rubric-aware agent): pass rates apart.
+  const recent = grades.filter((g) => now - Date.parse(g.createdAt) <= 30 * DAY && (o.shown === undefined || !!g.rubricShown === o.shown))
   const by = new Map<string, EvalTrend>()
   for (const g of recent) {
     const age = today - Math.floor(Date.parse(g.createdAt) / DAY)

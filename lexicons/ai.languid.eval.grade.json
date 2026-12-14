@@ -136,6 +136,15 @@
             "type": "string",
             "maxLength": 2000,
             "description": "The case this reply was made in, when it isn't a live reply."
+          },
+          "rubricShown": {
+            "type": "boolean",
+            "description": "The reply's prompt held the agent's <graders> block (rubric-aware)."
+          },
+          "rubric": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "That block's version."
           }
         }
       }

@@ -62,6 +62,8 @@ export interface SettingsView {
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
+  /** Rubric-aware: the agent's graders in its prompt as one block, left out of training data (src/graders.ts). */
+  rubricAware?: boolean
   /** Whether the agent updates memory after conversations go quiet (its memory routine is on). */
   memoryAfter?: boolean
   /** Whether computer tools that change things ask first, run, or go to a classifier (the agent's config). Absent: ask. */
@@ -166,7 +168,7 @@ export const SETTINGS_TABS = [
   { id: 'general', label: 'Model', sections: ['model'] },
   { id: 'profile', label: 'Profile', sections: ['name', 'handle', 'app-passwords'] },
   { id: 'instructions', label: 'Instructions', sections: ['instructions'] },
-  { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'tasks'] },
+  { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'graders', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
   { id: 'permissions', label: 'Permissions', sections: ['access', 'abilities', 'more', 'approval', 'sites', 'services', 'writes', 'scripts'] },
@@ -453,6 +455,17 @@ export function agentSettingsPage(v: SettingsView): Page {
       'jobs',
       `<label class="choice"><input type="checkbox" name="wakeOnJobEnd" value="on"${v.wakeOnJobEnd ? ' checked' : ''}>` +
         `<span>Look over finished jobs<small>When a job ${esc(shown)} started ends, ${esc(shown)} gets a short turn, without tools, to read the result.</small></span></label>` +
+        `<p><button class="small">Save</button></p>`,
+    ) +
+    `</section>`
+
+  // ---- rubric-aware (Cameron, 2026-12-14): the graders in the agent's prompt, kept out of training data
+  const gradersCard =
+    `<section class="card" id="graders"><h3>Graders</h3>` +
+    form(
+      'rubric',
+      `<label class="choice"><input type="checkbox" name="rubricAware" value="on"${v.rubricAware ? ' checked' : ''}>` +
+        `<span>Show ${esc(shown)} its <a href="${base}/evals">graders</a></span></label>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
@@ -922,6 +935,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     'long-threads': compactionCard,
     memory: memoryCard,
     jobs: jobsCard,
+    graders: gradersCard,
     archived: archivedCard,
     tasks: tasksCard,
     computers: computersCard,

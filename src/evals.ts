@@ -1239,8 +1239,10 @@ export async function agentEvals(readers: Readers, entry: AgentEntry, opts: { on
   const now = new Date().toISOString()
   const read = async (repo: SpaceRepo, author: 'owner' | 'agent' | 'holdout', list: () => Promise<SpaceRecord<EvalCase>[]>) => {
     const [cases, stored] = await Promise.all([list(), storedGraders(repo, author)])
-    const got = readAsNew(cases.map((r) => fromSpace(r, author)) as never[] as (CaseRef & { value: import('./graders.ts').AnyCase })[], stored, author, now)
-    const byKey = new Map(got.graders.map((g) => [g.rkey, g]))
+    // Held-out cases name the agent space's graders: one grader per text, held out only where the space has none.
+    const elsewhere = author === 'holdout' ? graders.filter((g) => g.author !== 'holdout') : []
+    const got = readAsNew(cases.map((r) => fromSpace(r, author)) as never[] as (CaseRef & { value: import('./graders.ts').AnyCase })[], stored, author, now, elsewhere)
+    const byKey = new Map([...elsewhere, ...got.graders].map((g) => [g.rkey, g]))
     all.push(...got.cases.map((c) => ({ ...c, value: withGraders(c.value, byKey) as unknown as EvalCase })))
     graders.push(...got.graders)
   }

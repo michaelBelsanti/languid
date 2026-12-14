@@ -54,7 +54,7 @@ export interface AgentPagesDeps {
   hookUrlOf: (agent: string, rkey: string) => string | undefined
   pendingRequests: (h: Harness, thread?: string) => SpaceRecord<ApprovalRequest>[]
   invalidateWatch: (agentName: string, collection: string) => void
-  gradingView: (h: Harness, graders: import('../graders.ts').GraderRec[]) => Promise<import('../eval-page.ts').GradingView>
+  gradingView: (h: Harness, graders: import('../graders.ts').GraderRec[], o?: { shown?: boolean }) => Promise<import('../eval-page.ts').GradingView>
   setGrading: (h: Harness, on: boolean) => Promise<unknown>
   /** Split the agent's cases into graders for good, once (src/graders.ts migrateRepo). */
   migrateGraders: (h: Harness, o?: { force?: boolean }) => Promise<unknown>
@@ -976,8 +976,13 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           ...(lastOf(k.uri) ? { last: lastOf(k.uri) } : {}),
           ...(k.value.graders?.length ? { graders: k.value.graders.flatMap((r) => graderNames.get(rkeyOf(r.uri)) ?? []) } : {}),
         })),
+        // The same grader once, whichever repos hold a copy: the owner's, else the agent's, else held out.
         graders: graders
-          .filter((g) => g.author !== 'agent' || !graders.some((x) => x.rkey === g.rkey && x.author !== 'agent'))
+          .filter((g, i) => {
+            const rank = (x: typeof g) => (x.author === 'owner' ? 0 : x.author === 'agent' ? 1 : 2)
+            const best = graders.filter((x) => x.rkey === g.rkey).sort((a, b) => rank(a) - rank(b))[0]
+            return best === g && graders.indexOf(best) === i
+          })
           .map((g) => ({
             rkey: g.rkey,
             name: g.value.name,
@@ -1000,7 +1005,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
         learn,
-        grading: await gradingView(h, graders),
+        grading: await gradingView(h, graders, url.searchParams.get('shown') === 'yes' ? { shown: true } : url.searchParams.get('shown') === 'no' ? { shown: false } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )

@@ -118,6 +118,8 @@ export interface GradingView {
   /** What grading may spend a day, in dollars. */
   capPerDay: number
   summary?: import('./grading.ts').GradingSummary
+  /** Some replies were graded with the rubric in the agent's prompt (rubric-aware): the filter, and which is picked. */
+  rubric?: { shown?: boolean }
   /** A reply's link, by its thread. */
   threadHref: (thread: string) => string
 }
@@ -219,7 +221,7 @@ const GRADE_CSS =
 
 const SP_CSS =
   '<style>' +
-  '.sp-tabs{margin:0 0 var(--s-6)}' +
+  '.sp-tabs{margin:0 0 var(--s-6)}.sp-shown{margin:var(--s-4) 0 0}' +
   '.sp-group{margin:var(--s-5) 0 var(--s-1);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.k-row.sp-gr{min-height:3.5rem}.sp-gr .k-title a{color:inherit;text-decoration:none}.sp-gr .k-title a:hover{text-decoration:underline;text-underline-offset:.2em}' +
   '.sp-gr.off .k-title{color:var(--muted)}' +
@@ -449,7 +451,7 @@ function gradersSection(v: EvalsView, form: (act: string, body: string, attrs?: 
         `<button type="submit" class="k-sw" role="switch" aria-checked="${g.enabled}" aria-label="Grade live replies on “${esc(g.name)}”"><span class="lbl">${g.enabled ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
     )
   const sub = (g: GraderRow) =>
-    [g.kind !== 'judge' ? GRADER_KIND[g.kind] : '', g.by && BY[g.by] ? BY[g.by] : '', g.author === 'holdout' ? 'Private' : '', g.cases ? `${g.cases === 1 ? 'One case' : `${g.cases} cases`}` : ''].filter(Boolean).join(' · ')
+    [g.kind !== 'judge' ? GRADER_KIND[g.kind] : '', g.by && BY[g.by] ? BY[g.by] : '', g.author === 'holdout' ? 'Held out' : '', g.cases ? `${g.cases === 1 ? 'One case' : `${g.cases} cases`}` : ''].filter(Boolean).join(' · ')
   const row = (g: GraderRow) =>
     `<li><div class="k-row sp-gr${g.enabled ? '' : ' off'}"><span class="k-main"><span class="k-title" title="${esc(g.text)}"><a href="${href(g)}">${esc(g.name)}</a></span>${sub(g) ? `<span class="k-sub">${esc(sub(g))}</span>` : ''}</span>` +
     `<span class="k-do">${g.kind === 'style' ? '<span class="k-meta">Cases only</span>' : sw(g)}</span></div></li>`
@@ -495,7 +497,14 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
       `</ul>`
     : ''
   const count = s ? `<span>${s.replies.week} ${s.replies.week === 1 ? 'reply' : 'replies'} this week</span>` : ''
-  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}</ul>${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
+  // Rubric-aware: pass rates with the graders in the prompt, without them, or all.
+  const pick = g.rubric
+  const filter = pick
+    ? `<nav class="k-seg sm sp-shown" aria-label="Graders in the prompt">` +
+      ([['', 'All'], ['yes', 'Shown'], ['no', 'Not shown']] as const).map(([v, l]) => `<a href="?${v ? `shown=${v}` : ''}"${(pick.shown === undefined ? '' : pick.shown ? 'yes' : 'no') === v ? ' aria-current="page"' : ''}>${l}</a>`).join('') +
+      `</nav>`
+    : ''
+  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
 }
 
 function learnSection(l: LearnView, form: (act: string, body: string, attrs?: string) => string, who: string): string {

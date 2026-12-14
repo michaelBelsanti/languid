@@ -1143,7 +1143,12 @@ export function createService(opts: ServeOptions) {
   const invalidateWatch = (agentName: string, collection: string) => {
     watchCache.delete(`${agentName}|${collection}`)
     // A changed eval changes what replies are graded on (gradeQuestionsOf keeps them 10 minutes).
-    if (collection === NSID.evalCase || collection === NSID.evalGrader) (gradeQuestionsCache.delete(agentName), graderIndexCache.delete(agentName))
+    if (collection === NSID.evalCase || collection === NSID.evalGrader) {
+      gradeQuestionsCache.delete(agentName)
+      graderIndexCache.delete(agentName)
+      const loaded = loadedStores.get(agentName)
+      if (loaded?.config.evals?.rubricAware) void refreshRubric(loaded).catch((e: unknown) => log(`graders: ${agentName}'s rubric block not made: ${errMsg(e)}`))
+    }
   }
   /**
    * The records of `collection` a recordWritten Machine on `h` can fire on: the agent's own space
@@ -2219,6 +2224,7 @@ export function createService(opts: ServeOptions) {
         saveAgentSummary(agent, { sleepEnabled: !!st.config.evals?.sleep })
         // Cases written before graders are split into graders once, a little after the load (graders.ts migrateRepo).
         setTimeout(() => void migrateGraders(st as Harness), 60_000).unref()
+        if (st.config.evals?.rubricAware) void refreshRubric(st as Harness).catch((e: unknown) => log(`graders: ${agent}'s rubric block not made: ${errMsg(e)}`))
         const origUpdateConfig = st.updateConfig.bind(st)
         st.updateConfig = async (patch) => {
           const out = await origUpdateConfig(patch)
@@ -3139,8 +3145,13 @@ export function createService(opts: ServeOptions) {
       const owner = await ownerActor(h.entry.owner)
       const total = { graders: 0, cases: 0, dropped: 0 }
       const add = (c: import('./graders.ts').MigrationCounts) => ((total.graders += c.graders), (total.cases += c.cases), (total.dropped += c.dropped))
-      for (const { author, repo } of evals.evalRepos({ owner, agent: h.session }, h.entry)) add(await gr.migrateRepo(repo, author))
-      add(await gr.migrateRepo(new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), 'holdout'))
+      const kept: import('./graders.ts').GraderRec[] = []
+      for (const { author, repo } of evals.evalRepos({ owner, agent: h.session }, h.entry)) {
+        add(await gr.migrateRepo(repo, author))
+        kept.push(...(await gr.storedGraders(repo, author)))
+      }
+      // Held-out cases name those graders rather than copying them.
+      add(await gr.migrateRepo(new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), 'holdout', undefined, kept))
       // What there is now, for the log and the report.
       const now = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
       const counts = { ...total, nowGraders: now.graders.length, nowCases: now.cases.length, at: new Date().toISOString(), rule: 2 }
@@ -3179,7 +3190,7 @@ export function createService(opts: ServeOptions) {
     gradeQuestionsCache.delete(h.entry.name)
   }
   /** The Evals page's grading: the switch, the one-time question once there are evals, and the summary. */
-  const gradingView = async (h: Harness, graders: import('./graders.ts').GraderRec[]): Promise<import('./eval-page.ts').GradingView> => {
+  const gradingView = async (h: Harness, graders: import('./graders.ts').GraderRec[], o: { shown?: boolean } = {}): Promise<import('./eval-page.ts').GradingView> => {
     const [g, gr] = await Promise.all([import('./grading.ts'), import('./graders.ts')])
     const on = !!h.config.evals?.grade
     const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
@@ -3192,7 +3203,8 @@ export function createService(opts: ServeOptions) {
       on,
       capPerDay: cap,
       ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.graderQuestions(live).questions.filter((q) => !q.live), cap) } } : {}),
-      ...(grades.length ? { summary: g.summarize(grades) } : {}),
+      ...(grades.length ? { summary: g.summarize(grades, Date.now(), o) } : {}),
+      ...(grades.some((x) => x.rubricShown) ? { rubric: o } : {}),
       threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
     }
   }
@@ -3231,6 +3243,19 @@ export function createService(opts: ServeOptions) {
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
     return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
+  }
+  /**
+   * A rubric-aware agent's <graders> block (src/graders.ts rubricBlock), kept on its store for context compilation:
+   * made again when its graders or cases change or the setting turns on, dropped when it turns off.
+   */
+  const refreshRubric = async (h: Harness) => {
+    if (!h.config.evals?.rubricAware) {
+      h.rubric = undefined
+      return
+    }
+    const [evals, gr] = await Promise.all([import('./evals.ts'), import('./graders.ts')])
+    const { graders } = await evals.agentEvals({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry)
+    h.rubric = gr.rubricBlock(graders)
   }
   /** Every grader of an agent by URI (held-out ones too), kept 10 minutes: for the chat's links and whole lines. */
   const graderIndexCache = new Map<string, { at: number; byUri: Map<string, import('./graders.ts').GraderRec> }>()
@@ -3299,6 +3324,8 @@ export function createService(opts: ServeOptions) {
       passed: results.length - failed,
       failed,
       judge: AUTO_MODEL,
+      // Whether the reply's prompt held the <graders> block (its context records each section it had, graders=<hash>).
+      ...(turn.reply.value.context?.prompt?.sections?.some((x) => x.startsWith('graders=')) ? { rubricShown: true, ...(h.rubric ? { rubric: h.rubric.version } : {}) } : { rubricShown: false }),
       ...(failed ? { source: 'graded-reply' as const } : {}),
       createdAt: new Date().toISOString(),
     }
@@ -3311,6 +3338,8 @@ export function createService(opts: ServeOptions) {
   }
 
   function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
+    // A rubric-aware agent's run says which <graders> block its prompt held.
+    if (h.config.evals?.rubricAware && h.rubric && !rec.rubric) rec = { ...rec, rubric: h.rubric.version }
     void h.writeRun(rec).catch((e: unknown) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${errMsg(e)}`))
     // Counted with nobody attached (src/site-traffic.ts); an evaluation's runs aren't real use.
     if (!evalRun()) {
@@ -6193,7 +6222,7 @@ export function createService(opts: ServeOptions) {
     // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
     // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
     // Never changes the agent's grading switch.
-    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, migrated: listMigrated }, caller) => {
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, migrated: listMigrated }, caller) => {
       requireInstallOwner(caller)
       // Every agent a migration has run for, and under which rule.
       if (listMigrated === true) return { migrated: hostStore()?.allKv('graderMigration') ?? {} }
@@ -6213,6 +6242,19 @@ export function createService(opts: ServeOptions) {
           out[author] = { space: repo.space, repo: repo.repo, cases: await repo.list(NSID.evalCase).catch(ok), graders: await repo.list(NSID.evalGrader).catch(ok) }
         }
         return { agent: name, backup: out, at: new Date().toISOString() }
+      }
+      // One grader per text: held-out copies of the agent space's graders go, their cases name the kept one.
+      if (dedupe === 'dry' || dedupe === 'apply') {
+        const kept: import('./graders.ts').GraderRec[] = []
+        for (const { author, repo } of evals.evalRepos({ owner, agent: h.session }, h.entry)) kept.push(...(await gr.storedGraders(repo, author)))
+        const out = await gr.dedupeHoldout(new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), kept, { dry: dedupe === 'dry' })
+        if (dedupe === 'apply') {
+          gradeQuestionsCache.delete(name)
+          graderIndexCache.delete(name)
+          invalidateWatch(name, NSID.evalCase)
+          log(`${caller.handle ?? caller.did} deduped ${name}'s held-out graders: ${JSON.stringify(out)}`)
+        }
+        return { agent: name, dedupe, ...out }
       }
       // Split again under the current rule, dry (counts only) or for good.
       if (resplit === 'dry' || resplit === 'apply') {
@@ -14644,6 +14686,7 @@ export function createService(opts: ServeOptions) {
   const { mcpCallback, connectRequest, scopeSignInRoute, colibriSettingsRequest, agentSettingsRequest, checkNewMcpServer: checkNewMcpServerImpl, addMcpServer: addMcpServerImpl } = agentSettingsHandlers(pageCtx, {
     store,
     withLock,
+    refreshRubric,
     ownerActor,
     ownerModels,
     keepRunnable,

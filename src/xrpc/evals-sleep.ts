@@ -234,7 +234,7 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
       for (const t of tests) {
         evals.checkCase(t.value, `test case ${t.rkey}`)
         // Its checks as graders, proposed: off for live grading until the owner turns them on.
-        await gr.putCaseWithGraders(holdout, 'holdout', t.rkey, t.value as never, { proposed: true })
+        await gr.putCaseWithGraders(holdout, 'holdout', t.rkey, t.value as never, { proposed: true, elsewhere: await gr.storedGraders(agentRepo, 'agent') })
       }
       log(`${caller.handle ?? caller.did} wrote ${tests.length} held-out test cases for ${h.entry.name}'s case ${key}`)
       return { source: { case: key, by, note: source.value.description ?? '' }, model: spec, criteria: [], rewrite: '', practice: tests.map((t) => ({ rkey: t.rkey, message: t.value.steps[0].turns?.[0] ?? '' })) }
@@ -558,7 +558,10 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
       for (const c of list) evals.checkCase(c.value, `case ${c.rkey}`)
       // Their checks as graders (src/graders.ts), proposed: off for live grading until the owner turns them on.
       const { caseWrites } = await import('../graders.ts')
-      await repo.applyWritesChunked(await caseWrites(repo, repo.repo === h.entry.owner && repo.space !== h.entry.space ? 'holdout' : 'agent', list as never, there, { proposed: true }))
+      const held = repo.space !== h.entry.space
+      // Held-out cases name the agent space's graders, never copies of them.
+      const elsewhere = held ? await (await import('../graders.ts')).storedGraders(new SpaceRepo(h.session, h.entry.space), 'agent') : []
+      await repo.applyWritesChunked(await caseWrites(repo, held ? 'holdout' : 'agent', list as never, there, { proposed: true, elsewhere }))
     }
     sleepProgress(pass, `Saving ${done.practice.length + done.regressions.length + done.tests.length} cases`)
     await save(new SpaceRepo(h.session, h.entry.space), [...done.practice, ...done.regressions])

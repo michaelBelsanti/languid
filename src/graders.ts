@@ -157,6 +157,11 @@ export interface Shared {
   rubrics: ReadonlySet<string>
   /** Descriptions (normalized) two or more cases share, a standard they are pairs of, with the grader's one line. */
   standards: ReadonlyMap<string, string>
+  /**
+   * Graders in another repo a case may name instead of making its own (a held-out case names the agent space's): by
+   * key, their URI. One grader per text: held out is the case's split, not a second grader (2026-12-14, Void).
+   */
+  elsewhere?: ReadonlyMap<string, string>
 }
 
 const rubricKey = (r: string) => norm(r).toLowerCase()
@@ -221,10 +226,13 @@ export function splitCase(c: { uri: string; rkey: string; author: GraderAuthor; 
   const live = (c.author === 'owner' || c.author === 'holdout') && !superseded(v)
   const add = (g: Omit<Grader, 'enabled' | 'version' | 'createdAt' | 'provenance'>, o: { enabled: boolean; advisory?: boolean; step?: number; when?: string }) => {
     const rkey = graderKey(g.kind, g.text, g.code)
-    if (!out.has(rkey)) out.set(rkey, { ...g, ...(o.when ? { when: clip(norm(o.when), 300) } : {}), enabled: o.enabled, version: 1, provenance: { by, from: c.uri }, createdAt: v.createdAt ?? createdAt })
+    const there = shared.elsewhere?.get(rkey)
+    if (there) {
+      // Named where it already is; never a copy here.
+    } else if (!out.has(rkey)) out.set(rkey, { ...g, ...(o.when ? { when: clip(norm(o.when), 300) } : {}), enabled: o.enabled, version: 1, provenance: { by, from: c.uri }, createdAt: v.createdAt ?? createdAt })
     else if (o.enabled) out.get(rkey)!.enabled = true
     if (!refs.some((r) => rkeyOf(r.uri) === rkey)) {
-      refs.push({ uri: graderUri(c.uri, rkey), ...(o.advisory ? { advisory: true } : {}), ...(o.step !== undefined ? { step: o.step } : {}) })
+      refs.push({ uri: there ?? graderUri(c.uri, rkey), ...(o.advisory ? { advisory: true } : {}), ...(o.step !== undefined ? { step: o.step } : {}) })
       changed = true
     }
   }
@@ -344,9 +352,9 @@ export async function storedGraders(repo: SpaceRepo, author: GraderAuthor, log?:
  * Cases and graders of one repo, read as new: stored graders, then each unmigrated case split (its graders added
  * where none is stored by that key). Cases come back thin, naming their graders.
  */
-export function readAsNew<C extends { uri: string; rkey: string; value: AnyCase }>(cases: C[], stored: GraderRec[], author: GraderAuthor, now = new Date().toISOString()): { cases: C[]; graders: GraderRec[] } {
+export function readAsNew<C extends { uri: string; rkey: string; value: AnyCase }>(cases: C[], stored: GraderRec[], author: GraderAuthor, now = new Date().toISOString(), elsewhere: GraderRec[] = []): { cases: C[]; graders: GraderRec[] } {
   const graders = new Map(stored.map((g) => [g.rkey, g]))
-  const shared = sharedOf(cases, stored.map((g) => g.value))
+  const shared = { ...sharedOf(cases, [...stored, ...elsewhere].map((g) => g.value)), elsewhere: new Map(elsewhere.filter((g) => !graders.has(g.rkey)).map((g) => [g.rkey, g.uri])) }
   const out: C[] = []
   for (const c of cases) {
     const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now, shared)
@@ -372,12 +380,12 @@ export interface MigrationCounts {
  * rewritten thin, or deleted when only its graders were left. A thin case splits into nothing, so running it again
  * writes nothing.
  */
-export async function migrateRepo(repo: SpaceRepo, author: GraderAuthor, now = new Date().toISOString()): Promise<MigrationCounts> {
+export async function migrateRepo(repo: SpaceRepo, author: GraderAuthor, now = new Date().toISOString(), elsewhere: GraderRec[] = []): Promise<MigrationCounts> {
   const counts: MigrationCounts = { graders: 0, cases: 0, dropped: 0 }
   const cases = await repo.list<AnyCase>(NSID.evalCase).catch((e: unknown) => (missing(e) ? ([] as SpaceRecord<AnyCase>[]) : Promise.reject(e)))
   const stored = await storedGraders(repo, author)
   const have = new Set(stored.map((g) => g.rkey))
-  const shared = sharedOf(cases, stored.map((g) => g.value))
+  const shared = { ...sharedOf(cases, [...stored, ...elsewhere].map((g) => g.value)), elsewhere: new Map(elsewhere.filter((g) => !have.has(g.rkey)).map((g) => [g.rkey, g.uri])) }
   for (const c of cases) {
     const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now, shared)
     if (!s.changed) continue
@@ -402,6 +410,37 @@ export async function migrateRepo(repo: SpaceRepo, author: GraderAuthor, now = n
 const same = (v: unknown): string => {
   const canon = (x: unknown): unknown => (Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter((k) => k !== '$type').sort().map((k) => [k, canon((x as Record<string, unknown>)[k])])) : x)
   return JSON.stringify(canon(v))
+}
+
+/**
+ * One grader per text (Cameron, 2026-12-14: "duplicates for void?"): a held-out space's copy of a grader the agent
+ * space has (same key, so same kind and text) goes, and each held-out case names the agent space's instead. Held-out
+ * stays an attribute of the case. Graders only the held-out space has stay there, held out. Idempotent.
+ */
+export async function dedupeHoldout(holdout: SpaceRepo, kept: GraderRec[], o: { dry?: boolean } = {}): Promise<{ removed: number; cases: number; dangling: number; heldOnly: number }> {
+  const out = { removed: 0, cases: 0, dangling: 0, heldOnly: 0 }
+  const there = new Map(kept.map((g) => [g.rkey, g]))
+  const cases = await holdout.list<AnyCase>(NSID.evalCase).catch((e: unknown) => (missing(e) ? ([] as SpaceRecord<AnyCase>[]) : Promise.reject(e)))
+  const copies = await storedGraders(holdout, 'holdout')
+  const own = new Set(copies.map((g) => g.rkey))
+  for (const c of cases) {
+    const refs = c.value?.graders ?? []
+    const next = refs.map((r) => (there.has(rkeyOf(r.uri)) ? { ...r, uri: there.get(rkeyOf(r.uri))!.uri } : r))
+    out.dangling += next.filter((r) => !there.has(rkeyOf(r.uri)) && !own.has(rkeyOf(r.uri))).length
+    if (next.some((r, i) => r.uri !== refs[i].uri)) {
+      if (!o.dry) await holdout.put(NSID.evalCase, c.rkey, { ...c.value, graders: next, $type: NSID.evalCase } as Record<string, unknown>)
+      out.cases++
+    }
+  }
+  for (const g of copies) {
+    if (!there.has(g.rkey)) {
+      out.heldOnly++
+      continue
+    }
+    if (!o.dry) await holdout.delete(NSID.evalGrader, g.rkey)
+    out.removed++
+  }
+  return out
 }
 
 /** The split rule a migration ran: 2 keeps a case's own situation checks with it (sharedOf). */
@@ -476,11 +515,12 @@ export async function resplitRepo(repo: SpaceRepo, author: GraderAuthor, o: { dr
  * A case with its graders written as their own records (for anything that makes cases: the sleep pass, the
  * examiner): the graders it holds, new ones as `proposed` (disabled, for the owner to turn on) and the thin case.
  */
-export async function putCaseWithGraders(repo: SpaceRepo, author: GraderAuthor, rkey: string, value: AnyCase, o: { proposed?: boolean; have?: Set<string> } = {}): Promise<void> {
+export async function putCaseWithGraders(repo: SpaceRepo, author: GraderAuthor, rkey: string, value: AnyCase, o: { proposed?: boolean; have?: Set<string>; elsewhere?: GraderRec[] } = {}): Promise<void> {
   const uri = `${repo.space}/${repo.repo}/${NSID.evalCase}/${rkey}`
   const stored = await storedGraders(repo, author)
   // Its checks are graders when they're already graders here (an examiner's test set holds its practice set's).
-  const s = splitCase({ uri, rkey, author, value }, new Date().toISOString(), sharedOf([{ value }], stored.map((g) => g.value)))
+  const elsewhere = (o.elsewhere ?? []).filter((g) => !stored.some((x) => x.rkey === g.rkey))
+  const s = splitCase({ uri, rkey, author, value }, new Date().toISOString(), { ...sharedOf([{ value }], [...stored, ...elsewhere].map((g) => g.value)), elsewhere: new Map(elsewhere.map((g) => [g.rkey, g.uri])) })
   if (s.changed) {
     const have = o.have ?? new Set(stored.map((g) => g.rkey))
     for (const g of s.graders) {
@@ -497,11 +537,12 @@ export async function putCaseWithGraders(repo: SpaceRepo, author: GraderAuthor, 
  * of calls): each grader not there yet, `proposed` ones disabled for the owner to turn on, then each thin case,
  * created or updated. `there`: the case keys already in the repo.
  */
-export async function caseWrites(repo: SpaceRepo, author: GraderAuthor, list: { rkey: string; value: AnyCase }[], there: ReadonlySet<string>, o: { proposed?: boolean } = {}): Promise<SpaceWrite[]> {
+export async function caseWrites(repo: SpaceRepo, author: GraderAuthor, list: { rkey: string; value: AnyCase }[], there: ReadonlySet<string>, o: { proposed?: boolean; elsewhere?: GraderRec[] } = {}): Promise<SpaceWrite[]> {
   const stored = await storedGraders(repo, author)
   const have = new Set(stored.map((g) => g.rkey))
   // A check the list's cases share (a practice set's), or one already a grader here, is a grader.
-  const shared = sharedOf(list, stored.map((g) => g.value))
+  const elsewhere = (o.elsewhere ?? []).filter((g) => !have.has(g.rkey))
+  const shared = { ...sharedOf(list, [...stored, ...elsewhere].map((g) => g.value)), elsewhere: new Map(elsewhere.map((g) => [g.rkey, g.uri])) }
   const out: SpaceWrite[] = []
   const now = new Date().toISOString()
   for (const c of list) {
@@ -548,6 +589,43 @@ export function withGradersOf<T extends object>(cases: T, graders: GraderRec[]):
 }
 /** The graders a list of cases was loaded with; none for a list made some other way. */
 export const gradersOfCases = (cases: object): GraderRec[] => loadedWith.get(cases) ?? []
+
+/** The prompt block's tag: one block, stable, so training strips exactly it (stripRubric). */
+export const RUBRIC_TAG = 'graders'
+const RUBRIC_BLOCK = /\n?<graders version="[0-9a-f]{12}">\n[^]*?\n<\/graders>/g
+
+/**
+ * The block a rubric-aware agent's prompt holds (Cameron, 2026-12-14: "insert structured rubric text with a toggle in
+ * settings for agents that are rubric-aware… in training, filter out the inserted block"): its enabled graders, not
+ * retired and not held out, each a line, grouped as written, versioned by a hash of the lines. Undefined with none.
+ */
+export function rubricBlock(graders: GraderRec[]): { text: string; version: string } | undefined {
+  const shown = graders.filter((g) => g.author !== 'holdout' && g.value.enabled && !g.value.retired && g.value.kind !== 'style')
+  const seen = new Set<string>()
+  const lines = new Map<string, string[]>()
+  for (const g of [...shown].sort((a, b) => (a.value.group ?? '').localeCompare(b.value.group ?? '') || a.value.name.localeCompare(b.value.name))) {
+    if (seen.has(g.rkey)) continue
+    seen.add(g.rkey)
+    const at = g.value.group ?? ''
+    lines.set(at, [...(lines.get(at) ?? []), `- ${norm(g.value.name).replace(/[<>]/g, '')}`])
+  }
+  if (!seen.size) return undefined
+  const esc = (x: string) => x.replace(/[<>"&]/g, '')
+  const body = [...lines].map(([group, ls]) => (group ? `<group name="${esc(group)}">\n${ls.join('\n')}\n</group>` : ls.join('\n'))).join('\n')
+  const version = crypto.createHash('sha256').update(body).digest('hex').slice(0, 12)
+  return { text: `<${RUBRIC_TAG} version="${version}">\nWhat your owner grades your replies on. Each line is one behavior.\n${body}\n</${RUBRIC_TAG}>`, version }
+}
+
+/** Text with every rubric block taken out, as if the agent had never been rubric-aware. */
+export const stripRubric = (text: string) => (text.includes(`<${RUBRIC_TAG} version="`) ? text.replace(RUBRIC_BLOCK, '') : text)
+
+/** Every string in a value, its rubric blocks taken out (a trajectory, before it leaves for training or export). */
+export function withoutRubric<T>(v: T): T {
+  if (typeof v === 'string') return stripRubric(v) as T
+  if (Array.isArray(v)) return v.map(withoutRubric) as T
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutRubric(x)])) as T
+  return v
+}
 
 /** The cases that name a grader, by the grader's key. */
 export function casesByGrader(cases: { uri: string; value: { graders?: GraderRef[] } }[]): Map<string, string[]> {

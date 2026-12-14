@@ -66,6 +66,8 @@ export interface RunRecord {
   toolCalls: number
   /** Sends to people outside Languid (src/outbound-sends.ts): posts, channel messages, replies a chat app relays. */
   sends?: number
+  /** A rubric-aware agent's prompt held its <graders> block: the block's version (src/graders.ts rubricBlock). */
+  rubric?: string
   /** outside: answers an app or script wrote straight into the owner's repo (they count in approved or denied too). */
   approvals: { asked: number; approved: number; denied: number; auto: number; outside?: number }
   events?: RunEventEntry[]

@@ -402,6 +402,8 @@ export class AgentStore {
   hydrateTail(thread: string): Promise<void> { return this.hydrator.hydrateTail(thread) }
   /** Ensure a thread's recent tail and any source threads it reviews are hydrated before a turn compiles context. */
   prepareThread(thread: string): Promise<void> { return this.hydrator.prepareThread(thread) }
+  /** A rubric-aware agent's <graders> block (src/graders.ts rubricBlock), kept current by the service. */
+  rubric?: { text: string; version: string }
   /** Source threads a wake in `thread` reviews, before their conversation text can be compiled. */
   reviewedThreads(thread: string): string[] { return this.hydrator.reviewedThreads(thread) }
   /** Hydrate any stubbed threads needed when reading or searching a record collection. */
@@ -3208,6 +3210,7 @@ export class AgentStore {
   private contextHost(): ContextHost {
     const self = this
     return {
+      get rubric() { return self.rubric },
       get entry() { return self.entry },
       get state() { return self.state },
       get session() { return self.session },

@@ -15,6 +15,7 @@
 // goes in `extra`.
 
 import { redactDeep } from './redact.ts'
+import { withoutRubric } from './graders.ts'
 import type { ApprovalRequest, Message, Summary, Thread, ToolApproval, ToolCall, ToolResult, Wakeup } from './records.ts'
 import type { RunRecord } from './runs.ts'
 import type { SpaceRecord } from './atproto/space.ts'
@@ -117,8 +118,9 @@ export function toAtif(src: AtifSource, thread: string): AtifTrajectory {
   walk(root)
   if (flat.length) root.subagent_trajectories = flat
   // Trajectories leave the owner's space (exports, training datasets sent to a trainer, eval
-  // cases): no key pasted into a chat or echoed by a tool goes with them (src/redact.ts).
-  return redactDeep(root)
+  // cases): no key pasted into a chat or echoed by a tool goes with them (src/redact.ts), and no rubric block a
+  // rubric-aware agent was shown, so training sees behavior, never the rubric (src/graders.ts stripRubric).
+  return withoutRubric(redactDeep(root))
 }
 
 function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajectory {

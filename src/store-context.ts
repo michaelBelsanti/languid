@@ -46,6 +46,8 @@ import { DESKTOP_INTRO, piTools } from './tools.ts'
 import { cacheImageData, cachedImageData, FILES_HINT, jobLine, MESSAGES_NOTE, renderEnvelope, renderNotices, tagSafe, transcriptKey, type FeedbackSink, type Rec, type Relation, type SessionOptions } from './store-types.ts'
 
 export interface ContextHost {
+  /** A rubric-aware agent's graders block (src/graders.ts rubricBlock), shown while `config.evals.rubricAware` is on. */
+  readonly rubric?: { text: string; version: string }
   readonly entry: AgentEntry
   readonly state: State
   readonly session: AgentSession
@@ -99,6 +101,8 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
   const visitor = thread ? host.threads?.find((x) => x.rkey === thread)?.value.visitor : undefined
   const out: PromptSection[] = [
     { key: 'instructions', text: host.config.systemPrompt },
+    // Rubric-aware (Cameron, 2026-12-14): the graders as one tagged block, which training data leaves out (graders.ts stripRubric).
+    ...(host.config.evals?.rubricAware && host.rubric ? [{ key: 'graders', text: host.rubric.text }] : []),
     { key: 'xrpc', text: renderXrpcContext(session.machine?.policy ?? host.policy(), SPACE_COLLECTIONS) },
   ]
   if (!session.machine) {

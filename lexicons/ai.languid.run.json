@@ -29,58 +29,185 @@
         "properties": {
           "kind": {
             "type": "string",
-            "knownValues": ["chat", "helper", "machine", "wakeup"],
+            "knownValues": [
+              "chat",
+              "helper",
+              "machine",
+              "wakeup"
+            ],
             "description": "chat: a message from a person. helper: the agent's own helper for a task. machine: a routine run. wakeup: a wakeup, such as a finished background job."
           },
-          "via": { "type": "string", "description": "The app that started the run: web, discord, cli, api, mcp, memory, agent and so on." },
-          "thread": { "type": "string", "description": "Record key of the ai.languid.conversation.thread." },
-          "machine": { "type": "string", "description": "For a routine run: record key of the ai.languid.machine." },
-          "model": { "type": "string", "description": "provider/id of the run's last model." },
+          "via": {
+            "type": "string",
+            "description": "The app that started the run: web, discord, cli, api, mcp, memory, agent and so on."
+          },
+          "thread": {
+            "type": "string",
+            "description": "Record key of the ai.languid.conversation.thread."
+          },
+          "machine": {
+            "type": "string",
+            "description": "For a routine run: record key of the ai.languid.machine."
+          },
+          "model": {
+            "type": "string",
+            "description": "provider/id of the run's last model."
+          },
           "status": {
             "type": "string",
-            "knownValues": ["done", "error", "stopped", "waiting"],
+            "knownValues": [
+              "done",
+              "error",
+              "stopped",
+              "waiting"
+            ],
             "description": "done: finished. error: failed. stopped: the owner stopped it. waiting: paused for the owner's answer."
           },
-          "error": { "type": "string", "maxGraphemes": 500, "description": "Why it failed, with keys and home folders taken out." },
-          "startedAt": { "type": "string", "format": "datetime" },
-          "finishedAt": { "type": "string", "format": "datetime" },
-          "durationMs": { "type": "integer", "minimum": 0 },
-          "modelCalls": { "type": "integer", "minimum": 0 },
-          "inputTokens": { "type": "integer", "minimum": 0 },
-          "outputTokens": { "type": "integer", "minimum": 0 },
-          "cachedTokens": { "type": "integer", "minimum": 0 },
-          "costUsdMicros": { "type": "integer", "minimum": 0, "description": "What the model provider charged, in millionths of a US dollar." },
-          "chargedUsdMicros": { "type": "integer", "minimum": 0, "description": "What the owner paid Languid, in millionths of a US dollar: 0 on the owner's own key." },
-          "ownKey": { "type": "boolean", "description": "Some of the run's model calls used the owner's own key or plan." },
-          "toolCalls": { "type": "integer", "minimum": 0 },
-          "sends": { "type": "integer", "minimum": 0, "description": "Messages sent to people outside Languid: posts, channel messages, replies a chat app relays." },
-          "approvals": { "type": "ref", "ref": "#approvals" },
-          "events": { "type": "array", "maxLength": 50, "items": { "type": "ref", "ref": "#event" }, "description": "The run's first 50 events. The counts keep going past them." },
-          "createdAt": { "type": "string", "format": "datetime" }
+          "error": {
+            "type": "string",
+            "maxGraphemes": 500,
+            "description": "Why it failed, with keys and home folders taken out."
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "modelCalls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cachedTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "costUsdMicros": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "What the model provider charged, in millionths of a US dollar."
+          },
+          "chargedUsdMicros": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "What the owner paid Languid, in millionths of a US dollar: 0 on the owner's own key."
+          },
+          "ownKey": {
+            "type": "boolean",
+            "description": "Some of the run's model calls used the owner's own key or plan."
+          },
+          "toolCalls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sends": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Messages sent to people outside Languid: posts, channel messages, replies a chat app relays."
+          },
+          "approvals": {
+            "type": "ref",
+            "ref": "#approvals"
+          },
+          "events": {
+            "type": "array",
+            "maxLength": 50,
+            "items": {
+              "type": "ref",
+              "ref": "#event"
+            },
+            "description": "The run's first 50 events. The counts keep going past them."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "rubric": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The run's prompt held the agent's <graders> block (rubric-aware): the block's version. Absent when it didn't."
+          }
         }
       }
     },
     "approvals": {
       "type": "object",
-      "required": ["asked", "approved", "denied", "auto"],
+      "required": [
+        "asked",
+        "approved",
+        "denied",
+        "auto"
+      ],
       "properties": {
-        "asked": { "type": "integer", "minimum": 0, "description": "Actions that asked the owner." },
-        "approved": { "type": "integer", "minimum": 0, "description": "Asked actions that got a yes." },
-        "denied": { "type": "integer", "minimum": 0, "description": "Asked actions that got a no." },
-        "auto": { "type": "integer", "minimum": 0, "description": "Actions that Auto let run." },
-        "outside": { "type": "integer", "minimum": 0, "description": "Answers an app or script wrote straight into the owner's account, outside Languid. They count in approved or denied too." }
+        "asked": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Actions that asked the owner."
+        },
+        "approved": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Asked actions that got a yes."
+        },
+        "denied": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Asked actions that got a no."
+        },
+        "auto": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Actions that Auto let run."
+        },
+        "outside": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Answers an app or script wrote straight into the owner's account, outside Languid. They count in approved or denied too."
+        }
       }
     },
     "event": {
       "type": "object",
-      "required": ["type", "at"],
+      "required": [
+        "type",
+        "at"
+      ],
       "properties": {
         "type": {
           "type": "string",
-          "knownValues": ["retry", "asked", "approved", "denied", "auto", "no_answer", "stopped", "outside"]
+          "knownValues": [
+            "retry",
+            "asked",
+            "approved",
+            "denied",
+            "auto",
+            "no_answer",
+            "stopped",
+            "outside"
+          ]
         },
-        "at": { "type": "string", "format": "datetime" },
-        "tool": { "type": "string", "description": "The tool an approval was about. Never its arguments." }
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool an approval was about. Never its arguments."
+        }
       }
     }
   }

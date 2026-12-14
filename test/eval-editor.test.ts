@@ -81,7 +81,7 @@ test('a grader’s page and New grader: one filled button, the line to edit, Ret
   assert.match(html, /value="grader-retire">[^]*?<button class="k-quiet">Retire grader<\/button>/)
   assert.match(html, /<a class="k-row" href="\/agents\/scout\/evals\/cases\/c1">/)
   const held = String(graderPage({ agent: 'scout', handle: 'scout.test', rkey: 'g1', author: 'holdout', grader: { ...g, retired: true }, cases: [] }).body)
-  assert.match(held, /Private/)
+  assert.match(held, /Held out/)
   assert.match(held, /<button class="small">Restore<\/button>/)
   assert.doesNotMatch(held, /name="text"/, 'a retired grader isn’t edited')
   const fresh = String(newGraderPage({ agent: 'scout', handle: 'scout.test', kind: 'judge', group: '', items: [] }).body)

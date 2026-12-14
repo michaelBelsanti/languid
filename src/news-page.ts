@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 529, date: '2026-12-14', title: 'Show your agent its graders', body: 'Turn on Show your agent its graders in your agent’s settings, and your agent sees the graders you switched on: what you grade your agent on. Graders it sees are left out of training data, and the Graders tab can split pass rates between replies made with them and without.', href: '/docs/evals#show-your-agent-its-graders' },
   { n: 528, date: '2026-12-14', title: 'Routines pause when your key runs out of credit', body: 'When your own key for a model, such as an OpenRouter key, runs out of credit, your agent\u2019s routines pause after 3 failed runs instead of failing every hour. Your Inbox shows a card. Add credit with the provider, then press Resume.', href: '/docs/routines#when-a-model-connection-stops-working' },
   { n: 527, date: '2026-12-14', title: 'Bluesky in the rail', body: 'Bluesky in the rail opens your own Bluesky: the posts from people you follow, your notifications, and a box to post. Reply, repost and like from there. If it shows Reconnect, sign in again once.', href: '/docs/agents#read-bluesky-in-languid' },
   { n: 526, date: '2026-12-14', title: 'A sunrise while your agent wakes up', body: 'While Languid makes your first agent, the waiting page shows a sun rising over the horizon, with your agent’s name above “is waking up”.', href: '/docs/quickstart' },

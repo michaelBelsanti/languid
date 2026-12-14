@@ -62,6 +62,14 @@
             "migrated": {
               "type": "boolean",
               "description": "List every agent a migration has run for."
+            },
+            "dedupe": {
+              "type": "string",
+              "knownValues": [
+                "dry",
+                "apply"
+              ],
+              "description": "Held-out copies of the agent space's graders go, their cases name the kept one: dry counts only, apply writes."
             }
           }
         }

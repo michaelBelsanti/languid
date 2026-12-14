@@ -139,7 +139,7 @@ export function graderPage(v: GraderPageView): Page {
       `<button type="submit" class="k-sw" role="switch" aria-checked="${g.enabled && !g.retired}"${g.retired ? ' disabled' : ''} aria-label="Grade live replies on it"><span class="lbl">${g.enabled && !g.retired ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
     : ''
   const kind = g.kind === 'code' ? 'Code' : g.kind === 'style' ? 'Style' : 'Judged'
-  const sub = [kind, BY[g.provenance?.by ?? 'owner'] ?? '', v.author === 'holdout' ? 'Private' : '', g.version > 1 ? `Version ${g.version}` : ''].filter(Boolean).join(' · ')
+  const sub = [kind, BY[g.provenance?.by ?? 'owner'] ?? '', v.author === 'holdout' ? 'Held out' : '', g.version > 1 ? `Version ${g.version}` : ''].filter(Boolean).join(' · ')
   const live = `<ul class="k-list"><li><div class="k-row"><span class="k-main"><span class="k-title">Grade live replies</span><span class="k-sub">${esc(sub)}</span></span><span class="k-do">${sw}</span></div></li></ul>`
   const edit =
     mine && g.kind === 'judge' && !g.retired

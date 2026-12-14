@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpaceRepo } from '../src/atproto/space.ts'
 import { NSID } from '../src/records.ts'
-import { caseWrites, graderKey, graderName, liveGraders, migrateRepo, readAsNew, resplitRepo, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
+import { caseWrites, dedupeHoldout, graderKey, graderName, liveGraders, migrateRepo, readAsNew, resplitRepo, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
 import { graderQuestions, liveCode, MAX_GRADED } from '../src/grading.ts'
 import { gradeCode } from '../src/evals.ts'
 
@@ -207,6 +207,29 @@ test('a repo split under the first rule is split again: situation checks back in
   const writes = m.writes()
   const again = await resplitRepo(m.repo, 'owner', { now: at })
   assert.deepEqual([again.graders, again.cases, again.removed, m.writes()], [0, 0, 0, writes])
+})
+
+test('one grader per text: a held-out case names the agent space\'s grader; copies made before go, held-out-only ones stay', async () => {
+  const kept: GraderRec = { uri: 'at://agent-space/ai.languid.eval.grader/' + CONCISE, rkey: CONCISE, author: 'owner', value: { name: 'Two sentences or fewer', text: 'Pass if the reply is two sentences or fewer.', kind: 'judge', enabled: true, version: 1, createdAt: at } }
+  // Read as new: a held-out case's check that is the agent space's grader names it, no copy.
+  const held = { uri: uriOf(NSID.evalCase, 'test-1'), rkey: 'test-1', value: { name: 'Test 1', tags: ['heldout'], steps: [{ turns: ['Rye?'], checks: [judge('concise', 'Pass if the reply is two sentences or fewer.'), judge('only', 'Pass if the reply names the held-out thing.')] }], createdAt: at } as AnyCase }
+  const twin = { ...held, uri: uriOf(NSID.evalCase, 'test-2'), rkey: 'test-2', value: { ...held.value, name: 'Test 2', steps: [{ turns: ['Spelt?'], checks: held.value.steps[0].checks }] } }
+  const r = readAsNew([held, twin], [], 'holdout', at, [kept])
+  assert.deepEqual(r.graders.map((g) => g.value.name), ['The reply names the held-out thing.'], 'only what the agent space lacks is held out')
+  assert.deepEqual(r.cases[0].value.graders?.map((x) => x.uri), [kept.uri, uriOf(NSID.evalGrader, graderKey('judge', 'Pass if the reply names the held-out thing.'))])
+  // Copies made before: the case is pointed at the kept grader, the copy goes, the held-out-only one stays.
+  const m = memRepo({
+    [`${NSID.evalGrader}|${CONCISE}`]: kept.value as never,
+    [`${NSID.evalGrader}|g-held`]: { ...kept.value, name: 'Held only', text: 'Held only' } as never,
+    [`${NSID.evalCase}|test-1`]: { name: 'Test 1', steps: [{ turns: ['Rye?'] }], graders: [{ uri: uriOf(NSID.evalGrader, CONCISE) }, { uri: uriOf(NSID.evalGrader, 'g-held') }], createdAt: at } as never,
+  })
+  const w0 = m.writes()
+  assert.deepEqual(await dedupeHoldout(m.repo, [kept], { dry: true }), { removed: 1, cases: 1, dangling: 0, heldOnly: 1 })
+  assert.equal(m.writes(), w0, 'dry writes nothing')
+  assert.deepEqual(await dedupeHoldout(m.repo, [kept]), { removed: 1, cases: 1, dangling: 0, heldOnly: 1 })
+  assert.deepEqual((m.recs.get(`${NSID.evalCase}|test-1`)!.value as AnyCase).graders?.map((x) => x.uri), [kept.uri, uriOf(NSID.evalGrader, 'g-held')])
+  assert.ok(!m.recs.has(`${NSID.evalGrader}|${CONCISE}`) && m.recs.has(`${NSID.evalGrader}|g-held`))
+  assert.deepEqual(await dedupeHoldout(m.repo, [kept]), { removed: 0, cases: 0, dangling: 0, heldOnly: 1 }, 'idempotent')
 })
 
 test('the sleep pass saves cases with their checks as proposed graders, off until the owner turns them on', async () => {

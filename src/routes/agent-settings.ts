@@ -55,6 +55,8 @@ export const atprotoConnected = (h: Harness, c: ConnectionEntry) => !!c.reads?.l
 export interface AgentSettingsDeps {
   store: (agent: unknown, owner: string | null) => Promise<Harness>
   withLock: <T>(agent: string, fn: () => Promise<T>) => Promise<T>
+  /** Make a rubric-aware agent's <graders> block again (or drop it, off). */
+  refreshRubric: (h: Harness) => Promise<void>
   ownerActor: (did: string) => Promise<Actor>
   ownerModels: (did: string) => Promise<Models>
   keepRunnable: (h: Harness, did: string) => Promise<readonly Model<Api>[]>
@@ -112,7 +114,7 @@ export interface AgentSettingsDeps {
 export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
   const { opts, readState, reads, log, logins, signIn, webSession, signedInPage, pageLimit, tooMany, readText, writePage, seeOther, seeOtherWithNotice, sendJson, issueNotice, takeNotice } = ctx
   const {
-    store, withLock, ownerActor, ownerModels, keepRunnable, hostedModel, flexClient, offeredTo, noteRecentModel,
+    store, withLock, refreshRubric, ownerActor, ownerModels, keepRunnable, hostedModel, flexClient, offeredTo, noteRecentModel,
     connectionOf, reasoningOf, refreshRunners, agentComputers, attachComputer, detachComputer,
     migrated, setJobWakeups, setMemoryAfter, deleteArchivedThread, mcpHost,
     pendingConnects, protocol, serviceOrigin, serviceRaised, ops, resumeGranted, grantCovers,
@@ -953,6 +955,14 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
           log(`${who.handle} deleted ${deleted} task thread(s) of ${name} from settings`)
           return back({ text: `Deleted ${deleted} task thread${deleted === 1 ? '' : 's'}.` }, 'tasks')
         }
+        if (action === 'rubric') {
+          const on = form.get('rubricAware') === 'on'
+          const { rubricAware: _r, ...rest } = h.config.evals ?? {}
+          await withLock(h.entry.name, () => h.updateConfig({ evals: on ? { ...rest, rubricAware: true } : Object.keys(rest).length ? rest : undefined }))
+          await refreshRubric(h)
+          log(`${who.handle} turned ${on ? 'on' : 'off'} rubric-aware for ${name}`)
+          return back({ text: on ? `Saved: ${name} sees its graders.` : `Saved: ${name} doesn’t see its graders.` }, 'graders')
+        }
         if (action === 'jobs') {
           const on = form.get('wakeOnJobEnd') === 'on'
           await setJobWakeups(h, on, who.did)
@@ -1479,7 +1489,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         limits: h.compactionSettings(),
         ...(await (async () => {
           const ms = await withLock(h.entry.name, () => migrated(h))
-          return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled), memoryAfter: ms.some((m) => isMemoryMachine(m.value) && m.value.enabled) }
+          return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled), memoryAfter: ms.some((m) => isMemoryMachine(m.value) && m.value.enabled), ...(h.config.evals?.rubricAware ? { rubricAware: true } : {}) }
         })()),
         approval: permissionsOf(h),
         computers,

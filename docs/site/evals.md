@@ -57,6 +57,12 @@ Select a grader to edit its line, change its group, see which cases use it, or *
 
 Your agent can write graders for itself too. They arrive switched off, marked **Written by the agent**, and your agent asks you before switching one on. The nightly pass's proposals arrive switched off too.
 
+## Show your agent its graders
+
+Turn on **Show <agent> its graders** under **Graders** in the agent's settings. Your agent then sees each grader that's switched on, one line each and grouped as you wrote them, so your agent knows what you grade on. Private graders never go in.
+
+Graders you show are left out of training data. A model trained on your agent's conversations learns the behavior, not the list. On the Graders tab, **Shown** and **Not shown** split the pass rates between replies made with the list and without it.
+
 ## See how your agent is doing
 
 Turn on **Grade every reply** on the Graders tab, or run `languid agent grading <handle> on`. Then switch on each grader you want used on live replies.

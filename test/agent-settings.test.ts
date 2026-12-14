@@ -230,6 +230,12 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
   await post({ action: 'jobs' })
   assert.doesNotMatch(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
+  // Rubric-aware: the graders in the agent's prompt, off by default.
+  assert.match(await fresh(), /<section class="card" id="graders"><h3>Graders<\/h3>[^]*?name="rubricAware" value="on">/)
+  await post({ action: 'rubric', rubricAware: 'on' })
+  assert.match(await fresh(), /name="rubricAware" value="on" checked/)
+  await post({ action: 'rubric' })
+  assert.doesNotMatch(await fresh(), /name="rubricAware" value="on" checked/)
 
   // A display name: saved to its public profile, shown above its handle in the chat, the sidebar and Home.
   r = await post({ action: 'name', displayName: '  Scout   the  Second ' })
