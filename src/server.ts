@@ -1000,6 +1000,13 @@ export function createService(opts: ServeOptions) {
   const isKeyId = (id: string): id is KeyId => Object.hasOwn(keyById, id)
   /** Owners' own Anthropic- or OpenAI-compatible servers: each is a provider of its own, `custom-<id>`. */
   const customEndpoints = opts.customEndpoints ?? new CustomEndpoints({ selfOrigins: () => [serviceOrigin(), ...(opts.url ? [opts.url] : []), DEFAULT_SERVICE] })
+  // Model server checks going when the service stopped (a Modal cold start) carry on, so their page keeps waiting.
+  setTimeout(() => {
+    customEndpoints
+      .resumeChecks((did) => chatgpt.runtime(did))
+      .then((n) => n && log(`resumed ${n} model server check${n === 1 ? '' : 's'} from before the restart`))
+      .catch((e: unknown) => log(`model server checks not resumed: ${errMsg(e)}`))
+  }, 3_000).unref()
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
@@ -15407,6 +15414,11 @@ export function createService(opts: ServeOptions) {
           j.cleanStop = true
           saveTrainJob(j)
         }
+      try {
+        customEndpoints.markCleanStop()
+      } catch (e: unknown) {
+        log(`model server checks not marked stopped: ${errMsg(e)}`)
+      }
       try {
         imports.markCleanStop()
       } catch (e: unknown) {

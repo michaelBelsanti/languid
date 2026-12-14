@@ -771,9 +771,34 @@ export type EndpointCheck =
 
 /** How long a finished background save is shown before it's forgotten. */
 const CHECK_KEPT_MS = 10 * 60_000
+/** A check that comes back this many times from an unclean stop (a crash) is ended; deploys aren't counted. */
+export const MAX_CHECK_RESUMES = 3
+
+/**
+ * One owner's background save as kept on the volume (async-first: a restart resumes it). The key and proxy secret
+ * stay sealed in it; `newId` is the id a new server gets, so a save run twice (resumed after it had already
+ * written) changes the same server instead of adding another.
+ */
+interface CheckFile {
+  did: string
+  state: 'checking' | 'done' | 'failed'
+  started: number
+  input: Omit<EndpointInput, 'key' | 'proxySecret'> & { key?: string; proxySecret?: string }
+  id?: string
+  newId: string
+  server?: EndpointView
+  error?: string
+  finished?: number
+  /** Resumes after unclean stops: what MAX_CHECK_RESUMES caps. */
+  resumed?: number
+  /** It was going when the service stopped cleanly (a deploy): its next resume isn't counted. */
+  cleanStop?: boolean
+}
 
 export interface CustomEndpointsOptions {
   dir?: (did: string) => string
+  /** Where background saves are kept (one file per owner); defaults to model-checks under the service's home. */
+  checksDir?: string
   /** The fetch for calls and checks; defaults to endpointFetch with the guard. */
   fetch?: FetchLike
   allowLocal?: boolean
@@ -793,10 +818,15 @@ export class CustomEndpoints {
   readonly allowLocal: boolean
   private selfOrigins: () => string[]
   private fetcher?: FetchLike
-  /** Each owner's background save (begin). In memory only: after a restart the form simply shows again. */
-  private checks = new Map<string, EndpointCheck>()
+  /** Where each owner's background save is kept (begin), so a restart resumes it. */
+  private checksDir: () => string
+  /** Owners whose background save runs in this process. */
+  private running = new Set<string>()
+  /** Set when the service is stopping: a check failing then is an interruption, kept to resume, never a result. */
+  private stopping = false
   constructor(o: CustomEndpointsOptions = {}) {
     this.dir = o.dir ?? ((did) => path.join(home(), 'model-auth', crypto.createHash('sha256').update(did).digest('hex')))
+    this.checksDir = () => o.checksDir ?? path.join(home(), 'model-checks')
     this.allowLocal = o.allowLocal ?? allowLocalUrls()
     this.selfOrigins = o.selfOrigins ?? (() => [])
     this.fetcher = o.fetch
@@ -968,9 +998,10 @@ export class CustomEndpoints {
    * runtime. With `id`, change that server instead: an empty key keeps the saved one, and the
    * provider id stays the same, so threads on its models keep working.
    */
-  async save(did: string, input: EndpointInput, runtime: ModelRuntime, id?: string): Promise<EndpointView> {
+  async save(did: string, input: EndpointInput, runtime: ModelRuntime, id?: string, o: { newId?: string } = {}): Promise<EndpointView> {
     const list = this.read(did)
-    const existing = id === undefined ? undefined : list.find((e) => e.id === id)
+    // A background save run again after a restart finds the server its first run added, and changes it.
+    const existing = id === undefined ? (o.newId ? list.find((e) => e.id === o.newId) : undefined) : list.find((e) => e.id === id)
     if (id !== undefined && !existing) throw new EndpointError('That server isn’t saved any more. Add it again.')
     if (!existing && list.length >= MAX_ENDPOINTS) throw new EndpointError(`You can add up to ${MAX_ENDPOINTS} servers. Remove one first.`)
     const modal = input.preset === 'modal' || existing?.preset === 'modal'
@@ -1029,7 +1060,7 @@ export class CustomEndpoints {
     const problem = await testCall(baseUrl, auth, key, models[0].id, f, format, wait)
     if (problem) throw new EndpointError(`A test message to ${models[0].id} failed: ${problem}`)
     const stored: Stored = {
-      id: existing?.id ?? crypto.randomBytes(3).toString('hex'),
+      id: existing?.id ?? o.newId ?? crypto.randomBytes(3).toString('hex'),
       name,
       baseUrl,
       format,
@@ -1052,37 +1083,144 @@ export class CustomEndpoints {
     return this.list(did).find((e) => e.id === stored.id)!
   }
 
+  private checkFile(did: string) {
+    return path.join(this.checksDir(), `${crypto.createHash('sha256').update(did).digest('hex')}.json`)
+  }
+
+  private readCheck(did: string): CheckFile | undefined {
+    try {
+      return JSON.parse(fs.readFileSync(this.checkFile(did), 'utf8')) as CheckFile
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'ENOENT') console.error(`custom endpoint check for ${did} unreadable: ${e instanceof Error ? e.message : String(e)}`)
+      return undefined
+    }
+  }
+
+  private writeCheck(c: CheckFile) {
+    fs.mkdirSync(this.checksDir(), { recursive: true, mode: 0o700 })
+    writeFileAtomic(this.checkFile(c.did), JSON.stringify(c))
+  }
+
+  private dropCheck(did: string) {
+    try {
+      fs.rmSync(this.checkFile(did), { force: true })
+    } catch (e) {
+      console.error(`custom endpoint check for ${did} not removed: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
   /**
    * Save in the background, for a server whose check may outlast a web request (a Modal cold start; Cloudflare
-   * ends a request at 100 seconds): the page polls check(). False when one is already running for this owner.
+   * ends a request at 100 seconds): the page polls check(). Kept on the volume with the key and secret sealed, so a
+   * restart resumes it (resumeChecks). False when one is already running for this owner.
    */
   begin(did: string, input: EndpointInput, runtime: ModelRuntime, id?: string): boolean {
-    if (this.checks.get(did)?.state === 'checking') return false
-    this.checks.set(did, { state: 'checking', started: Date.now(), ...(id ? { id } : {}) })
-    const { key: _k, proxySecret: _s, ...kept } = input
-    void this.save(did, input, runtime, id).then(
-      (server) => this.checks.set(did, { state: 'done', server, finished: Date.now() }),
-      (e: unknown) => {
-        if (!(e instanceof EndpointError)) console.error(`custom endpoint check for ${did} failed: ${e instanceof Error ? e.message : String(e)}`)
-        this.checks.set(did, { state: 'failed', error: e instanceof EndpointError ? e.message : 'Something went wrong saving that. Try again.', ...(id ? { id } : {}), input: kept, finished: Date.now() })
-      },
-    )
+    if (this.readCheck(did)?.state === 'checking') return false
+    const { key, proxySecret, ...kept } = input
+    const sealedOk = canSeal()
+    const c: CheckFile = {
+      did,
+      state: 'checking',
+      started: Date.now(),
+      input: { ...kept, ...(sealedOk && key ? { key: seal(key) } : {}), ...(sealedOk && proxySecret ? { proxySecret: seal(proxySecret) } : {}) },
+      ...(id ? { id } : {}),
+      newId: crypto.randomBytes(3).toString('hex'),
+    }
+    if (!sealedOk) {
+      this.writeCheck({ ...c, state: 'failed', error: 'This Languid server has no encryption key set, so it won’t store API keys.', finished: Date.now() })
+      return true
+    }
+    this.writeCheck(c)
+    this.run(c, runtime)
     return true
   }
 
-  /** The owner's background save, if any. */
+  /** Run a kept check: its result replaces it on disk, unless the service is stopping (then it stays, to resume). */
+  private run(c: CheckFile, runtime: ModelRuntime) {
+    if (this.running.has(c.did)) return
+    this.running.add(c.did)
+    const { key, proxySecret, ...kept } = c.input
+    const input: EndpointInput = { ...kept, ...(key ? { key: unseal(key) } : {}), ...(proxySecret ? { proxySecret: unseal(proxySecret) } : {}) }
+    void this.save(c.did, input, runtime, c.id, { newId: c.newId })
+      .then(
+        (server) => {
+          if (!this.stopping) this.writeCheck({ ...c, input: kept, state: 'done', server, finished: Date.now() })
+        },
+        (e: unknown) => {
+          if (this.stopping) return
+          if (!(e instanceof EndpointError)) console.error(`custom endpoint check for ${c.did} failed: ${e instanceof Error ? e.message : String(e)}`)
+          this.writeCheck({ ...c, input: kept, state: 'failed', error: e instanceof EndpointError ? e.message : 'Something went wrong saving that. Try again.', finished: Date.now() })
+        },
+      )
+      .catch((e: unknown) => console.error(`custom endpoint check for ${c.did} not kept: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => this.running.delete(c.did))
+  }
+
+  /**
+   * After a restart: every check still checking runs again, with its sealed key. A deploy (a clean stop) isn't counted;
+   * a check that keeps coming back from crashes ends after MAX_CHECK_RESUMES, as failed.
+   */
+  async resumeChecks(runtimeOf: (did: string) => Promise<ModelRuntime>): Promise<number> {
+    let names: string[]
+    try {
+      names = fs.readdirSync(this.checksDir()).filter((n) => n.endsWith('.json'))
+    } catch {
+      return 0
+    }
+    let resumed = 0
+    for (const n of names) {
+      let c: CheckFile
+      try {
+        c = JSON.parse(fs.readFileSync(path.join(this.checksDir(), n), 'utf8'))
+      } catch (e) {
+        console.error(`custom endpoint check ${n} unreadable: ${e instanceof Error ? e.message : String(e)}`)
+        continue
+      }
+      if (c?.state !== 'checking' || typeof c.did !== 'string' || this.running.has(c.did)) continue
+      if (!c.cleanStop) c.resumed = (c.resumed ?? 0) + 1
+      delete c.cleanStop
+      const { key: _k, proxySecret: _s, ...kept } = c.input
+      if ((c.resumed ?? 0) >= MAX_CHECK_RESUMES) {
+        this.writeCheck({ ...c, input: kept, state: 'failed', error: 'The check kept stopping the service. Try again.', finished: Date.now() })
+        continue
+      }
+      this.writeCheck(c)
+      try {
+        this.run(c, await runtimeOf(c.did))
+        resumed++
+      } catch (e) {
+        console.error(`custom endpoint check for ${c.did} not resumed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    return resumed
+  }
+
+  /** The service is stopping cleanly (a deploy): checks going now resume after it, uncounted. */
+  markCleanStop() {
+    this.stopping = true
+    for (const did of this.running) {
+      const c = this.readCheck(did)
+      if (c?.state === 'checking') this.writeCheck({ ...c, cleanStop: true })
+    }
+  }
+
+  /** The owner's background save, if any: never its key or secret. */
   check(did: string): EndpointCheck | undefined {
-    const c = this.checks.get(did)
-    if (c && c.state !== 'checking' && Date.now() - c.finished > CHECK_KEPT_MS) {
-      this.checks.delete(did)
+    const c = this.readCheck(did)
+    if (!c) return undefined
+    if (c.state !== 'checking' && Date.now() - (c.finished ?? 0) > CHECK_KEPT_MS) {
+      this.dropCheck(did)
       return undefined
     }
-    return c
+    const { key: _k, proxySecret: _s, ...input } = c.input
+    if (c.state === 'checking') return { state: 'checking', started: c.started, ...(c.id ? { id: c.id } : {}) }
+    if (c.state === 'done' && c.server) return { state: 'done', server: c.server, finished: c.finished ?? 0 }
+    return { state: 'failed', error: c.error ?? 'Something went wrong saving that. Try again.', ...(c.id ? { id: c.id } : {}), input, finished: c.finished ?? 0 }
   }
 
   /** Forget a finished background save, once its page has shown how it ended. */
   clearCheck(did: string) {
-    if (this.checks.get(did)?.state !== 'checking') this.checks.delete(did)
+    if (this.readCheck(did)?.state !== 'checking') this.dropCheck(did)
   }
 
   /** Forget one server: off disk, and out of the owner's runtime. */

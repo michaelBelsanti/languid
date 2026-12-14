@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { CustomEndpoints, EndpointError, isModal, MODAL_WAIT_MS, modalName, normalizeBaseUrl, proxyHeaders, withHeaders } from '../src/custom-endpoints.ts'
+import { CustomEndpoints, EndpointError, isModal, MAX_CHECK_RESUMES, MODAL_WAIT_MS, modalName, normalizeBaseUrl, proxyHeaders, withHeaders } from '../src/custom-endpoints.ts'
 import { modalPage, modalWaitingPage, ownServerRows } from '../src/own-server-section.ts'
 import { welcomePage } from '../src/web.ts'
 
@@ -21,7 +21,7 @@ const SECRET = 'ws-' + 'b2'.repeat(12)
 const chunk = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 
 /** A fake vLLM on Modal: every request needs the proxy token when `proxy` is set (Modal answers 401 without it). */
-async function fakeModal(t: { after: (fn: () => void) => void }, o: { proxy?: boolean; models?: string[] } = {}) {
+async function fakeModal(t: { after: (fn: () => void) => void }, o: { proxy?: boolean; models?: string[]; hold?: Promise<void> } = {}) {
   const seen: { method: string; url: string; headers: http.IncomingHttpHeaders; body: { model?: string; stream?: boolean; tools?: unknown[] } }[] = []
   const server = http.createServer((req, res) => {
     let raw = ''
@@ -38,6 +38,8 @@ async function fakeModal(t: { after: (fn: () => void) => void }, o: { proxy?: bo
       }
       if (req.method === 'POST' && req.url === '/v1/chat/completions') {
         const body = seen.at(-1)!.body
+        // A cold start: the first test message waits until the test lets it go.
+        if (o.hold && !body.stream && seen.filter((s) => s.method === 'POST').length === 1) return void o.hold.then(() => res.destroy())
         if (!body.stream) {
           res.writeHead(200, { 'content-type': 'application/json' })
           return res.end(JSON.stringify({ id: 'c1', object: 'chat.completion', created: 1, model: body.model, choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] }))
@@ -63,9 +65,10 @@ async function setup(t: { after: (fn: () => void) => void }, allowLocal = true) 
   })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-custom-modal-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const endpoints = new CustomEndpoints({ dir: (did) => path.join(dir, did), allowLocal })
+  const make = () => new CustomEndpoints({ dir: (did) => path.join(dir, did), checksDir: path.join(dir, 'checks'), allowLocal })
+  const endpoints = make()
   const rt = await ModelRuntime.create({ authPath: path.join(dir, 'auth.json'), modelsPath: null, refreshOnCreate: false })
-  return { dir, endpoints, rt }
+  return { dir, endpoints, rt, make }
 }
 
 test('Modal addresses: names from the app, /v1 comes off, *.modal.run waits for a cold start', () => {
@@ -206,4 +209,52 @@ test('the welcome card: a Modal tile, its form, and a waiting state that looks a
   assert.equal(waiting.headers.refresh, '3; url=/?connect=modal')
   assert.match(String(waiting.body), /role="status">Waiting for Modal</)
   assert.match(modalWaitingPage(), /role="status">Waiting for Modal</)
+})
+
+test('a check outlives a restart: kept sealed on disk, resumed by the next process, a deploy not counted', async (t) => {
+  const { dir, endpoints, rt, make } = await setup(t)
+  let release!: () => void
+  const hold = new Promise<void>((r) => (release = r))
+  const srv = await fakeModal(t, { proxy: true, hold })
+  endpoints.begin('alice', { preset: 'modal', baseUrl: srv.url, key: KEY, proxyKey: TOKEN, proxySecret: SECRET }, rt)
+  while (!srv.seen.some((s) => s.method === 'POST')) await new Promise((r) => setTimeout(r, 10))
+  const kept = fs.readFileSync(fs.readdirSync(path.join(dir, 'checks')).map((n) => path.join(dir, 'checks', n))[0], 'utf8')
+  assert.doesNotMatch(kept, /b2b2b2|z9z9z9/)
+  // A deploy: the first process stops cleanly mid-check, and its cut-off call is an interruption, not a result.
+  endpoints.markCleanStop()
+  release()
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(endpoints.check('alice')?.state, 'checking')
+
+  const next = make()
+  assert.equal(next.check('alice')?.state, 'checking')
+  assert.equal(await next.resumeChecks(async () => rt), 1)
+  while (next.check('alice')?.state === 'checking') await new Promise((r) => setTimeout(r, 10))
+  const done = next.check('alice')
+  assert.equal(done?.state, 'done')
+  if (done?.state !== 'done') return
+  assert.equal(done.server.proxy, true)
+  assert.equal(next.list('alice').length, 1)
+  const file = JSON.parse(fs.readFileSync(fs.readdirSync(path.join(dir, 'checks')).map((n) => path.join(dir, 'checks', n))[0], 'utf8'))
+  assert.equal(file.resumed, undefined)
+  assert.equal(file.input.key, undefined)
+  assert.equal(file.input.proxySecret, undefined)
+})
+
+test('a check that keeps coming back from crashes ends as failed', async (t) => {
+  const { endpoints, rt, make } = await setup(t)
+  let release!: () => void
+  const srv = await fakeModal(t, { hold: new Promise<void>((r) => (release = r)) })
+  endpoints.begin('alice', { preset: 'modal', baseUrl: srv.url }, rt)
+  while (!srv.seen.some((s) => s.method === 'POST')) await new Promise((r) => setTimeout(r, 10))
+  // Crashes: each new process starts with no clean stop before it (resumed runs wait on the same held server).
+  for (let i = 0; i < MAX_CHECK_RESUMES - 1; i++) await make().resumeChecks(async () => rt)
+  const last = make()
+  assert.equal(await last.resumeChecks(async () => rt), 0)
+  const c = last.check('alice')
+  assert.equal(c?.state, 'failed')
+  if (c?.state === 'failed') assert.match(c.error, /kept stopping/)
+  // Let the held calls end before the test's folder goes.
+  release()
+  await new Promise((r) => setTimeout(r, 200))
 })
