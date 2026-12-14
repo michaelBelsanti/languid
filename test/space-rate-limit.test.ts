@@ -48,3 +48,23 @@ test('a 429 is remembered for the account until the wait it asked for, with the 
   await withRateLimitPatience(async () => 'ok', { did })
   assert.equal(pdsLimit(did), undefined)
 })
+
+test('an idempotent write is tried again when the connection drops; any other write, and other failures, are not', async () => {
+  const sleep = async () => undefined
+  const dropped = () => Object.assign(new Error('UND_ERR_SOCKET error'), { code: 'UND_ERR_SOCKET' })
+  let n = 0
+  assert.equal(await withRateLimitPatience(async () => (++n < 3 ? Promise.reject(dropped()) : 'ok'), { sleep, idempotent: true }), 'ok')
+  assert.equal(n, 3)
+  // Twice at most.
+  n = 0
+  await assert.rejects(withRateLimitPatience(async () => (++n, Promise.reject(dropped())), { sleep, idempotent: true }), /UND_ERR_SOCKET/)
+  assert.equal(n, 3)
+  // A create would land twice: not tried again.
+  n = 0
+  await assert.rejects(withRateLimitPatience(async () => (++n, Promise.reject(dropped())), { sleep }), /UND_ERR_SOCKET/)
+  assert.equal(n, 1)
+  // A refusal is an answer, not a dropped connection.
+  n = 0
+  await assert.rejects(withRateLimitPatience(async () => (++n, Promise.reject(new XrpcError('x', 400, 'InvalidRequest', 'no'))), { sleep, idempotent: true }))
+  assert.equal(n, 1)
+})

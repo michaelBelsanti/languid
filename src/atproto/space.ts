@@ -6,6 +6,7 @@
 // serialize writes per (space, repo) themselves; see Harness.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { isConnectionError } from '../run-error.ts'
 import { XrpcError, type PdsCall } from './xrpc.ts'
 
 /** Whoever writes: a password session, or an owner's OAuth session, as { did, call }. */
@@ -87,7 +88,7 @@ export function withWritePatience<T>(ms: number, fn: () => Promise<T>): Promise<
  * whole pass failed): on a 429 it waits as long as the PDS asked (Retry-After or RateLimit-Reset), else 2s doubling,
  * and tries again, for up to RATE_LIMIT_PATIENCE_MS in all. Any other failure goes straight to the caller.
  */
-export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patienceMs?: number; sleep?: (ms: number) => Promise<void>; did?: string } = {}): Promise<T> {
+export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patienceMs?: number; sleep?: (ms: number) => Promise<void>; did?: string; idempotent?: boolean } = {}): Promise<T> {
   const scoped = patienceScope.getStore()
   const patience = Math.min(o.patienceMs ?? RATE_LIMIT_PATIENCE_MS, scoped ?? Infinity)
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
@@ -98,6 +99,12 @@ export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patien
       if (o.did) notePdsLimit(o.did)
       return out
     } catch (e) {
+      // A write that lands the same however often it's made (putRecord, deleteRecord) is tried again when the
+      // connection dropped (UND_ERR_SOCKET on an approval answer, 2026-12-14): twice, after 0.5s and 1.5s.
+      if (o.idempotent && !(e instanceof XrpcError) && n < 2 && isConnectionError(e instanceof Error ? `${e.message} ${(e as { code?: string }).code ?? ''}` : String(e))) {
+        await sleep(500 * 3 ** n)
+        continue
+      }
       if (!(e instanceof XrpcError && e.status === 429)) throw e
       if (o.did) notePdsLimit(o.did, e)
       const ms = Math.min(e.retryAfterMs ?? 2000 * 2 ** n, 60_000) + Math.floor(Math.random() * 250)
@@ -128,7 +135,7 @@ export class SpaceRepo {
   async put(collection: string, rkey: string, record: Record<string, unknown>) {
     return withRateLimitPatience(() => this.session.call<{ uri: string; cid: string }>('com.atproto.space.putRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey, record: withType(collection, record) },
-    }), { did: this.session.did })
+    }), { did: this.session.did, idempotent: true })
   }
 
   /**
@@ -174,7 +181,7 @@ export class SpaceRepo {
   async delete(collection: string, rkey: string) {
     await withRateLimitPatience(() => this.session.call('com.atproto.space.deleteRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey },
-    }), { did: this.session.did })
+    }), { did: this.session.did, idempotent: true })
   }
 
   /** The repo's latest commit in this space (com.atproto.space.getLatestCommit). */
