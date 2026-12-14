@@ -3,7 +3,7 @@ import type { Api, Model, Models } from '@earendil-works/pi-ai'
 import assert from 'node:assert/strict'
 import { billsFrom, costReport, estimateCosts, fairUseLimit, fairUseRefusal, FairUseError, measureRecords, meterCall, meterRun, meterSandbox, meterStep, meterStorage, meterTranscription, METER_DAYS, placementOf, STEP_OPTION, stepsToday, storageDue, storageLocation } from '../src/meter.ts'
 import { meteredModels } from '../src/owners.ts'
-import { RunTally } from '../src/runs.ts'
+import { RunTally, withRunTally } from '../src/runs.ts'
 import { SANDBOX_COMPUTER } from '../src/sandboxes.ts'
 import type { State } from '../src/state.ts'
 
@@ -127,6 +127,23 @@ test('metered models count calls marked as steps as steps, other calls only as t
   assert.equal(t.hosted.calls, 2)
   assert.equal(t.hosted.input, 20)
   assert.ok((state.owners?.alice.spentUsd ?? 0) > 0, 'usage and credit still recorded')
+})
+
+test('a step refused before usage keeps its funding for run analytics; auxiliary calls do not overwrite it', () => {
+  const tally = new RunTally()
+  const models = { streamSimple: () => { throw new Error('402') } } as unknown as Models
+  const metered = meteredModels(models, 'alice', () => blank(), noop, noop, (m) => m.provider === 'own')
+  const call = (provider: string, step: boolean) => {
+    const options = { [STEP_OPTION]: step, transport: 'auto' as const }
+    return withRunTally(tally, () => metered.streamSimple({ provider, id: 'inkling' } as Model<Api>, { messages: [] }, options))
+  }
+  assert.throws(() => call('own', true), /402/)
+  assert.equal(tally.lastStepOwnKey, true)
+  assert.equal(tally.ownKey, false)
+  assert.throws(() => call('together', false), /402/)
+  assert.equal(tally.lastStepOwnKey, true)
+  assert.throws(() => call('together', true), /402/)
+  assert.equal(tally.lastStepOwnKey, false)
 })
 
 test('a failed step counts, and the fair-use limit refuses the next step but not other calls', async (t) => {

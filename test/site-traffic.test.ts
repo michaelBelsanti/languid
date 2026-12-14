@@ -3,8 +3,9 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type AnalyticsStore, Registry, type Rollup } from '../src/analytics/index.ts'
-import { LANGUID_EVENTS } from '../src/analytics-events.ts'
+import { Analytics, type AnalyticsStore, type Batch, Registry, type Rollup } from '../src/analytics/index.ts'
+import { ANALYTICS_NS, LANGUID_EVENTS, runFinishedProps } from '../src/analytics-events.ts'
+import { trafficPanel } from '../src/analytics-pages.ts'
 import { page } from '../src/web.ts'
 import { isBot, referrerOf, SITE_DAY_COLLECTION, SITE_JS_HREF, type SiteDay, SiteVisitors, sitePath, stripeAnalytics, trafficReport, trafficText, visitorHash } from '../src/site-traffic.ts'
 
@@ -168,6 +169,54 @@ test('the report: views, uniques, runs, chats, calls, owners, purchases and plan
   const text = trafficText(r)
   assert.match(text, /Totals: 11 page views, 4 visitors, 6 sign-ups/)
   assert.match(text, /Top referrers: bsky\.app 5, github\.com 2/)
+})
+
+test('failed attempts separate local, provider and account errors without guessing from a bare HTTP code', () => {
+  const rec = { kind: 'machine', status: 'error', durationMs: 42, ownKey: true } as const
+  const cause = (error: string, own?: boolean) => runFinishedProps({ ...rec, error }, own).failure
+  assert.equal(cause('model error: the step worker stopped partway through the reply'), 'platform')
+  assert.equal(cause('ENOSPC: no space left on device'), 'platform')
+  assert.equal(cause('model error: 402: insufficient credits', true), 'account')
+  assert.equal(cause('model error: 402: insufficient credits', false), 'platform', 'an earlier call used the owner key, the last did not')
+  assert.equal(cause('model error: 402: insufficient credits'), 'unclassified')
+  assert.equal(cause('model error: 401 invalid API key', true), 'account')
+  assert.equal(cause("model error: you've used your $5 of Languid credit ($5 spent)"), 'account')
+  assert.equal(cause('model error: 429 quota exceeded', true), 'provider')
+  assert.equal(cause('model error: HTTP 503 service unavailable', false), 'provider')
+  assert.equal(cause('com.atproto.space.listRecords: 429 RateLimitExceeded', true), 'unclassified')
+  assert.equal(cause('model error: UND_ERR_SOCKET error'), 'unclassified')
+  for (const status of ['done', 'waiting', 'stopped'] as const) assert.ok(!('failure' in runFinishedProps({ ...rec, status, error: 'ENOSPC' }, false)))
+  assert.equal(new Registry(LANGUID_EVENTS).check('run.finished', { failure: 'sensitive text' }).ok, false)
+})
+
+test('anonymous run batches through rollups: retries, mixed historical days, window and daily reports', async () => {
+  const { store } = memStore()
+  const day = '2026-12-14'
+  const a = new Analytics({ namespace: ANALYTICS_NS, types: LANGUID_EVENTS, store: async () => store, secret: 'k'.repeat(32), consent: () => false, clock: () => Date.parse(`${day}T13:00:00Z`) })
+  const legacy = { kind: 'chat', outcome: 'error', via: 'web', durationMs: 1, ownKey: false }
+  a.track('run.finished', undefined, legacy, { at: '2026-12-13T23:59:59Z' })
+  a.track('run.finished', undefined, legacy)
+  const run = { kind: 'machine', status: 'error', via: 'private-value', durationMs: 20, thread: 'private-thread' } as const
+  for (const error of ['model error: 402 private-text', 'model error: 402 private-text', 'model error: 503', 'model error: the worker returned an unfinished reply', 'unexpected']) {
+    assert.equal(a.track('run.finished', undefined, runFinishedProps({ ...run, error }, true)).ok, true)
+  }
+  a.track('run.finished', undefined, runFinishedProps({ ...run, status: 'done' }, false))
+  await a.flush({ rollup: true })
+  const batches = await store.list<Batch>(a.nsid.eventBatch)
+  assert.doesNotMatch(JSON.stringify(batches), /private-|unexpected|subject|model error/)
+  const report = async () => trafficReport({ rollups: (await store.list<Rollup>(a.nsid.rollup)).map((r) => r.value), siteDays: [], usage: {}, purchases: [], billing: {} }, ['2026-12-13', day])
+  const r = await report()
+  assert.equal(r.totals.runs, 8)
+  assert.equal(r.totals.failedRuns, 7)
+  assert.deepEqual(r.totals.failures, { platform: 1, provider: 1, account: 2, unclassified: 3 })
+  assert.deepEqual(r.days[1]!.failures, { platform: 1, provider: 1, account: 2, unclassified: 2 })
+  assert.match(trafficText(r), /2026-12-14 failed runs: 6 \(platform 1, provider 1, account 2, unclassified 2\)/)
+  assert.match(trafficPanel(r), /Unclassified<\/td><td>2<\/td><td>3</)
+  await a.rollups.rebuild()
+  assert.deepEqual(await report(), r)
+  const old = structuredClone(r)
+  for (const row of [old.totals, ...old.days]) Reflect.deleteProperty(row, 'failures')
+  assert.match(trafficText(old), /Failed runs: 7 .*unclassified 7/)
 })
 
 test('stripe: purchases, refunds and plan changes, with no person', () => {

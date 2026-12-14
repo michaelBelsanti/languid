@@ -5,7 +5,7 @@
 import { ADMIN_CSS } from './admin.ts'
 import type { EventType, FunnelCohort, Series } from './analytics/index.ts'
 import type { Page } from './oauth.ts'
-import type { TrafficReport } from './site-traffic.ts'
+import { RUN_FAILURES, type TrafficReport } from './site-traffic.ts'
 import { esc, toast, page } from './web.ts'
 
 const STYLE =
@@ -71,7 +71,9 @@ export function trafficPanel(t: TrafficReport): string {
     stat('Runs', n(today.runs), n(t.totals.runs)) +
     stat('Chats', n(today.chats), n(t.totals.chats)) +
     stat('Purchases', usd(today.purchasedUsd), usd(t.totals.purchasedUsd)) +
-    `</section><div class="an-two">` +
+    `</section><h2>Failed runs</h2><div class="owners-wrap"><table class="owners an-grid"><thead><tr><th>Cause</th><th>Today</th><th>7 days</th></tr></thead><tbody>` +
+    RUN_FAILURES.map((cause) => `<tr><td>${cause === 'account' ? 'Account settings or credit' : cause[0]!.toUpperCase() + cause.slice(1)}</td><td>${n(today.failures[cause])}</td><td>${n(t.totals.failures[cause])}</td></tr>`).join('') +
+    `<tr><td>Total</td><td>${n(today.failedRuns)}</td><td>${n(t.totals.failedRuns)}</td></tr></tbody></table></div><div class="an-two">` +
     table('Top pages, 7 days', 'Page', t.paths.map((p) => ({ k: p.path, v: p.views }))) +
     table('Top referrers, 7 days', 'Site', t.referrers.map((p) => ({ k: p.domain, v: p.views }))) +
     `</div>`

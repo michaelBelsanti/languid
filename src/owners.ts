@@ -299,6 +299,7 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
     }
     // What the call is for (run, Machine, source), as it is now: the result arrives later.
     const tag = usageTag.getStore()
+    if (step && tag?.run) tag.run.lastStepOwnKey = ownKey
     const stream = models.streamSimple(model, context, options)
     const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
     let counted = false

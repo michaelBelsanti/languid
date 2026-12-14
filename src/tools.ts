@@ -610,7 +610,7 @@ export const TOOL_SPECS: Spec[] = [
     description:
       "Read the Languid service's own ops log, newest first: errors, crashes, stalls, bugs, boots and problem reports, with time (UTC), level, kind, repeat count, message, subject (an agent name or owner DID), method and version. " +
       'mode "reports" lists problem reports with their detail; mode "funnel" summarizes the sign-up funnel (how far new owners got). ' +
-      'mode "traffic" gives the launch numbers per UTC day for the window (default 7 days): anonymous page views and unique visitors of the public pages, top pages and referrer domains, sign-ups, first chats, runs and chats, model calls and active owners, credit purchases and plans. ' +
+      'mode "traffic" gives the launch numbers per UTC day for the window (default 7 days): anonymous page views and unique visitors of the public pages, top pages and referrer domains, sign-ups, first chats, runs and chats, failures by cause (platform, provider, account, unclassified), model calls and active owners, credit purchases and plans. ' +
       'mode "errors" is the error stream: every error and warning grouped by signature (source, code such as UND_ERR_SOCKET, ScopeMissingError or HTTP 404, and the message with ids taken out), with count, first and last seen, versions, agents and status, newest first (default 7 days, unresolved only); give a signature for that group\'s latest occurrences. ' +
       "It holds no content of anyone's agents, only metadata and scrubbed errors. Read-only. Only the Languid maintainer's own agents have this tool.",
     parameters: obj(

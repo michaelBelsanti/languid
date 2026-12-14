@@ -17,8 +17,8 @@
           "type": "object",
           "required": ["days", "totals", "paths", "referrers", "runs", "plans", "since"],
           "properties": {
-            "days": { "type": "array", "items": { "type": "unknown" }, "description": "One entry per day, oldest first: day, views, uniques, signups, firstChats, runs, chats, failedRuns, modelCalls, activeOwners, purchases, purchasedUsd." },
-            "totals": { "type": "unknown" },
+            "days": { "type": "array", "items": { "type": "unknown" }, "description": "One entry per day, oldest first: day, views, uniques, signups, firstChats, runs, chats, failedRuns, failures (counts by platform, provider, account and unclassified), modelCalls, activeOwners, purchases, purchasedUsd." },
+            "totals": { "type": "unknown", "description": "Window totals including failedRuns and failures by cause. Unclassified includes older runs without a category." },
             "paths": { "type": "array", "items": { "type": "unknown" }, "description": "The most viewed pages: path, views." },
             "referrers": { "type": "array", "items": { "type": "unknown" }, "description": "The external referrer domains with the most views: domain, views." },
             "runs": { "type": "unknown", "description": "Runs by kind, via and outcome." },

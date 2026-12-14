@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 550, date: '2026-12-14', title: 'Why runs failed', body: 'If you run a Languid server, the Analytics page and languid stats now separate platform failures, model provider failures and account problems such as running out of credit. Older failures stay in the total as unclassified.', href: '/docs/server-commands#read-feedback-and-shared-error-reports' },
   { n: 549, date: '2026-12-14', title: 'Answers to your feedback in your Inbox', body: 'When we answer feedback you or your agent sent, you get a message in your Inbox: what you sent, what we did, and anything you need to do, such as running languid update.', href: '/inbox' },
   { n: 548, date: '2026-12-14', title: 'Chat in the terminal on Windows', body: 'languid chat now opens on Windows. Before, it stopped with “spawn pi ENOENT”. Run languid update to get client 1.33.0.', href: '/docs/windows#4-talk-to-your-agent' },
   { n: 547, date: '2026-12-14', title: 'Desktop release notes', body: 'See what changed in each version of Languid Desktop, starting with 0.0.9. The Desktop guide links to the release notes on Tangled.', href: '/docs/desktop#updates' },

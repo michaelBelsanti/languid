@@ -7,7 +7,9 @@
 
 import type { EventType } from './analytics/index.ts'
 import type { FunnelEvent, FunnelStep } from './funnel.ts'
-import { PLAN_CHANGES, REFERRERS } from './site-traffic.ts'
+import { RUN_FAILURES, type RunFailure, PLAN_CHANGES, REFERRERS } from './site-traffic.ts'
+import type { RunRecord } from './runs.ts'
+import { isModelNoCreditError, isModelSignInError } from './run-error.ts'
 
 export const ANALYTICS_NS = 'ai.languid.analytics'
 
@@ -68,16 +70,41 @@ const counted = (name: string, description: string, props: EventType['props'], e
   name, description, class: 'essential', subject: 'none', props, retentionDays: 400, since: TRAFFIC_SINCE, ...extra,
 })
 
+/** Classify only identifiable causes. A socket drop or a bare HTTP code doesn't say which service failed. */
+function runFailure(error: string | undefined, ownerFunded: boolean | undefined): RunFailure {
+  const message = error?.trim() ?? ''
+  const model = /^model error:\s*/i.test(message)
+  const detail = message.replace(/^model error:\s*/i, '')
+  // Local budget checks can throw before a model call is metered, even on a run with earlier paid steps.
+  if (/^(?:BudgetExhausted\b|you've used your \$[\d.]+ of Languid credit\b|Languid's credit covers\b|your credit is used up\b)/i.test(detail)) return 'account'
+  if (/^the (?:step worker stopped partway through the reply|worker returned an unfinished reply)\b/i.test(detail)) return 'platform'
+  if (!model && /^(?:ENOSPC|SQLITE_(?:FULL|IOERR|CORRUPT)|ERR_SQLITE_ERROR|SIGTERM|service shutting down)\b/i.test(detail)) return 'platform'
+  if (model && /^(?:HTTP\s+)?(?:429|5\d\d)\b|^(?:rate.?limit(?:ed|exceeded)?|too many requests|overloaded(?:_error)?|service unavailable)\b/i.test(detail)) return 'provider'
+  // Credentials and provider credit belong to the operator when Languid supplies the key.
+  if (ownerFunded !== undefined && (isModelNoCreditError(message) || isModelSignInError(message))) return ownerFunded ? 'account' : 'platform'
+  return 'unclassified'
+}
+
+/** A closed set of props. Never spread a private run record or send the raw error. */
+export function runFinishedProps(rec: Pick<RunRecord, 'kind' | 'via' | 'status' | 'error' | 'ownKey' | 'durationMs'>, ownerFunded: boolean | undefined) {
+  const via = (RUN_VIAS as readonly string[]).includes(rec.via ?? '') ? rec.via : 'other'
+  return {
+    kind: rec.kind, via, outcome: rec.status, ownKey: rec.ownKey === true, durationMs: Math.max(0, Math.round(rec.durationMs || 0)),
+    ...(rec.status === 'error' ? { failure: runFailure(rec.error, ownerFunded) } : {}),
+  }
+}
+
 // Launch numbers (src/site-traffic.ts): counts with nobody attached.
 LANGUID_EVENTS.push(
   counted('site.page_viewed', 'Someone without a Languid session opened a public page, like the home page or the docs. Only the page\'s path (with no query) and which site linked to it, by a short list of names (bsky.app, github.com, other, direct), are saved. No cookie, no address.', {
     path: { type: 'route' },
     ref: { type: 'enum', values: [...REFERRERS] },
   }, { fold: true, retentionDays: 90 }),
-  counted('run.finished', 'An agent finished a run. Only its kind (chat, routine, helper), which app started it, how it ended and how long it took are saved, with no agent, owner or content.', {
+  counted('run.finished', 'An agent finished a run. We count the kind of run, app, outcome, duration, whether you used your own key and the category of any failure. No names, messages or error text.', {
     kind: { type: 'enum', values: ['chat', 'helper', 'machine', 'wakeup'] },
     via: { type: 'enum', values: [...RUN_VIAS, 'other'] },
     outcome: { type: 'enum', values: ['done', 'error', 'stopped', 'waiting'] },
+    failure: { type: 'enum', values: [...RUN_FAILURES] },
     ownKey: { type: 'bool' },
     durationMs: { type: 'duration' },
   }, { retentionDays: 90 }),

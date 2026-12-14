@@ -19,6 +19,8 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   const { loadState, saveState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
   const { createService } = await import('../src/server.ts')
+  const { Analytics } = await import('../src/analytics/index.ts')
+  const track = t.mock.method(Analytics.prototype, 'track')
   const { hostStore } = await import('../src/host-store.ts')
   const { LanguidClient } = await import('../src/client.ts')
   const { hashToken } = await import('../src/hub.ts')
@@ -93,6 +95,9 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   for (let i = 0; i < 3; i++) await round()
   assert.ok(calls >= 3, logs.join('\n'))
   assert.equal(pauses(), undefined, "a 402 on a model that isn't the owner's own key is not counted")
+  // The warnings are coalesced, but all six attempts must reach the anonymous report.
+  const failures = track.mock.calls.filter(({ arguments: [event] }) => event === 'run.finished').map(({ arguments: [, , props] }) => props?.failure)
+  assert.deepEqual(failures, ['unclassified', 'unclassified', 'unclassified', 'platform', 'platform', 'platform'])
   assert.equal(await enabled(r1.rkey), true)
 
   // The model refuses the sign-in three times in a row: that routine is turned off, with one card.

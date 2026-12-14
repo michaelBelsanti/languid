@@ -187,7 +187,7 @@ import { failedSignups, firstSessionOf, Funnel, type FunnelEvent, type FunnelSte
 import { computerEvent, errorEvent, type Kind, OpsLog, type OpsEvent, opsLogText, opsSince, OpsSpace, reportEvent, RETENTION_DAYS } from './ops.ts'
 import { checkQuery, durationHours, ERROR_STATUS_COLLECTION, ERROR_STATUSES, errorDetailText, errorListText, getError, listErrors, type ErrorQuery, type ErrorStatusRecord } from './error-stream.ts'
 import { Analytics } from './analytics/index.ts'
-import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, RUN_VIAS } from './analytics-events.ts'
+import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, runFinishedProps } from './analytics-events.ts'
 import { analyticsRoutes } from './routes/analytics.ts'
 import { productAnalyticsRoutes } from './routes/product-analytics.ts'
 import { analyticsReport, Projects } from './analytics-projects.ts'
@@ -3440,8 +3440,7 @@ export function createService(opts: ServeOptions) {
     void h.writeRun(rec).catch((e: unknown) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${errMsg(e)}`))
     // Counted with nobody attached (src/site-traffic.ts); an evaluation's runs aren't real use.
     if (!evalRun()) {
-      const via = (RUN_VIAS as readonly string[]).includes(rec.via ?? '') ? rec.via : 'other'
-      analytics.track('run.finished', undefined, { kind: rec.kind, via, outcome: rec.status, ownKey: rec.ownKey === true, durationMs: Math.max(0, Math.round(rec.durationMs || 0)) })
+      analytics.track('run.finished', undefined, runFinishedProps(rec, tally?.lastStepOwnKey))
     }
     meterRunEnd(h, rec, tally)
     queueGrade(h, rec)

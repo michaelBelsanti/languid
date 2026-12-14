@@ -287,6 +287,21 @@ function record(d: OpenDay, closed: boolean): Record<string, unknown> {
 
 // The report: one window of days, from rollups, site days, usage and the credit ledger.
 
+export const RUN_FAILURES = ['platform', 'provider', 'account', 'unclassified'] as const
+export type RunFailure = (typeof RUN_FAILURES)[number]
+type FailureCounts = Record<RunFailure, number>
+
+/** Historical batches have outcome but no failure category. Keep them in the denominator, even on a mixed day. */
+function failureCounts(failed: number, counts: Rollup['counts']): FailureCounts {
+  const result = { platform: 0, provider: 0, account: 0, unclassified: failed }
+  for (const { prop, value, n } of counts) {
+    if (prop !== 'failure' || (value !== 'platform' && value !== 'provider' && value !== 'account')) continue
+    result[value] += n
+    result.unclassified -= n
+  }
+  return result
+}
+
 export interface TrafficDay {
   day: string
   views: number
@@ -296,6 +311,7 @@ export interface TrafficDay {
   runs: number
   chats: number
   failedRuns: number
+  failures: FailureCounts
   modelCalls: number
   activeOwners: number
   purchases: number
@@ -384,13 +400,16 @@ export function trafficReport(input: TrafficInput, days: string[], limit = 10): 
       runs: run?.total ?? 0,
       chats,
       failedRuns: failed,
+      failures: failureCounts(failed, run?.counts ?? []),
       modelCalls: calls[day] ?? 0,
       activeOwners: owners.get(day)?.size ?? 0,
       purchases: bought.get(day)?.n ?? 0,
       purchasedUsd: Math.round((bought.get(day)?.usd ?? 0) * 100) / 100,
     }
   })
-  const sum = (k: keyof Omit<TrafficDay, 'day'>) => rows.reduce((a, r) => a + r[k], 0)
+  const sum = (k: keyof Omit<TrafficDay, 'day' | 'failures'>) => rows.reduce((a, r) => a + r[k], 0)
+  const failures: FailureCounts = { platform: 0, provider: 0, account: 0, unclassified: 0 }
+  for (const row of rows) for (const cause of RUN_FAILURES) failures[cause] += row.failures[cause]
   const allOwners = new Set([...owners.values()].flatMap((s) => [...s]))
   const active: Record<string, number> = {}
   for (const plans of Object.values(input.billing ?? {})) {
@@ -403,7 +422,7 @@ export function trafficReport(input: TrafficInput, days: string[], limit = 10): 
     days: rows,
     totals: {
       views: sum('views'), uniques: sum('uniques'), signups: sum('signups'), firstChats: sum('firstChats'), runs: sum('runs'), chats: sum('chats'),
-      failedRuns: sum('failedRuns'), modelCalls: sum('modelCalls'), activeOwners: allOwners.size, purchases: sum('purchases'), purchasedUsd: Math.round(sum('purchasedUsd') * 100) / 100,
+      failedRuns: sum('failedRuns'), failures, modelCalls: sum('modelCalls'), activeOwners: allOwners.size, purchases: sum('purchases'), purchasedUsd: Math.round(sum('purchasedUsd') * 100) / 100,
     },
     paths: top(paths, limit).map(([path, views]) => ({ path, views })),
     referrers: top(refs, limit).map(([domain, views]) => ({ domain, views })),
@@ -418,16 +437,21 @@ const list = (m: Record<string, number>) => top(m, 20).map(([k, n]) => `${k} ${n
 /** The report as compact text, for ops_log mode "traffic" and `languid stats`. */
 export function trafficText(r: TrafficReport): string {
   const t = r.totals
+  // A new CLI can be talking to a host that only returns failedRuns.
+  const breakdown = (d: Pick<TrafficDay, 'failures' | 'failedRuns'>) => RUN_FAILURES.map((k) => `${k} ${d.failures?.[k] ?? (k === 'unclassified' ? d.failedRuns : 0)}`).join(', ')
   const span = r.days.length === 1 ? r.days[0]!.day : `${r.days[0]?.day} to ${r.days[r.days.length - 1]?.day}`
   const lines = [
     `Traffic ${span} (UTC). Page views and runs are counted since ${r.since.views}; uniques are per day, summed.`,
     `Totals: ${t.views} page views, ${t.uniques} visitors, ${t.signups} sign-ups, ${t.firstChats} first chats, ${t.runs} runs (${t.chats} chat, ${t.failedRuns} failed), ${t.modelCalls} model calls by ${t.activeOwners} owners, ${t.purchases} credit purchases ($${t.purchasedUsd.toFixed(2)}).`,
+    '',
+    `Failed runs: ${t.failedRuns} (${breakdown(t)})`,
     '',
     'Day         views  visitors  signups  runs  chats  calls  owners  bought',
     ...[...r.days].reverse().map((d) =>
       `${d.day}  ${String(d.views).padStart(5)}  ${String(d.uniques).padStart(8)}  ${String(d.signups).padStart(7)}  ${String(d.runs).padStart(4)}  ${String(d.chats).padStart(5)}  ${String(d.modelCalls).padStart(5)}  ${String(d.activeOwners).padStart(6)}  ${d.purchases ? `${d.purchases} $${d.purchasedUsd.toFixed(2)}` : '0'}`,
     ),
     '',
+    ...(r.days.length > 1 ? [...r.days].reverse().filter((d) => d.failedRuns).map((d) => `${d.day} failed runs: ${d.failedRuns} (${breakdown(d)})`) : []),
     `Top pages: ${r.paths.map((p) => `${p.path} ${p.views}`).join(', ') || 'none'}`,
     `Top referrers: ${r.referrers.map((p) => `${p.domain} ${p.views}`).join(', ') || 'none'}`,
     `Runs by kind: ${list(r.runs.kind)}; by client: ${list(r.runs.via)}; by outcome: ${list(r.runs.outcome)}`,
