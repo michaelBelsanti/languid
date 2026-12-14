@@ -48,7 +48,7 @@ export interface LettaApi {
   get<T>(path: string, query?: Query): Promise<T>
 }
 
-/** Letta's REST API with retries on 429 and 5xx. The key goes only in the Authorization header. */
+/** Letta's REST API with retries on 429 and 5xx. The key goes only in the Authorization header, left out when empty (a server you run with no password). */
 export function lettaApi(apiKey: string, base = LETTA_URL): LettaApi {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
   return {
@@ -60,7 +60,7 @@ export function lettaApi(apiKey: string, base = LETTA_URL): LettaApi {
       }
       const url = `${base.replace(/\/$/, '')}${path}${q.size ? `?${q}` : ''}`
       for (let attempt = 0; ; attempt++) {
-        const r = await fetch(url, { headers: { authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(120_000) }).catch((e) => {
+        const r = await fetch(url, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, redirect: 'error', signal: AbortSignal.timeout(120_000) }).catch((e) => {
           console.warn(`letta-export: fetch failed (attempt ${attempt + 1}): ${e instanceof Error ? e.message : e}`)
           return null
         })

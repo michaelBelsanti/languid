@@ -65,14 +65,14 @@ export LETTA_API_KEY=…
 languid import letta <letta agent id> --agent <name>
 ```
 
-If you don't have an agent called `<name>`, Languid makes one. An agent that already has threads of its own can't take this import.
+If you don't have an agent called `<name>`, Languid makes one. An agent that already has threads of its own can't take this import: give a new name with `--agent` and Languid makes that agent.
 
 The command reads the Letta agent a page at a time and sends each page as it goes, so an agent of any size fits.
 
 - **If it stops:** run it again. It picks up where it stopped, and sends nothing twice. Until then, what it has read is kept in `~/.languid/letta/<letta agent id>`.
 - `--restart` reads the agent again from the start.
 - `--dry-run` reads and counts everything and sends nothing.
-- For a Letta server you run yourself, set `LETTA_BASE_URL` too.
+- For a Letta server you run yourself, set `LETTA_BASE_URL` to its address, for example `http://localhost:8283`. `LETTA_API_KEY` is needed only if that server has a password.
 - You can also give an export folder made by an older Languid in place of the ID.
 
 | From Letta | In Languid |

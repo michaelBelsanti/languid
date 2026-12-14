@@ -1712,8 +1712,9 @@ async function importLettaAgent(state: ReturnType<typeof loadState>, name: strin
   let r: { written: number; unchanged: number; stats: import('./letta-import.ts').ImportStats }
   if (lettaId) {
     // The key comes from the environment only, so it stays out of shell history.
-    const key = process.env.LETTA_API_KEY
-    if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'import')
+    // A Letta server you run yourself (LETTA_BASE_URL) may take no key; Letta's cloud always does.
+    const key = process.env.LETTA_API_KEY ?? (process.env.LETTA_BASE_URL ? '' : undefined)
+    if (key === undefined) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys); for a Letta server you run, set LETTA_BASE_URL to its address, like http://localhost:8283', 'import')
     const { pullLetta, lettaApi, LETTA_URL, pullDir } = await import('./letta-export.ts')
     const pulled = await pullLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, target, progress(), { agentName: name, dir: pullDir(home(), lettaId), restart: o.restart === true })
     if (pulled.damaged) console.log(c.dim(`${plural(pulled.damaged, 'tool result')} Letta stored without output`))
@@ -3282,6 +3283,10 @@ async function main() {
       // A whole Letta agent: by its ID through Letta's API, or an export folder it made (memory and archive too).
       if (source === 'letta' && where && (/^agent-[0-9a-f-]+$/.test(where) || fs.existsSync(path.join(where, 'manifest.json')))) {
         return importLettaAgent(state, agent, { ...(/^agent-/.test(where) && !fs.existsSync(where) ? { lettaId: where } : { folder: where }), restart: values.restart === true, dryRun: values['dry-run'] === true })
+      }
+      // Anything else for letta is a messages.jsonl: say what it takes when that isn't what was given.
+      if (source === 'letta' && (!where || !fs.existsSync(where))) {
+        throw new UsageError(`${where ? `${where} isn't a Letta agent ID or a file here. ` : ''}Give the Letta agent's ID (agent-…, in Letta's agent settings): languid import letta agent-… ${agentArg ?? '<handle>'}. For a Letta server you run, set LETTA_BASE_URL (like http://localhost:8283). For Letta Code's conversations on this computer: languid import letta-code`, cmd)
       }
       let since: number | undefined
       if (values.since !== undefined) {

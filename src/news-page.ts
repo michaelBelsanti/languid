@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 541, date: '2026-12-14', title: 'Import from a Letta server you run', body: 'languid import letta takes an agent from a Letta server on your own computer: set LETTA_BASE_URL to its address, like http://localhost:8283. You need LETTA_API_KEY only if that server has a password. To import into an agent that already has threads, give a new name with --agent and Languid makes that agent.', href: '/docs/import#import-a-letta-agent' },
   { n: 540, date: '2026-12-14', title: 'Send follow-ups in Languid Desktop', body: 'You can send another message while the first is on its way. Both appear in the chat right away. Messages go out in order, and you can cancel a queued message before it starts sending.', href: '/docs/desktop#send-a-follow-up' },
   { n: 539, date: '2026-12-14', title: 'Approvals after a dropped connection', body: 'If the connection drops when you choose Allow or Deny, Languid checks for your answer. In the desktop app, an answered card closes. If the request is still open, you can try again on that card.', href: '/inbox' },
   { n: 538, date: '2026-12-14', title: 'Faster Bluesky profile pictures', body: 'Languid Desktop loads profile pictures at the top of your feed first and keeps them for next time. If a picture can’t load, you see the person’s initial.', href: '/docs/desktop#bluesky' },

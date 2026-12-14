@@ -256,3 +256,20 @@ test('Letta pull: 200,000 messages stream through in bounded memory, and a stopp
   assert.equal(r.sentAfter, r.newAfter)
   assert.ok(r.keysAtStop > 0 && r.newAfter > 0)
 })
+
+test('lettaApi: the key goes in Authorization, and an empty key (a server with no password) sends none', async () => {
+  const { lettaApi } = await import('../src/letta-export.ts')
+  const real = globalThis.fetch
+  const seen: (string | null)[] = []
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    seen.push(new Headers(init?.headers).get('authorization'))
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    await lettaApi('sk-let-test', 'http://localhost:8283').get('/v1/agents/agent-1')
+    await lettaApi('', 'http://localhost:8283').get('/v1/agents/agent-1')
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.deepEqual(seen, ['Bearer sk-let-test', null])
+})
