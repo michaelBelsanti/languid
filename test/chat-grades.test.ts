@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { APP_AGENT, APP_RAIL, CHAT_JS, FONT_FILES, NAV_JS, STYLE_CSS, STYLE_HREF, agentSwitch, appRail, chatPage, type ChatView } from '../src/web.ts'
-import { gradeView } from '../src/chat-page.ts'
+import { gradeHtml, gradeView } from '../src/chat-page.ts'
 
 const at = '2026-12-13T00:00:00Z'
 const view: ChatView = {
@@ -35,7 +35,17 @@ test('the chat page: each graded reply has its evals and score in its row, the o
   const off = String(chatPage({ ...view, grades: undefined }).body)
   assert.doesNotMatch(off, /data-grading|class="grades|grade-tag/)
   // What chat.js draws from: the same score and titles.
-  assert.deepEqual(gradeView('r1', view.grades!.marks.r1), { message: 'r1', score: '2/3', results: view.grades!.marks.r1.results, failed: true, tagTitle: 'Failed: Says <why>' })
+  assert.deepEqual(gradeView('r1', view.grades!.marks.r1), {
+    message: 'r1', score: '2/3', failed: true, tagTitle: 'Failed: Says <why>',
+    rows: [{ text: 'Answers in grams', passed: true }, { text: 'Two sentences or fewer', passed: true }, { text: 'Says <why>', passed: false }],
+  })
+  // An eval graded item by item: its name over its items, each with its own mark; the score counts items.
+  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }, { title: 'Answers in grams', passed: true }] }
+  assert.deepEqual(gradeView('r3', items), {
+    message: 'r3', score: '2/3', failed: true, tagTitle: 'Failed: Voice: No exclamation marks',
+    rows: [{ text: 'Voice', group: true }, { text: 'Plain words', passed: true, item: true }, { text: 'No exclamation marks', passed: false, item: true }, { text: 'Answers in grams', passed: true }],
+  })
+  assert.match(gradeHtml(items), /<li class="g-group">Voice<\/li><li class="pass g-item">[^]*?Plain words[^]*?<li class="fail g-item">[^]*?No exclamation marks/)
   assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', pending: true })
 })
 
@@ -58,7 +68,7 @@ test('wide: the list sits in the right margin; narrower: the tag; the pending re
       if (font) return route.fulfill({ contentType: font.type, body: font.data })
       if (path === '/agents/scout/grades') {
         asked++
-        const marks = [gradeView('r1', view.grades!.marks.r1), gradeView('r2', { results: [{ title: 'Answers in grams', passed: true }, { title: 'Two sentences or fewer', passed: true }] })]
+        const marks = [gradeView('r1', view.grades!.marks.r1), gradeView('r2', { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: true }] })]
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ pending: false, marks }) })
       }
       return route.fulfill({ contentType: 'application/json', body: '{}' })

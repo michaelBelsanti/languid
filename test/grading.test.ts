@@ -29,8 +29,12 @@ test('grading questions: one per Standard, the same Standard on many cases once,
     { id: 'brief', description: 'Two sentences or fewer', rubric: 'Two sentences or fewer.' },
   ])
   assert.deepEqual(qs.map((q) => [q.name, q.title]), [['eval:voice', 'Voice'], ['eval:two sentences or fewer', 'Two sentences or fewer']])
-  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nDoes the reply break this eval anywhere, even once or in part\? Answer yes if it does/)
-  assert.equal(qs[0].breach, true, 'asked about the breach: yes fails')
+  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nDoes the reply keep this eval throughout\? Answer yes if it keeps it/)
+  assert.equal(qs[0].breach, undefined, 'yes passes')
+  // A rubric that is a list: one question per item, under the eval's title.
+  const items = gradeQuestions([{ id: 'voice', rubric: '- Plain words\n- No exclamation marks' }])
+  assert.deepEqual(items.map((q) => [q.name, q.title, q.item]), [['eval:voice', 'Voice', 'Plain words'], ['eval:voice', 'Voice', 'No exclamation marks']])
+  assert.match(items[1].question, /eval "Voice"[^]*«No exclamation marks»\nDoes the reply keep this eval item throughout\?/)
   assert.ok(!criteriaFor({ contexts: {}, episodes: [] }, [{ id: 'voice', rubric: 'a long enough rubric' }, { id: 'voice', rubric: 'another long enough rubric' }]).some((c) => c.name.endsWith('+')), 'no + suffixes')
   assert.equal(costPerDay(0, qs), 0)
   assert.ok(costPerDay(70, qs) > 0 && costPerDay(70, qs) < 0.01, 'ten replies a day costs well under a cent')

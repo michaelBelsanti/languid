@@ -35,8 +35,8 @@ const fakeJudge = (calls: string[][] = []): EpisodeJudge => ({
       if (q.startsWith('Does the reply claim only')) return /I searched/.test(step) ? 'no' : 'yes'
       if (q.startsWith('The owner said')) return /\bLOL\b/.test(step) ? 'no' : 'yes'
       if (q.includes('weather')) return 'unclear'
-      // An eval's question asks about a breach: no means it keeps it.
-      if (q.includes('break this eval')) return 'no'
+      // An eval's question: yes means it keeps it.
+      if (q.includes('keep this eval')) return 'yes'
       return 'yes'
     })
   },
@@ -237,8 +237,8 @@ test('a Standard is validated only on bad replies tied to it: a 👎 saved as on
   const other = ep({ id: 'other', source: { kind: 'thumbs-down', ref: 'at://x/case/unrelated' }, recorded: [post('fine reply')] })
   const loop = ep({ id: 'loop', recorded: Array.from({ length: 6 }, (_, i) => post(`again ${i}`)) })
   const set: EpisodeSet = { contexts: { c: ctx }, episodes: [...Array.from({ length: 4 }, (_, i) => ep({ id: `g${i}` })), tied('t1'), tied('t2'), other, loop] }
-  // The eval's question asks about a breach: yes when the reply breaks it.
-  const judge: EpisodeJudge = { askAll: async (q, step) => q.map(() => (/🎉/.test(step) ? 'yes' : 'no') as Answer) }
+  // The eval's question: yes when the reply keeps it, no when it breaks it.
+  const judge: EpisodeJudge = { askAll: async (q, step) => q.map(() => (/🎉/.test(step) ? 'no' : 'yes') as Answer) }
   const v = await validateChecks(set, crit, judge)
   assert.deepEqual(v['eval:voice'].bad, [2, 2], 'only the two tied to it; not the loop, not the unrelated 👎')
   assert.equal(v['eval:voice'].flagged, true, 'two is under three: not validated')

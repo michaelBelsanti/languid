@@ -19,14 +19,14 @@ const DEFS = 'ai.languid.eval.defs'
 
 test('a finished turn is graded against the evals, shown beside the reply, and a queued one survives a restart', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-grading-'))
-  // The judge, asked whether the reply breaks each eval: it keeps the grams one and breaks the one-word one.
+  // The judge, asked whether the reply keeps each eval: it keeps the grams one and breaks the one-word one.
   let judged = 0
   const judge = http.createServer((req, res) => {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
       judged++
-      const answer = body.includes('The reply is a single word.') ? 'yes' : 'no'
+      const answer = body.includes('The reply is a single word.') ? 'no' : 'yes'
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ choices: [{ message: { content: answer } }] }))
     })
@@ -95,7 +95,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const grades = async () => {
     const r = await fetch(`${url}/agents/${handle}/grades?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'application/json' } })
     assert.equal(r.status, 200)
-    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; score?: string; results?: { title: string; passed: boolean }[] }[] }
+    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; score?: string; rows?: { text: string; passed?: boolean; group?: true }[] }[] }
   }
   let g = await grades()
   for (let i = 0; i < 200 && (g.pending || !g.marks.some((m) => m.score)); i++) {
@@ -106,7 +106,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.ok(mark, `graded: ${JSON.stringify(g)}`)
   assert.equal(g.pending, false)
   assert.equal(mark.score, '1/2')
-  assert.deepEqual(mark.results!.map((r) => [r.title, r.passed]).sort(), [['Answers in grams', true], ['One word', false]])
+  assert.deepEqual(mark.rows!.map((r) => [r.text, r.passed]).sort(), [['Answers in grams', true], ['One word', false]])
   const after = judged
 
   // The chat page has it in the reply's row.

@@ -161,20 +161,38 @@ export interface ChatGrades {
 
 /** One reply graded against the agent's evals: each eval by title, passed or not. */
 export interface GradeMark {
-  results: { title: string; passed: boolean }[]
+  /** In the judge's order; an eval graded item by item has one result per item, `item` its text. */
+  results: { title: string; item?: string; passed: boolean }[]
 }
 
+/** A grade's lines as drawn: an eval with its mark, or an eval's name over its items, each with its mark. */
+export type GradeRow = { text: string; group: true } | { text: string; passed: boolean; item?: true }
+
+/** The rows, score and tag title of a grade: what gradeHtml and chat.js both draw. */
+function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: boolean; tagTitle: string } {
+  const rows: GradeRow[] = []
+  let group: string | undefined
+  for (const r of mark.results) {
+    if (!r.item) {
+      group = undefined
+      rows.push({ text: r.title, passed: r.passed })
+      continue
+    }
+    if (group !== r.title) rows.push({ text: (group = r.title), group: true })
+    rows.push({ text: r.item, passed: r.passed, item: true })
+  }
+  const failed = mark.results.filter((r) => !r.passed).map((r) => (r.item ? `${r.title}: ${r.item}` : r.title))
+  return { rows, score: `${mark.results.length - failed.length}/${mark.results.length}`, failed: failed.length > 0, tagTitle: failed.length ? `Failed: ${failed.join('; ')}` : 'Passed every eval' }
+}
 
 /**
- * A reply's grade, for its feedback row: the margin list (each eval with a check or an X, and the score) beside the
- * reply on a wide screen, and a small score tag in the row otherwise. Pending: an arc and the label. chat.js puts the
- * same markup in from the service's /grades, as it comes.
+ * A reply's grade, for its feedback row: the margin list (each eval, or an eval's name over its rubric items, each
+ * with a check or an X, and the score) beside the reply on a wide screen, and a small score tag in the row otherwise.
+ * Pending: an arc and the label. chat.js draws the same from gradeView, as it comes.
  */
-/** A grade as chat.js draws it (the same markup as gradeHtml): the score, each eval, and the tag's title. */
 export function gradeView(message: string, mark: GradeMark | 'pending') {
   if (mark === 'pending') return { message, pending: true }
-  const failed = mark.results.filter((r) => !r.passed).map((r) => r.title)
-  return { message, score: `${mark.results.length - failed.length}/${mark.results.length}`, results: mark.results, failed: failed.length > 0, tagTitle: failed.length ? `Failed: ${failed.join(', ')}` : 'Passed every eval' }
+  return { message, ...gradeRows(mark) }
 }
 
 export function gradeHtml(mark: GradeMark | 'pending'): string {
@@ -184,15 +202,17 @@ export function gradeHtml(mark: GradeMark | 'pending'): string {
       `<span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}Evals</span>`
     )
   }
-  const passed = mark.results.filter((r) => r.passed).length
-  const score = `${passed}/${mark.results.length}`
-  const rows = mark.results
-    .map((r) => `<li class="${r.passed ? 'pass' : 'fail'}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span><span class="g-name">${esc(r.title)}</span></li>`)
+  const { rows, score, failed, tagTitle } = gradeRows(mark)
+  const lis = rows
+    .map((r) =>
+      'group' in r
+        ? `<li class="g-group">${esc(r.text)}</li>`
+        : `<li class="${r.passed ? 'pass' : 'fail'}${r.item ? ' g-item' : ''}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span><span class="g-name">${esc(r.text)}</span></li>`,
+    )
     .join('')
-  const failed = mark.results.filter((r) => !r.passed).map((r) => r.title)
   return (
-    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${rows}</ul></div>` +
-    `<span class="grade-tag${failed.length ? ' some-failed' : ''}" title="${esc(failed.length ? `Failed: ${failed.join(', ')}` : 'Passed every eval')}">${failed.length ? GRADE_FAIL : GRADE_PASS}Evals ${score}</span>`
+    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${lis}</ul></div>` +
+    `<span class="grade-tag${failed ? ' some-failed' : ''}" title="${esc(tagTitle)}">${failed ? GRADE_FAIL : GRADE_PASS}Evals ${score}</span>`
   )
 }
 

@@ -10,13 +10,14 @@
 
 import type { Message, ToolCall, ToolResult } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
-import { criteriaFor, renamedCheck, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
+import { keepsQuestion, renamedCheck, slug, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
+import { rubricCriteria } from './decision-judge.ts'
 
 /** What grading may spend for one agent in a UTC day, in US dollars, unless the owner says otherwise. */
 export const GRADE_DAILY_USD = 0.1
 /** A decision judge's price per million input tokens, as billed (auto-approve.ts PRICE_PER_M_INPUT plus 5%). */
 const JUDGE_PER_M = 0.042 * 1.05
-/** The most evals one reply is graded on. */
+/** The most questions one reply is graded on (an eval's rubric items each count). */
 export const MAX_GRADED = 12
 
 /** ai.languid.eval.grade: one reply, graded. */
@@ -26,8 +27,11 @@ export interface Grade {
   thread: string
   /** Where the turn came from (web, discord, colibri…), as the run said. */
   via?: string
-  /** Each eval: its key, title, and the judge's answer (unclear ones are left out). */
-  results: { check: string; title: string; passed: boolean }[]
+  /**
+   * Each eval: its key, title, and the judge's answer (unclear ones are left out). An eval whose rubric is a list
+   * is graded item by item (Cameron, 2026-12-14: "the rubric needs to be separated"): one result per item, `item` its text.
+   */
+  results: { check: string; title: string; item?: string; passed: boolean }[]
   passed: number
   failed: number
   /** The decision model, provider/model. */
@@ -37,11 +41,29 @@ export interface Grade {
   createdAt: string
 }
 
-/** The evals a reply is graded on: each judge check of the agent's evals, one question each. */
-export function gradeQuestions(rubrics: Rubric[]): Criterion[] {
-  return criteriaFor({ contexts: {}, episodes: [] }, rubrics)
-    .filter((c) => c.name.startsWith('eval:'))
-    .slice(0, MAX_GRADED)
+/** A grading question: an eval, or one item of its rubric. */
+export type GradeQuestion = Criterion & { title: string; item?: string }
+
+/**
+ * The questions a reply is graded on: each eval of the agent (the same eval on several cases once, its first rubric
+ * speaking for it), asked so yes passes; a rubric that is a list (src/decision-judge.ts rubricCriteria) is asked item
+ * by item, each item its own result under the eval's title.
+ */
+export function gradeQuestions(rubrics: Rubric[]): GradeQuestion[] {
+  const out: GradeQuestion[] = []
+  const seen = new Set<string>()
+  for (const r of rubrics) {
+    const text = r.rubric.trim()
+    const title = titleOf(r)
+    const name = `eval:${slug(title)}`
+    if (text.length < 8 || seen.has(name)) continue
+    seen.add(name)
+    const items = rubricCriteria(text)
+    const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
+    if (items.length < 2) out.push({ name, title, question: keepsQuestion(`Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»`, 'eval') })
+    else for (const item of items) out.push({ name, title, item: clip(item, 200), question: keepsQuestion(`Here is one item of the owner's eval "${clip(title, 80)}" for the agent's replies:\n«${clip(item, 600)}»`, 'eval item') })
+  }
+  return out.slice(0, MAX_GRADED)
 }
 
 /** The turn a run answered, as the judge reads it: what came in, the calls with what they returned, and the reply. */
@@ -113,8 +135,14 @@ export function summarize(grades: Grade[], now = Date.now()): GradingSummary {
   const by = new Map<string, EvalTrend>()
   for (const g of recent) {
     const age = today - Math.floor(Date.parse(g.createdAt) / DAY)
+    // An eval graded item by item passes a reply only when every item does.
+    const byCheck = new Map<string, { check: string; title: string; passed: boolean }>()
     for (const res of g.results) {
-      const r = { ...res, check: renamedCheck(res.check) }
+      const check = renamedCheck(res.check)
+      const had = byCheck.get(check)
+      byCheck.set(check, { check, title: res.title, passed: (had?.passed ?? true) && res.passed })
+    }
+    for (const r of byCheck.values()) {
       const t = by.get(r.check) ?? { check: r.check, title: r.title, week: [0, 0], month: [0, 0], days: Array.from({ length: 30 }, () => [0, 0] as [number, number]) }
       by.set(r.check, t)
       const add = (x: [number, number]) => ((x[1] += 1), r.passed && (x[0] += 1))
@@ -127,7 +155,7 @@ export function summarize(grades: Grade[], now = Date.now()): GradingSummary {
     .filter((g) => g.failed > 0)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 5)
-    .map((g) => ({ message: g.message, thread: g.thread, at: g.createdAt, failed: g.results.filter((r) => !r.passed).map((r) => r.title) }))
+    .map((g) => ({ message: g.message, thread: g.thread, at: g.createdAt, failed: [...new Set(g.results.filter((r) => !r.passed).map((r) => r.title))] }))
   return {
     replies: { week: recent.filter((g) => now - Date.parse(g.createdAt) <= 7 * DAY).length, month: recent.length },
     evals: [...by.values()].sort((a, b) => a.title.localeCompare(b.title)),

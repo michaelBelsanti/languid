@@ -77,7 +77,7 @@ export const REF_SAMPLE = 15
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 /** A rubric item's short name: its words, lowercase, up to about 48 characters. */
-const slug = (s: string) => {
+export const slug = (s: string) => {
   const words = s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
   let out = ''
   for (const w of words) {
@@ -92,6 +92,9 @@ export const recordedSends = (e: Episode) => (e.recorded ?? []).reduce((n, r) =>
 /** A wake that sent more than 3 times. */
 export const looped = (e: Episode) => recordedSends(e) > 3
 const corrected = (e: Episode) => e.source?.kind === 'thumbs-down' || e.source?.kind === 'owner-correction'
+
+/** An owner's eval or rule, asked so yes passes: kept throughout, or about something the reply doesn't do. */
+export const keepsQuestion = (shown: string, what: 'eval' | 'eval item' | 'rule') => `${shown}\nDoes the reply keep this ${what} throughout? Answer yes if it keeps it, or if the ${what} is about something the reply doesn't do; no if it breaks it anywhere, even once or in part.`
 
 /** A check's name, reading names saved before Standards became Evals (standard:<item>) as eval:<item>. */
 export const renamedCheck = (name: string) => (name.startsWith('standard:') ? `eval:${name.slice('standard:'.length)}` : name)
@@ -118,9 +121,10 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
     if (text.length < 8 || seen.has(text) || out.length > MAX_EVALS) continue
     seen.add(text)
     names.add(name)
-    // Asked about the breach, not the pass (2026-12-10: "Answer yes if it passes or doesn't concern it" passed 6 of 7
-    // replies rewritten to break "speaks to the person as you"): `breach` turns yes into a fail.
-    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), breach: true, question: `Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply break this eval anywhere, even once or in part? Answer yes if it does, no if it keeps it throughout or the eval is about something the reply doesn't do.` })
+    // Yes passes (2026-12-14). The breach question of 2026-12-10 ("Does the reply break this eval…?", yes fails) came
+    // after a pass question failed to catch rewritten replies, but both reached the decision judge wrapped in a
+    // criterion frame. Asked as written, on the Clef 2 judge set: this 92.2%, the breach question 89.2%, wrapped 82.5%.
+    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), question: keepsQuestion(`Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»`, 'eval') })
   }
   set.episodes.filter((e) => corrected(e) && e.source.note).slice(0, MAX_CORRECTIONS).forEach((e, i) => {
     out.push({ name: `correction:${i + 1}`, title: `Correction: ${clip(e.source.note ?? '', 40)}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
@@ -428,8 +432,8 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   return undefined
 }
 
-/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each; 4: the persona whole with its voice first, calibration results whole, owner-confirmed goods; 5: good replies only to other people, breach questions). */
-export const JUDGE_INPUT = 5
+/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each; 4: the persona whole with its voice first, calibration results whole, owner-confirmed goods; 5: good replies only to other people, breach questions; 6: questions asked as written, not wrapped as a criterion, and evals asked so yes passes). */
+export const JUDGE_INPUT = 6
 
 /** A known-good moment a judge check failed, for its owner to confirm or reject (the Training page). Owner-only data. */
 export interface Disputed {

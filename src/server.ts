@@ -3040,7 +3040,7 @@ export function createService(opts: ServeOptions) {
     void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
   }
   const gradeSpent = new Map<string, { day: string; usd: number }>()
-  const gradeQuestionsCache = new Map<string, { at: number; questions: import('./episode-checks.ts').Criterion[] }>()
+  const gradeQuestionsCache = new Map<string, { at: number; questions: import('./grading.ts').GradeQuestion[] }>()
   let grading = false
   const queueGrade = (h: Harness, rec: RunRecord) => {
     if (!h.config.evals?.grade || rec.status !== 'done' || rec.kind === 'helper') return
@@ -3118,7 +3118,7 @@ export function createService(opts: ServeOptions) {
     if (!h.config.evals?.grade) return undefined
     const grades = await cachedGrades(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${errMsg(e)}`), []))
     const marks: import('./chat-page.ts').ChatGrades['marks'] = {}
-    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, passed: r.passed })) }
+    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed })) }
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
     return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
@@ -3155,11 +3155,11 @@ export function createService(opts: ServeOptions) {
     if (spent + cost > cap) return log(`grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
     gradeSpent.set(job.name, { day, usd: spent + cost })
     const answers = await judge.askAll(questions.map((q) => q.question), turn.text)
-    // A question about a breach (episode-checks.ts passed): yes there means it failed.
+    // episode-checks.ts passed: yes passes, unless the question asks about a breach.
     const { passed: passOf } = await import('./episode-checks.ts')
     const results = questions.flatMap((q, i) => {
       const p = passOf(q, answers[i])
-      return p ? [{ check: q.name, title: q.title ?? q.name, passed: p === 'yes' }] : []
+      return p ? [{ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), passed: p === 'yes' }] : []
     })
     if (!results.length) return
     const failed = results.filter((r) => !r.passed).length

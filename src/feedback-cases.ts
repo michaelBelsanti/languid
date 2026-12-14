@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto'
 import type { Atif } from './atif-chat.ts'
 import { toChat, type ChatMessage } from './atif-chat.ts'
 import type { AtifTrajectory } from './atif.ts'
-import { canon, codePasses, personaOf, rewritePrompt, stepText, type CodeCheck, type Criterion, type EpisodeJudge, passed } from './episode-checks.ts'
+import { canon, codePasses, personaOf, rewritePrompt, stepText, type CodeCheck, type Criterion, type EpisodeJudge, keepsQuestion, passed } from './episode-checks.ts'
 import type { EpContext, Episode, EpisodeSet } from './episodes.ts'
 import { episodesFrom } from './episodes.ts'
 import { CRITERIA_SYSTEM, jsonIn, parseCriteria, type Criterion as ExamCriterion } from './examiner.ts'
@@ -129,12 +129,12 @@ export function heldOutOf(t: AtifTrajectory, thread: string, message: string, ma
   return { contexts: { [episode.context]: got.contexts[episode.context] }, episode: { ...episode, holdout: true } }
 }
 
-/** An examiner criterion as the gate asks it: code where it can be, else a judge question about the breach. */
+/** An examiner criterion as the gate asks it: code where it can be, else a judge question (yes passes). */
 export function asCriterion(c: ExamCriterion, message: string): Criterion {
   const name = `case:${message.slice(-13)}:${slug(c.id)}`
   if (c.kind === 'max') return { name, title: clip(c.description, 60), question: c.description, code: { kind: 'max', measure: c.measure, max: c.max } }
   if (c.kind === 'avoid') return { name, title: clip(c.description, 60), question: c.description, code: { kind: 'avoid', phrases: c.phrases } }
-  return { name, title: clip(c.description, 60), breach: true, question: `The owner's rule for the agent's replies:\n«${clip(c.rubric, 1200)}»\nDoes the reply break this rule anywhere? Answer yes if it does, no if it keeps it or the rule is about something the reply doesn't do.` }
+  return { name, title: clip(c.description, 60), question: keepsQuestion(`The owner's rule for the agent's replies:\n«${clip(c.rubric, 1200)}»`, 'rule') }
 }
 
 export type Ask = (system: string, user: string) => Promise<string>

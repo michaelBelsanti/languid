@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decisionJudge, decisionName, decisionQuestion, decisionStep, decisionVerdict, judgeByDecision, rubricCriteria, MAX_STEP_CHARS } from '../src/decision-judge.ts'
+import { decisionJudge, decisionName, decisionQuestion, decisionStep, decisionVerdict, judgeByDecision, rubricCriteria, MAX_STEP_CHARS, criterionQuestion } from '../src/decision-judge.ts'
 import type { State } from '../src/state.ts'
 import { AUTO_MODEL } from '../src/auto-approve.ts'
 import { isDecisionModel } from '../src/decision-judge.ts'
@@ -25,10 +25,12 @@ test('all yes passes; any no fails and names it; otherwise unscored', () => {
   assert.equal(decisionVerdict(JEV, ['the rubric'], ['yes']).reason, 'Jev: yes on the rubric')
 })
 
-test('a question carries the criterion as data; the step keeps its end', () => {
-  const q = decisionQuestion('no emoji')
+test('a question is asked as written, a criterion in the criterion frame; the step keeps its end', () => {
+  const q = decisionQuestion('Does the reply keep this eval throughout?')
   assert.match(q.instructions, /data to judge/)
-  assert.match(q.instructions, /Criterion: no emoji$/)
+  assert.match(q.instructions, / Does the reply keep this eval throughout\?$/)
+  assert.doesNotMatch(q.instructions, /Criterion:/, 'never wrapped twice')
+  assert.equal(criterionQuestion('no emoji'), "Does the agent's step meet this criterion? Criterion: no emoji")
   const step = decisionStep(`${'x'.repeat(MAX_STEP_CHARS)}END`)
   assert.ok(step.startsWith('(start cut)…') && step.endsWith('END'))
   assert.equal(decisionStep('short'), 'short')

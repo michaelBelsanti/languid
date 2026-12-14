@@ -1,6 +1,9 @@
 // Eval judges on a decision model (auto-approve.ts DECISION_MODELS, Auto's classifier): a judgeCheck's rubric is
 // split into criteria, each one yes/no question about the step, all asked in one request, and the
-// check passes only when every answer is yes. No score or rationale: a "no" names its criterion. The
+// check passes only when every answer is yes. A judge's askAll takes whole questions and asks each as written; a
+// rubric's criteria are made questions first (criterionQuestion). Wrapping a whole question in the criterion frame
+// ("Does the agent's step meet this criterion? Criterion: Does the reply break…?") cost accuracy (2026-12-14, Jev 1.13
+// on the Clef 2 judge set: 82.5% wrapped, 92.2% asked as written with yes = kept). No score or rationale: a "no" names its criterion. The
 // request goes on Languid's OpenRouter key and is charged to the owner's credit (chargeCheck, source
 // eval), whatever key the agent's own model runs on.
 
@@ -12,13 +15,15 @@ import type { StateView } from './state-access.ts'
 export interface DecisionJudge {
   /** provider/model, for reasons and the run record. */
   spec: string
-  /** One answer per criterion, in order. */
-  askAll: (criteria: string[], step: string) => Promise<Answer[]>
+  /** One answer per question, in order; each asked as written. */
+  askAll: (questions: string[], step: string) => Promise<Answer[]>
 }
 
 /** How much of the step one question carries: a small decision model reads a short context best. Longer steps keep their end. */
 export const MAX_STEP_CHARS = 6_000
 const MAX_CRITERION_CHARS = 1_000
+/** A whole question: an eval's text (clipped at 1,200 where it's made) and its framing. */
+const MAX_QUESTION_CHARS = 2_000
 
 /** A decision model's short name: Auto's classifier by its name, also under a retired spec (it runs AUTO_MODEL). */
 /** A decision model's name where people see it: the operator's own model (LANGUID_DECISION_MODEL) when it answers instead of Jev. */
@@ -44,10 +49,15 @@ export function rubricCriteria(rubric: string): string[] {
 /** A step as the decision model reads it: its end, if long. */
 export const decisionStep = (step: string) => (step.length > MAX_STEP_CHARS ? `(start cut)…${step.slice(-MAX_STEP_CHARS)}` : step)
 
-/** One criterion as the decision model reads it: a question about the step in the state. */
-export function decisionQuestion(criterion: string): DecisionQuestion {
+/** A rubric criterion as a question about the step (kept from before 2026-12-14: 98.8% against 95.2% asking a criterion phrased as a question as written). */
+export function criterionQuestion(criterion: string): string {
   const c = criterion.length > MAX_CRITERION_CHARS ? `${criterion.slice(0, MAX_CRITERION_CHARS)}…` : criterion
-  return { instructions: decisionInstructions(`Does the agent's step meet this criterion? Criterion: ${c}`) }
+  return `Does the agent's step meet this criterion? Criterion: ${c}`
+}
+
+/** One question as the decision model reads it, as written. */
+export function decisionQuestion(question: string): DecisionQuestion {
+  return { instructions: decisionInstructions(question.length > MAX_QUESTION_CHARS ? `${question.slice(0, MAX_QUESTION_CHARS)}…` : question) }
 }
 
 /** The check's verdict from one answer per criterion: pass on all yes, fail on any no, else unscored. */
@@ -65,7 +75,7 @@ export function decisionVerdict(spec: string, criteria: string[], answers: Answe
 export async function judgeByDecision(judge: DecisionJudge, rubric: string, step: string) {
   const criteria = rubricCriteria(rubric)
   if (!criteria.length) return decisionVerdict(judge.spec, criteria, [])
-  const answers = await judge.askAll(criteria, step).catch((): Answer[] => criteria.map(() => 'unclear'))
+  const answers = await judge.askAll(criteria.map(criterionQuestion), step).catch((): Answer[] => criteria.map(() => 'unclear'))
   return decisionVerdict(judge.spec, criteria, answers)
 }
 

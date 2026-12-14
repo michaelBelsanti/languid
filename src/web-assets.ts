@@ -1417,6 +1417,9 @@ const STYLE = [
   'body.rt #log .grades li{display:flex;align-items:flex-start;gap:6px;margin:0;padding:0;text-indent:0}body.rt #log .grades li::before{content:none}body.rt #log .grades li.fail{color:var(--fg)}',
   'body.rt #log .grades .g-mark{flex:none;display:flex;width:14px;height:17px;align-items:center}body.rt #log .grades svg{width:14px;height:14px}',
   'body.rt #log .grades .g-name{min-width:0;overflow-wrap:anywhere}',
+  // An eval graded item by item: its name, then its items under it, indented by a mark's width.
+  'body.rt #log .grades li.g-group{display:block;margin-top:var(--s-1);color:var(--fg);font-weight:var(--w-medium)}body.rt #log .grades li.g-group:first-child{margin-top:0}',
+  'body.rt #log .grades li.g-item{padding-left:var(--s-2)}',
   'body.rt #log .grades .g-head svg{width:14px;height:14px;margin-left:auto;color:var(--fg)}',
   'body.rt #log .grade-tag{display:inline-flex;align-items:center;gap:4px;height:22px;margin-left:var(--s-2);padding:0 8px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}',
   'body.rt #log .grade-tag.some-failed{color:var(--fg)}body.rt #log .grade-tag svg{width:12px;height:12px}',
