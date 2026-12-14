@@ -42,8 +42,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@ipld/dag-cbor": "9.2.5",
     "@types/node": "^26.6.6",
     "@types/qrcode": "1.5.5",
+    "multiformats": "13.4.2",
     "playwright-core": "1.49.1",
     "typescript": "^7.0.2"
   },

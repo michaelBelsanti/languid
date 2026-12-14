@@ -42,4 +42,8 @@ Press Cmd and + on a Mac, or Ctrl and + on Windows and Linux, to make everything
 
 ## Updates
 
-When a newer version is out, a dot appears on the account button at the bottom left. Click the button and choose **Update to** the new version to download it. Install it the same way. Your sign-in stays.
+**Automatic updates on Mac:** install [Languid for Mac](/desktop/download/macos) version 0.0.9 or later in Applications. Open the account menu at the bottom left and choose **Turn on automatic updates**. This option is available for a copy you own on an Apple silicon Mac connected to languid.ai.
+
+Languid checks when you open the app and every six hours. It downloads and verifies the update in the background. A dot on the account button tells you when the update is ready. Quit when you’re ready and open Languid again to use the new version. **Turn off automatic updates** cancels a waiting update.
+
+**Manual updates on all systems:** when you see the dot, open the account menu and choose **Update to** the new version. [Install the download](#install) the same way as before. Your sign-in stays.

@@ -28,13 +28,15 @@ Drafts, pasted images, pending sends and reading positions stay in memory for ea
 
 ## Release a build
 
-Bump `version` in `Cargo.toml` (and `Cargo.lock`), push, then from a fresh worktree of `origin/main`:
+Bump `version` in `Cargo.toml` and `Cargo.lock`, then push. On the Apple silicon signing Mac, in a fresh worktree of `origin/main`, run `pnpm install --frozen-lockfile` and `just desktop-release --publish`. Docker needs `linux/amd64` emulation. Without `--publish`, `just desktop-release` only builds for Mac on macOS or Linux and Windows on Linux. Use `--linux-windows` for the latter on a Mac. Outputs go to `desktop/target/release-dist`. The Windows cross-build uses mingw-w64 and the Windows SDK shader compiler under Wine.
 
-- On Linux, `just desktop-release --publish` builds Linux and Windows in Docker (`release/Dockerfile`, `release/build.sh`) and uploads them to the host's volume. Windows is cross-compiled with mingw-w64; GPUI's Direct3D shaders are compiled by `fxc.exe` from Microsoft's Windows SDK NuGet package under Wine, since GPUI only compiles them on Windows.
-- On an Apple silicon Mac, the same command builds and uploads the Mac app (`scripts/bundle-mac.sh`, ad-hoc signed, not notarized).
-- To build Linux and Windows on a Mac, run `just desktop-release --linux-windows --publish` in a separate fresh worktree. Docker must support `linux/amd64` emulation. The first build is slow. Docker keeps the compiler output for the next build.
+The publisher signs local archives, checks their immutable HTTPS URLs byte for byte, then writes [release.software](https://release.software/) records in one transaction in the `languid.ai` repo: project `languid-desktop`, a new manifest, version `languid-desktop:<version>` and channel `languid-desktop:latest`. Only the channel moves. Afterward it switches `/desktop/download/<platform>` and `/desktop/release.json` for manual installs. If interrupted after signing, retry `just desktop-release --resume` in that checkout with the same files. Never re-sign downloaded bytes. `node scripts/desktop-publish.ts verify <version>` rechecks local files, downloads and records without writing.
 
-Without `--publish` it only builds, into `target/release-dist`. Each platform is published once per version. The host serves the current build at `/desktop/download/<windows|macos|linux>` and tells older apps about it through `/desktop/release.json` (`src/desktop-release.ts`); the app shows a dot on the account and an update row in its menu.
+The manifest uses `software.release.defs#httpArtifact`. Each artifact has a raw CIDv1 with SHA-256 and an `ai.languid.desktop.signature` metadata fragment. The [schema](../lexicons/ai.languid.desktop.signature.json) specifies the signed bytes. The [pinned Ed25519 public key](release/public-key.txt) is independent of both the download host and the PDS. A compromised server could withhold a release or replay a genuine one newer than the installed version, but cannot authorize new bytes. Losing the signing key requires a trusted manual update. Never generate a replacement during a build.
+
+On a Mac, the first install still needs a trusted copy. The bundle has an ad hoc code seal, not Apple notarization. Official Apple silicon apps in Applications that belong to the current user can opt into automatic updates. On quit the app checks the archive again, unpacks only the four expected files, checks the seal, ID, version and architecture, then swaps bundles atomically. No privileged helper. If the new app won’t open, restore the previous bundle from `~/Library/Caches/LanguidDesktop/previous-<version>-*/` if available, then turn off updates. A force quit skips installation. Windows, Linux and custom services keep manual downloads.
+
+To rehearse a Mac swap on temporary copies, set `DESKTOP_OLD_ZIP`, `DESKTOP_OLD_VERSION` and `DESKTOP_NEW_ZIP`, then run `cargo test --locked rehearse_swap -- --ignored` in `desktop`. After publishing, `cargo test --locked live_signed_mac_release -- --ignored` runs the app’s actual resolver and downloader without installing anything.
 
 ## Run it
 

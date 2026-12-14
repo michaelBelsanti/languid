@@ -1,5 +1,6 @@
 #!/bin/sh
-# The desktop app's release builds (desktop/): just desktop-release [--linux-windows] [--publish]
+# Build one target set locally. Official --publish builds and signs all three together on the release Mac.
+# --resume retries distribution of those same signed bytes after an interrupted upload.
 # On Linux it builds Linux and Windows in Docker (desktop/release/Dockerfile and build.sh); on a Mac it
 # builds the Mac app (desktop/scripts/bundle-mac.sh) and zips it. Archives go to desktop/target/release-dist.
 # --publish, only from a clean checkout at origin/main, puts them and a manifest per platform on the host's
@@ -11,12 +12,15 @@ die() { echo "desktop-release: $*" >&2; exit 1; }
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 publish=
+resume=
+signed=
 target=$(uname)
 for arg in "$@"; do
   case "$arg" in
     --linux-windows) target=Linux ;;
     --publish) publish=1 ;;
-    *) die "usage: just desktop-release [--linux-windows] [--publish]" ;;
+    --resume) publish=1; resume=1 ;;
+    *) die "usage: just desktop-release [--linux-windows] [--publish|--resume]" ;;
   esac
 done
 app=${LANGUID_HOST_APP:-languid-nimbus}
@@ -35,7 +39,30 @@ echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "desktop/Cargo.toml
 dist=desktop/target/release-dist
 mkdir -p "$dist"
 
+if [ -n "$publish" ] && { [ "$origin" = https://languid.ai ] || [ "$app" = languid-nimbus ]; }; then
+  [ "$origin" = https://languid.ai ] && [ "$app" = languid-nimbus ] || die 'official app and origin must match'
+  [ "$target" = Darwin ] || die 'publish all three official builds together on the release Mac with just desktop-release --publish'
+  signed=1
+  target=Official
+elif [ -n "$resume" ]; then
+  die '--resume is for signed releases only'
+fi
+
 case "$target" in
+  Official)
+    platforms='macos linux windows'
+    if [ -z "$resume" ]; then
+      [ ! -e "$dist/signed-$version.json" ] || die 'already signed: use --resume to retry these exact archives'
+      just secrets run -- node scripts/desktop-publish.ts preflight "$version"
+      "$0" --linux-windows
+      "$0"
+      check_main
+      git rev-parse HEAD > "$dist/commit-$version"
+      node scripts/desktop-publish.ts sign "$version"
+    fi
+    [ "$(cat "$dist/commit-$version")" = "$(git rev-parse HEAD)" ] || die 'these builds are from another commit'
+    node scripts/desktop-publish.ts check "$version"
+    ;;
   Darwin)
     [ "$(uname -m)" = arm64 ] || die "the Mac build is for Apple silicon; build it on an arm64 Mac"
     desktop/scripts/bundle-mac.sh
@@ -83,18 +110,31 @@ fly ssh console -a "$app" -C "mkdir -p $remote" >/dev/null
 for p in $platforms; do
   name=$(file_of "$p")
   f="$dist/$name"
-  # A version is published once: if the host has this file already, keep it and move on.
+  # An interrupted publish can leave an archive on the host. Never overwrite it, even in a race.
   if fly ssh console -a "$app" -C "test -e $remote/$name" >/dev/null 2>&1; then
-    echo "$name is already on the host; bump desktop/Cargo.toml to publish a new build"
-    continue
+    if [ -z "$signed" ]; then echo "$name already published"; continue; fi
+  else
+    fly ssh sftp put -a "$app" "$f" "$remote/$name.$$" >/dev/null
+    fly ssh console -a "$app" -C "sh -c 'ln $remote/$name.$$ $remote/$name && rm $remote/$name.$$'" >/dev/null
+  fi
+done
+if [ -n "$signed" ]; then
+  # Read back all three immutable URLs before changing latest or the legacy download links.
+  check_main
+  just secrets run -- node scripts/desktop-publish.ts publish "$version"
+fi
+for p in $platforms; do
+  name=$(file_of "$p")
+  f="$dist/$name"
+  if [ -z "$signed" ]; then
+    # Also check the bytes if the custom host already had this archive.
+    curl -fsS "$origin/desktop/files/$name" | cmp - "$f" || die "different archive already uploaded: $name"
   fi
   manifest=$(mktemp)
   printf '{"version":"%s","file":"%s","sha256":"%s","commit":"%s","publishedAt":"%s"}\n' \
     "$version" "$name" "$(sha "$f")" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$manifest"
-  # sftp never overwrites: upload under new names, then move the manifest over the served one last.
-  fly ssh sftp put -a "$app" "$f" "$remote/$name.$$" >/dev/null
   fly ssh sftp put -a "$app" "$manifest" "$remote/$p.json.$$" >/dev/null
-  fly ssh console -a "$app" -C "sh -c 'mv -f $remote/$name.$$ $remote/$name && mv -f $remote/$p.json.$$ $remote/$p.json'" >/dev/null
+  fly ssh console -a "$app" -C "mv -f $remote/$p.json.$$ $remote/$p.json" >/dev/null
   rm -f "$manifest"
   size=$(curl -fsSI "$origin/desktop/files/$name" | tr -d '\r' | sed -n 's/^content-length: //Ip')
   [ "$size" = "$(wc -c < "$f" | tr -d ' ')" ] || die "$origin/desktop/files/$name answers $size bytes, not the build's"

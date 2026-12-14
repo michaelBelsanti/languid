@@ -7,6 +7,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod releases;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod updater;
 mod input;
 mod markdown;
 mod theme;
@@ -305,6 +309,8 @@ impl Languid {
             this.client = Some(Client::new(login));
             this.load_session(cx);
         }
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        updater::start(&this, cx);
         this
     }
 
@@ -1550,6 +1556,9 @@ impl Languid {
     /// it is asked again at the next sign-in or start.
     fn check_update(&mut self, cx: &mut Context<Self>) {
         if self.owner.is_some() { return; }
+        // The signed release channel replaces the service's download hint on installed Macs.
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if updater::enabled(cx).is_some() { return; }
         let service = self.service.clone();
         cx.spawn(async move |this, cx| {
             let found = cx.background_executor().spawn(async move { api::desktop_update(&service) }).await;
@@ -1613,6 +1622,13 @@ impl Languid {
                     .cursor_pointer()
                     .child(text)
             };
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            let automatic = updater::enabled(cx).map(|on| {
+                row("automatic-updates", if on { "Turn off automatic updates" } else { "Turn on automatic updates" })
+                    .on_click(cx.listener(|this, _, _, cx| updater::toggle(this, cx)))
+            });
+            #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+            let automatic: Option<gpui::AnyElement> = None;
             account = account.child(deferred(
                 anchored().anchor(gpui::Anchor::BottomLeft).child(
                     div()
@@ -1650,6 +1666,7 @@ impl Languid {
                             )
                             .child(div().my(px(S1)).h(px(1.)).bg(t.hair))
                         })
+                        .children(automatic)
                         .child(row("open-web", "Open Languid in the browser").on_click(web("/")))
                         .child(row("docs", "Docs").on_click(web("/docs")))
                         .child(div().my(px(S1)).h(px(1.)).bg(t.hair))

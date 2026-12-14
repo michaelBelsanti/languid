@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 [ "$(uname)" = Darwin ] || { echo "bundle-mac.sh runs on macOS" >&2; exit 1; }
 
-cargo build --release
+cargo build --locked --release
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 app="target/Languid Desktop.app"
 rm -rf "$app"
@@ -46,6 +46,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc sign, so notifications and the keychain recognise it from one build to the next.
-codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
+# This checks the bundle seal. The separate release signature authenticates the publisher.
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
 echo "built $app"

@@ -1,0 +1,109 @@
+{
+  "key": "pfWUKgYGa+5acow22BkuxWxzjSIzcodv2+4uncS7AQw=",
+  "records": {
+    "project": {
+      "uri": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.project/languid-desktop",
+      "cid": "bafyreigaabu33hcobfpj7grh3lgrdftuynrvhfscsi3levshgk2nmag56q",
+      "value": {
+        "$type": "software.release.project",
+        "name": "languid-desktop"
+      }
+    },
+    "manifest": {
+      "uri": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.manifest/3n4nkihvsz2yp",
+      "cid": "bafyreih7p4qsd3q3wiubecoyuyaaduxmbigxn3ob3bviknj4w3hrgqs6fm",
+      "value": {
+        "$type": "software.release.manifest",
+        "project": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.project/languid-desktop",
+        "artifacts": [
+          {
+            "$type": "software.release.defs#httpArtifact",
+            "fileName": "languid-desktop-1.0.10-macos-arm64.zip",
+            "url": "https://languid.ai/desktop/files/languid-desktop-1.0.10-macos-arm64.zip",
+            "size": 12,
+            "cid": "bafkreig2l4kcbczssuqqs3jkbg76ir2vqi2jazmv4mcuntlwdmsuj4lpti",
+            "target": {
+              "os": "macos",
+              "architectures": [
+                "arm64"
+              ]
+            },
+            "metadata": [
+              {
+                "$type": "ai.languid.desktop.signature",
+                "sha256": "da5f14208b329521096d2a09bfe447558234906595e30546cd761b2544f16f9a",
+                "signature": "9z/d6WhCrrC7FC/vOLMD0QqB66F7yCgL7WGk95/TYc59LeFnrPaN/O4fb16fcSylO0HfVOdcanTF+bcYl5w5Ag=="
+              }
+            ]
+          },
+          {
+            "$type": "software.release.defs#httpArtifact",
+            "fileName": "languid-desktop-1.0.10-linux-x86_64.tar.gz",
+            "url": "https://languid.ai/desktop/files/languid-desktop-1.0.10-linux-x86_64.tar.gz",
+            "size": 12,
+            "cid": "bafkreig2l4kcbczssuqqs3jkbg76ir2vqi2jazmv4mcuntlwdmsuj4lpti",
+            "target": {
+              "os": "linux",
+              "architectures": [
+                "amd64"
+              ]
+            },
+            "metadata": [
+              {
+                "$type": "ai.languid.desktop.signature",
+                "sha256": "da5f14208b329521096d2a09bfe447558234906595e30546cd761b2544f16f9a",
+                "signature": "/2iyroJl8ifpQbHMftxsh0OOWSEoDzBwlDNdJGZDaZy178wjovt1qksIQGDOEKx5HUPYUoM+lCM5v/4PXzaoDg=="
+              }
+            ]
+          },
+          {
+            "$type": "software.release.defs#httpArtifact",
+            "fileName": "languid-desktop-1.0.10-windows-x86_64.zip",
+            "url": "https://languid.ai/desktop/files/languid-desktop-1.0.10-windows-x86_64.zip",
+            "size": 12,
+            "cid": "bafkreig2l4kcbczssuqqs3jkbg76ir2vqi2jazmv4mcuntlwdmsuj4lpti",
+            "target": {
+              "os": "windows",
+              "architectures": [
+                "amd64"
+              ]
+            },
+            "metadata": [
+              {
+                "$type": "ai.languid.desktop.signature",
+                "sha256": "da5f14208b329521096d2a09bfe447558234906595e30546cd761b2544f16f9a",
+                "signature": "as5ISZs3jHExUrEBvRxzu5r8oT9WYrZLQQ4o1T1o5b8h1QMu8ZJjpE9L9gl+gL8Gwxn0UAFJB2a73h38SIHnCw=="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "version": {
+      "uri": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.version/languid-desktop:1.0.10",
+      "cid": "bafyreibecdfvwv26ppaykanclwqhgqplft3bg3sabb6aidppfwmih4w4zi",
+      "value": {
+        "$type": "software.release.version",
+        "project": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.project/languid-desktop",
+        "version": "1.0.10",
+        "manifest": {
+          "uri": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.manifest/3n4nkihvsz2yp",
+          "cid": "bafyreih7p4qsd3q3wiubecoyuyaaduxmbigxn3ob3bviknj4w3hrgqs6fm"
+        }
+      }
+    },
+    "channel": {
+      "uri": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.channel/languid-desktop:latest",
+      "cid": "bafyreic7r33ljzozqb7ugc7ow57qqnuungijtcouqaql6oraqzjm374dli",
+      "value": {
+        "$type": "software.release.channel",
+        "name": "latest",
+        "project": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.project/languid-desktop",
+        "version": {
+          "uri": "at://did:plc:ip5vhk6xvdfjdm2ls7rzaxat/software.release.version/languid-desktop:1.0.10",
+          "cid": "bafyreibecdfvwv26ppaykanclwqhgqplft3bg3sabb6aidppfwmih4w4zi"
+        }
+      }
+    }
+  }
+}

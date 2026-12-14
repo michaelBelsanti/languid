@@ -1,6 +1,6 @@
 [package]
 name = "languid-desktop"
-version = "0.0.8"
+version = "0.0.9"
 edition = "2024"
 description = "Experimental native desktop client for Languid, built on GPUI"
 license = "MIT"
@@ -32,3 +32,11 @@ pulldown-cmark = { version = "0.13", default-features = false }
 cpal = "0.16.0"
 hound = "3.5.1"
 async-channel = "2.5.0"
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+ring = "0.17.14"
+data-encoding = "2"
+serde_ipld_dagcbor = "0.6"
+libc = "0.2"
+tempfile = "3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

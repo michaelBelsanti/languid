@@ -5,7 +5,8 @@ set -euo pipefail
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' /src/Cargo.toml | head -1)
 export CARGO_TARGET_DIR=/target
 work=$(mktemp -d)
-cp -a /src/. "$work/desktop"
+mkdir -p "$work/desktop"
+cp -a /src/{Cargo.toml,Cargo.lock,rust-toolchain.toml,src,release,assets} "$work/desktop/"
 mkdir -p "$work/src" && cp -a /fonts "$work/src/fonts"
 cd "$work/desktop"
 cargo fetch --locked

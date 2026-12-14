@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 536, date: '2026-12-14', title: 'Automatic updates on Mac', body: 'In Languid Desktop 0.0.9 or later, open the account menu and choose Turn on automatic updates. Languid downloads and checks new versions in the background and installs them when you quit.', href: '/docs/desktop#updates' },
   { n: 535, date: '2026-12-14', title: 'Kagi search', body: 'Your agents can now search with Kagi. Add your Kagi API key under Web search on Model connections and pick Kagi. Kagi bills you directly, so those searches cost no Languid credit.', href: '/docs/models#choose-a-web-search-service' },
   { n: 534, date: '2026-12-14', title: 'Built-in checks', body: 'New grader now offers built-in checks that Languid reads from your agent’s calls, with no AI judge: Ends turn after posting, and Replies through the send tool, which only apply when your agent posts or is woken on a channel. They cost nothing.', href: '/docs/evals#write-a-grader' },
   { n: 533, date: '2026-12-14', title: 'Short titles for graders', body: 'Graders now have a short title, such as “Bluesky post length”, in the Graders list and beside each reply; hover one to read the whole line. Languid wrote titles for your graders, and you can change them on each grader’s page. Grades beside a reply now line up with the start of the reply, and a grader about posting no longer fails a draft you asked for in the chat.', href: '/docs/evals#write-a-grader' },

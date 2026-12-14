@@ -1,0 +1,6 @@
+# The builder image only needs the pinned toolchain. Sources are mounted read-only at runtime.
+*
+!rust-toolchain.toml
+!release/
+release/*
+!release/Dockerfile

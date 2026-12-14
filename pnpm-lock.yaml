@@ -68,12 +68,18 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.9
         version: 2.6.9
+      '@ipld/dag-cbor':
+        specifier: 9.2.5
+        version: 9.2.5
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
       '@types/qrcode':
         specifier: 1.5.5
         version: 1.5.5
+      multiformats:
+        specifier: 13.4.2
+        version: 13.4.2
       playwright-core:
         specifier: 1.49.1
         version: 1.49.1
@@ -446,6 +452,10 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
+  '@ipld/dag-cbor@9.2.5':
+    resolution: {integrity: sha512-84wSr4jv30biui7endhobYhXBQzQE4c/wdoWlFrKcfiwH+ofaPg8fwsM8okX9cOzkkrsAsNdDyH3ou+kiLquwQ==}
+    engines: {node: '>=16.0.0', npm: '>=7.0.0'}
+
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
 
@@ -779,6 +789,10 @@ packages:
 
   cbor-x@1.6.9:
     resolution: {integrity: sha512-TCT9XHLb4iPGQ99fpQjcTRncbus6cXHvSD/RY+bPrDACBCJKiQLmAM6r7/BgQcI5i+8h4gwp4vjfb6S6T8bPGw==}
+
+  cborg@4.5.8:
+    resolution: {integrity: sha512-6/viltD51JklRhq4L7jC3zgy6gryuG5xfZ3kzpE+PravtyeQLeQmCYLREhQH7pWENg5pY4Yu/XCd6a7dKScVlw==}
+    hasBin: true
 
   chalk@6.0.0:
     resolution: {integrity: sha512-2uNTXIuTTxk7ciZgAU1BQcgnchcG0xXnrs6jzkQfj9SsRa9M2s5zE8WT96hS6KmG4MzWHSrvH43DF1m4XRkrFg==}
@@ -1870,6 +1884,11 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.3
 
+  '@ipld/dag-cbor@9.2.5':
+    dependencies:
+      cborg: 4.5.8
+      multiformats: 13.4.2
+
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@js-sdsl/ordered-map@4.4.2': {}
@@ -2110,6 +2129,8 @@ snapshots:
   cbor-x@1.6.9:
     optionalDependencies:
       cbor-extract: 2.2.3
+
+  cborg@4.5.8: {}
 
   chalk@6.0.0: {}
 
