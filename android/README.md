@@ -4,10 +4,10 @@ A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot a
 
 A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
 
-What works (0.3.6):
+What works (0.3.7):
 
 - **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page. **Self-hosting?** signs in at another Languid's address.
-- **Header**: one header on every tab: the page's title at the top left (Threads, Inbox, New thread, Settings) and the account's letter at the top right, which opens Settings. Switching agents is rare, so the agents are listed there, with New agent and the agent's settings on the web. The message box names the current agent.
+- **Header**: one header on every tab: the page's title at the top left (Threads, Inbox, New thread, Settings) and the account icon at the top right, which opens Settings. Switching agents is rare, so the agents are listed there, with New agent and the agent's settings on the web. The message box names the current agent.
 - **Dock**: one pill with Threads, Inbox and New thread, icons only; the current one sits on a tint, Inbox shows its count.
 - **Threads** (where the app opens): Active and All, a search by title, each row with its state, first line and age, and the message box to start a thread.
 - **Inbox**: Approvals (every agent's, with Allow, Always allow when the service offers it, and Deny) and Done (answered from this phone). When the service tags a request (`allowedTag`, "Allowed 4 times"), Always allow comes first, filled; a request with a `link` (a site draft's Preview) opens it in the browser.

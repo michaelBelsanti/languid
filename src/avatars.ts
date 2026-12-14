@@ -1,4 +1,4 @@
-// Profile pictures for the pages (the rail's account circle and the account menu), served from this service at
+// Profile pictures for the account menu, served from this service at
 // /avatar/<did> (src/routes/avatars.ts). The account's PDS is the source of truth: its DID resolves to a PDS, the
 // profile record (app.bsky.actor.profile/self) names the avatar blob's cid, and com.atproto.sync.getBlob gives the
 // bytes. This is a derived cache of that, on disk so a deploy or restart doesn't drop every picture to an initial

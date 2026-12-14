@@ -17,6 +17,7 @@ import {
   NAV_CHECK,
   NAV_CLOSE,
   NAV_DOCS,
+  NAV_ACCOUNT,
   NAV_GEAR,
   NAV_HOME,
   NAV_MENU,
@@ -318,7 +319,7 @@ export function agentHead(agent: string, tab: AgentTab, o: { displayName?: strin
 
 
 /**
- * Who's signed in, at the foot of the rail: a circle with their initial (or avatar) that opens a menu: their credit,
+ * The account icon at the foot of the rail opens a menu: credit,
  * Notifications, Send feedback, Docs and Source, then the browser's signed-in accounts (one click switches), adding
  * another, and signing out of the one in use. No script: a details element.
  */
@@ -332,7 +333,7 @@ function accountMenu(handle: string, others: { did: string; handle: string; avat
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
   const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/billing">Add credit</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
   return (
-    `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account">${mine}<span class="rl">${esc(handle)}</span></summary>` +
+    `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account" class="rb">${NAV_ACCOUNT}<span class="rl">${esc(handle)}</span></summary>` +
     `<div class="menu">${balance}${balance ? '<hr>' : ''}` +
     `<a class="act" href="/notifications" data-nav="notifications">${NAV_BELL}Notifications</a>` +
     `<a class="act" href="${esc(feedbackHref(more.path ?? '/'))}" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"${more.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>` +

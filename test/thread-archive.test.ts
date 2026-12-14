@@ -95,6 +95,9 @@ test('the chat page\'s ⌘K palette finds a thread and opens it, and archives on
   const threadsIcon = await page.locator('.rail [data-nav="threads"] path').getAttribute('d')
   assert.ok(threadsIcon)
   assert.equal(await page.locator('.find-list [role=option] .pi path').first().getAttribute('d'), threadsIcon)
+  const inboxIcon = await page.locator('.rail [data-nav="inbox"] path').getAttribute('d')
+  assert.ok(inboxIcon)
+  assert.equal(await page.locator('.find-list [role=option]').filter({ hasText: 'Inbox' }).locator('.pi path').getAttribute('d'), inboxIcon)
   assert.deepEqual(await page.locator('.find-list kbd.m').allTextContents(), ['⌘N', '⌘I', '⌘J'])
   assert.deepEqual(await page.locator('.find-foot span').allTextContents(), ['↑↓ Move', '↵ Open', '⌘⌫ Archive', 'esc Close'])
   // ⌘⌫ archives the picked thread: its row says so and offers Undo, which stays (no timer) and puts it back.

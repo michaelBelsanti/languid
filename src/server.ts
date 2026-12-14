@@ -12971,7 +12971,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Profile pictures for the sidebar (the owner's account circle, the account menu's signed-in accounts), served from
+   * Profile pictures for the signed-in accounts in the sidebar's account menu, served from
    * /avatar/<did> (src/avatars.ts, src/routes/avatars.ts): looked up on each account's PDS and kept on disk, so a deploy
    * doesn't drop them to initials. A page never waits: it gets an address at once. Every page warms the other accounts
    * too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the initial

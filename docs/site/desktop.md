@@ -26,4 +26,4 @@ Then choose **Sign in**. Your browser opens with a code. Approve it there.
 
 ## Updates
 
-When a newer version is out, a dot appears on your letter at the bottom of the left rail. Click it and choose **Update to** the new version to download it. Install it the same way. Your sign-in stays.
+When a newer version is out, a dot appears on the account button at the bottom left. Click the button and choose **Update to** the new version to download it. Install it the same way. Your sign-in stays.

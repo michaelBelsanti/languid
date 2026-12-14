@@ -34,6 +34,14 @@ test('another account in the rail menu can be tapped, on a phone and on a deskto
     await page.goto('http://chat.test/agents/scout?thread=t')
     if (size.mobile) await page.locator('.nav-toggle').first().tap()
     const who = page.locator('.rail-who > summary')
+    await who.waitFor({ state: 'visible' })
+    const aligned = await who.evaluate((b) => {
+      const profile = b.querySelector('svg')!.getBoundingClientRect()
+      const gear = document.querySelector('.rail [data-nav="settings"] svg')!.getBoundingClientRect()
+      return { x: profile.x - gear.x, width: profile.width, height: b.getBoundingClientRect().height }
+    })
+    assert.ok(Math.abs(aligned.x) < 0.1 && Math.abs(aligned.width - 20) < 0.1)
+    assert.ok(aligned.height >= (size.mobile ? 44 : 40) - 0.1)
     if (size.mobile) await who.tap()
     else await who.click()
     const target = page.locator('.rail-who button.acct', { hasText: 'void.test' })

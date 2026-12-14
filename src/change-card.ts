@@ -5,6 +5,7 @@
 import type { RunEvidence } from './evals.ts'
 import type { Scores } from './fix.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
+import { INBOX_PATH } from './nav-paths.ts'
 
 /** The tool / method names whose approval is an eval-verified change card. */
 export const CHANGE_CARD_TOOLS = new Set(['eval_propose', 'ai.languid.eval.proposeChange'])
@@ -35,7 +36,7 @@ const h = (tag: string, attrs: Record<string, string | true | false | undefined>
 
 const SVG_ATTRS = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }
 // The Inbox glyph (web.ts ICON_INBOX), as every approval card's head: no question mark (Cameron, 2026-12-10).
-const INBOX_GLYPH = h('svg', SVG_ATTRS, h('path', { d: 'M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z' }), h('path', { d: 'M4.5 13.5H9l1 2h4l1-2h4.5' }))
+const INBOX_GLYPH = h('svg', SVG_ATTRS, h('path', { d: INBOX_PATH }))
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 

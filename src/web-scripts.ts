@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { ATTACHMENTS_JS } from './attachments.ts'
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
+import { INBOX_PATH, THREAD_PATH } from './nav-paths.ts'
 import { REQUEST_SCOPES, scopeQuestion } from './scope-change.ts'
 import { TILES_JS_HREF } from './tiles-js.ts'
 import { XRPC_CALL } from './xrpc-view.ts'
@@ -18,7 +19,6 @@ import {
   ICON_SENT,
   ICON_SPIN,
   RULE_WORDS,
-  THREAD_PATH,
   THUMB_DOWN,
   THUMB_UP,
   TOOL_LABEL,
@@ -284,7 +284,7 @@ export const NAV_JS = String.raw`(() => {
   const ICONS = {
     thread: () => svgIcon([${JSON.stringify(THREAD_PATH)}]),
     plus: () => svgIcon(['M12 5v14M5 12h14']),
-    inbox: () => svgIcon(['M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z', 'M4 13h5l1 2h4l1-2h5']),
+    inbox: () => svgIcon([${JSON.stringify(INBOX_PATH)}]),
     agent: () => svgIcon(['M5 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5'], { cx: '12', cy: '9', r: '3.5' }),
     archive: () => svgIcon(['M5 5h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4']),
   }

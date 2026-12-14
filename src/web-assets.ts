@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { CHANGE_CARD_CSS } from './change-card.ts'
 import { MACHINE_CARD_CSS } from './machine-card.ts'
+import { INBOX_PATH, THREAD_PATH } from './nav-paths.ts'
 import { RECORD_CARD_CSS } from './record-card.ts'
 
 export interface Page {
@@ -1354,8 +1355,8 @@ const STYLE = [
   'body:is(.rt,.app) .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
   // Recent threads (Cameron, 2026-12-13): only in the phone drawer; the 64px rail has no room for titles.
   'body:is(.rt,.app) .rail-recent{display:none}',
-  'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
-  `body:is(.rt,.app) .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
+  'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
+  'body:is(.rt,.app) .rail .rail-who[open]>summary.rb{background:var(--tint2);color:var(--fg)}',
   // The rail's menus open to its right.
   'body:is(.rt,.app) :is(.rail-who,.agent-switch)>.menu{position:absolute;left:52px;top:0;z-index:31;width:16rem;max-height:calc(100dvh - 2rem);overflow-y:auto;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);box-shadow:none}',
   'body:is(.rt,.app) .rail .rail-who>.menu{top:auto;bottom:0}body:is(.rt,.app) .agent-switch>.menu{left:0;top:calc(100% + 4px);z-index:25}',
@@ -1479,7 +1480,6 @@ const STYLE = [
     'body:is(.rt,.app) .rail-items,body:is(.rt,.app) .rail-foot{align-items:stretch;gap:2px}' +
     'body:is(.rt,.app) .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
     'body:is(.rt,.app) .rail .rb .state.count{position:static;margin-left:auto}body:is(.rt,.app) .rail .rb .dot{position:static;margin-left:auto}' +
-    'body:is(.rt,.app) .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
     // Recent threads: under the pages, scrolling on their own so Settings and the account stay at the foot.
     'body:is(.rt,.app) .rail-recent{display:flex;flex-direction:column;gap:2px;flex:0 1 auto;min-height:0;overflow-y:auto;margin-top:var(--s-4);overscroll-behavior:contain}' +
     'body:is(.rt,.app) .rail-recent h2{margin:0 10px var(--s-1);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
@@ -1595,22 +1595,22 @@ export const ICON_COPIED = ICON_NAV('<path d="M4.5 12.5l5 5L19.5 7"/>')
 export const COPY_INNER =
   `<span class="c-idle">${ICON_COPY}Copy</span>` +
   `<span class="c-done">${ICON_COPIED}Copied</span>`
-export const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
+export const NAV_HOME = ICON_NAV('<path d="M8 19.5H6.5a2 2 0 0 1-2-2V11L12 4l7.5 7v6.5a2 2 0 0 1-2 2H15c-3.4 0-5.8-1.9-5.8-4.5a2.8 2.8 0 1 1 5.6 0c0 1-.5 1.5-1.1 1.8"/>')
 /** The Inbox: the rail's button, and the head of every approval card (Cameron, 2026-12-10: no question mark on approvals). */
-export const ICON_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
+export const ICON_INBOX = ICON_NAV(`<path d="${INBOX_PATH}"/>`)
 export const NAV_BELL = ICON_NAV('<path d="M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>')
 export const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h4"/>')
 /** Send feedback: a megaphone, its grip under it and a sound line at its mouth. */
 export const ICON_FEEDBACK = ICON_NAV('<path d="M4.5 10a1 1 0 0 1 1-1h2.5l9.5-4.5v15L8 15H5.5a1 1 0 0 1-1-1z"/><path d="M8 15l1.5 4.5h2.5L11 15.8"/><path d="M20 10.5v3"/>')
 /** The address of the feedback page, remembering the page someone came from. */
 export const feedbackHref = (from: string) => `/feedback?from=${encodeURIComponent(from.split(/[?#]/)[0])}`
-export const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
+export const NAV_GEAR = ICON_NAV('<path d="M8.4 5.76Q10.07 5.27 10.25 3.78Q10.35 2.64 12 2.5Q13.65 2.64 13.75 3.78Q13.93 5.27 15.6 5.76Q16.86 6.96 18.24 6.38Q19.28 5.89 20.23 7.25Q20.93 8.75 19.99 9.4Q18.79 10.31 19.2 12Q18.79 13.69 19.99 14.6Q20.93 15.25 20.23 16.75Q19.28 18.11 18.24 17.62Q16.86 17.04 15.6 18.24Q13.93 18.73 13.75 20.22Q13.65 21.36 12 21.5Q10.35 21.36 10.25 20.22Q10.07 18.73 8.4 18.24Q7.14 17.04 5.76 17.62Q4.72 18.11 3.77 16.75Q3.07 15.25 4.01 14.6Q5.21 13.69 4.8 12Q5.21 10.31 4.01 9.4Q3.07 8.75 3.77 7.25Q4.72 5.89 5.76 6.38Q7.14 6.96 8.4 5.76ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/>')
+export const NAV_ACCOUNT = ICON_NAV('<path d="M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM5 19.5c.5-3.3 3.4-5.1 7-5.1s6.5 1.8 7 5.1"/>')
 /** Threads in the rail and search: a single thread loops into a speech bubble. */
-export const THREAD_PATH = 'M4.5 20c5.2 0 8.5-2.6 8.5-5.6a2.5 2.5 0 0 0-5 0c0 2.5 2.8 3.4 5.4 3.4 4.2 0 7.1-2.8 7.1-6.7C20.5 7 17 4 12 4s-8.5 3.1-8.5 7.2c0 1.7.5 3 1.5 4'
 export const RAIL_THREADS = ICON_NAV(`<path d="${THREAD_PATH}"/>`)
 /** Memory: a page of notes (never the shell). */
-export const RAIL_MEMORY = ICON_NAV('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>')
-export const RAIL_ROUTINES = ICON_NAV('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')
+export const RAIL_MEMORY = ICON_NAV('<path d="M13 20H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7c0 3.6-2.7 7-6 7-3.1 0-3.1-5.8 1.1-5.8H16M9 8.2h6M9 11.5h3"/>')
+export const RAIL_ROUTINES = ICON_NAV('<path d="M4 8.5a8.2 8.2 0 1 1-.1 6M4 4v4.6h4.6M12 7.8V12l3 2"/>')
 /** Training (src/training.ts): a curve settling, over a baseline. */
 export const RAIL_TRAINING = ICON_NAV('<path d="M4 5c1.5 7 3.5 10 7 10.5S17 14 20 14"/><path d="M4 19.5h16"/>')
 /** Tool calls: a wrench. While they run, a quarter arc turning on a faint ring takes its place. */
@@ -1709,7 +1709,7 @@ export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : 
 /** What the rail shows: the signed-in owner, their agents, the page it's on, and what waits for them. */
 export interface RailView {
   handle: string
-  /** The owner's profile picture (this service's /avatar/<did> address, src/avatars.ts), for the account circle. */
+  /** The owner's profile picture (this service's /avatar/<did> address, src/avatars.ts), for the account menu. */
   avatar?: string
   agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean; avatar?: string }[]
   path: string

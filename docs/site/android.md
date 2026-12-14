@@ -24,7 +24,7 @@ An approval request has **Allow**, **Deny** and, when there's a rule to save, **
 
 ## Your agent's settings
 
-In **Settings** (tap your letter at the top right), under the agent you have open:
+Tap the account icon at the top right to open **Settings**. Under the agent you have open:
 
 - **Model** picks the agent's model and, when the model offers it, how much it reasons.
 - **Permissions** sets when the agent asks before acting: **Ask first**, **Auto** or **Allow all**.
@@ -37,7 +37,7 @@ After you sign in, Android asks whether Languid may send notifications. Allow it
 - **Approvals:** about every 15 minutes, the app checks for approvals waiting on any of your agents. Each new one shows the agent's name and what they ask, with **Allow** and **Deny**. Tap the notification to open that thread.
 - **Finished replies:** a reply you started finishes while the app is in the background.
 
-Turn either kind off in the app's **Settings** (tap your letter at the top right). To turn all of them off, use Android's settings for Languid, under **Approval requests**.
+To turn either kind off, tap the account icon at the top right to open **Settings**. To turn all of them off, use Android's settings for Languid, under **Approval requests**.
 
 ## Pictures and voice
 

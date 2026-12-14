@@ -177,10 +177,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** An agent's state as Home reads it: running, waiting, failed, done or idle. */
     fun stateOf(name: String): String = if (approvals.any { it.agent == name }) "waiting" else home?.states?.get(name).orEmpty()
 
-    /** The account's first letter, for the account button. */
-    val initial: String
-        get() = session?.handle?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: ""
-
     fun selectAgent(name: String?) {
         if (name == null || name == agent) return
         agent = name

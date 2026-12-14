@@ -583,11 +583,11 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.match(nav, /<span class="name">cameron\.stream<\/span>/)
   assert.doesNotMatch(nav, />You<|>cameron-stream</)
   assert.match(nav, /<span class="name">scout<\/span>/)
-  // The account circle shows the owner's profile picture (from this service's /avatar/ route) over their initial, so a
-  // missing or failed picture leaves the initial, never a broken image.
+  // Profile stays on the button. In the account list the picture sits over the initial in case it fails to load.
   const pic = '/avatar/did:plc:abcdefghijklmnopqrstuvwx?v=bafkreiabc'
   const withPic = appRail({ handle: 'cameron.stream', avatar: pic, path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] })
-  assert.match(withPic, /<summary title="cameron\.stream" aria-label="Account: cameron\.stream" data-nav="account"><span class="avatar" aria-hidden="true">C<img src="\/avatar\/did:plc:abcdefghijklmnopqrstuvwx\?v=bafkreiabc" alt=""/)
+  assert.match(withPic, /<summary title="cameron\.stream" aria-label="Account: cameron\.stream" data-nav="account" class="rb"><svg [^>]+><path [^>]+><\/svg><span class="rl">cameron\.stream<\/span><\/summary>/)
+  assert.match(withPic, /class="acct current" aria-current="true"><span class="avatar" aria-hidden="true">C<img src="\/avatar\/did:plc:abcdefghijklmnopqrstuvwx\?v=bafkreiabc" alt=""/)
   // The header's agent switcher shows no pictures (Cameron, 2026-12-08).
   assert.doesNotMatch(agentSwitch({ handle: 'cameron.stream', path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] }), /<img/)
   // No shell anywhere on the rail but the snail at its top.

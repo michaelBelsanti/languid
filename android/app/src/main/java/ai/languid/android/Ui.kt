@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -247,7 +249,7 @@ fun Main(m: AppModel) {
 
 /**
  * The one header every tab uses, so it can't drift: the page's title at the top left in Comfortaa,
- * and the account's letter at the top right (it opens Settings, where the agents are). Settings puts a close button there.
+ * and the account icon at the top right (it opens Settings, where the agents are). Settings puts a close button there.
  */
 @Composable
 fun Header(m: AppModel, title: String, trailing: (@Composable () -> Unit)? = null) {
@@ -258,7 +260,9 @@ fun Header(m: AppModel, title: String, trailing: (@Composable () -> Unit)? = nul
     ) {
         Text(title, T.big.copy(color = c.fg), Modifier.weight(1f), maxLines = 1)
         if (m.offline) Text("Offline", T.xs.copy(color = c.muted))
-        if (trailing != null) trailing() else Round(36.dp, onClick = { m.go(Screen.Settings) }) { Text(m.initial, T.sm.copy(color = it, fontWeight = FontWeight.Medium)) }
+        if (trailing != null) trailing() else Round(44.dp, outlined = false, onClick = { m.go(Screen.Settings) }) {
+            Glyph(Icons.account, it, 22.dp, Modifier.semantics { contentDescription = "Account settings" })
+        }
     }
 }
 

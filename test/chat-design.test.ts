@@ -173,8 +173,9 @@ test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines
   assert.doesNotMatch(rail, /data-find/)
   assert.match(rail, /href="\/inbox"[^>]*>[^]*?<span class="rl">Inbox<\/span><span class="state count" title="2 waiting on you">2<\/span><\/a>/)
   assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/agents/scout' }), /class="state count"/)
-  // The account is a circle; the credit is the first row of its menu.
-  assert.match(rail, /<details class="who rail-who"><summary title="me\.test" aria-label="Account: me\.test" data-nav="account"><span class="avatar" aria-hidden="true">M<\/span>/)
+  // Profile opens the account menu. The initial stays in the account list.
+  assert.match(rail, /<details class="who rail-who"><summary title="me\.test" aria-label="Account: me\.test" data-nav="account" class="rb"><svg [^>]+><path [^>]+><\/svg><span class="rl">me\.test<\/span><\/summary>/)
+  assert.match(rail, /class="acct current" aria-current="true"><span class="avatar" aria-hidden="true">M<\/span>/)
   assert.match(rail, /<div class="menu"><a class="act bal-row" href="\/billing"><span>Credit<\/span><span class="bal">\$3\.50<\/span><\/a><hr>/)
 })
 
@@ -297,7 +298,7 @@ test('wide, the chat sits in the middle of the window and the sidebar stays at t
   assert.doesNotMatch(html, /body\.wide \.app-nav\.thread-panel\{left:/)
 })
 
-test('the account circle opens the credit, Notifications, Send feedback, Docs and Source, then accounts and Sign out', () => {
+test('the account icon opens the credit, Notifications, Send feedback, Docs and Source, then accounts and Sign out', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, inbox: 2, notices: 3 })
   const foot = rail.slice(rail.indexOf('<div class="rail-foot">'))

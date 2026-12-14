@@ -64,6 +64,7 @@ impl AssetSource for Assets {
             "shell.svg" => Some(include_bytes!("../assets/shell.svg").as_slice().into()),
             "logo.svg" => Some(include_bytes!("../assets/logo.svg").as_slice().into()),
             "home.svg" => Some(include_bytes!("../assets/home.svg").as_slice().into()),
+            "account.svg" => Some(include_bytes!("../assets/account.svg").as_slice().into()),
             "inbox.svg" => Some(include_bytes!("../assets/inbox.svg").as_slice().into()),
             "threads.svg" => Some(include_bytes!("../assets/threads.svg").as_slice().into()),
             "memory.svg" => Some(include_bytes!("../assets/memory.svg").as_slice().into()),
@@ -1536,7 +1537,7 @@ impl Languid {
 
     /// The rail (Foot and shell, "Rail + Trail"): a 64px column of 40px icon buttons. The snail at
     /// the top, then Home, Inbox, Threads, Memory and Routines; Settings and the account at the foot.
-    /// Threads shows the list beside it; the rest open on the web for now.
+    /// Threads shows the list beside it. Settings opens on the web.
     fn render_rail(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let button = |id: &'static str, icon: &'static str, on: bool| {
             div()
@@ -1556,33 +1557,8 @@ impl Languid {
         };
         let web = |path: &'static str| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| this.open_web(path));
         let waiting = self.approvals.len();
-        let initial = self.handle.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
         let mut account = div().relative().child(
-            div()
-                .id("account")
-                .occlude()
-                .size(px(40.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .child(
-                    div()
-                        .size(px(30.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(t.line)
-                        .font_family(DISPLAY)
-                        .text_size(px(T_XS))
-                        // Comfortaa sits low in its line: a line as tall as the letter, lifted a pixel, centres it.
-                        .line_height(px(T_XS))
-                        .pb(px(1.))
-                        .text_color(t.fg)
-                        .child(initial),
-                )
+            button("account", "account.svg", self.account_open)
                 // A newer build waits: a dot on the account, and the first row of its menu.
                 .when(self.app_update.is_some(), |d| {
                     d.relative().child(div().absolute().top(px(6.)).right(px(6.)).size(px(8.)).rounded_full().bg(t.fg))

@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 /** Icons from ICON_NAV / icon() in src/web.ts (circles and rects written as paths): 24px grid, 1.5px round strokes. */
 object Icons {
     const val down = "M7 10l5 5 5-5" // ICON_CARET
-    const val home = "M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z" // NAV_HOME
-    const val inbox = "M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5zM4.5 13.5H9l1 2h4l1-2h4.5" // ICON_INBOX: the Inbox, and anything waiting on the owner (docs/design-system.md)
+    const val home = "M8 19.5H6.5a2 2 0 0 1-2-2V11L12 4l7.5 7v6.5a2 2 0 0 1-2 2H15c-3.4 0-5.8-1.9-5.8-4.5a2.8 2.8 0 1 1 5.6 0c0 1-.5 1.5-1.1 1.8" // NAV_HOME
+    const val inbox = "M3.8 10v7.3a2.2 2.2 0 0 0 2.2 2.2h12a2.2 2.2 0 0 0 2.2-2.2V10L12 15 3.8 10Zm0 0L7 7.5M20.2 10 17 7.5M7 11.8V4.5h10v7.3M10 8h4" // ICON_INBOX: the Inbox, and anything waiting on the owner (docs/design-system.md)
     const val threads = "M4.5 20c5.2 0 8.5-2.6 8.5-5.6a2.5 2.5 0 0 0-5 0c0 2.5 2.8 3.4 5.4 3.4 4.2 0 7.1-2.8 7.1-6.7C20.5 7 17 4 12 4s-8.5 3.1-8.5 7.2c0 1.7.5 3 1.5 4" // RAIL_THREADS
     const val new = "M12 5.5v13M5.5 12h13" // NAV_PLUS
     const val send = "M12 19V5.5M6.5 11 12 5.5l5.5 5.5" // ICON_SEND
@@ -43,9 +43,10 @@ object Icons {
     const val computer = "M6 5.5h12a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1 -1.5 1.5h-12a1.5 1.5 0 0 1 -1.5 -1.5v-7a1.5 1.5 0 0 1 1.5 -1.5zM2.5 19h19" // ICON_COMPUTER
     const val bell = "M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14zM10 20.5a2 2 0 0 0 4 0" // NAV_BELL
     const val out = "M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5" // NAV_OUT
-    const val settings = "M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9M13.5 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6.5 16a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" // NAV_GEAR
+    const val settings = "M8.4 5.76Q10.07 5.27 10.25 3.78Q10.35 2.64 12 2.5Q13.65 2.64 13.75 3.78Q13.93 5.27 15.6 5.76Q16.86 6.96 18.24 6.38Q19.28 5.89 20.23 7.25Q20.93 8.75 19.99 9.4Q18.79 10.31 19.2 12Q18.79 13.69 19.99 14.6Q20.93 15.25 20.23 16.75Q19.28 18.11 18.24 17.62Q16.86 17.04 15.6 18.24Q13.93 18.73 13.75 20.22Q13.65 21.36 12 21.5Q10.35 21.36 10.25 20.22Q10.07 18.73 8.4 18.24Q7.14 17.04 5.76 17.62Q4.72 18.11 3.77 16.75Q3.07 15.25 4.01 14.6Q5.21 13.69 4.8 12Q5.21 10.31 4.01 9.4Q3.07 8.75 3.77 7.25Q4.72 5.89 5.76 6.38Q7.14 6.96 8.4 5.76ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z" // NAV_GEAR
+    const val account = "M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM5 19.5c.5-3.3 3.4-5.1 7-5.1s6.5 1.8 7 5.1" // NAV_ACCOUNT
     const val rename = "M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16zM13.5 8l2.5 2.5" // ICON_RENAME
-    const val memory = "M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h6M9 13h6M9 17h3" // RAIL_MEMORY
+    const val memory = "M13 20H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7c0 3.6-2.7 7-6 7-3.1 0-3.1-5.8 1.1-5.8H16M9 8.2h6M9 11.5h3" // RAIL_MEMORY
     const val model = "M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6zM18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z" // ICON_MODEL
     const val shield = "M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4zM12 9v3.5M12 15.3v.2" // ICON_SHIELD
     const val pin = "M9 3.5h6M10 3.5v5.5l-3 3.5h10l-3-3.5V3.5M12 12.5v8" // memory page ICON_PIN
