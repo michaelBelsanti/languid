@@ -1,4 +1,5 @@
 // The installation owner's control room, /admin/control: aggregate numbers only (src/control-room.ts).
+import fs from 'node:fs'
 import type http from 'node:http'
 import { controlRoomPage } from '../control-room.ts'
 import type { Health } from '../health.ts'
@@ -12,6 +13,7 @@ import type { PageCtx, Route } from './ctx.ts'
 import { isAdmin } from '../admins.ts'
 import { allUsage } from '../usage.ts'
 import { hostStore } from '../host-store.ts'
+import { home } from '../state.ts'
 
 /** What a kept run shows the control room. */
 interface ControlRoomRun {
@@ -24,6 +26,17 @@ interface ControlRoomRun {
   stopped?: boolean
   resumed?: boolean
   pickup?: { via?: string }
+}
+
+/** Used and total bytes of the disk holding `dir`; undefined when it can't be read. */
+export async function diskOf(dir: string): Promise<{ usedBytes: number; totalBytes: number } | undefined> {
+  try {
+    const s = await fs.promises.statfs(dir)
+    return { usedBytes: (s.blocks - s.bfree) * s.bsize, totalBytes: s.blocks * s.bsize }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw e
+  }
 }
 
 /** What /admin/control needs from createService besides PageCtx. */
@@ -54,6 +67,7 @@ export function adminControlRoutes(ctx: PageCtx, deps: AdminControlDeps): Route[
     const registered = Object.keys(state.runners ?? {}).filter((k) => state.runners[k]?.tokenHash)
     const cloudKeys = registered.filter((k) => state.runners[k]?.name === SANDBOX_COMPUTER)
     const keys = registered.filter((k) => !cloudKeys.includes(k))
+    const disk = await diskOf(home())
     let approvalsWaiting = 0
     for (const c of runs.active()) approvalsWaiting += runs.approvalsWaiting(c.id)
     return writePage(
@@ -74,6 +88,7 @@ export function adminControlRoutes(ctx: PageCtx, deps: AdminControlDeps): Route[
           tasks: hostStore() ? Object.keys(hostStore()!.allKv('tasks')).length : (state.tasks?.length ?? 0),
           version: languidVersion(),
           bootedAt,
+          ...(disk ? { disk } : {}),
         },
         window: Number(url.searchParams.get('days')) || 7,
         health: { minutes: health.minutes(), current: health.current(), recent: health.recent(), thresholds: health.t },

@@ -4,7 +4,7 @@
 // (src/usage.ts), the runs this process has seen, the runner hub, and ops events (src/ops.ts). It
 // never reads an agent's space, a message or a summary: only counts, tokens, costs, rates and times.
 
-import { ADMIN_CSS } from './admin.ts'
+import { ADMIN_CSS, sizeText } from './admin.ts'
 import type { HealthEvent, HealthMinute, THRESHOLDS } from './health.ts'
 import type { OpsEvent } from './ops.ts'
 import type { OwnerUsage, UsageTotals } from './usage.ts'
@@ -41,6 +41,8 @@ export interface ControlInput {
     tasks: number
     version?: string
     bootedAt: number
+    /** The disk that holds the service's data (LANGUID_HOME; on Fly, the volume at /data). */
+    disk?: { usedBytes: number; totalBytes: number }
   }
   now?: Date
   /** Stall signals from src/health.ts: this process's minutes and the events it wrote. */
@@ -327,6 +329,7 @@ export function controlRoomPage(v: ControlView): Page {
     stat(usd(today.total.cost), 'provider cost today') +
     stat(usd(today.total.charged - today.total.billed), 'margin today') +
     stat(`<span class="${errors24 ? 'err' : ''}">${errors24}</span>`, 'errors, 24 h', '/admin/logs?level=error') +
+    (L.disk ? stat(`${sizeText(L.disk.usedBytes)}<span class="muted"> / ${sizeText(L.disk.totalBytes)}</span>`, 'host disk used') : '') +
     stat(esc((L.version ?? '·').slice(0, 7)), `up ${uptime(now.getTime() - L.bootedAt)}`) +
     `</ul>`
 

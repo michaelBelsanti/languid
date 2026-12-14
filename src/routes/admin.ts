@@ -1,7 +1,7 @@
 // /admin (owners, invites, credit, test onboarding) and /admin/owners/<owner>: the installation owner's only.
 import type http from 'node:http'
 import { adminOwnerPage, adminPage, type AdminView, COHORTS, inviteQr } from '../admin.ts'
-import { COMP, COMP_MONTH_MS, forSale, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
+import { COMP, COMP_MONTH_MS, forSale, grantCredit, hasVolume, isActive, isComp, isPlan } from '../billing.ts'
 import { failedSignups, firstSessionOf, type Funnel, type FunnelEvent, funnelRows } from '../funnel.ts'
 import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerLastSeen, ownerSpent, ownerSummary, parseDollars } from '../owners.ts'
 import { saveState } from '../state.ts'
@@ -11,7 +11,7 @@ import { summarizeUsage } from '../usage.ts'
 import type { Visit, Visits } from '../visits.ts'
 import { notFoundPage, simplePage } from '../web.ts'
 import type { OpsLog, OpsSpace } from '../ops.ts'
-import type { SandboxProvider } from '../sandboxes.ts'
+import { type SandboxProvider, VOLUME_LIMIT_BYTES } from '../sandboxes.ts'
 import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
 import { isAdmin } from '../admins.ts'
@@ -63,7 +63,7 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
           const b = state.billing?.[did]
           const kind = (sub?: { id: string; status: string }) => (!sub || !isActive(sub) ? undefined : isComp(sub) ? ('given' as const) : ('paid' as const))
           const sandbox = kind(b?.sandbox)
-          return { ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })), sandbox, ...(sandbox === 'given' && b?.sandbox?.periodEnd ? { sandboxUntil: b.sandbox.periodEnd } : {}), volume: kind(b?.volume) }
+          return { ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })), sandbox, ...(sandbox === 'given' && b?.sandbox?.periodEnd ? { sandboxUntil: b.sandbox.periodEnd } : {}), volume: kind(b?.volume), ...(hasVolume(b) ? { volumeSize: { ...b?.volumeUsage, limitBytes: VOLUME_LIMIT_BYTES } } : {}) }
         })
         .sort((a, b) => a.handle.localeCompare(b.handle))
       const openInvites = openInviteUses(state)

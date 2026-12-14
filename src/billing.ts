@@ -89,6 +89,8 @@ export type BillingEntry = {
   supportListing?: 'name' | 'anonymous'
   /** When the volume's files were deleted, VOLUME_KEEP_MS after the owner's sandbox (or volume from before) ended. */
   volumeDeletedAt?: string
+  /** What the volume held when it was last measured (sandboxes.ts volumeBytes): bytes, and when. */
+  volumeUsage?: { bytes: number; at: string }
 }
 
 /** A plan the installation owner gave someone, with no Stripe subscription behind it. */
@@ -117,6 +119,13 @@ export const forSale = (plan: Plan) => plan !== 'volume'
 
 /** Whether the owner's sandbox keeps its files: any live sandbox, or a volume subscription from before the sandbox included one. */
 export const hasVolume = (b?: BillingEntry) => isActive(b?.sandbox) || isActive(b?.volume)
+
+/** How often a live volume is measured, besides after each sandbox run. */
+export const VOLUME_MEASURE_MS = 6 * 3600_000
+
+/** Whether to measure the owner's volume now: it's live, and was never measured or not for VOLUME_MEASURE_MS. */
+export const volumeMeasureDue = (b: BillingEntry | undefined, now = Date.now()) =>
+  hasVolume(b) && (!b?.volumeUsage || now - Date.parse(b.volumeUsage.at) >= VOLUME_MEASURE_MS)
 
 /** How long a volume's files are kept after the owner's last sandbox or volume ended. */
 export const VOLUME_KEEP_MS = 14 * 86_400_000

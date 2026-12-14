@@ -16,7 +16,7 @@
 // Needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET on the host. Without them, sandboxes aren't offered.
 
 import crypto from 'node:crypto'
-import { ModalClient, type App, type Image } from 'modal'
+import { ModalClient, NotFoundError, type App, type Image } from 'modal'
 import { SANDBOX_COMPUTER_NAME } from './meter.ts'
 
 /** The computer's name, the same for every owner. */
@@ -36,6 +36,8 @@ export const IDLE_EXIT_S = 5 * 60
 export const RUN_LIMIT_MS = 6 * 3600_000
 /** Hours of running time a sandbox subscription includes each month. */
 export const INCLUDED_HOURS = 100
+/** What the sandbox's volume holds at most, in bytes (10 GB, as billing.ts sells it). */
+export const VOLUME_LIMIT_BYTES = 10e9
 /** Reserved size: a quarter of a physical core and 1 GiB. Sandboxes burst above it. */
 const CPU = 0.25
 const MEMORY_MIB = 1024
@@ -66,6 +68,8 @@ export interface SandboxProvider {
   start(opts: StartOptions): Promise<Run>
   stop(did: string): Promise<void>
   deleteVolume(did: string): Promise<void>
+  /** Bytes the owner's volume holds; undefined when it doesn't exist yet. */
+  volumeBytes?(did: string): Promise<number | undefined>
 }
 
 /** Validate that a service URL is a clean http(s):// URL with no shell metacharacters. */
@@ -216,4 +220,23 @@ export class ModalSandboxes implements SandboxProvider {
   async deleteVolume(did: string) {
     await this.client.volumes.delete(volumeName(did), { allowMissing: true })
   }
+
+  async volumeBytes(did: string) {
+    let volumeId: string
+    try {
+      volumeId = (await this.client.volumes.fromName(volumeName(did), { version: 2 })).volumeId
+    } catch (e) {
+      if (e instanceof NotFoundError) return undefined
+      throw e
+    }
+    // The SDK has no usage call: add up the files, as `modal volume ls` lists them.
+    let bytes = 0
+    for await (const page of this.client.cpClient.volumeListFiles2({ volumeId, path: '/', recursive: true })) {
+      for (const f of page.entries) if (f.type === FILE_ENTRY) bytes += Number(f.size)
+    }
+    return bytes
+  }
 }
+
+/** FileEntry_FileType.FILE in Modal's protocol (the enum isn't exported). */
+const FILE_ENTRY = 1

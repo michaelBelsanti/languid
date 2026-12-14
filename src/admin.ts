@@ -37,6 +37,8 @@ export interface AdminOwner {
   /** When a given sandbox ends; unset when it doesn't. */
   sandboxUntil?: string
   volume?: 'paid' | 'given'
+  /** Their volume, when they have one: what it held when last measured (unset before that) and its size. */
+  volumeSize?: { bytes?: number; at?: string; limitBytes: number }
 }
 
 export interface AdminView {
@@ -169,6 +171,20 @@ const qrFigure = (qr: { svg: string; png: string }) =>
   `<p><a href="${qr.png}" download="languid-invite.png">Download PNG</a><a href="data:image/svg+xml;base64,${Buffer.from(qr.svg).toString('base64')}" download="languid-invite.svg">Download SVG</a></p></figure>`
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
+/** Bytes in the units the volume is sold in (10 GB): KB, MB or GB. */
+export function sizeText(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`
+  return `${Math.round(bytes / 1e3)} KB`
+}
+
+/** "Volume: 1.2 GB / 10 GB", with when it was measured as a tooltip, or a dash before the first measurement. */
+function volumeSize(v: NonNullable<AdminOwner['volumeSize']>): string {
+  const used = v.bytes === undefined ? '—' : sizeText(v.bytes)
+  const title = v.at ? ` title="Measured ${esc(v.at.slice(0, 16).replace('T', ' '))} UTC"` : ''
+  return `<div class="num"${title}>Volume: ${used} / ${sizeText(v.limitBytes)}</div>`
+}
+
 function plans(o: AdminOwner, form: (action: string, body: string) => string): string {
   const one = (plan: 'sandbox' | 'volume', label: string) => {
     const s = o[plan]
@@ -180,7 +196,7 @@ function plans(o: AdminOwner, form: (action: string, body: string) => string): s
     const give = form('give', `<input type="hidden" name="plan" value="${plan}"><button class="small">Give ${label.toLowerCase()}</button>`)
     return plan === 'sandbox' ? give + form('give', `<input type="hidden" name="plan" value="sandbox"><input type="hidden" name="for" value="month"><button class="small">Give 1 month</button>`) : give
   }
-  return one('sandbox', 'Sandbox') + one('volume', 'Volume')
+  return one('sandbox', 'Sandbox') + one('volume', 'Volume') + (o.volumeSize ? volumeSize(o.volumeSize) : '')
 }
 
 function row(o: AdminOwner, sandboxes = false): string {

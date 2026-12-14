@@ -8,6 +8,7 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 - Records: `ai.languid.ops.event` (kinds include `computer`, `report`, `auto_approval`, `compaction`, `stall`, `client-retry`, `run-failures`, `client`), `ai.languid.ops.funnel`, `ai.languid.ops.visit`, `ai.languid.ops.message`/`messageRead`.
 - Guardrails (2026-12-05): `run-failures` (error) when 50% or more of the runs that ended in 15 minutes failed, at least 5, any source, once an hour (`Health.run`, `src/health.ts`); a boot `self-check failed` event when the service's own smoke check (`src/smoke.ts`) fails a minute after start. Both ops only, never an owner's Inbox. `just deploy-host` runs the same smoke check against languid.ai and exits non-zero when it fails.
 - Admin pages (installation owner only): /admin, /admin/signups (who signed up in a window and what they did next: invite, steps, messages and routines counted, trouble; counts only), /admin/logs, /admin/analytics and /admin/analytics/funnel, /admin/control, /admin/feedback, /admin/messages, /admin/system (the languid-system block every agent carries), /admin/owners/<handle>.
+- **Volume size** (Cameron, 2026-12-14): each owner with a sandbox volume shows "Volume: used / 10 GB" in the Cloud column of /admin. Modal's SDK has no usage call, so `volumeBytes` (src/sandboxes.ts) adds up the file sizes from Modal's `VolumeListFiles2`; the service measures after every sandbox run and every 6 hours (`volumeMeasureDue`) and keeps it on the billing entry (`volumeUsage`). A dash means not measured yet; hover shows when.
 
 ## Ops agent
 
@@ -67,7 +68,7 @@ What each agent costs Languid to run, beyond model spend (which `usage.ts` has):
 
 ## Control room (/admin/control)
 
-Reads only host state, host memory and the ops space, never agent spaces. Panels: Now, Models and cache, Compaction, Runs (last 200 in memory, reset each deploy), Ops events, Health (per minute: loop, locks, slow calls, CPU, steal, heap and RSS). Gap: lasting run stats need a counts-only daily rollup of run records into the ops space.
+Reads only host state, host memory and the ops space, never agent spaces. Panels: Now (including host disk used / total: statfs of LANGUID_HOME, the Fly volume at /data), Models and cache, Compaction, Runs (last 200 in memory, reset each deploy), Ops events, Health (per minute: loop, locks, slow calls, CPU, steal, heap and RSS). Gap: lasting run stats need a counts-only daily rollup of run records into the ops space.
 
 ## Feedback from agents
 

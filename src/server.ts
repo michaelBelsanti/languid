@@ -129,7 +129,7 @@ import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STE
 import { HostStore, hostStore, useHostStore } from './host-store.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, cancelNow, COMP, compExpired, grantCredit, isComp, plansOpen, createSubscriptionCheckout, customerOf, duplicateVolume, hasVolume, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, volumeExpired, type BillingEntry, type Subscription } from './billing.ts'
+import { applyStripeEvent, applySubscription, cancelNow, COMP, compExpired, grantCredit, isComp, plansOpen, createSubscriptionCheckout, customerOf, duplicateVolume, hasVolume, isActive, PLANS, volumeMeasureDue, setSeats, stripeConfig, supportAgentAccounts, volumeExpired, type BillingEntry, type Subscription } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -10141,6 +10141,7 @@ export function createService(opts: ServeOptions) {
             }
             saveState(after)
             log(`cloud sandbox for ${did} stopped`)
+            void measureVolume(did)
           })
         })().finally(() => sandboxStarting.delete(did))
         sandboxStarting.set(did, starting)
@@ -10181,9 +10182,29 @@ export function createService(opts: ServeOptions) {
     if (dups.length) log(`${dups.length} owner(s) pay for a volume beside a sandbox: cancelling those volumes`)
     for (const did of dups) void retireDuplicateVolume(did).catch((e: unknown) => log(`cancelling the volume of ${did} failed: ${errMsg(e)}`))
   }
-  /** Volumes are deleted VOLUME_KEEP_MS after the owner's sandbox (or volume from before) ended. */
+  /** Measure an owner's volume for /admin (sandboxes.ts volumeBytes) and keep the result on their billing entry. */
+  async function measureVolume(did: string) {
+    if (!sandboxes?.volumeBytes) return
+    try {
+      const bytes = await sandboxes.volumeBytes(did)
+      if (bytes === undefined) return
+      changeBilling((after) => {
+        const b = after.billing?.[did]
+        if (b) b.volumeUsage = { bytes, at: new Date().toISOString() }
+      })
+    } catch (e: unknown) {
+      log(`measuring the sandbox volume of ${did} failed: ${errMsg(e)}`)
+    }
+  }
+  /** Measure every live volume not measured for VOLUME_MEASURE_MS, one at a time. */
+  async function measureVolumes() {
+    for (const [did, b] of Object.entries(reads.view().billing ?? {})) if (volumeMeasureDue(b)) await measureVolume(did)
+  }
+  if (sandboxes?.volumeBytes) setTimeout(() => void measureVolumes(), 60_000).unref()
+  /** Volumes are deleted VOLUME_KEEP_MS after the owner's sandbox (or volume from before) ended; live ones are measured. */
   const volumeSweep = sandboxes
     ? setInterval(async () => {
+        await measureVolumes()
         const state = reads.view()
         for (const [did, b] of Object.entries(state.billing ?? {})) {
           if (!volumeExpired(b)) continue
