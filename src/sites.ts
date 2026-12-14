@@ -249,11 +249,34 @@ export const SITE_HEADERS: Record<string, string> = {
   'cross-origin-resource-policy': 'cross-origin',
 }
 
+/** The sites host's origin (https://sites.example), when one is configured. */
+export function sitesOrigin(): string | undefined {
+  const host = process.env.LANGUID_SITES_HOST?.trim()
+  if (!host) return undefined
+  try {
+    return new URL(host.includes('://') ? host : `https://${host}`).origin
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * SITE_HEADERS, with the sites host's origin named in connect-src. The sandbox gives a page an opaque origin, and
+ * WebKit matches 'self' against that, so a page's fetch of its own files was refused in Safari while Chromium let it
+ * through (cameron-stream, 2026-12-13). Naming the origin lets both reach the sites host, and nothing else.
+ */
+export function siteHeaders(origin = sitesOrigin()): Record<string, string> {
+  if (!origin) return SITE_HEADERS
+  return { ...SITE_HEADERS, 'content-security-policy': SITE_HEADERS['content-security-policy'].replace("connect-src 'self'", `connect-src 'self' ${origin}`) }
+}
+
 /** A draft preview's headers: a site's sandbox, but not public (no CORS) and never in a frame. */
-export const DRAFT_HEADERS: Record<string, string> = {
-  'content-security-policy': `${SITE_HEADERS['content-security-policy']}; frame-ancestors 'none'`,
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'same-origin',
+export function draftHeaders(origin = sitesOrigin()): Record<string, string> {
+  return {
+    'content-security-policy': `${siteHeaders(origin)['content-security-policy']}; frame-ancestors 'none'`,
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'same-origin',
+  }
 }
 
 /** One cookie's value from a Cookie header. */
@@ -411,7 +434,7 @@ export class SiteHost {
   async serve(req: http.IncomingMessage, res: http.ServerResponse, path: string, prefix = '') {
     const head = req.method === 'HEAD'
     const send: Send = (status, headers, body) => {
-      res.writeHead(status, { ...SITE_HEADERS, ...headers })
+      res.writeHead(status, { ...siteHeaders(), ...headers })
       res.end(head ? undefined : body)
     }
     const notFound = (what = 'Nothing here.') =>
@@ -454,7 +477,7 @@ export class SiteHost {
     const head = req.method === 'HEAD'
     const extra: Record<string, string> = {}
     const send: Send = (status, headers, body) => {
-      res.writeHead(status, { ...DRAFT_HEADERS, ...headers, ...extra, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' })
+      res.writeHead(status, { ...draftHeaders(), ...headers, ...extra, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' })
       res.end(head ? undefined : body)
     }
     const notFound = (what = 'This preview is gone: the site was published, or the request was denied or expired.') => send(404, { 'content-type': 'text/html; charset=utf-8' }, notFoundPage(what))

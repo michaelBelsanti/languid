@@ -94,7 +94,7 @@ import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, PARENT_HEIGHT, 
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, parsePolicy, serviceRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
-import { SITE_HEADERS, SiteHost, sitesBase, sitesHostname } from './sites.ts'
+import { SiteHost, siteHeaders, sitesBase, sitesHostname } from './sites.ts'
 import { PREVIEW_PARAM, previewToken, SiteDrafts, siteDrafts, useSiteDrafts } from './site-drafts.ts'
 import { sendPdsBypass } from './pds-bypass.ts'
 import { DiscordBots } from './discord/bots.ts'
@@ -14450,7 +14450,7 @@ export function createService(opts: ServeOptions) {
     if (onSitesHost || (sitesOnPath && (url.pathname === '/_sites' || url.pathname.startsWith('/_sites/')))) {
       const retry = limit('pages', limiter?.client(req) ?? '')
       if (retry) {
-        res.writeHead(429, { ...SITE_HEADERS, 'retry-after': String(retry), 'content-type': 'text/plain; charset=utf-8' })
+        res.writeHead(429, { ...siteHeaders(), 'retry-after': String(retry), 'content-type': 'text/plain; charset=utf-8' })
         return res.end('Too many requests. Try again shortly.\n')
       }
       return onSitesHost ? siteHost.serve(req, res, url.pathname) : siteHost.serve(req, res, url.pathname.slice('/_sites'.length) || '/', '/_sites')

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import zlib from 'node:zlib'
 import { buildRoot, filesOf, gzip, mimeOf, pathOf, SITE_HEADERS, SiteHost, siteNameOf, siteUrl, type BlobRef, type SiteRecord } from '../src/sites.ts'
+import * as sitesModule from '../src/sites.ts'
 import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -342,4 +343,14 @@ test("by default the sites host fetches only through the guard: an owner's own P
     await new Promise((r) => server.close(r))
   }
   assert.equal(hits, 0, 'nothing reached the private server')
+})
+
+test("a site's CSP names the sites host in connect-src, so WebKit lets a sandboxed page fetch its own files", () => {
+  const { siteHeaders, draftHeaders } = sitesModule
+  const csp = siteHeaders('https://sites.example.test')['content-security-policy']
+  assert.match(csp, /connect-src 'self' https:\/\/sites\.example\.test;/)
+  assert.match(csp, /sandbox allow-scripts/)
+  assert.doesNotMatch(csp, /allow-same-origin/)
+  assert.match(draftHeaders('https://sites.example.test')['content-security-policy'], /connect-src 'self' https:\/\/sites\.example\.test;.*frame-ancestors 'none'/)
+  assert.match(siteHeaders(undefined)['content-security-policy'], /connect-src 'self';/)
 })
