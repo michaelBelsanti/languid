@@ -365,9 +365,12 @@ export class SiteHost {
   constructor(opts: SitesOptions) {
     this.opts = opts
     // An owner's agent may live on their own PDS: what it answers is outside input. Every fetch is
-    // guarded (no private, loopback or Fly-internal addresses, no redirects) except to this
-    // service's own PDS.
-    this.fetch = opts.fetch ?? (((u: string | URL, init?: RequestInit) => safeFetch(u, { trusted: trustedOrigin(opts.pds()), signal: init?.signal ?? undefined })) as typeof fetch)
+    // guarded except to this service's own PDS. A PDS can hand a blob off to object storage;
+    // safeFetch checks each hop. Record lookups still don't follow redirects.
+    this.fetch = opts.fetch ?? (((u: string | URL, init?: RequestInit) => safeFetch(u, {
+      trusted: trustedOrigin(opts.pds()), signal: init?.signal ?? undefined,
+      redirect: init?.redirect === 'follow' ? 'follow' : 'manual', maxRedirects: 3,
+    })) as typeof fetch)
     hosts.add(this)
   }
 
@@ -410,7 +413,7 @@ export class SiteHost {
     if (hit) return hit
     const u = new URL('/xrpc/com.atproto.sync.getBlob', this.pdsOf(did))
     u.search = new URLSearchParams({ did, cid }).toString()
-    const res = await this.fetch(u, { signal: AbortSignal.timeout(20_000) })
+    const res = await this.fetch(u, { signal: AbortSignal.timeout(20_000), redirect: 'follow' })
     if (!res.ok || !res.body) {
       await res.body?.cancel()
       throw Object.assign(new Error(`the PDS answered ${res.status} for blob ${cid}`), { status: res.status })

@@ -298,6 +298,33 @@ test('an agent publishes a site with one approval, and the host serves it from t
   assert.match((await runScript(h, `return await tools.ai_languid_site_publish({ site: 'x', files: [{ path: 'a', data: 'x' }] })`)).text, /needs owner approval, which is not available in this session/)
 })
 
+test('a site loads when getBlob redirects to file storage, with a limit on redirects', async (t) => {
+  const game = site('game', { 'index.html': '<h1>play</h1>', 'loop.txt': 'no' })
+  const cid = Object.keys(game.blobs).find((k) => zlib.gunzipSync(game.blobs[k]).toString() === '<h1>play</h1>')!
+  let loops = 0
+  const store = http.createServer((req, res) => {
+    const u = new URL(req.url!, 'http://x')
+    if (u.pathname === '/xrpc/com.atproto.repo.getRecord') return res.end(JSON.stringify({ value: game.record }))
+    if (u.pathname === '/files/index') return res.end(game.blobs[cid])
+    if (u.pathname === '/files/loop') loops++
+    res.writeHead(307, { location: u.searchParams.get('cid') === cid ? '/files/index' : '/files/loop' }).end()
+  })
+  await new Promise<void>((resolve) => store.listen(0, '127.0.0.1', resolve))
+  const local = `http://127.0.0.1:${(store.address() as import('node:net').AddressInfo).port}`
+  const host = new SiteHost({ pds: () => local, lookup: () => 'did:plc:me' })
+  const server = http.createServer((req, res) => void host.serve(req, res, req.url!))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { host.close(); server.close(); store.close() })
+  const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/me.test/game/`
+  const page = await fetch(base)
+  assert.equal(page.status, 200)
+  assert.equal(await page.text(), '<h1>play</h1>')
+  const loop = await fetch(base + 'loop.txt')
+  assert.equal(loop.status, 502)
+  await loop.body?.cancel()
+  assert.equal(loops, 3)
+})
+
 test('a site on an account whose repo is on another PDS is read from that PDS', async (t) => {
   const game = site('game', { 'index.html': '<h1>hi</h1>' })
   const asked: string[] = []

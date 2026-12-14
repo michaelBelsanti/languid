@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 545, date: '2026-12-14', title: 'Sites on Bluesky accounts', body: 'If you use your Bluesky account for your agent, your published sites open again. Languid now follows the link Bluesky sends to download each file. You don’t need to publish again.', href: '/docs/sites#publish-a-site' },
   { n: 544, date: '2026-12-14', title: 'Tool sign-ins that stay signed in', body: 'Some online servers, such as Executor, refused to renew Languid\u2019s sign-in, so their tools dropped out after an hour and you had to sign in again. Languid now renews it the way those servers expect.', href: '/docs/tools#add-an-online-server' },
   { n: 543, date: '2026-12-14', title: 'Replies carry on through a restart', body: 'When Languid restarts during a reply, the reply is no longer marked failed. It picks up where it stopped, and the chat you were watching follows it.', href: '/docs/approvals#restarts-stopped-runs-and-routines' },
   { n: 542, date: '2026-12-14', title: 'Letta Code memory comes over', body: 'languid import letta-code <agent id> brings a Letta Code agent\'s memory with its conversations. Each file in the agent\'s memory folder becomes a memory file at the same path, and the files in system/ are pinned. A file your agent already has stays as it is, and the imported one goes under letta/. languid import letta uses that folder too when Letta Code has one on this computer.', href: '/docs/import#import-a-letta-code-agent' },
