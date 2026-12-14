@@ -103,6 +103,15 @@ data class Approval(
     val link: Pair<String, String>? = null,
 )
 
+/** A memory file as ai.languid.file.list gives it: its path, what it's for, how long, and whether it's pinned or read-only. */
+data class MemoryFile(val path: String, val description: String, val chars: Int, val pinned: Boolean, val readOnly: Boolean)
+
+/** A model in the service's menu, with the reasoning levels it takes (and, for the current one, the level it's on). */
+data class PickerModel(val provider: String, val id: String, val name: String, val levels: List<String>, val reasoning: String? = null)
+
+/** The model menu as the service groups it (ai.languid.model.picker): Favorites, Languid, Recent, All models. */
+data class Picker(val current: PickerModel, val groups: List<Pair<String, List<PickerModel>>>)
+
 data class Started(val run: String, val thread: String, val since: Long)
 
 /** One event of a run; `arguments` is the call's JSON, as given. */
@@ -229,6 +238,49 @@ class Client(val login: Login) {
 
     fun rename(agent: String, thread: String, title: String) {
         post("ai.languid.thread.rename", JSONObject().put("agent", agent).put("thread", thread).put("title", title))
+    }
+
+    /** The agent's memory files. */
+    fun files(agent: String): List<MemoryFile> {
+        val a = get("ai.languid.file.list", "agent" to agent).optJSONArray("files") ?: JSONArray()
+        return List(a.length()) { a.getJSONObject(it) }.filter { !it.optBoolean("blob", false) }.map {
+            MemoryFile(it.str("path"), it.str("description"), it.optInt("chars", 0), it.optBoolean("pinned", false), it.optBoolean("readOnly", false))
+        }
+    }
+
+    /** One memory file's text, without its frontmatter. */
+    fun readFile(agent: String, path: String): String = get("ai.languid.file.read", "agent" to agent, "path" to path).str("body")
+
+    /** The agent's saved permissions mode: ask, auto or allow. */
+    fun approvalMode(agent: String): String = get("ai.languid.agent.describe", "agent" to agent).str("approval").ifBlank { "ask" }
+
+    fun setApprovalMode(agent: String, mode: String) {
+        post("ai.languid.agent.setApproval", JSONObject().put("agent", agent).put("approval", mode))
+    }
+
+    fun picker(agent: String): Picker {
+        val v = get("ai.languid.model.picker", "agent" to agent)
+        fun model(o: JSONObject) = PickerModel(
+            o.str("provider"), o.str("id"), o.str("name").ifBlank { o.str("id") },
+            o.optJSONArray("levels")?.let { l -> List(l.length()) { l.getString(it) } } ?: emptyList(),
+            o.strOrNull("reasoning"),
+        )
+        val g = v.optJSONArray("groups") ?: JSONArray()
+        return Picker(
+            model(v.optJSONObject("current") ?: JSONObject()),
+            List(g.length()) { g.getJSONObject(it) }.map { grp ->
+                val ms = grp.optJSONArray("models") ?: JSONArray()
+                grp.str("label") to List(ms.length()) { model(ms.getJSONObject(it)) }
+            },
+        )
+    }
+
+    /** Put the agent on a model, or (no model) change only its reasoning. */
+    fun setModel(agent: String, model: PickerModel?, reasoning: String?) {
+        val body = JSONObject().put("agent", agent)
+        if (model != null) body.put("provider", model.provider).put("model", model.id)
+        if (reasoning != null) body.put("reasoning", reasoning)
+        post("ai.languid.agent.setModel", body)
     }
 
     fun computers(): List<Computer> {

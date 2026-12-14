@@ -22,6 +22,14 @@ Under a reply, **N steps** opens the agent's work: each step's whole title, with
 
 An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.
 
+## Your agent's settings
+
+In **Settings** (tap your letter at the top right), under the agent you have open:
+
+- **Model** picks the agent's model and, when the model offers it, how much it reasons.
+- **Permissions** sets when the agent asks before acting: **Ask first**, **Auto** or **Allow all**.
+- **Memory** lists the agent's files, pinned first. Tap one to read it. To edit memory, use **Edit on the web**.
+
 ## Notifications
 
 After you sign in, Android asks whether Languid may send notifications. Allow it to get two kinds:

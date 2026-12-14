@@ -4,7 +4,7 @@ A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot a
 
 A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
 
-What works (0.3.5):
+What works (0.3.6):
 
 - **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page. **Self-hosting?** signs in at another Languid's address.
 - **Header**: one header on every tab: the page's title at the top left (Threads, Inbox, New thread, Settings) and the account's letter at the top right, which opens Settings. Switching agents is rare, so the agents are listed there, with New agent and the agent's settings on the web. The message box names the current agent.
@@ -14,13 +14,14 @@ What works (0.3.5):
 - **New thread**: the service's greeting and ideas, and the message box.
 - **Thread**: back, title, agent and state; ⋯ to rename or stop. While a run goes: Working · N steps with the steps as the agent states them, the approval request inline, and messages typed meanwhile join the run (the service queues them). A finished turn's work folds to "N steps" ("· N didn't work" when a step failed) and opens into every step the service lists, each on two lines (its whole title, then the tool and computer); tap a step for the call and its output. A failed turn's reason stays beside its steps.
 - **Composer**: + for Camera, Photos (up to 4 pictures) and the thread's computer; voice through `voice.transcribe`; Send, or Stop while a run goes.
+- **Copy** under each reply copies its text as the agent wrote it.
 - **Markdown** in replies: headings, bold, italic, strikethrough, inline code, links (open in the browser), bullet and numbered lists, blockquotes, rules and fenced code. Selectable.
 - **Notifications** (one channel, Approval requests, with the snail mark): a new approval on any agent, with Allow and Deny on the notification, and a run you started finishing, while the app isn't on screen. Each can be turned off in Settings. WorkManager polls `ai.languid.approval.list` every 15 minutes (and the open app every 20 seconds); each approval is notified once. Notification permission is asked once, after sign-in; camera and microphone only when used. There's no push: that would need a server endpoint for FCM tokens.
 - **Share**: text or a link shared from another app opens a new thread with it in the composer, for the selected agent.
 - **Pull to refresh** on Threads and Inbox.
-- **Settings**: agents (tap one to switch), notifications, theme (System, Light, Dark), Models and keys and Languid on the web, Sign out.
+- **Settings**: agents (tap one to switch); for the current agent, **Model** (the service's menu from `ai.languid.model.picker`: reasoning, then Favorites, Languid, Recent and All models; `agent.setModel`), **Permissions** (Ask first, Auto, Allow all; `agent.setApproval`), **Memory** (the agent's files from `file.list`, Pinned then Not pinned, each opening to its text from `file.read`; editing is on the web) and More settings on the web; notifications, theme (System, Light, Dark), Models and keys and Languid on the web, Sign out.
 
-Not here, because the service has no owner method the app could call yet: making a thread a routine, adding to memory, and files other than pictures.
+Not here: routines (Cameron, 2026-12-10: they should rarely be managed), pinning or editing memory (no owner method for pinning yet; editing is on the web), and files other than pictures.
 
 ## Build
 

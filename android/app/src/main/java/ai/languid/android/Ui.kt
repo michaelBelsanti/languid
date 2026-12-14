@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -216,6 +219,8 @@ fun Main(m: AppModel) {
             m.attachSheet -> m.attachSheet = false
             menu -> menu = false
             m.screen == Screen.Chat -> m.go(m.back)
+            m.screen == Screen.MemoryFile -> m.go(Screen.Memory)
+            m.screen in AGENT_PAGES -> m.go(Screen.Settings)
             else -> m.go(Screen.Threads)
         }
     }
@@ -227,10 +232,14 @@ fun Main(m: AppModel) {
                 Screen.New -> NewScreen(m)
                 Screen.Chat -> ChatScreen(m, onMenu = { menu = true })
                 Screen.Settings -> SettingsScreen(m)
+                Screen.Memory -> MemoryScreen(m)
+                Screen.MemoryFile -> MemoryFileScreen(m)
+                Screen.Model -> ModelScreen(m)
+                Screen.Permissions -> PermissionsScreen(m)
             }
         }
         if (m.screen == Screen.Threads || m.screen == Screen.New) Composer(m)
-        if (m.screen != Screen.Chat && m.screen != Screen.Settings) Dock(m)
+        if (m.screen != Screen.Chat && m.screen != Screen.Settings && m.screen !in AGENT_PAGES && m.screen != Screen.MemoryFile) Dock(m)
     }
     if (menu && m.screen == Screen.Chat) ThreadMenu(m) { menu = false }
     AttachSheet(m)
@@ -688,8 +697,27 @@ fun AgentTurn(t: Turn.Agent) {
                 }
             }
         }
-        if (t.text.isNotBlank()) Markdown(t.text)
+        if (t.text.isNotBlank()) {
+            Markdown(t.text)
+            CopyButton(t.text)
+        }
         t.error?.let { Text(it, T.sm.copy(color = if (t.errorTone == "action") c.fg else c.muted)) }
+    }
+}
+
+/** Copy under a reply: the reply's text as the agent wrote it, Markdown and all. */
+@Composable
+fun CopyButton(text: String) {
+    val c = T.c
+    val clip = LocalClipboardManager.current
+    var copied by remember(text) { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
+    Row(
+        Modifier.height(28.dp).clip(Pill).clickable { clip.setText(AnnotatedString(text)); copied = true }.padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Glyph(if (copied) Icons.done else Icons.copy, c.muted, 15.dp)
+        Text(if (copied) "Copied" else "Copy", T.xs.copy(color = c.muted))
     }
 }
 
@@ -941,8 +969,15 @@ fun SettingsScreen(m: AppModel) {
                 item {
                     Column(Modifier.padding(top = 4.dp, bottom = 24.dp)) {
                         TextRow("New agent") { open(ctx, m.web("/agents/new")) }
-                        m.agent?.let { a -> TextRow("${m.label(a)}'s settings") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")) } }
                     }
+                }
+                m.agent?.let { a ->
+                    item { Label(m.label(a), Modifier.padding(bottom = 4.dp)) }
+                    item { ValueRow(Icons.model, "Model", m.picker?.current?.name.orEmpty()) { m.go(Screen.Model) } }
+                    item { ValueRow(Icons.shield, "Permissions", MODES.firstOrNull { it.first == m.mode }?.second.orEmpty()) { m.go(Screen.Permissions) } }
+                    item { ValueRow(Icons.memory, "Memory", "") { m.go(Screen.Memory) } }
+                    item { LinkRow(Icons.settings, "More settings") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")) } }
+                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
             item { Label("App", Modifier.padding(bottom = 4.dp)) }
@@ -972,6 +1007,190 @@ fun SettingsScreen(m: AppModel) {
                     Hairline()
                 }
             }
+        }
+    }
+}
+
+/** The pages under Settings for the current agent; back goes to Settings. */
+val AGENT_PAGES = setOf(Screen.Memory, Screen.Model, Screen.Permissions)
+
+/** The permissions modes, as the web chat's Permissions menu says them. */
+val MODES = listOf(
+    Triple("ask", "Ask first", "Asks every time"),
+    Triple("auto", "Auto", "Asks before risky steps"),
+    Triple("allow", "Allow all", "Never asks"),
+)
+
+/** A row that opens a page: icon, name, its current value, and a chevron. */
+@Composable
+private fun ValueRow(icon: String, text: String, value: String, onClick: () -> Unit) {
+    val c = T.c
+    Column {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Glyph(icon, c.fg, 20.dp)
+            Text(text, T.sm.copy(color = c.fg, fontSize = 15.sp))
+            Text(value, T.sm.copy(color = c.muted, textAlign = TextAlign.End), Modifier.weight(1f), maxLines = 1)
+            Glyph(Icons.forward, c.muted, 16.dp)
+        }
+        Hairline()
+    }
+}
+
+/** A page under Settings: back, then the title in the header's place. */
+@Composable
+private fun SubHeader(title: String, sub: String = "", onBack: () -> Unit) {
+    val c = T.c
+    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Round(40.dp, onClick = onBack) { Glyph(Icons.back, it, 20.dp) }
+        Column(Modifier.weight(1f)) {
+            Text(title, T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+            if (sub.isNotBlank()) Text(sub, T.xs.copy(color = c.muted), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun Loading() = Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { Running(T.c.muted, 20.dp) }
+
+/** "1,234": counts as the web's memory page writes them. */
+private fun group(n: Int) = "%,d".format(n)
+
+/** The agent's memory files as the web's Memory page lists them: Pinned, then Not pinned; tap one to read it. */
+@Composable
+fun MemoryScreen(m: AppModel) {
+    val c = T.c
+    val ctx = LocalContext.current
+    val a = m.agent ?: return
+    val files = m.files
+    Column(Modifier.fillMaxSize()) {
+        SubHeader("Memory", m.label(a)) { m.go(Screen.Settings) }
+        if (files == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            val (pinned, rest) = files.partition { it.pinned }
+            item {
+                val every = pinned.sumOf { it.chars }
+                Text(
+                    listOf("${group(files.size)} file${if (files.size == 1) "" else "s"}", "${group(every)} characters every turn").joinToString(" · "),
+                    T.sm.copy(color = c.muted), Modifier.padding(top = 4.dp, bottom = 16.dp),
+                )
+            }
+            item { Label("Pinned", Modifier.padding(bottom = 4.dp)) }
+            if (pinned.isEmpty()) item { Text("Nothing pinned.", T.sm.copy(color = c.muted), Modifier.padding(vertical = 12.dp)) }
+            items(pinned, key = { "p:${it.path}" }) { FileRow(m, it) }
+            item { Label("Not pinned", Modifier.padding(top = 24.dp, bottom = 4.dp)) }
+            if (rest.isEmpty()) item { Text(if (files.isEmpty()) "No files yet." else "Every file is pinned.", T.sm.copy(color = c.muted), Modifier.padding(vertical = 12.dp)) }
+            items(rest, key = { "r:${it.path}" }) { FileRow(m, it) }
+            item { Spacer(Modifier.height(16.dp)) }
+            item { LinkRow(Icons.rename, "Edit on the web") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/memory")) } }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(m: AppModel, f: MemoryFile) {
+    val c = T.c
+    Column {
+        Row(Modifier.fillMaxWidth().clickable { m.openFile(f) }.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.padding(top = 1.dp)) { Glyph(if (f.pinned) Icons.pin else Icons.book, c.fg, 18.dp) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(f.path, T.sm.copy(color = c.fg), Modifier.weight(1f, fill = false), maxLines = 1)
+                    if (f.readOnly) LockTag()
+                }
+                if (f.description.isNotBlank()) Text(f.description, T.xs.copy(color = c.muted), maxLines = 2)
+            }
+            Text(group(f.chars), T.xs.copy(color = c.muted), Modifier.padding(top = 2.dp))
+        }
+        Hairline()
+    }
+}
+
+/** The web's "Languid" tag on a file Languid writes. */
+@Composable
+private fun LockTag() = Row(Modifier.height(22.dp).clip(Pill).border(1.dp, T.c.line, Pill).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Glyph(Icons.lock, T.c.muted, 12.dp)
+    Text("Languid", T.xs.copy(color = T.c.muted), maxLines = 1)
+}
+
+/** One memory file in full, selectable. */
+@Composable
+fun MemoryFileScreen(m: AppModel) {
+    val c = T.c
+    val f = m.file ?: return
+    val text = m.fileText
+    Column(Modifier.fillMaxSize()) {
+        SubHeader(f.path, listOfNotNull(if (f.pinned) "Pinned" else null, "${group(f.chars)} characters").joinToString(" · ")) { m.go(Screen.Memory) }
+        if (text == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (f.description.isNotBlank()) item { Text(f.description, T.sm.copy(color = c.muted)) }
+            item {
+                if (text.isBlank()) Text("Nothing written yet.", T.sm.copy(color = c.muted))
+                else SelectionContainer { Text(text, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 10.dp)) }
+            }
+        }
+    }
+}
+
+/** The service's model menu: the current model's reasoning, then Favorites, Languid, Recent and All models. */
+@Composable
+fun ModelScreen(m: AppModel) {
+    val c = T.c
+    val a = m.agent ?: return
+    val p = m.picker
+    Column(Modifier.fillMaxSize()) {
+        SubHeader("Model", m.label(a)) { m.go(Screen.Settings) }
+        if (p == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (p.current.levels.isNotEmpty()) {
+                item { Label("Reasoning", Modifier.padding(top = 4.dp, bottom = 8.dp)) }
+                item { Chips(p.current.levels, p.current.reasoning) { m.pickModel(null, it) } }
+            }
+            p.groups.forEach { (label, models) ->
+                item { Label(label, Modifier.padding(top = 20.dp, bottom = 4.dp)) }
+                items(models, key = { "$label:${it.provider}/${it.id}" }) { md ->
+                    val on = md.provider == p.current.provider && md.id == p.current.id
+                    Choice(md.name, md.provider, on) { if (!on) m.pickModel(md) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Chips(values: List<String>, current: String?, onPick: (String) -> Unit) {
+    val c = T.c
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        values.forEach { v ->
+            val on = v == current
+            Box(Modifier.height(32.dp).clip(Pill).background(if (on) c.tint2 else Color.Transparent).border(1.dp, if (on) c.fg else c.line, Pill).clickable { onPick(v) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Text(v.replaceFirstChar { it.uppercase() }, T.sm.copy(color = if (on) c.fg else c.muted))
+            }
+        }
+    }
+}
+
+/** One choice in a list: its name and a line under it, the current one on a tint with a check. */
+@Composable
+private fun Choice(name: String, sub: String, on: Boolean, onClick: () -> Unit) {
+    val c = T.c
+    Row(
+        Modifier.fillMaxWidth().clip(Block).background(if (on) c.tint else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, T.sm.copy(color = c.fg, fontSize = 15.sp), maxLines = 1)
+            if (sub.isNotBlank()) Text(sub, T.xs.copy(color = c.muted), maxLines = 1)
+        }
+        if (on) Glyph(Icons.done, c.fg, 18.dp)
+    }
+}
+
+/** The agent's permissions mode, saved on the service: Ask first, Auto or Allow all. */
+@Composable
+fun PermissionsScreen(m: AppModel) {
+    val a = m.agent ?: return
+    Column(Modifier.fillMaxSize()) {
+        SubHeader("Permissions", m.label(a)) { m.go(Screen.Settings) }
+        if (m.mode == null) Loading() else Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            MODES.forEach { (value, name, note) -> Choice(name, note, m.mode == value) { m.pickMode(value) } }
         }
     }
 }

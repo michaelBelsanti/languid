@@ -28,7 +28,7 @@ import java.io.File
 import java.io.IOException
 import java.util.TimeZone
 
-enum class Screen { Threads, Inbox, New, Chat, Settings }
+enum class Screen { Threads, Inbox, New, Chat, Settings, Memory, MemoryFile, Model, Permissions }
 
 /** One step of a run: the agent's stated intention (as given) and the tool it called. */
 data class Step(val id: String, val text: String?, val tool: String, val done: Boolean = false)
@@ -80,6 +80,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var theme by mutableStateOf(store.theme); private set
     var notifyApprovals by mutableStateOf(store.notifyApprovals); private set
     var notifyReplies by mutableStateOf(store.notifyReplies); private set
+    /** The current agent's memory files, model menu and permissions mode, once loaded. */
+    var files by mutableStateOf<List<MemoryFile>?>(null); private set
+    var file by mutableStateOf<MemoryFile?>(null); private set
+    var fileText by mutableStateOf<String?>(null); private set
+    var picker by mutableStateOf<Picker?>(null); private set
+    var mode by mutableStateOf<String?>(null); private set
 
     private var runJob: Job? = null
     private var signInJob: Job? = null
@@ -182,6 +188,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         thread = null
         turns.clear()
         computer = null
+        files = null; picker = null; mode = null
         loadThreads()
         loadHome()
     }
@@ -249,9 +256,52 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Screen.Inbox -> refreshInbox()
             Screen.Threads -> { loadThreads(); loadHome() }
             Screen.New -> { runJob?.cancel(); thread = null; threadName = ""; turns.clear(); live = null; loadHome() }
+            Screen.Settings -> loadAgentSettings()
+            Screen.Memory -> loadFiles()
             else -> {}
         }
         screen = s
+    }
+
+    /** The current agent's model and permissions mode, for Settings. */
+    fun loadAgentSettings() {
+        val a = agent ?: return
+        call { val p = io { client!!.picker(a) }; if (agent == a) picker = p }
+        call { val md = io { client!!.approvalMode(a) }; if (agent == a) mode = md }
+    }
+
+    fun loadFiles() {
+        val a = agent ?: return
+        call { val f = io { client!!.files(a) }; if (agent == a) files = f }
+    }
+
+    fun openFile(f: MemoryFile) {
+        val a = agent ?: return
+        file = f
+        fileText = null
+        screen = Screen.MemoryFile
+        call { val t = io { client!!.readFile(a, f.path) }; if (file == f) fileText = t }
+    }
+
+    /** Save a permissions mode on the agent, as the web chat's Permissions menu does. */
+    fun pickMode(value: String) {
+        val a = agent ?: return
+        val was = mode
+        mode = value
+        call {
+            try { io { client!!.setApprovalMode(a, value) } } catch (e: Exception) { mode = was; throw e }
+        }
+    }
+
+    /** Put the agent on a model, or change only the current model's reasoning; the menu is read again after. */
+    fun pickModel(model: PickerModel?, reasoning: String? = null) {
+        val a = agent ?: return
+        picker?.let { p -> picker = p.copy(current = model?.copy(reasoning = reasoning ?: p.current.reasoning) ?: p.current.copy(reasoning = reasoning)) }
+        call {
+            io { client!!.setModel(a, model, reasoning) }
+            val p = io { client!!.picker(a) }
+            if (agent == a) picker = p
+        }
     }
 
     /** Shared from another app: a new thread for the selected agent, the text waiting in the composer. */

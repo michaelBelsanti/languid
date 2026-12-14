@@ -45,6 +45,14 @@ object Icons {
     const val out = "M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5" // NAV_OUT
     const val settings = "M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9M13.5 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6.5 16a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" // NAV_GEAR
     const val rename = "M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16zM13.5 8l2.5 2.5" // ICON_RENAME
+    const val memory = "M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h6M9 13h6M9 17h3" // RAIL_MEMORY
+    const val model = "M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6zM18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z" // ICON_MODEL
+    const val shield = "M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4zM12 9v3.5M12 15.3v.2" // ICON_SHIELD
+    const val pin = "M9 3.5h6M10 3.5v5.5l-3 3.5h10l-3-3.5V3.5M12 12.5v8" // memory page ICON_PIN
+    const val book = "M5 4.5h10a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h10" // memory page ICON_BOOK
+    const val lock = "M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3" // memory page ICON_LOCK
+    const val copy = "M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" // ICON_COPY
+    const val forward = "M10 7l5 5-5 5" // ICON_CHEVRON
     const val external = "M13.5 5.5h5v5M18.5 5.5 11 13M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5" // ICON_EXTERNAL
 }
 
