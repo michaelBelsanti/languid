@@ -201,7 +201,11 @@ await step('the run finishes with a reply', async () => {
   let text = ''
   const deadline = Date.now() + 5 * 60_000
   while (Date.now() < deadline) {
-    const r = await xrpc(token, 'GET', 'ai.languid.agent.getRun', { run, since })
+    // A 5xx while waiting (a deploy restarting the service) is waited out, as the desktop app does.
+    const r = await xrpc(token, 'GET', 'ai.languid.agent.getRun', { run, since }).catch((e: Error) => {
+      if (/: 5\d\d\b/.test(e.message) && Date.now() < deadline) return { status: 'running', events: [], next: since }
+      throw e
+    })
     since = r.next ?? since
     for (const e of r.events ?? []) if (typeof e.text === 'string') text += e.text
     if (r.status && r.status !== 'running' && r.status !== 'waiting' && r.status !== 'queued') {
