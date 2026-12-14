@@ -11,6 +11,7 @@ class RestartingService(Service):
     """Simulate a rollout at startup and a live run changing IDs after a restart."""
     expired_run = False
     week_sends = 0
+    week_message = None
     attempts = 0
     recordings = 0
 
@@ -36,6 +37,14 @@ class RestartingService(Service):
                 raise Failure("Restarting", 503, "Unavailable")
         if method == "agent.run" and data.get("thread") == "3mweek":
             self.week_sends += 1
+            # The first receipt is lost (503). Refuse the automatic retry without a short
+            # Retry-After so the outbox still has to retain the message for manual Retry.
+            if self.week_sends == 1:
+                self.week_message = data["clientMessageId"]
+            elif data["clientMessageId"] != self.week_message:
+                raise Failure("Retry changed the message ID")
+            if self.week_sends == 2:
+                raise Failure("Try again later", 429, "PdsRateLimited")
         result = super().call(method, data)
         if method == "thread.getItems" and data.get("thread") == "3mweek" and result.get("run") and not self.expired_run:
             self.expired_run = True
@@ -56,8 +65,8 @@ def main():
                                     cwd=desktop, env=env, stderr=subprocess.PIPE, text=True, timeout=300)
             print(result.stderr, end="")
             result.check_returncode()
-            if not server.service.expired_run or server.service.week_sends != 2:
-                raise SystemExit("Expected an expired run, one send and only the explicit Retry")
+            if not server.service.expired_run or server.service.week_sends != 3:
+                raise SystemExit("Expected an expired run, one send, one automatic retry and one explicit Retry")
             if server.service.recordings != 2:
                 raise SystemExit("Expected exactly two completed recordings and no upload on cancel")
             if server.service.attempts != 2:
