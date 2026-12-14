@@ -273,6 +273,10 @@ pub struct ThreadInfo {
     /// running, waiting or failed, as the service says (none when idle).
     #[serde(default)]
     pub state: Option<String>,
+    /// The date group the service puts it under in this computer's time zone (Today, Yesterday,
+    /// This week, Earlier). Older services leave it out.
+    #[serde(default)]
+    pub when: Option<String>,
 }
 
 /// Home, as the service lays it out (`ai.languid.home.get`).
@@ -592,7 +596,8 @@ impl Client {
 
     /// The agent's threads, most recently active first.
     pub fn threads(&self, agent: &str) -> Result<Vec<ThreadInfo>> {
-        let v = self.get("ai.languid.thread.list", &[("agent", agent)])?;
+        let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+        let v = self.get("ai.languid.thread.list", &[("agent", agent), ("zone", &zone)])?;
         Ok(serde_json::from_value(v["threads"].clone())?)
     }
 

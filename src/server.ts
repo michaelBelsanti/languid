@@ -81,7 +81,7 @@ import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, extraScope, FIL
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { SETTINGS_LIMITS, } from './agent-settings.ts'
 import { validZone, } from './schedules-page.ts'
-import { homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
+import { homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { SpaceRepo, notePdsLimit, pdsLimit, withWritePatience, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
@@ -5067,14 +5067,17 @@ export function createService(opts: ServeOptions) {
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
-    'ai.languid.thread.list': async ({ agent, q }, caller) => {
+    'ai.languid.thread.list': async ({ agent, q, zone }, caller) => {
       const h = await store(agent, caller.did)
+      // With the app's time zone, each thread also says which date group it goes under (`when`), so apps only lay it out.
+      const tz = typeof zone === 'string' && zone && zone.length <= 64 ? zone : undefined
+      const now = Date.now()
       if (q !== undefined && (typeof q !== 'string' || Array.from(q).length > 512)) throw invalid('q must be a string of at most 512 characters')
       const term = typeof q === 'string' ? q.trim() : ''
       const threads = term
         ? await h.searchAllThreads(term, 30, true)
         : h.threadList({ runs: true })
-      return { threads: threads.map((t) => ({ ...t, ...threadShell(h.entry.name, t.rkey) })) }
+      return { threads: threads.map((t) => ({ ...t, ...threadShell(h.entry.name, t.rkey), ...(tz ? { when: threadWhen(t.updatedAt, now, tz) } : {}) })) }
     },
     // Home for apps: the greeting, the day's ideas for this agent, and every agent with its state (src/home-page.ts says it the same).
     'ai.languid.home.get': async ({ agent, zone }, caller) => {

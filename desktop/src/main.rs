@@ -20,6 +20,7 @@ mod work;
 mod find;
 mod voice;
 mod zoom;
+mod sidebar;
 use workspace::{Address, Delivery, Draft, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
@@ -167,6 +168,8 @@ struct Languid {
     agent: Option<String>,
     /// The threads list beside the rail (the rail's Threads button).
     threads_open: bool,
+    /// The Threads list shows every thread, not only the first nine.
+    threads_all: bool,
     account_open: bool,
     /// A newer build of the app, when the service has one for this platform.
     app_update: Option<api::Update>,
@@ -250,6 +253,7 @@ impl Languid {
             agents: vec![],
             agent: None,
             threads_open: true,
+            threads_all: false,
             account_open: false,
             app_update: None,
             agent_handles: Default::default(),
@@ -1450,10 +1454,15 @@ fn label(text: impl Into<String>, t: Theme) -> gpui::Div {
 
 /// The spiral, turning steadily about its centre: the agent is working.
 fn running(t: Theme) -> impl IntoElement {
+    running_in(t.fg)
+}
+
+/// The spiral in another ink, as the quiet Threads list draws it.
+fn running_in(ink: gpui::Hsla) -> impl IntoElement {
     svg()
         .path("spiral.svg")
         .size(px(16.))
-        .text_color(t.fg)
+        .text_color(ink)
         .with_animation(
             "running",
             Animation::new(Duration::from_millis(1400)).repeat(),
@@ -1653,7 +1662,7 @@ impl Languid {
                     .occlude()
                     .mb(px(14.))
                     .cursor_pointer()
-                    .child(svg().path("logo.svg").w(px(34.)).h(px(24.)).text_color(t.fg))
+                    .child(svg().path("logo.svg").w(px(34.)).h(px(24.)).text_color(t.muted))
                     .on_click(web("/")),
             )
             .child(button("rail-home", "home.svg", self.view == View::Home).on_click(cx.listener(|this, _, _, cx| this.show(View::Home, cx))))
@@ -1697,41 +1706,63 @@ impl Languid {
             .child(account)
     }
 
-    /// The agent's threads, beside the rail.
+    /// The agent's threads, beside the rail. Quiet type: titles in the secondary ink, only the open
+    /// thread in full ink; date group labels from the service; the first nine, then Show all.
     fn render_sidebar(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.thread.clone();
-        let rows = self.threads.iter().map(|th| {
-            let on = current.as_ref() == Some(&th.rkey);
-            let rkey = th.rkey.clone();
-            let key = Address(self.agent.clone().unwrap_or_default(), Some(rkey.clone()));
-            let note = if let Some(d) = self.workspace.outbox.get(&key) {
-                Some(if d.failure.is_some() { "Retry" } else { "Sending…" })
-            } else if self.workspace.drafts.contains_key(&key) { Some("Draft") } else { None };
-            let name = if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() };
-            div()
-                .id(SharedString::from(format!("th-{}", th.rkey)))
-                // Rows keep their height: a long list scrolls instead of squashing them.
-                .flex_none()
-                .px(px(S3))
-                .py(px(S2))
-                .rounded(px(10.))
-                .text_size(px(T_SM))
-                .text_color(if on { t.fg } else { t.ink2 })
-                .when(on, |d| d.bg(t.tint2))
-                .hover(move |s| s.bg(t.tint2))
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
-                .when_some(note, |d, text| d.child(div().text_size(px(T_XS)).text_color(t.muted).child(text)))
-                // The shell says its state: turning while it runs, the Inbox icon while it waits on you, X when it failed.
-                .when_some(th.state.clone(), |d, s| d.child(shell_state(&s, t)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.view = View::Chat;
-                    this.open_thread(rkey.clone(), cx)
-                }))
-        });
+        let whens: Vec<Option<&str>> = self.threads.iter().map(|th| th.when.as_deref()).collect();
+        let (items, more) = sidebar::layout(&whens, self.threads_all);
+        let items: Vec<gpui::AnyElement> = items
+            .into_iter()
+            .map(|item| match item {
+                sidebar::Item::Group(label) => div()
+                    .flex_none()
+                    .px(px(10.))
+                    .pt(px(14.))
+                    .pb(px(6.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.faint)
+                    .child(label.to_string())
+                    .into_any_element(),
+                sidebar::Item::Row(i) => {
+                    let th = &self.threads[i];
+                    let on = current.as_ref() == Some(&th.rkey);
+                    let rkey = th.rkey.clone();
+                    let key = Address(self.agent.clone().unwrap_or_default(), Some(rkey.clone()));
+                    let note = if let Some(d) = self.workspace.outbox.get(&key) {
+                        Some(if d.failure.is_some() { "Retry" } else { "Sending…" })
+                    } else if self.workspace.drafts.contains_key(&key) { Some("Draft") } else { None };
+                    let name = if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() };
+                    let ink = if on { t.fg } else { t.muted };
+                    div()
+                        .id(SharedString::from(format!("th-{}", th.rkey)))
+                        // Rows keep their height: a long list scrolls instead of squashing them.
+                        .flex_none()
+                        .h(px(28.))
+                        .px(px(10.))
+                        .rounded(px(8.))
+                        .text_size(px(13.))
+                        .text_color(ink)
+                        .when(on, |d| d.bg(t.tint2).font_weight(FontWeight::MEDIUM))
+                        .hover(move |s| s.bg(t.tint2))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
+                        .when_some(note, |d, text| d.child(div().text_size(px(T_XS)).text_color(t.muted).child(text)))
+                        // The shell says its state: turning while it runs, the Inbox icon while it waits on you, X when it failed.
+                        .when_some(th.state.clone(), |d, s| d.child(shell_state(&s, ink, t)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.view = View::Chat;
+                            this.open_thread(rkey.clone(), cx)
+                        }))
+                        .into_any_element()
+                }
+            })
+            .collect();
+        let all = self.threads_all;
         div()
             .w(px(256.))
             .h_full()
@@ -1742,12 +1773,16 @@ impl Languid {
             .border_color(t.hair)
             .child(
                 titlebar(div().id("threads-top"))
-                    .h(px(64.))
+                    .h(px(48.))
                     .flex_none()
-                    .px(px(S4))
+                    .px(px(18.))
+                    .pb(px(8.))
                     .flex()
-                    .items_center()
-                    .child(display("Threads", D_SM).text_color(t.fg)),
+                    .items_end()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.faint)
+                    .child("Threads"),
             )
             .child(
                 div()
@@ -1759,7 +1794,29 @@ impl Languid {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .children(rows),
+                    .children(items)
+                    .when(more, |d| {
+                        d.child(
+                            div()
+                                .id("threads-all")
+                                .flex_none()
+                                .self_start()
+                                .mt(px(S2))
+                                .px(px(10.))
+                                .py(px(6.))
+                                .rounded(px(8.))
+                                .text_size(px(T_XS))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.muted)
+                                .hover(move |s| s.text_color(t.fg))
+                                .cursor_pointer()
+                                .child(if all { "Show fewer" } else { "Show all" })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.threads_all = !this.threads_all;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             )
     }
 
@@ -2191,7 +2248,7 @@ impl Languid {
                         .child(self.label(a))
                         // In a list of agents, the one waiting shows its shell with the head up.
                         .when_some(self.agent_states.get(a).cloned(), |d, s| {
-                            d.child(if s == "waiting" { svg().path("shell-up.svg").w(px(26.)).h(px(19.)).flex_none().text_color(t.fg).into_any_element() } else { shell_state(&s, t) })
+                            d.child(if s == "waiting" { svg().path("shell-up.svg").w(px(26.)).h(px(19.)).flex_none().text_color(t.fg).into_any_element() } else { shell_state(&s, t.fg, t) })
                         })
                         .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
                 });
@@ -2638,10 +2695,10 @@ fn arrive(key: String, fresh: bool, ms: u64, el: gpui::Div) -> gpui::AnyElement 
 
 /// A state's glyph (Foot and shell rules 1 and 2): the spiral turning while it runs, the Inbox
 /// icon while it waits on you, an X when it failed; nothing when idle or done.
-fn shell_state(state: &str, t: Theme) -> gpui::AnyElement {
+fn shell_state(state: &str, ink: gpui::Hsla, t: Theme) -> gpui::AnyElement {
     match state {
-        "running" => running(t).into_any_element(),
-        "waiting" => svg().path("inbox.svg").size(px(16.)).flex_none().text_color(t.fg).into_any_element(),
+        "running" => running_in(ink).into_any_element(),
+        "waiting" => svg().path("inbox.svg").size(px(16.)).flex_none().text_color(ink).into_any_element(),
         "failed" => svg().path("x.svg").size(px(12.)).flex_none().text_color(t.muted).into_any_element(),
         _ => div().into_any_element(),
     }

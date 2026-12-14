@@ -20,6 +20,11 @@
           "agent": {
             "type": "string",
             "description": "The agent's name."
+          },
+          "zone": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The app's IANA time zone. With it, each thread says which date group it goes under (when)."
           }
         }
       },
@@ -112,6 +117,16 @@
         "imported": {
           "type": "string",
           "description": "The tool the thread was imported from, such as claude-code."
+        },
+        "when": {
+          "type": "string",
+          "description": "With zone: the date group for when the last message came, in that zone.",
+          "knownValues": [
+            "Today",
+            "Yesterday",
+            "This week",
+            "Earlier"
+          ]
         },
         "state": {
           "type": "string",

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeLog, homeMain, machineHref, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeView } from '../src/home-page.ts'
+import { homeLog, homeMain, machineHref, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeView } from '../src/home-page.ts'
 import { parseSuggestions, settle, staticSuggestions, writeSuggestions } from '../src/home-suggest.ts'
 import { suggestedMachine } from '../src/machines.ts'
 import { RISK_TITLE } from '../src/computer-risk.ts'
@@ -246,4 +246,17 @@ test('setup has one next step, shared by Home and the Settings sub-nav: none onc
   assert.equal(nextSetupStep(setupSteps({ computers: pc, tools: none })), 'tools')
   assert.equal(nextSetupStep(setupSteps({ computers: [], tools: { ...none, mcp: true } }), true), 'computer')
   assert.equal(nextSetupStep(setupSteps({ computers: pc, tools: { ...none, mcp: true } })), undefined)
+})
+
+test("thread lists group by the last message's day in the app's zone: Today, Yesterday, This week, Earlier", () => {
+  // 2026-12-14 09:00 in Los Angeles is 17:00 UTC.
+  const now = Date.parse('2026-12-14T17:00:00Z')
+  const la = 'America/Los_Angeles'
+  assert.equal(threadWhen('2026-12-14T08:30:00Z', now, la), 'Today', 'just past midnight there')
+  assert.equal(threadWhen('2026-12-14T07:30:00Z', now, la), 'Yesterday', 'still the 13th there')
+  assert.equal(threadWhen('2026-12-14T07:30:00Z', now, 'UTC'), 'Today', 'the same moment is the 14th in UTC')
+  assert.equal(threadWhen('2026-12-10T12:00:00Z', now, la), 'This week')
+  assert.equal(threadWhen('2026-12-01T12:00:00Z', now, la), 'Earlier')
+  assert.equal(threadWhen('not a date', now, la), 'Earlier')
+  assert.equal(threadWhen('2026-12-14T08:30:00Z', now, 'Not/AZone'), 'Today', 'an unknown zone counts as UTC')
 })

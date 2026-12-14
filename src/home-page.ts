@@ -336,6 +336,21 @@ function dayFormat(zone: string) {
 }
 
 /**
+ * Which date group a thread list puts something last active at `at` (ISO) under, in the owner's zone: Today, Yesterday,
+ * This week (the last seven days) or Earlier. Apps lay the labels out; they don't work out dates themselves.
+ */
+export function threadWhen(at: string, now: number, zone: string): 'Today' | 'Yesterday' | 'This week' | 'Earlier' {
+  const t = Date.parse(at)
+  if (!Number.isFinite(t)) return 'Earlier'
+  const f = dayFormat(zone)
+  const day = (x: number) => f.key.format(new Date(x))
+  const d = day(t)
+  if (d >= day(now)) return 'Today'
+  if (d === day(now - 86_400_000)) return 'Yesterday'
+  return t >= now - 7 * 86_400_000 ? 'This week' : 'Earlier'
+}
+
+/**
  * Home's log: what the agent did lately, one line per thread per day (its newest run), newest first. Runs going on come
  * first, as Now. Only today and the latest earlier day with anything in the past week show, at most `limit` lines.
  */
