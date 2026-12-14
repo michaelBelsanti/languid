@@ -92,7 +92,7 @@ import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { TileReader } from './tiles.ts'
-import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, PARENT_HEIGHT, parentsOf, rootOf, withViewEmbed, type BskyPost, type SocialApp } from './bsky-listen.ts'
+import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyOff, bskyTurn, PARENT_HEIGHT, parentsOf, rootOf, withViewEmbed, type BskyPost, type SocialApp } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, parsePolicy, serviceRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -12697,6 +12697,16 @@ export function createService(opts: ServeOptions) {
     },
     { limits: guestLimits },
   )
+  /** A Bluesky or Delve notification that didn't wake its agent: a warning in the ops log, once per agent and line an hour. */
+  const socialTroubles = new Lru<string, true>(500, 3600_000)
+  const socialTrouble = (app: SocialApp, agent: string, line: string) => {
+    // The post's URI and counts vary: one line per kind of trouble.
+    const message = `${app}: ${line.replace(/at:\/\/\S+/g, '<post>').replace(/\(\d+x\)/, '').replace(/\s+/g, ' ').slice(0, 300)}`
+    const key = `${agent}|${message}`
+    if (socialTroubles.has(key)) return
+    socialTroubles.set(key, true)
+    ops.event({ level: 'warn', kind: 'inbound', message, subject: agent, method: `inbound ${app}` })
+  }
   const bskyInbound = socialInbound('bluesky')
   const delveInbound = socialInbound('delve')
   const bskyCall = async (agent: string, nsid: string, params: Record<string, unknown>, appView = BSKY_APPVIEW) => {
@@ -12726,7 +12736,13 @@ export function createService(opts: ServeOptions) {
     wake: async (agent, woke) => {
       let n = woke
       const h = await store(agent, null)
-      if (!h.bskyWakeReasons().has(n.reason)) return false
+      const wakes = h.bskyWakeReasons()
+      const off = bskyOff(wakes, n.reason)
+      if (off) {
+        // Listening with no choice that counts: every mention and reply is missed, and the owner can't tell.
+        if (!wakes.size) socialTrouble('bluesky', agent, `${n.reason} not woken: ${off}`)
+        return off
+      }
       const owner = h.entry.owner ?? reads.installOwner()
       if (!owner) throw new Error('the agent has no owner')
       const self = h.entry.agent.did
@@ -12756,10 +12772,11 @@ export function createService(opts: ServeOptions) {
         note: (t) => log(`bsky ${agent}: ${t}`),
       })
       if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
-      return got.taken
+      return got.taken || (got.why === 'already taken' ? false : got.why)
     },
     handled: (agent, indexedAt) => void store(agent, null).then((h) => h.bskyHandled(indexedAt), (e: unknown) => log(`bsky ${agent}: mark not saved: ${e instanceof Error ? e.message : e}`)),
     log,
+    trouble: (agent, line) => socialTrouble('bluesky', agent, line),
   })
 
   /**
@@ -12809,10 +12826,11 @@ export function createService(opts: ServeOptions) {
         note: (t) => log(`delve ${agent}: ${t}`),
       })
       if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
-      return got.taken
+      return got.taken || (got.why === 'already taken' ? false : got.why)
     },
     handled: (agent, indexedAt) => void store(agent, null).then((h) => h.bskyHandled(indexedAt, 'delve'), (e: unknown) => log(`delve ${agent}: mark not saved: ${e instanceof Error ? e.message : e}`)),
     log,
+    trouble: (agent, line) => socialTrouble('delve', agent, line),
   })
 
   /**

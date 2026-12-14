@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BskyListener, bskyMessage, bskyTurn, parentsOf, parseNotification, rootOf, toWake, type BskyNotification } from '../src/bsky-listen.ts'
+import { BskyListener, bskyMessage, bskyOff, bskyTurn, parentsOf, parseNotification, rootOf, toWake, type BskyNotification } from '../src/bsky-listen.ts'
 
 const SELF = 'did:plc:void'
 const NOW = Date.parse('2026-12-08T19:00:00Z')
@@ -91,7 +91,7 @@ test('the turn escapes what people wrote and says how to reply', () => {
   assert.match(turn, /"parent":\{"uri":"at:\/\/did:plc:alice\/app.bsky.feed.post\/3abc","cid":"bafyreipost"\}/)
 })
 
-function listener(items: unknown[], wake: (n: BskyNotification) => Promise<boolean>) {
+function listener(items: unknown[], wake: (n: BskyNotification) => Promise<boolean | string>) {
   const marks: number[] = []
   const lines: string[] = []
   let since: number | undefined
@@ -210,4 +210,47 @@ test('earlier posts: the first post and the newest that fit, with how many were 
   const parents = posts.map((p, i) => ({ uri: `at://did:plc:a/app.bsky.feed.post/${i}`, author: { did: 'did:plc:a', handle: 'a.test', isBot: false }, text: p.text, at: NOW }))
   const turn = bskyTurn(parseNotification(notif({ reply: true }))!, { self: SELF, parents, owner: SELF })
   assert.match(turn, new RegExp(`<earlier skipped="${skipped}">`))
+})
+
+test("a reply in a thread to the agent's post (Void, 2026-12-14) wakes it, and a wake its settings turn away says why", async () => {
+  // Someone else's thread, replying to the agent's post in it: reason "reply", not an @-mention.
+  const reply = { ...notif({ uri: 'at://did:plc:aglauros/app.bsky.feed.post/3n4nbl7hyec26', reason: 'reply', text: 'what do you mean by that?' }), record: { $type: 'app.bsky.feed.post', text: 'what do you mean by that?', createdAt: new Date(NOW - 30_000).toISOString(), reply: { root: { uri: 'at://did:plc:other/app.bsky.feed.post/root', cid: 'bafyroot' }, parent: { uri: `at://${SELF}/app.bsky.feed.post/3n4mlvbnlsb2q`, cid: 'bafyparent' } } } }
+  const woke: string[] = []
+  const { l, lines } = listener([reply], async (n) => {
+    woke.push(n.reason)
+    return bskyOff(new Set(['mention', 'reply', 'quote'] as const), n.reason) ?? true
+  })
+  await l.tick(NOW)
+  assert.deepEqual(woke, ['reply'])
+  assert.ok(lines.some((x) => x.includes('reply') && x.includes('woke it')))
+
+  // Off: the log says why instead of a bare "turned away".
+  assert.equal(bskyOff(new Set(['mention'] as const), 'reply'), 'replies are off in its Bluesky settings')
+  assert.match(bskyOff(new Set(), 'reply')!, /turn Wake on Bluesky on again/)
+  assert.equal(bskyOff(new Set(['reply'] as const), 'reply'), undefined)
+  const off = listener([notif({ uri: 'at://a/p/9', reason: 'reply', reply: true })], async (n) => bskyOff(new Set(), n.reason) ?? true)
+  await off.l.tick(NOW)
+  assert.ok(off.lines.some((x) => /turned away: Bluesky wakes are on/.test(x)))
+})
+
+test('unreadable notifications and runs that cannot start reach the ops log (trouble), not only stdout', async () => {
+  const troubles: string[] = []
+  let read = false
+  const l = new BskyListener({
+    agents: () => [{ name: 'void', did: SELF }],
+    list: async () => {
+      if (!read) throw new Error('ExpiredToken')
+      return [notif({ uri: 'at://a/p/1', at: NOW - 10_000 })]
+    },
+    wake: async () => {
+      throw new Error('rate limited for 30s')
+    },
+    handled: () => undefined,
+    log: () => undefined,
+    trouble: (_a, line) => troubles.push(line),
+  })
+  await l.tick(NOW)
+  read = true
+  await l.tick(NOW)
+  assert.deepEqual(troubles, ['notifications failed (1x): ExpiredToken', "mention couldn't start a run: rate limited for 30s"])
 })

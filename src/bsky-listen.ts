@@ -274,6 +274,17 @@ export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPo
     .join('\n\n')
 }
 
+/**
+ * Why a notification of this kind doesn't wake the agent, by its settings; undefined when it does. None on at all while
+ * the listener still reads its notifications means the config record holding the choice wasn't sealed by the service
+ * (an older or hand-written one), so the choice doesn't count: the owner has to turn it on again.
+ */
+export function bskyOff(wakes: ReadonlySet<BskyReason>, reason: BskyReason): string | undefined {
+  if (wakes.has(reason)) return undefined
+  if (!wakes.size) return "Bluesky wakes are on for this agent, but its settings don't hold them as the service wrote them; turn Wake on Bluesky on again in its Apps settings"
+  return `${reason === 'reply' ? 'replies' : `${reason}s`} are off in its Bluesky settings`
+}
+
 /** What the listener needs from the service. */
 export interface BskyListenHost {
   /** Its name in the log: "bsky" (default) or "delve". */
@@ -282,11 +293,16 @@ export interface BskyListenHost {
   agents(): { name: string; did: string; since?: number }[]
   /** app.bsky.notification.listNotifications as the agent. */
   list(agent: string): Promise<unknown[]>
-  /** Start the run (or decide not to). Resolves false when it was turned away; throws when it couldn't start. */
-  wake(agent: string, n: BskyNotification): Promise<boolean>
+  /** Start the run (or decide not to). Resolves false, or why, when it was turned away; throws when it couldn't start. */
+  wake(agent: string, n: BskyNotification): Promise<boolean | string>
   /** Save the high-water mark. */
   handled(agent: string, indexedAt: number): void
   log(line: string): void
+  /**
+   * Notifications that should have woken the agent and couldn't (unreadable, or a run that couldn't start): the ops
+   * log hears it, so a missed reply isn't only in stdout.
+   */
+  trouble?(agent: string, line: string): void
 }
 
 export class BskyListener {
@@ -339,7 +355,11 @@ export class BskyListener {
       // Log the first failure and then every 20th, so a broken sign-in doesn't flood the log.
       const n = (this.failures.get(a.name) ?? 0) + 1
       this.failures.set(a.name, n)
-      if (n === 1 || n % 20 === 0) this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: notifications failed (${n}x): ${e instanceof Error ? e.message : e}`)
+      if (n === 1 || n % 20 === 0) {
+        const line = `notifications failed (${n}x): ${e instanceof Error ? e.message : e}`
+        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${line}`)
+        this.host.trouble?.(a.name, line)
+      }
       return
     }
     const due = toWake(items, { self: a.did, ...(a.since !== undefined ? { since: a.since } : {}), now })
@@ -355,10 +375,13 @@ export class BskyListener {
       this.today.set(a.name, { day, n: count + 1 })
       try {
         const took = await this.host.wake(a.name, n)
-        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${n.reason} ${took ? 'woke it' : 'turned away'}`)
+        const why = typeof took === 'string' ? took : undefined
+        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${n.reason} ${n.uri} ${took === true ? 'woke it' : `turned away${why ? `: ${why}` : ''}`}`)
       } catch (e) {
         // Not marked: the next tick tries again (still within the hour).
-        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${n.reason} couldn't start a run: ${e instanceof Error ? e.message : e}`)
+        const line = `${n.reason} couldn't start a run: ${e instanceof Error ? e.message : e}`
+        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${line}`)
+        this.host.trouble?.(a.name, line)
         return
       }
       this.host.handled(a.name, n.indexedAt)
