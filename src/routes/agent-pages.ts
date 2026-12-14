@@ -58,6 +58,8 @@ export interface AgentPagesDeps {
   setGrading: (h: Harness, on: boolean) => Promise<unknown>
   /** Split the agent's cases into graders for good, once (src/graders.ts migrateRepo). */
   migrateGraders: (h: Harness) => Promise<unknown>
+  /** Where the owner signs in again so graders can be saved, when their sign-in can't yet. */
+  graderSignInUrl: (h: Harness) => string | undefined
   startDurableEval: (h: Harness, ownerDid: string, owner: Actor, evals: typeof import('../evals.ts'), list: import('../evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string; gate?: boolean }) => Promise<string>
   askedSleep: (p: { name: string; owner: string; hours: number; maxUsd: number; pass: string }) => Promise<unknown>
   sleepFailures: Map<string, string>
@@ -74,7 +76,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
   const {
     isHttps, store, withLock, ownerActor, ownerModels, keepRunnable, ownerFunded, startRun, runs,
     machinesOf, createMachine, updateMachine, deleteMachine, syncHook, hookUrlOf,
-    pendingRequests, invalidateWatch, gradingView, migrateGraders, setGrading, startDurableEval,
+    pendingRequests, invalidateWatch, gradingView, migrateGraders, graderSignInUrl, setGrading, startDurableEval,
     askedSleep, sleepFailures, sleepRunning, sleepFailedFor, jobFailed,
   } = deps
 
@@ -772,6 +774,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         return back({ text: 'Unknown action.', error: true })
       } catch (e: unknown) {
         if (!(e instanceof XrpcHttpError)) log(`evals ${action} for ${name} failed: ${asErr(e)?.stack ?? e}`)
+        if (action.startsWith('grader-') && /ScopeMissing|missing required scope/i.test(errMsg(e))) return back({ text: 'Sign in again to save graders.', error: true })
         return back({ text: sentence(errMsg(e)), error: true })
       }
     }
@@ -987,6 +990,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
             cases: usedBy.get(g.rkey)?.length ?? 0,
           })),
         tab: url.searchParams.get('tab') === 'cases' || url.searchParams.has('run') ? 'cases' : 'graders',
+        ...(graderSignInUrl(h) ? { signIn: graderSignInUrl(h) } : {}),
         runs: runRecs.slice(0, 20).map(row),
         ...(run ? { run } : {}),
         ...(h.config.evals?.judge ? { judge: h.config.evals.judge } : {}),

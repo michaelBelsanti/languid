@@ -44,6 +44,10 @@
             "enabled": {
               "type": "boolean",
               "description": "Added graders grade live replies."
+            },
+            "list": {
+              "type": "boolean",
+              "description": "Also list each grader and case on one line."
             }
           }
         }
@@ -87,6 +91,9 @@
               "type": "unknown"
             },
             "migration": {
+              "type": "unknown"
+            },
+            "list": {
               "type": "unknown"
             }
           }

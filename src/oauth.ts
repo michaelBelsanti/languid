@@ -79,6 +79,13 @@ export const OAUTH_SCOPE = [
 ].join(' ')
 
 /**
+ * Graders (src/graders.ts) are their own records in the agent space, written as the owner. Grants made before the
+ * collection was in the agent space type don't reach it (2026-12-14: cameron.stream's migration got ScopeMissingError),
+ * so the first refused write keeps this for the owner's next sign-in (server.ts migrateGraders).
+ */
+export const GRADER_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.evalGrader}&collection=${NSID.evalCase}&action=read_self&action=create&action=update&action=delete`
+
+/**
  * Training (src/train-eval.ts) keeps an agent's episodes and their checks in its holdout space, written as the owner.
  * Grants made before these collections were in the agent space type don't reach them (ScopeMissingError, 2026-12-10:
  * Void's import), so the first write that is refused keeps this for the owner's next sign-in (server.ts holdoutWrite).

@@ -89,6 +89,8 @@ export interface EvalsView {
   cases: EvalCaseRow[]
   graders: GraderRow[]
   tab: EvalsTab
+  /** The owner's sign-in can't save graders yet: where to sign in again. */
+  signIn?: string
   runs: EvalRunRow[]
   /** The run picked with ?run=, trial by trial. */
   run?: EvalRunRow & { results: EvalTrialRow[] }
@@ -412,7 +414,7 @@ export function evalsPage(v: EvalsView): Page {
     `</nav>`
   const body =
     v.tab === 'graders'
-      ? gradeAsk + gradersSection(v, form, who) + gradeSec + learnSec
+      ? gradeAsk + (v.signIn ? `<div class="k-next"><p><b>Sign in again to save graders</b></p><a class="k-btn k-primary" href="${esc(v.signIn)}">Sign in again</a></div>` : '') + gradersSection(v, form, who) + gradeSec + learnSec
       : top + runCard + testsSec + past + dev
 
   return page(

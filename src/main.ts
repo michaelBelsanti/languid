@@ -1262,14 +1262,14 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
   if (rest[0] === 'graders') {
     // languid admin graders <agent> [--migrate] [--add <file.json, or base64 of it>] [--enabled]: [{ "text", "group" }].
     const [, who] = rest
-    if (!who) throw new UsageError('languid admin graders <agent> [--migrate] [--add <file.json | base64>] [--enabled]', 'admin')
+    if (!who) throw new UsageError('languid admin graders <agent> [--migrate] [--add <file.json | base64>] [--enabled] [--json]', 'admin')
     let add: { text: string; group?: string }[] | undefined
     if (values.add) {
       const raw = fs.existsSync(values.add) ? fs.readFileSync(values.add, 'utf8') : Buffer.from(values.add, 'base64').toString('utf8')
       add = JSON.parse(raw)
       if (!Array.isArray(add)) throw new UsageError('--add is a JSON list of { "text", "group" }', 'admin')
     }
-    const r = await client.adminGraders({ agent: who, ...(values.migrate ? { migrate: true } : {}), ...(add ? { add } : {}), ...(values.enabled ? { enabled: true } : {}) })
+    const r = await client.adminGraders({ agent: who, ...(values.migrate ? { migrate: true } : {}), ...(add ? { add } : {}), ...(values.enabled ? { enabled: true } : {}), ...(values.json ? { list: true } : {}) })
     console.log(JSON.stringify(r, null, 2))
     return
   }

@@ -3098,6 +3098,10 @@ export function createService(opts: ServeOptions) {
    */
   const graderMigrations = new Map<string, Promise<import('./graders.ts').MigrationCounts | undefined>>()
   const gradersMigrated = new Set<string>()
+  /** Agents whose owner's sign-in can't write graders yet: the Evals page offers Sign in again. */
+  const graderSignIn = new Set<string>()
+  /** Where the owner signs in again so graders can be saved, or undefined when they can. */
+  const graderSignInUrl = (h: Harness) => (graderSignIn.has(h.entry.name) ? (h.entry.self && h.entry.agent.did === h.entry.owner ? scopeSignInUrl(h.entry.name) : `${serviceOrigin()}/`) : undefined)
   const migrateGraders = (h: Harness): Promise<import('./graders.ts').MigrationCounts | undefined> => {
     const name = h.entry.name
     if (gradersMigrated.has(name)) return Promise.resolve(undefined)
@@ -3119,13 +3123,20 @@ export function createService(opts: ServeOptions) {
       const now = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
       const counts = { ...total, nowGraders: now.graders.length, nowCases: now.cases.length, at: new Date().toISOString() }
       hs?.setKv('graderMigration', name, counts)
+      graderSignIn.delete(name)
       gradersMigrated.add(name)
       gradeQuestionsCache.delete(name)
       invalidateWatch(name, NSID.evalCase)
       log(`graders: ${name} migrated: wrote ${total.graders} graders, ${total.cases} cases made thin, ${total.dropped} grading-only cases folded into graders; now ${now.graders.length} graders and ${now.cases.length} cases`)
       return total
     })()
-      .catch((e: unknown) => {
+      .catch(async (e: unknown) => {
+        // A sign-in from before the grader collection: asked for at the next one, and the page offers it.
+        if (e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message))) {
+          const { GRADER_SPACE_SCOPE } = await import('./oauth.ts')
+          keepScopes(h.entry.owner, [GRADER_SPACE_SCOPE])
+          graderSignIn.add(name)
+        }
         log(`graders: ${name} not migrated yet, its cases read as new: ${errMsg(e)}`)
         return undefined
       })
@@ -6154,7 +6165,7 @@ export function createService(opts: ServeOptions) {
     // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
     // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
     // Never changes the agent's grading switch.
-    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled }, caller) => {
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list }, caller) => {
       requireInstallOwner(caller)
       const name = typeof agent === 'string' ? (agentNameOf(reads.view(), agent) ?? agent) : ''
       const known = reads.agent(name)
@@ -6193,6 +6204,15 @@ export function createService(opts: ServeOptions) {
         added,
         ...(migrated ? { migrated } : {}),
         ...(hs?.getKv('graderMigration', name) ? { migration: hs.getKv('graderMigration', name) } : {}),
+        // Each grader and case in one line, for checking a split: no texts beyond the grader's own line.
+        ...(list === true
+          ? {
+              list: {
+                graders: now.graders.map((g) => ({ rkey: g.rkey, author: g.author, name: g.value.name, kind: g.value.kind, enabled: g.value.enabled, ...(g.value.retired ? { retired: true } : {}), ...(g.value.group ? { group: g.value.group } : {}), by: g.value.provenance?.by, cases: gr.casesByGrader(now.cases).get(g.rkey)?.length ?? 0 })),
+                cases: now.cases.map((c) => ({ rkey: c.rkey, author: c.author, name: c.value.name, tags: (c.value as { tags?: string[] }).tags ?? [], graders: (c.value.graders ?? []).length })),
+              },
+            }
+          : {}),
       }
     },
     // Add credit to an owner's budget, as /admin's Add. `key` makes a retry grant nothing twice.
@@ -14476,6 +14496,7 @@ export function createService(opts: ServeOptions) {
     invalidateWatch,
     gradingView,
     migrateGraders,
+    graderSignInUrl,
     setGrading,
     startDurableEval,
     askedSleep,
