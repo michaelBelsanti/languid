@@ -281,3 +281,24 @@ test('record listings read back only their page of archived threads, and at most
   assert.deepEqual(store.stubbedThreads(), [])
   assert.ok(most > 1 && most <= HYDRATE_THREADS_AT_ONCE, `at most ${HYDRATE_THREADS_AT_ONCE} threads at once, saw ${most}`)
 })
+
+test('a text search in one named thread reads back only that thread; one over everything stops reading at its deadline, newest first, and says so', async () => {
+  const perThread = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`t${String(i).padStart(2, '0')}`, 3]))
+  const { store } = fixture(perThread)
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  assert.equal(store.stubbedThreads().length, 12)
+  const { METHODS } = await import('../src/methods.ts')
+  const search = METHODS.find((m) => m.nsid === 'ai.languid.memory.searchRecords')!
+  const ctx = { store, allowed: () => true } as never
+
+  const inOne = (await search.run({ text: 't03 says', where: { thread: 't03' }, collection: NSID.message }, ctx)) as { records: unknown[]; note?: string }
+  assert.equal(inOne.records.length, 3)
+  assert.equal(inOne.note, undefined)
+  assert.equal(store.stubbedThreads().length, 11, 'only t03 was read back')
+
+  // A deadline already past: nothing more is read, the newest threads are what a slower read would have reached first.
+  assert.equal(await store.hydrateRecords(NSID.message, undefined, { deadlineMs: Date.now() - 1 }), false)
+  assert.equal(store.stubbedThreads().length, 11)
+  assert.equal(await store.hydrateRecords(NSID.message, undefined, { deadlineMs: Date.now() + 60_000 }), true)
+  assert.deepEqual(store.stubbedThreads(), [])
+})

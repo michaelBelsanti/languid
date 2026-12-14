@@ -409,7 +409,7 @@ export class AgentStore {
   /** Source threads a wake in `thread` reviews, before their conversation text can be compiled. */
   reviewedThreads(thread: string): string[] { return this.hydrator.reviewedThreads(thread) }
   /** Hydrate any stubbed threads needed when reading or searching a record collection. */
-  hydrateRecords(collection: string | undefined, rkey?: string): Promise<void> { return this.hydrator.hydrateRecords(collection, rkey) }
+  hydrateRecords(collection: string | undefined, rkey?: string, o?: { thread?: string; deadlineMs?: number }): Promise<boolean> { return this.hydrator.hydrateRecords(collection, rkey, o) }
   /** Whether a record belongs to a thread whose body is currently stubbed. */
   isStubRecord(collection: string, rec: Rec<unknown>): boolean { return this.hydrator.isStubRecord(collection, rec) }
   /** Hydrate picked records whose threads are currently stubbed. */
@@ -417,7 +417,7 @@ export class AgentStore {
   /** An image part in a stubbed thread's messages, by id, read from the PDS page by page and not kept. */
   findImagePart(id: string): Promise<Extract<MessagePart, { type: 'image' }> | undefined> { return this.hydrator.findImagePart(id) }
   /** Hydrate threads returned by a search without exceeding the concurrency cap. */
-  hydrateAll(threads: Iterable<string>): Promise<void> { return this.hydrator.hydrateAll(threads) }
+  hydrateAll(threads: Iterable<string>): Promise<void> { return this.hydrator.hydrateAll(threads).then(() => undefined) }
   /** Drop bodies for idle threads while keeping heads and cut pointers. */
   stubIdle(idleMs: number, busy: (thread: string) => boolean = () => false, at = Date.now()): number { return this.hydrator.stubIdle(idleMs, busy, at) }
   /** Load thread bodies page by page newest first, stubbing threads older than quietMs. */

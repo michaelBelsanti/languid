@@ -310,7 +310,10 @@ const searchRecords: Method = {
     cursor: str('From the previous page'),
     reverse: { type: 'boolean', description: 'Oldest record key first' },
   }),
-  output: listOut,
+  output: obj(
+    { records: { type: 'array', items: recordOut, description: 'Long strings are shortened; getRecord returns a record in full' }, cursor: str('Pass to get the next page; absent on the last page'), note: str('Present when older history was not searched in full') },
+    ['records'],
+  ),
   target: (args) => ({ repo: 'self', collection: typeof args?.collection === 'string' ? args.collection : undefined, write: false }),
   shape: { collection: true, repos: ['self'] },
   perCollection: true,
@@ -321,7 +324,10 @@ const searchRecords: Method = {
     // Text, or a field a stub empties, is only found in whole records: every archived thread in scope is
     // read back (hydrateAll, a few at a time). Otherwise stubs answer, and only the page's threads are read back.
     const bodies = text !== undefined || (where !== undefined && Object.keys(where).some((k) => STUB_BODY_FIELDS.has(k)))
-    if (bodies) await ctx.store.hydrateRecords(typeof args?.collection === 'string' ? args.collection : undefined)
+    // One thread named: only it is read back. Otherwise newest first, for at most SEARCH_HYDRATE_MS: the rest of an
+    // older history isn't searched, and the answer says so.
+    const thread = typeof (where as Record<string, unknown> | undefined)?.thread === 'string' ? ((where as Record<string, unknown>).thread as string) : undefined
+    const complete = bodies ? await ctx.store.hydrateRecords(typeof args?.collection === 'string' ? args.collection : undefined, undefined, thread !== undefined ? { thread } : { deadlineMs: Date.now() + SEARCH_HYDRATE_MS }) : true
     const pick = () => {
       const all = ctx.store.spaceRecords()
       const collections = typeof args?.collection === 'string' ? [args.collection] : [...all.keys()]
@@ -341,9 +347,16 @@ const searchRecords: Method = {
     }
     let p = pick()
     await ctx.store.hydratePicked(() => (p = pick()).items)
-    return { records: p.items.map((r) => ({ collection: r.collection, rkey: r.rkey, ...asRecord(r, false) })), ...(p.cursor ? { cursor: p.cursor } : {}) }
+    return {
+      records: p.items.map((r) => ({ collection: r.collection, rkey: r.rkey, ...asRecord(r, false) })),
+      ...(p.cursor ? { cursor: p.cursor } : {}),
+      ...(complete ? {} : { note: 'Only recent history was searched in full: older archived threads were not read in time. Name a thread in where.thread to search one whole.' }),
+    }
   },
 }
+
+/** How long a text search reads archived threads back before it answers with what it has. */
+const SEARCH_HYDRATE_MS = 20_000
 
 const blockTarget = () => ({ repo: 'self' as const, collection: NSID.block, write: true })
 const label = str('Block label')

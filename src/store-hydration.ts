@@ -182,16 +182,27 @@ export class ThreadHydrator {
     return [...sources]
   }
 
-  async hydrateRecords(collection: string | undefined, rkey?: string): Promise<void> {
-    if (!this.stubbed.size && !this.cutAt.size) return
-    if (collection !== undefined && !BODY_COLLECTIONS.has(collection)) return
+  /**
+   * Read back the archived threads a read of `collection` needs whole. `thread`: only that thread's. `deadlineMs`: stop
+   * starting threads after then (newest first), so a text search over a long history answers inside the script's time
+   * limit (cameron-stream, 2026-12-14: searchRecords with text timed out after 60s, then 300s). True when every one was read.
+   */
+  async hydrateRecords(collection: string | undefined, rkey?: string, o: { thread?: string; deadlineMs?: number } = {}): Promise<boolean> {
+    if (!this.stubbed.size && !this.cutAt.size) return true
+    if (collection !== undefined && !BODY_COLLECTIONS.has(collection)) return true
     if (collection !== undefined && rkey !== undefined) {
       const list: Rec<{ thread: string }>[] = collection === NSID.message ? this.host.messages : collection === NSID.toolCall ? this.host.calls : this.host.results
       const r = list.find((x) => x.rkey === rkey)
       if (r) await this.hydrate(r.value.thread)
-      return
+      return true
     }
-    await this.hydrateAll([...this.stubbed, ...this.cutAt.keys()])
+    if (o.thread !== undefined) {
+      if (this.stubbed.has(o.thread) || this.cutAt.has(o.thread)) await this.hydrate(o.thread)
+      return true
+    }
+    // Thread keys are TIDs: newest first, so a search cut short has read the recent history.
+    const threads = [...new Set([...this.stubbed, ...this.cutAt.keys()])].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    return this.hydrateAll(threads, o.deadlineMs)
   }
 
   isStubRecord(collection: string, rec: Rec<unknown>): boolean {
@@ -228,13 +239,15 @@ export class ThreadHydrator {
     return undefined
   }
 
-  async hydrateAll(threads: Iterable<string>): Promise<void> {
+  /** Read back these threads, a few at a time; with `deadlineMs`, none started after it. True when all were read. */
+  async hydrateAll(threads: Iterable<string>, deadlineMs?: number): Promise<boolean> {
     const list = [...new Set(threads)]
     let next = 0
     const worker = async () => {
-      while (next < list.length) await this.hydrate(list[next++])
+      while (next < list.length && (deadlineMs === undefined || Date.now() < deadlineMs)) await this.hydrate(list[next++])
     }
     await Promise.all(Array.from({ length: Math.min(HYDRATE_THREADS_AT_ONCE, list.length) }, worker))
+    return next >= list.length
   }
 
   private async readBodies(thread: string, level: 'full' | 'tail') {
