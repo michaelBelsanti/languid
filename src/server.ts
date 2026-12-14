@@ -4280,7 +4280,9 @@ export function createService(opts: ServeOptions) {
         if (!current) { await h.retireChatIntent(th); return }
         if (current.toolReply) await h.closeUnknownChatCalls(th, current.toolReply)
         if (!h.pending(th) && !h.canContinue(th)) throw new Error('chat tool checkpoint is incomplete')
-        const run = launchRun(h, caller, th, { model, auth, approval: h.recoveredChatApproval(th) ?? 'deny', via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true, resumes })
+        // Under the id the chat was following when the last process stopped (pickedUpRun).
+        const cutOff = prior && Date.parse(prior.startedAt) < bootedAt && prior.run && !runs.get(prior.run) ? pickedUpRun(prior, name, th) : undefined
+        const run = launchRun(h, caller, th, { model, auth, approval: h.recoveredChatApproval(th) ?? 'deny', via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true, resumes, ...(cutOff ? { run: cutOff } : {}) })
         release = undefined
         log(`picked up ${name}/${th} after the restart (run ${run.id})`)
         ops.event({ level: 'info', kind: 'run', subject: name, message: `resumed a run a restart cut off (thread ${th})` })
