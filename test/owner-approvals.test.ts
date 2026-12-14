@@ -143,6 +143,51 @@ test("only an approver's record answers: the owner's does, the agent's and a str
   assert.equal(h.approvalOf(five.rkey)?.value.approved, true, 'it still answers its one request')
   assert.equal(h.answeredOutside(h.approvalOf(five.rkey)!), true, 'a made-up proof is no proof')
 
+  // A lost acknowledgement: read the same signed decision back. A drop before the write
+  // can retry once, but only with create, so a concurrent answer cannot be replaced.
+  for (const after of [true, false]) {
+    const req = await ask()
+    const decision = answer(req, after)
+    let writes = 0
+    const saved = await h.writeApproval(req, decision, { did: owner.did, call: async (method, opts) => {
+      if (opts?.body && ++writes === 1) {
+        if (after) await owner.call(method, opts)
+        throw new Error('UND_ERR_SOCKET error')
+      }
+      return owner.call(method, opts)
+    } })
+    assert.equal(writes, after ? 1 : 2)
+    assert.equal(saved.value.approved, after)
+    assert.equal(h.answeredOutside(saved), false)
+    assert.equal((await open()).approvalOf(req.rkey)?.cid, saved.cid)
+  }
+  const raced = await ask()
+  const outside = new SpaceRepo(owner, entry.space)
+  await assert.rejects(h.writeApproval(raced, answer(raced, true), { did: owner.did, call: async (method, opts) => {
+    if (opts?.body) {
+      await outside.put(NSID.toolApproval, raced.rkey, answer(raced, false))
+      throw new Error('UND_ERR_SOCKET error')
+    }
+    return owner.call(method, opts)
+  } }))
+  assert.equal(h.approvalOf(raced.rkey), undefined, 'poller still gets the outside answer')
+  await assert.rejects(h.writeApproval(raced, answer(raced, true), owner), 'never overwrite an unseen denial')
+  await h.refreshApprovals((key) => key === raced.rkey)
+  assert.equal(h.approvalOf(raced.rkey), undefined)
+  assert.deepEqual((await h.refreshApprovals()).map((r) => r.rkey), [raced.rkey], 'deliver on the next poll even at the same rev')
+  assert.equal(h.approvalOf(raced.rkey)?.value.approved, false)
+  const lost = await ask()
+  let attempts = 0
+  await assert.rejects(h.writeApproval(lost, answer(lost, true), { did: owner.did, call: async (method, opts) => {
+    if (opts?.body) {
+      attempts++
+      throw new Error('UND_ERR_SOCKET error')
+    }
+    return owner.call(method, opts)
+  } }), /UND_ERR_SOCKET/)
+  assert.equal(attempts, 2)
+  assert.ok(h.requestOpen(lost))
+
   // A record a listing says someone else wrote is never the approver's.
   const parts = parseSpaceUri(written.uri)!
   const stranger = { ...written, uri: formatSpaceUri({ ...parts, authorDid: 'did:plc:strangerstrangerstrange' }) }

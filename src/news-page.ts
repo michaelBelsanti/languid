@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 539, date: '2026-12-14', title: 'Approvals after a dropped connection', body: 'If the connection drops when you choose Allow or Deny, Languid checks for your answer. In the desktop app, an answered card closes. If the request is still open, you can try again on that card.', href: '/inbox' },
   { n: 538, date: '2026-12-14', title: 'Faster Bluesky profile pictures', body: 'Languid Desktop loads profile pictures at the top of your feed first and keeps them for next time. If a picture can’t load, you see the person’s initial.', href: '/docs/desktop#bluesky' },
   { n: 537, date: '2026-12-14', title: 'Fewer needless approvals', body: 'Agents now know their memory files live in your private space, not on a computer, so they stop searching the disk for them. And in Auto, a read-only command that mentions ai.languid no longer asks you first.', href: '/docs/agents#memory-files' },
   { n: 536, date: '2026-12-14', title: 'Automatic updates on Mac', body: 'In Languid Desktop 0.0.9 or later, open the account menu and choose Turn on automatic updates. Languid downloads and checks new versions in the background and installs them when you quit.', href: '/docs/desktop#updates' },

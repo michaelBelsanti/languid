@@ -9,6 +9,8 @@
 // One writer per agent at a time: the Spaces alpha has no compare-and-swap,
 // so concurrent writers to the same block would silently overwrite each other.
 
+import { isDeepStrictEqual } from 'node:util'
+import { isConnectionError } from './run-error.ts'
 import { readableModelError } from './model-errors.ts'
 import type { SpaceAccessHost } from './space-access.ts'
 import type { RunRecord } from './runs.ts'
@@ -2509,7 +2511,7 @@ export class AgentStore {
    * Read every approver's tool.approval records again. Returns the ones not seen before (written
    * outside this store: another app of the owner's, or the owner's own script).
    */
-  async refreshApprovals(): Promise<Rec<ToolApproval>[]> {
+  async refreshApprovals(defer?: (rkey: string) => boolean): Promise<Rec<ToolApproval>[]> {
     if (!this.approverActor) return []
     const fresh: Rec<ToolApproval>[] = []
     const next = new Map<string, Rec<ToolApproval>>()
@@ -2522,7 +2524,15 @@ export class AgentStore {
       const listed = await repo.list<ToolApproval>(NSID.toolApproval)
       if (rev) this.approverRevs.set(did, rev)
       for (const r of approverRecords(listed as Rec<ToolApproval>[], did)) {
-        if (!this.approverAnswers.has(r.rkey)) fresh.push(r)
+        if (!this.approverAnswers.has(r.rkey)) {
+          // Delivery skips an in-flight answer. Don't mark it seen if the writer
+          // might still lose its receipt: let the next poll deliver it instead.
+          if (defer?.(r.rkey)) {
+            this.approverRevs.delete(did)
+            continue
+          }
+          fresh.push(r)
+        }
         next.set(r.rkey, r)
       }
     }
@@ -2574,10 +2584,28 @@ export class AgentStore {
     if (this.approvalOf(request.rkey)) throw new Error('that request was already answered')
     // Signed with the service's proof, so an answer Languid wrote can be told from one an app wrote straight into the repo.
     if (this.chatProof) value = this.attest(NSID.toolApproval, request.rkey, value)
-    const { uri, cid } = await new SpaceRepo(as, this.entry.space).put(NSID.toolApproval, request.rkey, { ...value } as Record<string, unknown>)
-    const rec = { uri, cid, collection: NSID.toolApproval, rkey: request.rkey, value }
-    this.approverAnswers.set(request.rkey, rec)
-    return rec
+    const repo = new SpaceRepo(as, this.entry.space)
+    const collection = NSID.toolApproval
+    const { rkey } = request
+    const record = { $type: collection, ...value }
+    // The connection may have dropped on either side of the commit. Only accept the
+    // exact owner record (including the proof), never replay the action or replace a
+    // different answer. If the record is absent, try the same create just once more.
+    for (let attempt = 0; ; attempt++) {
+      let receipt: { uri: string; cid: string }
+      try {
+        receipt = await repo.create(collection, record, rkey)
+      } catch (e) {
+        if (e instanceof XrpcError || !(e instanceof Error && isConnectionError(e.message))) throw e
+        const saved = await repo.get<ToolApproval>(collection, rkey)
+        if (!saved && !attempt) continue
+        if (!saved || saved.uri !== `${repo.space}/${as.did}/${collection}/${rkey}` || !isDeepStrictEqual(saved.value, record)) throw e
+        receipt = saved
+      }
+      const rec = { uri: receipt.uri, cid: receipt.cid, collection, rkey, value }
+      this.approverAnswers.set(rkey, rec)
+      return rec
+    }
   }
 
   /**

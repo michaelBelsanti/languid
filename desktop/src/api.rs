@@ -117,6 +117,14 @@ pub fn send_failure(e: &anyhow::Error) -> String {
     }
 }
 
+/// Only shown on a request that still needs an answer. Never expose a raw socket or proxy error.
+pub fn answer_failure(e: &anyhow::Error) -> String {
+    match e.downcast_ref::<Refused>() {
+        Some(r) if r.status < 500 && !r.message.is_empty() => sentence(&r.message),
+        _ => "Couldn’t confirm your answer. Try again.".into(),
+    }
+}
+
 /// "the thread is busy" → "The thread is busy."
 fn sentence(s: &str) -> String {
     let s = s.trim();
@@ -721,15 +729,24 @@ impl Client {
         Ok(list)
     }
 
-    /// Allow or deny one waiting action.
-    /// Allow or deny one waiting action; `always` also saves the rule the request offers.
+    /// Allow or deny once. A lost receipt isn't a reason to POST again: check whether
+    /// the card is still open. A closed card makes no claim about which answer won.
     pub fn answer(&self, agent: &str, request: &str, approved: bool, always: bool) -> Result<()> {
         let mut body = json!({ "agent": agent, "request": request, "approved": approved, "via": "desktop" });
         if always {
             body["always"] = json!(true);
         }
-        self.post("ai.languid.approval.answer", body)?;
-        Ok(())
+        match self.post("ai.languid.approval.answer", body) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                if let Some(r) = e.downcast_ref::<Refused>() {
+                    if r.status == 409 && r.error == "NotWaiting" { return Ok(()); }
+                    if r.status < 500 { return Err(e); }
+                }
+                let open = self.approvals(agent)?;
+                if open.iter().any(|a| a.uri == request) { Err(e) } else { Ok(()) }
+            }
+        }
     }
 
     /// The agent's saved permissions mode: ask, auto or allow.

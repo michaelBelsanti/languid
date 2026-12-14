@@ -29,6 +29,17 @@ async fn until(handle: WindowHandle<Languid>, cx: &mut AsyncApp, label: &str, re
 pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     until(handle, cx, "recovering from startup 503", |v| v.offline && v.loading && v.agent.is_none()).await;
     until(handle, cx, "signed in", |v| !v.offline && !v.loading && v.thread.is_some()).await;
+    until(handle, cx, "mock approval", |v| v.approvals.iter().any(|a| a.uri.ends_with("/3maaa"))).await;
+    let card = handle.update(cx, |v, _, _| v.approvals.iter().find(|a| a.uri.ends_with("/3maaa")).unwrap().clone()).unwrap();
+    handle.update(cx, |v, _, cx| v.answer(card.clone(), false, false, cx)).unwrap();
+    until(handle, cx, "lost answer remains on its own card", |v| {
+        v.error.is_none() && v.answer_errors.get(&card.uri).is_some_and(|s| s == "Couldn’t confirm your answer. Try again.")
+    }).await;
+    handle.update(cx, |v, _, cx| v.answer(card.clone(), false, false, cx)).unwrap();
+    until(handle, cx, "lost receipt clears only the answered card", |v| {
+        v.error.is_none() && v.answer_errors.is_empty() && v.answering.is_empty()
+            && !v.approvals.iter().any(|a| a.uri == card.uri) && v.approvals.iter().any(|a| a.uri.ends_with("/3mbbb"))
+    }).await;
     handle.update(cx, |v, window, cx| {
         window.focus(&v.composer.focus_handle(cx), cx);
         v.composer.update(cx, |field, cx| {

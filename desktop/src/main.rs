@@ -206,6 +206,7 @@ struct Languid {
     approvals: Vec<Approval>,
     /// Approvals being answered: their buttons wait.
     answering: std::collections::HashSet<String>,
+    answer_errors: std::collections::HashMap<String, String>,
     approvals_poll: Option<Task<()>>,
     /// The open agent's memory blocks and routines, once loaded; Home's agents and their latest threads.
     memory: Option<Vec<MemoryBlock>>,
@@ -288,6 +289,7 @@ impl Languid {
             view: View::Chat,
             approvals: vec![],
             answering: Default::default(),
+            answer_errors: Default::default(),
             approvals_poll: None,
             opened: Default::default(),
             opened_steps: Default::default(),
@@ -429,6 +431,7 @@ impl Languid {
         self.menu = None;
         self.error = None;
         self.answering.clear();
+        self.answer_errors.clear();
         for uri in self.announced.take().unwrap_or_default() { cx.dismiss_system_notification(&uri).detach(); }
         cx.global_mut::<markdown::Selection>().clear();
         self.view = View::Chat;
@@ -730,6 +733,7 @@ impl Languid {
                 Ok(all) => {
                     this.offline = false;
                     this.announce(&all, cx);
+                    this.answer_errors.retain(|uri, _| all.iter().any(|a| &a.uri == uri));
                     this.approvals = all;
                     this.sync_inbox(cx);
                     cx.notify();
@@ -795,9 +799,10 @@ impl Languid {
             cx.defer(move |cx| { let _ = owner.update(cx, |this, cx| this.answer(a, approved, always, cx)); });
             return;
         }
-        if !self.answering.insert(a.uri.clone()) {
+        if !self.approvals.iter().any(|x| x.uri == a.uri) || !self.answering.insert(a.uri.clone()) {
             return;
         }
+        self.answer_errors.remove(&a.uri);
         self.sync_inbox(cx);
         cx.notify();
         let task = cx.background_executor().spawn({
@@ -814,9 +819,13 @@ impl Languid {
                         this.approvals.retain(|x| x.uri != a.uri);
                         // The decision event settles just the matching step, including in the other pane.
                     }
-                    // Answered elsewhere already (409 NotWaiting): it's gone either way.
-                    Err(e) if format!("{e:#}").contains("NotWaiting") => this.approvals.retain(|x| x.uri != a.uri),
-                    Err(e) => this.fail(e, cx),
+                    Err(e) if api::is_unauthorized(&e) => this.fail(e, cx),
+                    Err(e) => {
+                        if api::is_offline(&e) { this.offline = true; }
+                        if this.approvals.iter().any(|x| x.uri == a.uri) {
+                            this.answer_errors.insert(a.uri, api::answer_failure(&e));
+                        }
+                    }
                 }
                 this.sync_inbox(cx);
                 this.refresh_approvals(cx);
@@ -1889,6 +1898,9 @@ impl Languid {
                     .child(what),
             )
             .child(div().text_color(t.fg).child(sentence))
+            .when_some(self.answer_errors.get(&a.uri).cloned(), |d, msg| {
+                d.child(div().text_size(px(T_SM)).text_color(t.muted).child(msg))
+            })
             .when(!details.is_empty(), |d| {
                 d.child(
                     div()
@@ -2032,6 +2044,9 @@ impl Languid {
                                         .on_click(cx.listener(move |this, _, _, cx| this.open_approval_thread(&open, cx))),
                                 )
                                 .child(div().text_size(px(T_SM)).text_color(t.muted).child(a.sub.clone()))
+                                .when_some(self.answer_errors.get(&a.uri).cloned(), |d, msg| {
+                                    d.child(div().text_size(px(T_SM)).text_color(t.muted).child(msg))
+                                })
                                 .child(
                                     div()
                                         .flex()

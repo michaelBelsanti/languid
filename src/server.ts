@@ -4474,7 +4474,10 @@ export function createService(opts: ServeOptions) {
         if (!live && approvalPolls % 10 !== 0) continue
         let fresh: SpaceRecord<ToolApproval>[]
         try {
-          fresh = await h.refreshApprovals()
+          fresh = await h.refreshApprovals((key) => {
+            const request = h.approvalRequest(key)
+            return !!request && answering.has(request.uri)
+          })
         } catch (e: unknown) {
           log(`${h.entry.name}: approvals not read: ${e instanceof Error ? e.message : String(e)}`)
           continue

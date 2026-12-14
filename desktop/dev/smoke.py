@@ -16,6 +16,7 @@ class RestartingService(Service):
     recordings = 0
 
     limit_finished = False
+    answers = 0
 
     def call(self, method, data):
         if method == "agent.getRun" and data.get("run") == "limit":
@@ -45,6 +46,11 @@ class RestartingService(Service):
                 raise Failure("Retry changed the message ID")
             if self.week_sends == 2:
                 raise Failure("Try again later", 429, "PdsRateLimited")
+        if method == "approval.answer":
+            self.answers += 1
+            if self.answers == 2:
+                super().call(method, data)
+            raise Failure("UND_ERR_SOCKET error", 500, "InternalServerError")
         result = super().call(method, data)
         if method == "thread.getItems" and data.get("thread") == "3mweek" and result.get("run") and not self.expired_run:
             self.expired_run = True
@@ -67,6 +73,8 @@ def main():
             result.check_returncode()
             if not server.service.expired_run or server.service.week_sends != 3:
                 raise SystemExit("Expected an expired run, one send, one automatic retry and one explicit Retry")
+            if server.service.answers != 2:
+                raise SystemExit("Expected one approval POST per explicit choice")
             if server.service.recordings != 2:
                 raise SystemExit("Expected exactly two completed recordings and no upload on cancel")
             if server.service.attempts != 2:

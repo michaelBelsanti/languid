@@ -88,6 +88,7 @@ impl Languid {
             side.update(cx, |pane, cx| {
                 pane.approvals = self.approvals.clone();
                 pane.answering = self.answering.clone();
+                pane.answer_errors = self.answer_errors.clone();
                 pane.agent_states = self.agent_states.clone();
                 cx.notify();
             });
