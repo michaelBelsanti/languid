@@ -11,7 +11,12 @@ import { ownerUsage } from '../src/usage.ts'
 test('ai.languid.voice.transcribe', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-voice-'))
   process.env.LANGUID_HOME = home
-  const key = process.env.TOGETHER_API_KEY
+  // Every variable that turns transcription on (src/transcribe.ts transcribeEndpoints), as the machine running the tests has them.
+  const VOICE_ENV = ['LANGUID_TRANSCRIBE_URL', 'OPENROUTER_API_KEY', 'TOGETHER_API_KEY'] as const
+  const saved = Object.fromEntries(VOICE_ENV.map((k) => [k, process.env[k]]))
+  const voiceOff = () => {
+    for (const k of VOICE_ENV) delete process.env[k]
+  }
   const { createService } = await import('../src/server.ts')
   const { TRANSCRIBE_MODEL } = await import('../src/transcribe.ts')
   const me = 'did:plc:owner'
@@ -45,8 +50,10 @@ test('ai.languid.voice.transcribe', async (t) => {
   const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
   t.after(async () => {
     await svc.close()
-    if (key === undefined) delete process.env.TOGETHER_API_KEY
-    else process.env.TOGETHER_API_KEY = key
+    for (const k of VOICE_ENV) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
     fs.rmSync(home, { recursive: true, force: true })
   })
   const call = async (body: unknown, auth = token) => {
@@ -64,7 +71,7 @@ test('ai.languid.voice.transcribe', async (t) => {
   assert.equal((await call(ok, '')).status, 401)
   assert.equal((await call(ok, 'wrong')).status, 401)
 
-  process.env.TOGETHER_API_KEY = ''
+  voiceOff()
   assert.deepEqual([(await call(ok)).status, (await call(ok)).body.error], [501, 'NotConfigured'])
   process.env.TOGETHER_API_KEY = 'k'
 

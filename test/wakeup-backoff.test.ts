@@ -22,6 +22,9 @@ test('nextBackoff: 1, 2, 4… minutes from a 30s base, at most an hour; none wit
 test('WakeupBackoff: the hold and its count survive reopening the host store; delete starts over', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-wakeup-backoff-'))
   const file = path.join(dir, 'host.sqlite')
+  // host-store.ts refuses a test that opens host.sqlite without a home of its own.
+  const home = process.env.LANGUID_HOME
+  process.env.LANGUID_HOME = dir
   try {
     const now = Date.parse('2026-12-14T08:00:00Z')
     let hs = new HostStore(file)
@@ -48,6 +51,8 @@ test('WakeupBackoff: the hold and its count survive reopening the host store; de
     assert.equal(b.fail('falcon', 30_000, now), 1)
     hs.close()
   } finally {
+    if (home === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = home
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

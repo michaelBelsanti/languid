@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -32,7 +33,13 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
   await ensureOwner(state, `cp${sfx}.test`)
-  const entry = await createAgent(state, `p${sfx}`)
+  // A faux model: the eval check below runs a whole trial and judges it, which a real provider made take minutes.
+  const faux = fauxProvider()
+  const fauxModel = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  faux.setResponses(Array.from({ length: 50 }, () => fauxAssistantMessage([fauxText('Done.')])))
+  const entry = await createAgent(state, `p${sfx}`, { model: { provider: fauxModel.provider, model: fauxModel.id } })
   const alice = { handle: state.owner!.handle, did: state.owner!.did }
 
   const handles = new Map<string, string>()
@@ -55,7 +62,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const svc = createService({ host: '127.0.0.1', port, token, url, oauth })
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models })
   await svc.listen()
   const stopRunner = new AbortController()
   t.after(async () => {
@@ -181,7 +188,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const checkAt = r.headers.get('location')!
   assert.match(checkAt, /\/settings\?check=[a-z0-9]+$/)
   const checkKey = new URL(checkAt, url).searchParams.get('check')!
-  // The trial runs on the dev stack's model, so it may pass or fail; either way the page says which.
+  // The trial runs on the faux model, which says "Done." and pins nothing, so it fails; either way the page says which.
   let checked = ''
   for (let i = 0; i < 240; i++) {
     checked = await (await fetch(new URL(checkAt, url), { headers: { cookie, accept: 'text/html' } })).text()
