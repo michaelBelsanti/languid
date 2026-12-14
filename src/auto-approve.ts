@@ -109,7 +109,9 @@ const BASH_RULES: [string, RegExp][] = [
   // always have (Cameron, 2026-12-13: Auto asked for nearly every command a coding agent runs).
   ['run_script', /(?:^|[;&|(]|\b(?:xargs|env|nohup|time|timeout\s+\S+|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:ba|z|da|k|fi)?sh|python[\d.]*|node|ruby|perl|php|deno(?:\s+run)?|bun(?:\s+run)?|tsx|ts-node|osascript|pwsh|powershell)(?:\s+-[-\w]*)*\s+<(?!\()|\|\s*(?:python[\d.]*|node|ruby|perl|php|deno|bun|osascript)\b|(?:^|[;&|(]\s*)(?:source|\.)\s+\S/i],
   // Languid's own CLI on this computer holds the owner's session: through it an agent could change its own rules.
-  ['languid', /(?:^|[;&|(`]|\b(?:xargs|env|nohup|time|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?\S*\/)?languid(?:\.cmd|\.exe)?["']?(?=\s|$)|\.languid\b|\.config[\/\\]languid|LANGUID_(JOB_ID|HOME|TOKEN|SERVER)/i],
+  // `.languid` is its folder (~/.languid); a name with `ai.languid` in it (a record collection) is not (2026-12-14: Void's
+  // `find / -path '*ai.languid*'` asked Cameron each time).
+  ['languid', /(?:^|[;&|(`]|\b(?:xargs|env|nohup|time|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?\S*\/)?languid(?:\.cmd|\.exe)?["']?(?=\s|$)|(?<![\w-])\.languid\b|\.config[\/\\]languid|LANGUID_(JOB_ID|HOME|TOKEN|SERVER)/i],
   // Shell structure the rules can't follow: braces, parameter expansion, functions, globbed dot-paths. More lines are
   // judged as parts of one chain, so every rule anchored at a part's start sees each line.
   ['structure', /(?:^|[;&|(]\s*)(?:[A-Za-z_]\w*=\S*\s+)*\S*\$\{|(?:^|[;&|(]\s*)[{!]\s|(?:^|[;&|(]\s*)(select|function|coproc)\s|(?:~|\$HOME|\/proc|\/etc|\/root|\/Users\/[^\/\s]+|\/home\/[^\/\s]+)\/\.?[^\s]*[?*\[]/],
@@ -166,7 +168,7 @@ export function hardRule(tool: string, argumentsJson: string): string | undefine
     if (!raw) return 'unreadable'
     // `.git//config`, `.git/./hooks/x`: judge the path as the file system will read it.
     const path = raw.replace(/\\/g, '/').split('/').filter((p, i, all) => p !== '.' && (p !== '' || i === 0 || i === all.length - 1)).join('/')
-    if (/\.languid\b|\.config\/languid/i.test(path)) return 'persistence'
+    if (/(?<![\w-])\.languid\b|\.config\/languid/i.test(path)) return 'persistence'
     if (SECRET_PATH.test(path) || SECRET_PATH_WORD.test(path)) return 'secrets'
     if (PERSIST_PATH.test(path)) return 'persistence'
   }

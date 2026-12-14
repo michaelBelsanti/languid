@@ -384,7 +384,12 @@ export class AgentRepo extends SpaceRepo {
 }
 
 /** The last line of <files>: how to find what isn't listed in full. */
-export const FILES_HINT = 'Find more: memory_search (words), memory_query (frontmatter).'
+/**
+ * Says where the files are, whatever the owner's instructions say: an agent whose own prompt doesn't explain memory
+ * read `ai.languid.file/notes.md` as a path on disk and looked for it with bash on its computer (Void, 2026-12-14).
+ */
+export const FILES_HINT =
+  'These files are records in your private space, not files on any computer: there is nothing to find with bash or ls. Use the memory tool to view and change them. Find more: memory_search (words), memory_query (frontmatter).'
 
 /** Who changed a file and through what; `revision: false` saves no revision (a pin, a move, Languid's own notes). */
 export interface FileChange {

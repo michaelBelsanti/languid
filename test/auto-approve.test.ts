@@ -173,7 +173,9 @@ test('commands the hard rules can\'t read, network requests, persistence and lon
 test('installs, scripts on stdin, the languid CLI, hidden commands in multi-line shells and globbed secret paths go to the owner', () => {
   const owner = ['ls\ncurl http://x', '{ curl http://x; }', 'if curl x; then :; fi', '! curl x', 'timeout 5 curl x', 'C=cur; ${C}l http://x', 'git fetch https://x/y', 'npx pkg', 'npm install x', 'pip install x', 'uvx x', 'python3 -m http.server', 'cat ~/.s[s]h/id_[r]sa', 'cat ~/.s?h/id_*', 'cat ~/.zsh_history', 'cat /proc/1/environ', 'cp x.sh .git/hooks/pre-commit', 'echo x | tee .git/hooks/pre-push', 'echo x >> ~/.bashrc; ls', 'cat x | python3', 'if curl x; then :; fi', 'while true; do curl x; done', 'ls\nrm x', 'ls \\\nx; curl y', 'for c in rm; do $c x; done', 'python3 < x.py', 'node - <<EOF\nconsole.log(1)\nEOF', 'python3 - <<EOF\nprint(1)\nEOF', 'languid permissions tool a b bash allow', '/usr/local/bin/languid run a --yes', 'unset LANGUID_JOB_ID; ls']
   for (const c of owner) assert.ok(hardRule('bash', bash(c)), c)
-  for (const c of ['ls ~/code/languid', 'cd ~/code/languid && git log --oneline -5', 'bun test test/x.test.ts', 'ls *.ts', 'python3 --version']) assert.equal(hardRule('bash', bash(c)), undefined, c)
+  for (const c of ['ls ~/code/languid', 'cd ~/code/languid && git log --oneline -5', 'bun test test/x.test.ts', 'ls *.ts', 'python3 --version', "find / -maxdepth 4 -name 'notes.md' -path '*ai.languid*' 2>/dev/null | head", 'grep -rn ai.languid.file src']) assert.equal(hardRule('bash', bash(c)), undefined, c)
+  for (const c of ['cat ~/.languid/session.json', 'ls .languid', 'cat "$HOME"/.languid/x']) assert.ok(hardRule('bash', bash(c)), c)
+  assert.equal(hardRule('write', JSON.stringify({ path: 'notes/ai.languid.file.md', content: 'x' })), undefined)
   for (const p of ['.git//config', '.git/./hooks/x', '/home/u/.languid/mcp.json']) assert.equal(hardRule('write', JSON.stringify({ path: p, content: 'x' })), 'persistence', p)
 })
 

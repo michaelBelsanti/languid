@@ -141,7 +141,7 @@ export const DESKTOP_INTRO =
 /** What the memory tool says it does. */
 export const MEMORY_TOOLS = new Set(['memory', 'memory_search', 'memory_query'])
 export const MEMORY_TOOL_DESCRIPTION =
-  `Your memory files under ${FILE_ROOT}/: view (a file or folder), create (a whole file), str_replace (text that occurs once), insert (after a line), delete, rename. ` +
+  `Your memory files under ${FILE_ROOT}/, records in your private space (not on any computer's disk): view (a file or folder), create (a whole file), str_replace (text that occurs once), insert (after a line), delete, rename. ` +
   'Files start with frontmatter between --- lines: description, pinned (true: in full every turn), subject (an account) and your own keys.'
 
 /** Where the agent's state is, in the system prompt. */
