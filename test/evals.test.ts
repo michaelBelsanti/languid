@@ -329,6 +329,23 @@ test('the agent writes and runs its own cases; the holdout is out of its reach; 
   }
   assert.deepEqual((await script(`return await tools['ai.languid.eval.listCases']({})`)).cases.map((k: any) => [k.rkey, k.author]), [['says-hello', 'owner']])
   await script(`return await tools['ai.languid.eval.putCase']({ rkey: 'says-hi', case: ${JSON.stringify(reply('hi'))} })`)
+
+  // Graders: one the agent writes is read back the same through the record methods (the store's copy was loaded before it).
+  const put = await script(`return await tools['ai.languid.eval.putGrader']({ title: 'Short replies', text: 'Replies stay under three sentences.' })`)
+  const listed = await script(`return await tools['com.atproto.repo.listRecords']({ collection: '${NSID.evalGrader}' })`)
+  assert.deepEqual(listed.records.map((r: any) => r.uri), [put.uri])
+  assert.equal((await script(`return await tools['com.atproto.repo.getRecord']({ collection: '${NSID.evalGrader}', rkey: '${put.rkey}' })`)).value.text, 'Replies stay under three sentences.')
+  // A grader listGraders reads from a case written before graders (a grading-only one: no record yet) is the agent's to change; changing it writes it.
+  const judge = { id: 'warm', grader: { $type: `${DEFS}#judgeCheck`, rubric: 'The reply is warm and friendly to the person.' } }
+  await new SpaceRepo(agent, entry.space, entry.agent.did).put(NSID.evalCase, 'legacy', { $type: NSID.evalCase, name: 'legacy', steps: [{ checks: [judge] }], createdAt: new Date().toISOString() })
+  const virtual = (await script(`return await tools['ai.languid.eval.listGraders']({})`)).graders.find((g: any) => g.text === judge.grader.rubric)
+  assert.ok(virtual, 'the legacy case\'s grader is listed')
+  const edited = await script(`return await tools['ai.languid.eval.putGrader']({ rkey: '${virtual.rkey}', title: 'Warm replies', text: 'The reply is warm and kind to the person.' })`)
+  assert.equal(edited.rkey, virtual.rkey)
+  assert.equal((await script(`return await tools['com.atproto.repo.getRecord']({ collection: '${NSID.evalGrader}', rkey: '${virtual.rkey}' })`)).value.text, 'The reply is warm and kind to the person.')
+  await script(`return await tools['ai.languid.eval.retireGrader']({ rkey: '${put.rkey}' })`)
+  await new SpaceRepo(agent, entry.space, entry.agent.did).delete(NSID.evalCase, 'legacy')
+
   // Trying a change: the copy's notes block holds a word the reply then has to use.
   faux.setResponses([fauxAssistantMessage([fauxText('hi there')])])
   const started = await script(`return await tools['ai.languid.eval.startRun']({ cases: ['says-hi'], trials: 1, changes: { blocks: [{ label: 'notes', value: 'say hi' }] } })`)

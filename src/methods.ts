@@ -177,6 +177,26 @@ function page<T>(items: T[], key: (x: T) => string, args: any): { items: T[]; cu
   return { items: items_, cursor: after.length > limit ? key(items_[items_.length - 1]) : undefined }
 }
 
+/**
+ * Collections the eval methods and the owner's pages write straight to the space, past the store's copy (putGrader,
+ * enableGrader, the Evals page): a self read of one is read from the space, so it agrees with listGraders.
+ */
+const LIVE_COLLECTIONS = new Set<string>([NSID.evalGrader, NSID.evalCase])
+
+/** Bring the store's copy of a live collection up to date with the space. */
+export async function refreshLive(ctx: Pick<MethodContext, 'store'>, collection: string): Promise<void> {
+  if (!LIVE_COLLECTIONS.has(collection)) return
+  // No such collection in the space yet: nothing stored. A read that fails otherwise keeps the copy it has.
+  const fresh = await ctx.store.repo.list<unknown>(collection).catch((e: unknown) => {
+    if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound' || e.error === 'InvalidRequest')) return []
+    return undefined
+  })
+  if (!fresh) return
+  const keep = new Set(fresh.map((r) => r.rkey))
+  for (const r of ctx.store.spaceRecords().get(collection) ?? []) if (!keep.has(r.rkey)) ctx.store.forget(collection, r.rkey)
+  ctx.store.remember(fresh.map((r) => ({ uri: r.uri, cid: r.cid, collection, rkey: r.rkey, value: r.value })))
+}
+
 /** An unauthenticated query against another account's PDS. */
 async function network(ctx: MethodContext, nsid: string, repo: string, params: Record<string, unknown>) {
   const pds = ctx.store.state.pds
@@ -226,6 +246,7 @@ const listRecords: Method = {
   async run(args, ctx) {
     const collection = need(args, 'collection')
     if (isSelf(args?.repo)) {
+      await refreshLive(ctx, collection)
       // Only this page's archived threads are read back from the PDS, not every one.
       const pick = () => page(ctx.store.spaceRecords().get(collection) ?? [], (r) => r.rkey, args)
       let p = pick()
@@ -254,6 +275,7 @@ const getRecord: Method = {
     const collection = need(args, 'collection')
     const rkey = need(args, 'rkey')
     if (isSelf(args?.repo)) {
+      await refreshLive(ctx, collection)
       await ctx.store.hydrateRecords(collection, rkey)
       const r = ctx.store.spaceRecords().get(collection)?.find((x) => x.rkey === rkey)
       if (!r) throw new Error(`RecordNotFound: no ${collection} record "${rkey}" in your space`)
@@ -1011,6 +1033,18 @@ const listGraders: Method = {
   },
 }
 
+/**
+ * One of the agent's own graders that listGraders shows but no record holds yet: read from a case written before
+ * graders (readAsNew). Its own are those it wrote, or every one when the agent is its owner's own account. Editing
+ * it writes the record, as the migration would.
+ */
+async function unstoredOwnGrader(ctx: MethodContext, host: ReturnType<typeof evalHost>, rkey: string): Promise<{ value: import('./graders.ts').Grader } | undefined> {
+  const { entry } = ctx.store
+  const { graders } = await (await import('./evals.ts')).agentEvals({ owner: await host.authority(), agent: ctx.store.session }, entry)
+  const g = graders.find((x) => x.rkey === rkey && x.virtual && (x.author === 'agent' || (x.author === 'owner' && entry.agent.did === entry.owner)))
+  return g ? { value: g.value } : undefined
+}
+
 const putGrader: Method = {
   nsid: 'ai.languid.eval.putGrader',
   kind: 'procedure',
@@ -1020,7 +1054,7 @@ const putGrader: Method = {
   target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
   shape: { collection: true, repos: ['self'] },
   async run(args, ctx) {
-    evalHost(ctx)
+    const host = evalHost(ctx)
     const gr = await import('./graders.ts')
     // A built-in check: no line to judge, decided from the turn's calls.
     if (typeof args?.check === 'string' && args.check) {
@@ -1039,7 +1073,7 @@ const putGrader: Method = {
     const now = new Date().toISOString()
     const repo = ctx.store.repo
     if (typeof args?.rkey === 'string' && args.rkey) {
-      const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, args.rkey)
+      const had = (await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, args.rkey)) ?? (await unstoredOwnGrader(ctx, host, args.rkey))
       if (!had) throw new Error(`no grader ${args.rkey} of yours; your owner's graders are theirs to change`)
       if (had.value.kind !== 'judge') throw new Error('only judged graders are changed this way')
       const next = gr.editedGrader(had.value, { text, title, ...(group !== undefined ? { group: group || null } : {}) }, now)
@@ -1064,10 +1098,10 @@ const enableGrader: Method = {
   target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
   shape: { collection: true, repos: ['self'] },
   async run(args, ctx) {
-    evalHost(ctx)
+    const host = evalHost(ctx)
     const gr = await import('./graders.ts')
     const rkey = need(args, 'rkey')
-    const had = await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, rkey)
+    const had = (await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, rkey)) ?? (await unstoredOwnGrader(ctx, host, rkey))
     if (!had) throw new Error(`no grader ${rkey} of yours; your owner turns theirs on and off`)
     const next = gr.editedGrader(had.value, { enabled: args?.enabled === true }, new Date().toISOString())
     await ctx.store.repo.put(NSID.evalGrader, rkey, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
@@ -1084,10 +1118,10 @@ const retireGrader: Method = {
   target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
   shape: { collection: true, repos: ['self'] },
   async run(args, ctx) {
-    evalHost(ctx)
+    const host = evalHost(ctx)
     const gr = await import('./graders.ts')
     const rkey = need(args, 'rkey')
-    const had = await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, rkey)
+    const had = (await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, rkey)) ?? (await unstoredOwnGrader(ctx, host, rkey))
     if (!had) throw new Error(`no grader ${rkey} of yours`)
     const retired = args?.retired !== false
     const next = gr.editedGrader(had.value, { retired, enabled: false }, new Date().toISOString())
