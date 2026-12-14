@@ -2928,7 +2928,7 @@ ${ATTACHMENTS_JS}
       mark.appendChild(glyph(r.passed ? GRADE_PASS : GRADE_FAIL))
       li.appendChild(el('span', 'g-name', r.text))
     }
-    if (m.na) box.appendChild(el('span', 'g-na', m.na))
+    if (m.na) box.appendChild(el('span', 'g-na', m.na)).title = m.naTitle || ''
     tag.title = m.tagTitle
     tag.append(glyph(m.failed ? GRADE_FAIL : GRADE_PASS), 'Evals ' + m.score)
     return [box, tag]

@@ -40,13 +40,13 @@ test('the chat page: each graded reply has its evals and score in its row, the o
     rows: [{ text: 'Answers in grams', passed: true }, { text: 'Two sentences or fewer', passed: true }, { text: 'Says <why>', passed: false }],
   })
   // An eval graded item by item: its name over its items, each with its own mark; the score counts items.
-  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }, { title: 'Answers in grams', passed: true }], na: 2 }
+  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }, { title: 'Answers in grams', passed: true }], na: ['Weather in Celsius', 'Voice: Signs off'] }
   assert.deepEqual(gradeView('r3', items), {
-    message: 'r3', score: '2/3', failed: true, tagTitle: 'Failed: Voice: No exclamation marks', na: '2 n/a',
+    message: 'r3', score: '2/3', failed: true, tagTitle: 'Failed: Voice: No exclamation marks\nNot applicable: Weather in Celsius; Voice: Signs off', na: '2 checks not applicable', naTitle: 'Not applicable: Weather in Celsius; Voice: Signs off',
     rows: [{ text: 'Voice', group: true }, { text: 'Plain words', passed: true, item: true }, { text: 'No exclamation marks', passed: false, item: true }, { text: 'Answers in grams', passed: true }],
   })
   assert.match(gradeHtml(items), /<li class="g-group" title="Voice">Voice<\/li><li class="pass g-item" title="Plain words">[^]*?<li class="fail g-item" title="No exclamation marks">/, 'one line each, the whole text on hover')
-  assert.match(gradeHtml(items), /<\/ul><span class="g-na">2 n\/a<\/span><\/div>/, 'evals that didn\'t come up: a count, out of the score')
+  assert.match(gradeHtml(items), /<\/ul><span class="g-na" title="Not applicable: Weather in Celsius; Voice: Signs off">2 checks not applicable<\/span><\/div>/, 'evals that didn\'t come up: a count, out of the score')
   assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', pending: true })
 })
 

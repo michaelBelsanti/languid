@@ -107,7 +107,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.ok(mark, `graded: ${JSON.stringify(g)}`)
   assert.equal(g.pending, false)
   assert.equal(mark.score, '1/2', 'the weather eval doesn\'t come up: not in the score')
-  assert.equal(mark.na, '1 n/a')
+  assert.equal(mark.na, '1 check not applicable')
   assert.deepEqual(mark.rows!.map((r) => [r.text, r.passed]).sort(), [['Answers in grams', true], ['One word', false]])
   const after = judged
 

@@ -163,15 +163,15 @@ export interface ChatGrades {
 export interface GradeMark {
   /** In the judge's order; an eval graded item by item has one result per item, `item` its text. */
   results: { title: string; item?: string; passed: boolean }[]
-  /** How many evals didn't come up in this turn: left out of the list and the score. */
-  na?: number
+  /** The evals (or items) that didn't come up in this turn: left out of the list and the score, counted in one line. */
+  na?: string[]
 }
 
 /** A grade's lines as drawn: an eval with its mark, or an eval's name over its items, each with its mark. */
 export type GradeRow = { text: string; group: true } | { text: string; passed: boolean; item?: true }
 
 /** The rows, score and tag title of a grade: what gradeHtml and chat.js both draw. */
-function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: boolean; tagTitle: string; na?: string } {
+function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: boolean; tagTitle: string; na?: string; naTitle?: string } {
   const rows: GradeRow[] = []
   let group: string | undefined
   for (const r of mark.results) {
@@ -184,7 +184,10 @@ function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: 
     rows.push({ text: r.item, passed: r.passed, item: true })
   }
   const failed = mark.results.filter((r) => !r.passed).map((r) => (r.item ? `${r.title}: ${r.item}` : r.title))
-  return { rows, score: `${mark.results.length - failed.length}/${mark.results.length}`, failed: failed.length > 0, tagTitle: failed.length ? `Failed: ${failed.join('; ')}` : 'Passed every eval', ...(mark.na ? { na: `${mark.na} n/a` } : {}) }
+  // Cameron, 2026-12-14: collapse the n/a checks into "N checks not applicable"; which ones on hover.
+  const na = mark.na?.length ? { na: `${mark.na.length} ${mark.na.length === 1 ? 'check' : 'checks'} not applicable`, naTitle: `Not applicable: ${mark.na.join('; ')}` } : {}
+  const tagTitle = [failed.length ? `Failed: ${failed.join('; ')}` : 'Passed every eval', na.naTitle].filter(Boolean).join('\n')
+  return { rows, score: `${mark.results.length - failed.length}/${mark.results.length}`, failed: failed.length > 0, tagTitle, ...na }
 }
 
 /**
@@ -204,7 +207,7 @@ export function gradeHtml(mark: GradeMark | 'pending'): string {
       `<span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}Evals</span>`
     )
   }
-  const { rows, score, failed, tagTitle, na } = gradeRows(mark)
+  const { rows, score, failed, tagTitle, na, naTitle } = gradeRows(mark)
   const lis = rows
     .map((r) =>
       'group' in r
@@ -213,7 +216,7 @@ export function gradeHtml(mark: GradeMark | 'pending'): string {
     )
     .join('')
   return (
-    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${lis}</ul>${na ? `<span class="g-na">${na}</span>` : ''}</div>` +
+    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${lis}</ul>${na ? `<span class="g-na" title="${esc(naTitle ?? '')}">${esc(na)}</span>` : ''}</div>` +
     `<span class="grade-tag${failed ? ' some-failed' : ''}" title="${esc(tagTitle)}">${failed ? GRADE_FAIL : GRADE_PASS}Evals ${score}</span>`
   )
 }

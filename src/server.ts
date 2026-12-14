@@ -3119,7 +3119,7 @@ export function createService(opts: ServeOptions) {
     if (!h.config.evals?.grade) return undefined
     const grades = await cachedGrades(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${errMsg(e)}`), []))
     const marks: import('./chat-page.ts').ChatGrades['marks'] = {}
-    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed })), ...(g.notApplicable?.length ? { na: g.notApplicable.length } : {}) }
+    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed })), ...(g.notApplicable?.length ? { na: g.notApplicable.map((x) => (x.item ? `${x.title}: ${x.item}` : x.title)) } : {}) }
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
     return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
