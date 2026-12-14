@@ -11,6 +11,7 @@ import type { Suggestion } from './home-suggest.ts'
 import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
 import { agentBase, type AgentState, COPY_INNER, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, shellGlyph, toast } from './web.ts'
+import { ICON_IMAGE } from './web-assets.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -92,29 +93,33 @@ export const HOME_STYLE =
   'body.app .app-body>main:has(>.home){max-width:none}' +
   // One icon line and one text line down the column: the model's spark and each suggestion's icon sit under the + (its
   // centre is the box's 1px edge, --s-1 of padding and half a control in), and their words start together --s-2 after.
-  '.home{--icon-x:calc(1px + var(--s-1) + var(--control) / 2)}' +
+  '.home{--icon-x:24px}' +
   '.home{display:flex;flex-direction:column;justify-content:center;max-width:34rem;min-height:calc(100dvh - 3.5rem - var(--s-7) * 2);margin:0 auto;padding:var(--s-5) 0 var(--s-6)}' +
   '.home .notice{margin:0 0 var(--s-4)}' +
   '.home .greet{display:flex;align-items:center;justify-content:center;gap:var(--s-3);margin:0 0 var(--s-5)}' +
   '.app-body>main .home .greet h1{margin:0;font-size:var(--d-lg);line-height:1.15;text-align:center}' +
   // The box: the biggest thing on the page.
   '.home .ask{display:flex;flex-direction:column;gap:var(--s-2)}' +
-  '.home .ask .ask-box{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 var(--s-1);padding:var(--s-1);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg);cursor:text}' +
-  '.home .ask .ask-box.tall{border-radius:var(--r-panel)}.home .ask .ask-box:focus-within{border-color:var(--muted)}' +
-  '.home .ask textarea{all:unset;flex:1;min-width:0;align-self:center;min-height:1.5em;max-height:16rem;padding:.3rem var(--s-2);overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;caret-color:var(--fg)}.home .ask textarea::placeholder{color:var(--faint)}' +
+  // The chat's composer, as the desktop app draws it: one row in a tinted box with no border, + at the left, the text, and a
+  // Send pill once there is something to send (Cameron, 2026-12-14). The images wait above it; + opens below it.
+  '.home .ask .ask-wrap{position:relative;display:flex;flex-direction:column;gap:8px}' +
+  '.home .ask .ask-box{display:flex;align-items:flex-end;gap:8px;padding:8px;border:0;border-radius:24px;background:var(--tint2);cursor:text}' +
+  '.home form.ask.dropping .ask-box{box-shadow:inset 0 0 0 1px var(--fg)}' +
+  '.home .ask textarea{all:unset;flex:1;min-width:0;box-sizing:border-box;height:32px;min-height:32px;max-height:120px;padding:5px 0;overflow-y:auto;font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere;caret-color:var(--fg)}.home .ask textarea::placeholder{color:var(--muted)}' +
   // Empty, it stays one row: a long question trails off instead of wrapping.
   '.home .ask textarea:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-  '.home .ask .ask-box.multi textarea{order:-1;flex-basis:100%}.home .ask .ask-box.multi .tray{order:-2}' +
-  '.home .ask .tray{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-1) var(--s-1) var(--s-2)}.home .ask .tray[hidden]{display:none}.home form.ask.dropping .ask-box{border-color:var(--fg)}' +
-  '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 0 0 calc(var(--icon-x) - 7px - var(--s-2))}' +
-  '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer}.home .ask .plus[hidden]{display:none}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
+  '.home .ask .tray{display:flex;flex-wrap:wrap;gap:8px;margin:0}.home .ask .tray[hidden]{display:none}' +
+  '.home .ask .thumb{width:56px;height:56px;border:1px solid var(--line);border-radius:12px}' +
+  '.home .ask .thumb .x,.home .ask .thumb .x:hover{display:inline-flex;top:2px;right:2px;width:18px;height:18px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}.home .ask .thumb .x svg{width:8px;height:8px}' +
+  '.home .ask .plus:not([data-control]):not([data-control]){flex:none;margin:0;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--ink2);cursor:pointer}.home .ask .plus[hidden]{display:none}' +
+  '.home .ask .plus:not([data-control]):not([data-control]):is(:hover,[aria-expanded=true]){background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:20px;height:20px}' +
   '.home .ask .attach-status:empty{display:none}.home .ask .attach-status{margin:0;font-size:var(--t-sm);color:var(--ink2)}' +
-  // The model picker is the chat's (web.ts styles it for form.ask too); its menu places itself from the bar.
-  '.home .ask .bar{position:relative}.home .ask .bar .ctx-btn{margin:var(--s-1) 0 0;max-width:16rem}' +
   '.home .ask .model-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}' +
-  '.home .ask .ask-box .go:not([data-control]):not([data-control]){flex:none;margin-left:auto;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .ask-box .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
-  // Empty: Send waits, faint, as in the chat.
-  '.home .ask .ask-box:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .go:not([data-control]):not([data-control]){background:var(--tint);color:var(--faint)}' +
+  '.home .ask .ask-box .go:not([data-control]):not([data-control]){flex:none;display:inline-flex;align-items:center;justify-content:center;height:32px;margin:0;padding:0 16px;border:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:inherit;font-size:14px;font-weight:var(--w-medium);line-height:1;opacity:1;cursor:pointer}' +
+  // Send shows once there's something to send, as in the chat.
+  '.home form.ask:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .ask-box .go:not([data-control]):not([data-control]){display:none}' +
+  // The + menu: the chat's rows, opening below the box.
+  '.home .ask .plus-menu{top:calc(100% + 6px);bottom:auto;left:0;width:min(19rem,100%)}' +
   '.home .ask .error{margin:0;font-size:var(--t-sm)}' +
   // Decisions waiting: one quiet line under the box.
   '.home .needs{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2)}' +
@@ -179,9 +184,10 @@ export const HOME_STYLE =
   '.home .need .do .no:not([data-control]):not([data-control]){all:unset;cursor:pointer;font-size:var(--t-sm);color:var(--muted)}.home .need .do .no:hover{color:var(--fg)}' +
   '.home .need .do .yes:not([data-control]):not([data-control]){display:inline-flex;align-items:center;height:var(--control-sm);margin:0;padding:0 var(--s-4);border:1px solid var(--muted);border-radius:var(--r-pill);background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);text-decoration:none;cursor:pointer}.home .need .do .yes:hover{border-color:var(--fg)}' +
   '@media (max-width:47.99rem){' +
-    '.home{--icon-x:calc(1px + var(--s-1) + 1.25rem);justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
+    '.home{--icon-x:26px;justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
     '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet{justify-content:flex-start}' +
-    '.home .ask .ask-box .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
+    '.home .ask .ask-box{padding:4px;border-radius:26px;gap:4px}.home .ask textarea{height:44px;min-height:44px;max-height:132px;padding:11px 0}' +
+    '.home .ask .plus:not([data-control]):not([data-control]){width:44px;height:44px}.home .ask .ask-box .go:not([data-control]):not([data-control]){height:40px;margin:2px 2px 2px 0}' +
     '.step .body{padding-left:var(--s-4)}' +
     '.home.lived{padding-top:var(--s-5)}.home .log .time{width:4.25rem}' +
     '.home .need .row{flex-wrap:wrap}.home .need .do{width:100%;justify-content:flex-end}' +
@@ -244,7 +250,6 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
 const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg>'
 const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2"/></svg>'
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>'
-const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18.5v-13M6.5 11 12 5.5 17.5 11"/></svg>'
 /**
  * Something waits on you: the asking icon, as the Inbox count and approval cards show it (docs/design-system.md, rule 2).
  * A function, not a constant: web.ts imports this module, so its icons aren't set yet while this one loads.
@@ -387,22 +392,28 @@ export function homeLog(
 /** Home's main column, about `agent` (the one the sidebar shows), called `name` (empty: the owner's own unnamed account). `draft` fills the box (a suggestion's link). */
 export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean; draft?: string }): string {
   const base = agentBase(o.agent)
+  // The chat's composer (as the desktop app's): images waiting above, then one row: +, the text, and Send once there's
+  // something to send. + opens Add image and the model for new threads; with no model to pick, + adds an image.
+  const picker = v.picker ? modelPickerHtml(v.picker, base, { title: `${o.name ? `${o.name}’s model` : 'Model'} for new threads` }) : undefined
+  const plusMenu = picker
+    ? `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image and more" title="Add an image and more">${PLUS}</button>`
+    : `<button type="button" class="plus" id="attach" aria-label="Add an image" title="Add an image. You can also paste or drop one." hidden>${PLUS}</button>`
   const ask =
     `<form class="ask" method="post" action="/home" data-base="${esc(base)}" data-approval="${v.approval ?? 'ask'}">` +
     `<input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="${esc(o.agent)}">` +
-    // The chat's box: one row that grows, + at the left, Send at the right (filled once there's text); the model under it.
     // Images: the chat's tray, file input and script (attachments.ts), so paste, drop and + work as they do there.
-    `<div class="ask-box">${ATTACH_TRAY}` +
-    `<button type="button" class="plus" id="attach" aria-label="Add an image" title="Add an image. You can also paste or drop one." hidden>${PLUS}</button>${ATTACH_FILE}` +
+    `<div class="ask-wrap">${ATTACH_TRAY}` +
+    `<div class="ask-box">${plusMenu}${ATTACH_FILE}` +
     `<textarea name="text" rows="1" aria-label="Message" placeholder="${o.name ? `What should ${esc(o.name)} work on?` : 'What should we work on?'}" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
-    `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
-    `<p class="attach-status" role="status"></p>` +
-    (v.picker
-      ? (() => {
-          const p = modelPickerHtml(v.picker, base, { title: `${o.name ? `${o.name}’s model` : 'Model'} for new threads` })
-          return `<div class="bar">${p.pill}${p.menu}<span class="model-status" role="status"></span></div>`
-        })()
+    `<button class="go">Send</button></div>` +
+    (picker
+      ? `<div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden>` +
+        `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button>` +
+        `<hr>${picker.pill}</div>${picker.menu}`
       : '') +
+    `</div>` +
+    `<p class="attach-status" role="status"></p>` +
+    (picker ? `<span class="model-status" role="status"></span>` : '') +
     (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
     `</form>`
 
@@ -515,7 +526,7 @@ export const HOME_JS = String.raw`(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
   } catch {}
-  // The model under the box: the chat's picker (model-picker.ts). A pick sets the agent's model for new threads, in place.
+  // The model, a row of the + menu: the chat's picker (model-picker.ts). A pick sets the agent's model for new threads, in place.
 ${MODEL_PICKER_JS}
   const host = document.querySelector('.home form.ask')
   const ask = async (path, body) => {
@@ -558,12 +569,14 @@ ${MODEL_PICKER_JS}
 ${ATTACHMENTS_JS}
   const attachButton = document.getElementById('attach')
   if (attachButton) attachButton.hidden = false
-  // As in the chat: text past one row takes the width, and the pill squares up once it's taller than a row.
+  // + opens Add image and the model (setupPlusMenu in model-picker.ts), below the box: Home's box sits near the top.
+  setupPlusMenu(document.getElementById('plus'), document.getElementById('plus-menu'), 'below')
+  // As in the chat: the box grows with its text to five lines, then scrolls.
   const card = form.querySelector('.ask-box')
   const fit = () => {
-    card.classList.remove('multi')
-    if (box.scrollHeight > 40) card.classList.add('multi')
-    card.classList.toggle('tall', card.offsetHeight > 56)
+    box.style.height = ''
+    const cap = parseFloat(getComputedStyle(box).maxHeight) || 120
+    box.style.height = Math.min(box.scrollHeight, cap) + 'px'
   }
   box.addEventListener('input', fit)
   fit()

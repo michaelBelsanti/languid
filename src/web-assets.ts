@@ -517,27 +517,22 @@ const CHAT = [
   '.approval .q{color:var(--fg)}',
   '.approval:has(.answer){border-color:var(--line);box-shadow:none}.approval:has(.answer) .q{color:var(--ink2)}',
   '.approval .buttons [data-approve=all]{border-color:var(--muted)}',
-  // The composer: a narrow pill, a round button at each end (+ and Mic, Send or Stop) and the text between.
-  // It stays a pill on one line, and squares up to a panel once it is taller than that (chat.js marks it
-  // .tall): text over several lines, images waiting, or the controls wrapped under the text.
+  // The composer: one row, + at the left, the text, then the mic and Send or Stop (the body.rt layer below sizes it).
   'form.composer .wrap{margin:0 auto;container:composer/inline-size}',
   'form.composer .card{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 var(--s-1);padding:var(--s-1);border-radius:var(--r-pill)}',
-  'form.composer .card.tall{border-radius:var(--r-panel)}',
-  // Text past one line takes the whole width, over the buttons (chat.js marks it .multi).
-  'form.composer .card.multi textarea{order:-1;flex-basis:100%;padding-left:var(--s-2)}form.composer .card.multi .tray{order:-2}',
   'form.composer .tray{flex-basis:100%;margin:var(--s-1) var(--s-1) var(--s-2)}',
   'form.composer .plus{position:relative;flex:none;width:var(--control);height:var(--control);padding:0;margin:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
   'form.composer .plus:hover,form.composer .plus[aria-expanded=true]{background:var(--tint2);color:var(--fg)}form.composer .plus svg{width:16px;height:16px}',
   // Allow all is out of sight in the + menu, so a dot on + says it is on.
   'form.composer .plus.allow::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--bg)}',
   // The + menu: Add image, then a row each for the model, the computer and permissions, which open their own menus.
-  'form.composer .plus-menu{left:0;width:min(19rem,calc(100% - 1rem))}form.composer .plus-menu hr{margin:.3rem .5rem;border:0;border-top:1px solid var(--hair)}',
-  'form.composer .row{display:flex;align-items:center;gap:.6rem;width:100%;margin:0;padding:.55rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.9rem;text-align:left;cursor:pointer}',
-  'form.composer .row:hover,form.composer .row:focus-visible{background:var(--tint);outline:0}form.composer .row:disabled{opacity:.5;cursor:default}',
-  'form.composer .row svg{width:16px;height:16px;flex:none;color:var(--muted)}form.composer .row>svg:last-child:not(:first-child){width:14px;height:14px;margin-left:.1rem}',
-  'form.composer .row b{flex:none;font-weight:400}',
-  'form.composer .row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.82rem}form.composer .row span:first-of-type{margin-left:auto}',
-  'form.composer .row .pill-note{flex:none}form.composer .row .pill-note::before{content:"· "}',
+  'form.composer .plus-menu{left:0;width:min(19rem,calc(100% - 1rem))}:is(form.composer,form.ask) .plus-menu hr{margin:.3rem .5rem;border:0;border-top:1px solid var(--hair)}',
+  ':is(form.composer,form.ask) .row{display:flex;align-items:center;gap:.6rem;width:100%;margin:0;padding:.55rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.9rem;text-align:left;cursor:pointer}',
+  ':is(form.composer,form.ask) .row:hover,:is(form.composer,form.ask) .row:focus-visible{background:var(--tint);outline:0}:is(form.composer,form.ask) .row:disabled{opacity:.5;cursor:default}',
+  ':is(form.composer,form.ask) .row svg{width:16px;height:16px;flex:none;color:var(--muted)}:is(form.composer,form.ask) .row>svg:last-child:not(:first-child){width:14px;height:14px;margin-left:.1rem}',
+  ':is(form.composer,form.ask) .row b{flex:none;font-weight:400}',
+  ':is(form.composer,form.ask) .row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.82rem}:is(form.composer,form.ask) .row span:first-of-type{margin-left:auto}',
+  ':is(form.composer,form.ask) .row .pill-note{flex:none}:is(form.composer,form.ask) .row .pill-note::before{content:"· "}',
   'form.composer #approval[data-value=allow] span{color:var(--amber)}',
   'form.composer textarea{flex:1 1 8rem;width:auto;min-width:0;margin:0;padding:var(--s-1) var(--s-1) var(--s-1) var(--s-2);height:var(--control);font-size:var(--t-md);box-sizing:border-box}',
   'form.composer textarea::placeholder{text-indent:0}',
@@ -546,12 +541,6 @@ const CHAT = [
   'form.composer :is(.send,.mic){width:var(--control);height:var(--control);margin:0}',
   // + and Mic are bare icons, a soft round tint on hover; Send is the only round shape that shows (Cameron, 2026-11-27, D).
   'form.composer .mic{border:0}',
-  // The line under the box: the model and the computer as quiet text buttons, each opening its menu.
-  'form.composer .ctx{display:flex;align-items:center;gap:var(--s-1);min-width:0;margin:var(--s-1) 0 0}form.composer .ctx:empty{display:none}',
-  ':is(form.composer,form.ask) .ctx-btn{display:inline-flex;align-items:center;gap:var(--s-1);min-width:0;height:24px;margin:0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-xs);white-space:nowrap;cursor:pointer}',
-  ':is(form.composer,form.ask) .ctx-btn:hover,:is(form.composer,form.ask) .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}:is(form.composer,form.ask) .ctx-btn:disabled{opacity:.5;cursor:default}',
-  ':is(form.composer,form.ask) .ctx-btn svg{width:14px;height:14px;flex:none}:is(form.composer,form.ask) .ctx-btn>svg:last-child{width:10px;height:10px;transform:rotate(90deg)}',
-  ':is(form.composer,form.ask) .ctx-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis}:is(form.composer,form.ask) .ctx-btn .pill-note{flex:none}:is(form.composer,form.ask) .ctx-btn .pill-note::before{content:"· "}',
   ].join('')
 
 /**
@@ -1300,7 +1289,7 @@ const STYLE = [
     'form.composer .plus,form.composer :is(.send,.mic){width:2.5rem;height:2.5rem}' +
     'form.composer textarea{min-height:2.5rem;height:2.5rem;padding:.5rem .25rem .5rem .35rem;font-size:1rem}' +
     ':is(form.composer,form.ask) .menu,form.composer .plus-menu{left:0;right:0;width:auto;max-height:min(26rem,55dvh)}' +
-    'form.composer :is(.row,.opt){min-height:2.75rem}' +
+    ':is(form.composer,form.ask) :is(.row,.opt){min-height:2.75rem}' +
     ':is(form.composer,form.ask) .menu-search{font-size:1rem;height:2.5rem}' +
     'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm)}' +
     '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
@@ -1323,8 +1312,6 @@ const STYLE = [
   // Touch screens: iOS zooms the page into any field under 16px, so fields are at least that; header links get a finger-sized height.
   '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
     'body.landing header nav a{display:inline-flex;align-items:center;min-height:2.75rem}' +
-    // The composer's model and computer pills look the same but take a finger-sized tap (text buttons and switches: KIT_CSS).
-    ':is(form.composer,form.ask) .ctx-btn{position:relative}:is(form.composer,form.ask) .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}' +
     // At 44px the top bar's buttons need no extra ring of space.
     'body .thread-bar .nav-toggle,body .chat-meta summary{width:var(--control);height:var(--control)}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
@@ -1443,28 +1430,28 @@ const STYLE = [
   'body.rt #log .approval .buttons [data-approve=always]{border:1px solid var(--muted);background:transparent;color:var(--fg)}',
   'body.rt #log .approval .buttons [data-approve=no]{padding:0 12px;border:0;background:transparent;color:var(--muted)}body.rt #log .approval .buttons [data-approve=no]:hover{color:var(--fg);background:var(--tint)}',
   'body.rt #log .approval .buttons :is(.yes,[data-approve=no])::after{display:none}',
-  // The composer: one 720px box, the text on top, then +, the model and computer pills, the mic and Send.
-  'body.rt form.composer{position:sticky;bottom:0;z-index:2;width:100%;max-width:720px;margin:0 auto;padding:8px 0 26px;box-sizing:border-box;background:var(--bg)}',
-  'body.rt form.composer .card{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:14px 14px 10px 20px;border:1px solid var(--line);border-radius:26px;background:var(--bg);overflow:visible}',
-  'body.rt form.composer .card:focus-within,body.rt form.composer .card:has(textarea:focus-visible){border-color:var(--muted);outline:0}',
-  'body.rt form.composer .card.tall{border-radius:26px}body.rt form.composer .card.multi textarea{padding-left:2px;flex-basis:auto}',
-  'body.rt form.composer textarea{order:0;flex:none;width:100%;min-height:1.5em;height:1.5em;max-height:7.5em;padding:0 0 0 2px;font-size:var(--t-md);line-height:1.5}',
+  // The composer, as the desktop app's (Cameron, 2026-12-14: "clone that over to the web client"): images waiting above,
+  // then one row in a tinted box with no border: + at the left, the text growing to five lines, the mic, and a Send pill
+  // once there is something to send, or an outlined Stop while a run goes. The model, computer and permissions are in +.
+  'body.rt form.composer{position:sticky;bottom:0;z-index:2;width:100%;max-width:680px;margin:0 auto;padding:12px 0 24px;box-sizing:border-box;background:var(--bg)}',
+  'body.rt form.composer .wrap{display:flex;flex-direction:column;gap:8px}',
+  'body.rt form.composer .card{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-end;gap:8px;padding:8px;border:0;border-radius:24px;background:var(--tint2);box-shadow:none;overflow:visible;font-size:16px;line-height:22px;color:var(--fg)}',
+  'body.rt form.composer .card:focus-within,body.rt form.composer .card:has(textarea:focus-visible){border:0;outline:0}',
+  'body.rt form.composer.dropping .card{box-shadow:inset 0 0 0 1px var(--fg)}',
+  'body.rt form.composer textarea{order:0;flex:1;min-width:0;width:auto;height:32px;min-height:32px;max-height:120px;margin:0;padding:5px 0;box-sizing:border-box;border:0;background:transparent;font-size:16px;line-height:22px}',
   // The box grows to five lines, then scrolls; once scrolled, the top line fades to say there is more above (Cameron, 2026-12-08).
-  'body.rt form.composer textarea.above{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 1.5em);mask-image:linear-gradient(to bottom,transparent,#000 1.5em)}',
+  'body.rt form.composer textarea.above{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 22px);mask-image:linear-gradient(to bottom,transparent,#000 22px)}',
   'body.rt form.composer textarea::placeholder{color:var(--muted)}',
-  'body.rt form.composer .tray{order:-1}',
-  'body.rt form.composer .bar{display:flex;align-items:center;gap:6px;width:100%;margin:0;font-size:12.5px;color:var(--muted)}',
-  'body.rt form.composer .plus{width:30px;height:30px;margin-left:-8px}body.rt form.composer .plus svg{width:16px;height:16px}',
-  'body.rt form.composer .ctx{display:flex;align-items:center;gap:6px;min-width:0;margin:0 auto 0 0}',
-  'body.rt form.composer .ctx-btn{height:28px;padding:0 10px;border-radius:var(--r-pill);background:var(--tint);color:var(--muted);font-size:12.5px}',
-  'body.rt form.composer .ctx-btn:hover,body.rt form.composer .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}',
-  'body.rt form.composer .ctx-btn>svg:first-child{display:none}body.rt form.composer .ctx-btn>svg:last-child{width:10px;height:10px}',
-  'body.rt form.composer .mic{width:30px;height:30px;margin:0}body.rt form.composer .mic svg{width:16px;height:16px}',
-  'body.rt form.composer .send{width:32px;height:32px;margin:0;border-radius:var(--r-pill)}body.rt form.composer .send svg{width:16px;height:16px}',
-  'body.rt form.composer .send.stop,body.rt form.composer .send.stop:hover{border:1px solid var(--fg);background:transparent;color:var(--fg)}',
-  'body.rt form.composer .send.stop svg{width:12px;height:12px}',
-  // Stop always shows its square: the shell drawn at 12px read as an empty ring until hover (Cameron, 2026-12-08).
-  'body.rt form.composer .send.stop>.shell{display:none}body.rt form.composer .send.stop>svg:not(.shell){display:block}',
+  'body.rt form.composer .tray{order:0;margin:0;gap:8px}',
+  'body.rt form.composer .thumb{width:56px;height:56px;border:1px solid var(--line);border-radius:12px}',
+  'body.rt form.composer .thumb .x,body.rt form.composer .thumb .x:hover{display:inline-flex;top:2px;right:2px;width:18px;height:18px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}body.rt form.composer .thumb .x svg{width:8px;height:8px}',
+  'body.rt form.composer :is(.plus,.mic){flex:none;display:inline-grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--ink2)}',
+  'body.rt form.composer :is(.plus,.mic):hover,body.rt form.composer .plus[aria-expanded=true]{background:var(--tint2);color:var(--fg)}',
+  'body.rt form.composer :is(.plus,.mic) svg{width:20px;height:20px}',
+  'body.rt form.composer .send{flex:none;display:inline-flex;align-items:center;justify-content:center;width:auto;height:32px;margin:0;padding:0 16px;border:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:inherit;font-size:14px;font-weight:var(--w-medium);line-height:1;opacity:1;cursor:pointer}',
+  'body.rt form.composer .send:hover{background:var(--fg);color:var(--bg);opacity:1}',
+  'body.rt form.composer .send.stop{border:1px solid var(--muted);background:transparent;color:var(--fg)}body.rt form.composer .send.stop:hover{border-color:var(--fg);background:transparent;color:var(--fg)}',
+  'body.rt form.composer :is(.plus,.mic,.send)[hidden]{display:none}',
   'body.rt form.composer .activity{max-width:720px;margin:0 auto 8px}',
   // A new thread: who it's with, in the middle.
   'body.rt #chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:14vh}',
@@ -1534,10 +1521,9 @@ const STYLE = [
     'body.rt #log .msg.user{max-width:85%;border-radius:18px 18px 6px 18px;font-size:15px}' +
     'body.rt #log .approval .buttons button{height:44px}' +
     'body.rt form.composer{margin:0 -8px;width:auto;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}' +
-    'body.rt form.composer .card{padding:10px 8px 6px 16px;border-radius:24px;gap:4px}' +
-    'body.rt form.composer .card.tall{border-radius:24px}' +
-    'body.rt form.composer #computer{display:none}' +
-    'body.rt form.composer :is(.plus,.mic){width:44px;height:44px}body.rt form.composer .plus{margin-left:-12px}body.rt form.composer .send{width:40px;height:40px}' +
+    'body.rt form.composer .card{padding:4px;border-radius:26px;gap:4px}' +
+    'body.rt form.composer :is(.plus,.mic){width:44px;height:44px}body.rt form.composer textarea{height:44px;min-height:44px;max-height:132px;padding:11px 0}' +
+    'body.rt form.composer .send{height:40px;margin:2px 2px 2px 0}' +
     'body.rt .rt-details{top:0;width:min(20rem,90vw);z-index:35;padding-top:calc(16px + env(safe-area-inset-top))}' +
     '}',
   '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin{animation:none}}',

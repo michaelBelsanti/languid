@@ -118,7 +118,8 @@ struct Live {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum AgentMenu { Agents, Model, Permissions }
+/// Agents opens from the header switcher, Plus from the composer's +; Model and Permissions go back to whichever opened them.
+enum AgentMenu { Agents, Plus, Model, Permissions }
 
 struct Languid {
     owner: Option<gpui::WeakEntity<Self>>,
@@ -141,6 +142,8 @@ struct Languid {
     modes: std::collections::HashMap<String, String>,
     picker: Option<api::Picker>,
     menu: Option<AgentMenu>,
+    /// The open menu came from the composer's + (it opens there), not the header.
+    menu_at_plus: bool,
     /// Languid didn't answer the last call: say so quietly and keep trying.
     offline: bool,
     /// What we've seen, to show at once when you go back to it (then refreshed).
@@ -229,6 +232,7 @@ impl Languid {
             voice: voice::Voice::Idle,
             picker: None,
             menu: None,
+            menu_at_plus: false,
             offline: false,
             turn_cache: Default::default(),
             thread_cache: Default::default(),
@@ -2140,6 +2144,70 @@ impl Languid {
             )
     }
 
+    /// The agent menu's rows, from the header (the agents, then the model and permissions) or from the composer's +
+    /// (Attach images, then the model and permissions).
+    fn menu_content(&self, section: AgentMenu, t: Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let choice = |id: &'static str, title: &'static str, target: AgentMenu| {
+            div().id(id).h(px(CONTROL)).flex_none().px(px(S3)).rounded(px(R_BLOCK))
+                .flex().items_center().gap(px(S2)).cursor_pointer().hover(move |s| s.bg(t.tint2))
+                .text_size(px(T_SM)).text_color(t.fg).child(title)
+                .on_click(cx.listener(move |this, _, _, cx| { this.menu = Some(target); cx.notify(); }))
+        };
+        let settings = |d: gpui::Div| d
+            .when(self.agent.is_some(), |d| d.child(div().my(px(S1)).h(px(1.)).bg(t.hair)))
+            .when_some(self.picker.as_ref(), |d, picker| {
+                let m = &picker.current;
+                let name = if m.name.is_empty() { &m.id } else { &m.name };
+                d.child(choice("model", "Model", AgentMenu::Model).justify_between()
+                    .child(div().min_w_0().truncate().text_color(t.muted).child(name.clone())))
+            })
+            .when(self.agent.as_ref().is_some_and(|a| self.modes.contains_key(a)), |d| {
+                let mode = match self.mode().as_str() { "auto" => "Auto", "allow" => "Allow all", _ => "Ask first" };
+                d.child(choice("permissions", "Permissions", AgentMenu::Permissions).justify_between()
+                    .child(div().text_color(t.muted).child(mode)))
+            });
+        let back = if self.menu_at_plus { AgentMenu::Plus } else { AgentMenu::Agents };
+        let content = div().flex().flex_col().flex_none();
+        match section {
+            AgentMenu::Agents => {
+                let items = self.agents.iter().map(|a| {
+                    let on = self.agent.as_ref() == Some(a);
+                    let name = a.clone();
+                    div()
+                        .id(SharedString::from(format!("agent-{a}")))
+                        .px(px(S3))
+                        .py(px(S2))
+                        .rounded(px(10.))
+                        .font_family(DISPLAY)
+                        .text_size(px(T_MD))
+                        .text_color(t.fg)
+                        .when(on, |d| d.bg(t.tint2))
+                        .hover(move |s| s.bg(t.tint2))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(S3))
+                        .child(self.label(a))
+                        // In a list of agents, the one waiting shows its shell with the head up.
+                        .when_some(self.agent_states.get(a).cloned(), |d, s| {
+                            d.child(if s == "waiting" { svg().path("shell-up.svg").w(px(26.)).h(px(19.)).flex_none().text_color(t.fg).into_any_element() } else { shell_state(&s, t) })
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
+                });
+                settings(content.children(items))
+            }
+            AgentMenu::Plus => settings(content.child(
+                div().id("attach-images").h(px(CONTROL)).flex_none().px(px(S3)).rounded(px(R_BLOCK))
+                    .flex().items_center().gap(px(S2)).cursor_pointer().hover(move |s| s.bg(t.tint2))
+                    .text_size(px(T_SM)).text_color(t.fg).child("Attach images")
+                    .on_click(cx.listener(|this, _, _, cx| { this.menu = None; this.pick_images(cx); })),
+            )),
+            AgentMenu::Model => self.model_options(content.child(choice("back-model", "‹  Model", back)), t, cx),
+            AgentMenu::Permissions => self.permission_options(content.child(choice("back-permissions", "‹  Permissions", back)), t, cx),
+        }
+    }
+
     /// The header: the agent switcher, a slash, then the thread (or the agent page's name).
     fn render_header(&mut self, page: Option<&'static str>, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let agent = self.agent.as_deref().map(|a| self.label(a)).unwrap_or_else(|| "No agent".into());
@@ -2157,60 +2225,13 @@ impl Languid {
                     .child(display(agent, D_SM))
                     .child(div().text_size(px(T_SM)).text_color(t.muted).child("▾"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.menu = this.menu.is_none().then_some(AgentMenu::Agents);
+                        this.menu = (this.menu.is_none() || this.menu_at_plus).then_some(AgentMenu::Agents);
+                        this.menu_at_plus = false;
                         cx.notify();
                     })),
             );
-        if let Some(section) = self.menu {
-            let items = self.agents.iter().map(|a| {
-                let on = self.agent.as_ref() == Some(a);
-                let name = a.clone();
-                div()
-                    .id(SharedString::from(format!("agent-{a}")))
-                    .px(px(S3))
-                    .py(px(S2))
-                    .rounded(px(10.))
-                    .font_family(DISPLAY)
-                    .text_size(px(T_MD))
-                    .text_color(t.fg)
-                    .when(on, |d| d.bg(t.tint2))
-                    .hover(move |s| s.bg(t.tint2))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(S3))
-                    .child(self.label(a))
-                    // In a list of agents, the one waiting shows its shell with the head up.
-                    .when_some(self.agent_states.get(a).cloned(), |d, s| {
-                        d.child(if s == "waiting" { svg().path("shell-up.svg").w(px(26.)).h(px(19.)).flex_none().text_color(t.fg).into_any_element() } else { shell_state(&s, t) })
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
-            });
-            let choice = |id: &'static str, title: &'static str, target: AgentMenu| {
-                div().id(id).h(px(CONTROL)).flex_none().px(px(S3)).rounded(px(R_BLOCK))
-                    .flex().items_center().gap(px(S2)).cursor_pointer().hover(move |s| s.bg(t.tint2))
-                    .text_size(px(T_SM)).text_color(t.fg).child(title)
-                    .on_click(cx.listener(move |this, _, _, cx| { this.menu = Some(target); cx.notify(); }))
-            };
-            let content = div().flex().flex_col().flex_none();
-            let content = match section {
-                AgentMenu::Agents => content.children(items)
-                    .when(self.agent.is_some(), |d| d.child(div().my(px(S1)).h(px(1.)).bg(t.hair)))
-                    .when_some(self.picker.as_ref(), |d, picker| {
-                        let m = &picker.current;
-                        let name = if m.name.is_empty() { &m.id } else { &m.name };
-                        d.child(choice("model", "Model", AgentMenu::Model).justify_between()
-                            .child(div().min_w_0().truncate().text_color(t.muted).child(name.clone())))
-                    })
-                    .when(self.agent.as_ref().is_some_and(|a| self.modes.contains_key(a)), |d| {
-                        let mode = match self.mode().as_str() { "auto" => "Auto", "allow" => "Allow all", _ => "Ask first" };
-                        d.child(choice("permissions", "Permissions", AgentMenu::Permissions).justify_between()
-                            .child(div().text_color(t.muted).child(mode)))
-                    }),
-                AgentMenu::Model => self.model_options(content.child(choice("back-model", "‹  Model", AgentMenu::Agents)), t, cx),
-                AgentMenu::Permissions => self.permission_options(content.child(choice("back-permissions", "‹  Permissions", AgentMenu::Agents)), t, cx),
-            };
+        if let Some(section) = self.menu.filter(|_| !self.menu_at_plus) {
+            let content = self.menu_content(section, t, cx);
             switcher = switcher.child(deferred(anchored().snap_to_window().child(
                 div().id("agent-menu").occlude().mt(px(36.)).w(px(288.)).max_h(px(360.)).overflow_y_scroll()
                     .p(px(S1)).bg(t.bg).border_1().border_color(t.line).rounded(px(R_PANEL))
@@ -2474,6 +2495,22 @@ impl Languid {
                 .rounded_full().cursor_pointer().hover(move |s| s.bg(t.tint2))
                 .child(svg().path(icon).size(px(20.)).text_color(t.ink2))
         };
+        // + opens Attach images, the model and permissions, above the box (the header's agent menu has them too).
+        let mut plus = div().relative().flex_none().child(symbol("attach", "plus.svg", "Attach images and more").on_click(cx.listener(|this, _, _, cx| {
+            let open = this.menu_at_plus && this.menu.is_some();
+            this.menu = (!open).then_some(AgentMenu::Plus);
+            this.menu_at_plus = !open;
+            cx.notify();
+        })));
+        if let Some(section) = self.menu.filter(|_| self.menu_at_plus) {
+            let content = self.menu_content(section, t, cx);
+            plus = plus.child(deferred(anchored().anchor(gpui::Anchor::BottomLeft).snap_to_window().child(
+                div().id("plus-menu").occlude().mb(px(S2)).w(px(288.)).max_h(px(360.)).overflow_y_scroll()
+                    .p(px(S1)).bg(t.bg).border_1().border_color(t.line).rounded(px(R_PANEL))
+                    .child(content)
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| { this.menu = None; cx.notify(); })),
+            )));
+        }
         let thumbs = self.attachments.clone();
         div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2))
             .when_some(pending, |d, row| d.child(row))
@@ -2520,7 +2557,7 @@ impl Languid {
             div().w_full().max_w(px(640.)).p(px(S2)).gap(px(S2)).flex().items_end()
                 .rounded(px(CONTROL / 2. + S2)).bg(t.tint2)
                 .text_size(px(T_MD)).text_color(t.fg).line_height(px(22.))
-                .child(symbol("attach", "plus.svg", "Attach images").on_click(cx.listener(|this, _, _, cx| this.pick_images(cx))))
+                .child(plus)
                 .child(div().flex_1().min_w_0().py(px(5.)).child(self.composer.clone()))
                 .when(!busy && self.agent.is_some(), |d| d.child(symbol("dictate", "mic.svg", "Dictate a draft · Uses Languid credit")
                     .on_click(cx.listener(|this, _, window, cx| this.dictate(window, cx)))))

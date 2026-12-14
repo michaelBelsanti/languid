@@ -28,8 +28,11 @@ const opts = { agent: 'scout', name: 'Scout' }
 test('Home greets the owner by the time of day, over one big box for the agent the rail shows', () => {
   const html = homeMain(view(), opts)
   assert.match(html, /<div class="greet"><h1 data-greet>Evening, Cameron<\/h1><\/div><form class="ask" method="post" action="\/home" data-base="\/agents\/scout" data-approval="ask">/)
-  assert.match(html, /<input type="hidden" name="agent" value="scout"><div class="ask-box"><div class="tray" id="tray" hidden><\/div><button type="button" class="plus" id="attach"[^]*?<\/button><input type="file" id="attach-file"[^>]*><textarea name="text" rows="1" aria-label="Message" placeholder="What should Scout work on\?" required/)
-  assert.match(html, /<button class="go" aria-label="Send"[^]*?<\/button><\/div><p class="attach-status" role="status"><\/p><div class="bar"><button type="button" class="ctx-btn" id="model" aria-haspopup="listbox"[^>]*title="Scout’s model for new threads">[^]*?<span>Inkling 2 Small<\/span>/)
+  // The chat's composer: images above, then one row of +, the text and Send; + opens Add image and the model.
+  assert.match(html, /<input type="hidden" name="agent" value="scout"><div class="ask-wrap"><div class="tray" id="tray" hidden><\/div><div class="ask-box"><button type="button" class="plus" id="plus" aria-haspopup="menu"[^]*?<\/button><input type="file" id="attach-file"[^>]*><textarea name="text" rows="1" aria-label="Message" placeholder="What should Scout work on\?" required/)
+  assert.match(html, /<button class="go">Send<\/button><\/div><div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden><button type="button" role="menuitem" class="row" id="attach"[^]*?<b>Add image<\/b><\/button><hr><button type="button" role="menuitem" class="row" id="model" aria-haspopup="listbox"[^>]*title="Scout’s model for new threads">[^]*?<b>Model<\/b><span>Inkling 2 Small<\/span>/)
+  // With no model to pick, + adds an image itself.
+  assert.match(homeMain(view({ picker: undefined }), opts), /<div class="ask-box"><button type="button" class="plus" id="attach"/)
   // The menu is the chat's own, from the same list: tuned models for this agent, connected plans, Languid's picks, reasoning.
   const picked = homeMain(view({
     picker: {

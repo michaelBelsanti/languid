@@ -43,7 +43,7 @@ The speed is saved with the model: in a thread for that thread, on Home for new 
 
 Your agent's model applies to every chat: the browser, pi, [Discord](discord.md), [Telegram](telegram.md) and `languid run`. Change it in any of these places:
 
-- **Browser chat:** open **Model** under the message box. On Home it sets the model new threads start with. In a thread, it sets that thread's model.
+- **Browser chat:** choose **+** in the message box, then **Model**. On Home it sets the model new threads start with. In a thread, it sets that thread's model.
 - **pi:** type `/model`.
 - **Settings:** [Settings → General → Model](/agent/settings?tab=general#model), which also shows each model's context window.
 - **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#manage-agents).

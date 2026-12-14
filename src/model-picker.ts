@@ -2,7 +2,7 @@
 // choose models the same way. A module of its own: home-page.ts loads before web.ts (web.ts imports it), so a constant
 // of web.ts isn't set yet when HOME_JS is built.
 
-/** menu and setChoice (the pills' menus) and setupModelMenu, for inside a page script's function. */
+/** menu and setChoice (the pills' menus), setupPlusMenu and setupModelMenu, for inside a page script's function. */
 export const MODEL_PICKER_JS = String.raw`
   // The pills open menus of options. Arrow keys move through them, Escape or a click elsewhere closes.
   const menus = []
@@ -168,6 +168,60 @@ export const MODEL_PICKER_JS = String.raw`
     for (const x of list.querySelectorAll('[role=option]')) x.setAttribute('aria-selected', String(x.dataset.value === value))
     if (pill.id === 'approval' && typeof flagAllow === 'function') flagAllow(value)
     return true
+  }
+  /** The + button's menu, on the chat and on Home: Add image, then rows that each open their own menu (model, computer, permissions).
+   * Arrow keys move through it, Enter picks, Escape or a click elsewhere closes it. side: where it opens, 'above' or 'below'. */
+  function setupPlusMenu(plus, plusMenu, side) {
+    if (!plus || !plusMenu) return
+    const items = () => [...plusMenu.querySelectorAll('[role=menuitem]')].filter((b) => !b.hidden && !b.disabled)
+    const closePlus = (refocus) => {
+      if (plusMenu.hidden) return
+      plusMenu.hidden = true
+      plus.setAttribute('aria-expanded', 'false')
+      if (refocus) plus.focus()
+    }
+    const openPlus = () => {
+      for (const m of menus) m.close(false)
+      plusMenu.hidden = false
+      plusMenu.dataset.side = side
+      plus.setAttribute('aria-expanded', 'true')
+      items()[0]?.focus()
+    }
+    plus.addEventListener('click', () => (plusMenu.hidden ? openPlus() : closePlus(true)))
+    plus.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
+      ev.preventDefault()
+      openPlus()
+    })
+    // As in the other menus: keep the focus where it is on a press, so focusout doesn't close it first.
+    plusMenu.addEventListener('mousedown', (ev) => {
+      if (ev.target.closest('button')) ev.preventDefault()
+    })
+    // A row's own handler runs first (Add image opens the file picker, the others their menus); then this closes.
+    plusMenu.addEventListener('click', (ev) => {
+      if (ev.target.closest('[role=menuitem]')) closePlus(false)
+    })
+    plusMenu.addEventListener('keydown', (ev) => {
+      const all = items()
+      const i = all.indexOf(document.activeElement)
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
+      if (to !== undefined) {
+        ev.preventDefault()
+        all[(to + all.length) % all.length]?.focus()
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault()
+        closePlus(true)
+      } else if (ev.key === 'Tab') closePlus(false)
+    })
+    plusMenu.addEventListener('focusout', () => {
+      queueMicrotask(() => {
+        if (!plusMenu.contains(document.activeElement)) closePlus(false)
+      })
+    })
+    document.addEventListener('click', (ev) => {
+      if (!plusMenu.contains(ev.target) && !plus.contains(ev.target)) closePlus(false)
+    })
+    menus.push({ close: closePlus })
   }
   /**
    * The model menu (web.ts modelPickerHtml), on the chat and on Home alike. o.save(value, reasoning) saves a choice and

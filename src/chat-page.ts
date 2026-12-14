@@ -34,7 +34,6 @@ import {
   ICON_RENAME,
   ICON_RUN_END,
   ICON_SEARCH,
-  ICON_SEND,
   ICON_SENT,
   ICON_SHIELD,
   ICON_STOP,
@@ -933,9 +932,10 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   const canSlow = options.some((m) => m.slow)
   // The model, computer and permissions are rows in the + menu, each opening its own menu. A row's first
   // span is its current choice (chat.js's setChoice writes it).
+  // A row of the + menu, on the chat and on Home: Model, then the current choice at the right.
   const modelPill =
-    `<button type="button" class="ctx-btn" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `data-reasoning="${esc(currentReasoning)}" data-speed="${speed}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<span>${esc(currentName)}</span>` +
+    `<button type="button" role="menuitem" class="row" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
+    `data-reasoning="${esc(currentReasoning)}" data-speed="${speed}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<b>Model</b><span>${esc(currentName)}</span>` +
     `<span class="pill-note"${currentLevels && currentReasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[currentReasoning] ?? '')}</span>` +
     `<span class="pill-note speed-note"${speed === 'slow' ? '' : ' hidden'}>${esc(SPEEDS_SHOWN.slow.label)}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
@@ -1015,8 +1015,8 @@ export function chatPage(v: ChatView): Page {
   const option = menuOption
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length
-    ? `<button type="button" class="ctx-btn" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
-      `title="Where tools run">${ICON_COMPUTER}<span>Any computer</span>${ICON_CHEVRON}</button>`
+    ? `<button type="button" role="menuitem" class="row" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
+      `title="Where tools run">${ICON_COMPUTER}<b>Computer</b><span>Any computer</span>${ICON_CHEVRON}</button>`
     : ''
   const computerMenu = v.computers.length
     ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
@@ -1112,19 +1112,18 @@ export function chatPage(v: ChatView): Page {
       (v.grades ? ' data-grading' : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
-      `<div class="wrap">` +
-      `<div class="card" id="card">${ATTACH_TRAY}` +
+      // As in the desktop app: images waiting above the box, then one row: +, the text, the mic, and Send once there is
+      // something to send, or Stop while a run goes. The model, computer and permissions are rows of the + menu.
+      `<div class="wrap">${ATTACH_TRAY}` +
+      `<div class="card" id="card">` +
+      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="${PLUS_TITLE}" title="${PLUS_TITLE}">${ICON_PLUS}</button>${ATTACH_FILE}` +
       `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(who)}" required></textarea>` +
-      `<div class="bar">` +
-      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button>${ATTACH_FILE}` +
-      // The model and the computer where tools run, each a tinted pill opening its own menu.
-      `<div class="ctx">${modelPill}${computerPill}</div>` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
-      `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
-      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
+      `<button type="submit" class="send" title="Send (Enter). Shift+Enter starts a new line." hidden>Send</button>` +
+      `<button type="button" id="stop" class="send stop" title="Stop the run (Esc)" hidden>Stop</button></div>` +
       `<div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden>` +
       `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button>` +
-      `${approvalPill ? `<hr>${approvalPill}` : ''}</div>` +
+      `<hr>${modelPill}${computerPill}${approvalPill}</div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       details +
       `</div>` +

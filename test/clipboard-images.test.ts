@@ -162,7 +162,12 @@ test('Home: a pasted image previews, sends with the message and opens its thread
     return route.fulfill({ status: 404 })
   })
   await page.goto('http://home.test/')
-  assert.equal(await page.locator('#attach').isVisible(), true, '+ shows once the script runs')
+  // With a model to pick, + opens a menu: Add image, then the model.
+  await page.locator('#plus').click()
+  assert.equal(await page.locator('#attach').isVisible(), true, '+ opens Add image')
+  assert.equal(await page.locator('#plus-menu #model').isVisible(), true, 'and the model')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.go').isVisible(), false, 'Send waits for something to send')
   await page.locator('textarea').fill('What is in this picture?')
   // A 1×1 PNG, pasted as a browser does: a ClipboardEvent whose DataTransfer holds the file.
   await page.locator('textarea').evaluate((box) => {
@@ -173,6 +178,8 @@ test('Home: a pasted image previews, sends with the message and opens its thread
   })
   await page.locator('#tray .thumb:not(.loading) img').waitFor()
   assert.equal(await page.locator('#tray').isVisible(), true)
+  assert.equal(await page.locator('.go').textContent(), 'Send')
+  assert.equal(await page.locator('.go').isVisible(), true)
   await page.locator('textarea').press('Enter')
   await page.waitForURL('http://home.test/agents/scout?thread=t1')
   assert.equal(sent.text, 'What is in this picture?')

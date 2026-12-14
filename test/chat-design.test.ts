@@ -257,32 +257,36 @@ test('a question about a call on a computer offers Always allow, and saved rules
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Runs without asking<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span>File edits on b&#60;x<\/span>/)
 })
 
-test('the composer is one box: the text on top, then +, the model and computer pills, the mic and Send', () => {
+test('the composer is the desktop app\'s: images above, then one row of +, the text, the mic, and Send or Stop', () => {
   const html = styled(chatPage({ ...view, voice: true, computers: [{ name: 'box', online: true }] }).body)
-  assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><textarea name="text"[^>]*><\/textarea><div class="bar"><button type="button" class="plus" id="plus"[^>]*>[^]*?<\/button><input type="file" id="attach-file"[^>]*><div class="ctx"><button type="button" class="ctx-btn" id="model"[^]*?<button type="button" class="ctx-btn" id="computer"[^]*?<\/div><button type="button" id="mic" class="mic"[^]*?<button type="submit" class="send"[^]*?<button type="button" id="stop" class="send stop"[^>]*>(<svg[^]*?<\/svg>)<\/button><\/div><\/div>/)
-  // Stop is an outlined circle with a square: no shell.
-  assert.doesNotMatch(html.match(/id="stop"[^]*?<\/button>/)![0], /class="shell/)
-  assert.match(html, /body\.rt form\.composer \.card\{[^}]*border:1px solid var\(--line\);border-radius:26px/)
-  assert.match(html, /body\.rt form\.composer \.send\.stop,body\.rt form\.composer \.send\.stop:hover\{border:1px solid var\(--fg\);background:transparent/)
+  assert.match(html, /<div class="wrap"><div class="tray" id="tray" hidden><\/div><div class="card" id="card"><button type="button" class="plus" id="plus"[^>]*>[^]*?<\/button><input type="file" id="attach-file"[^>]*><textarea name="text"[^>]*><\/textarea><button type="button" id="mic" class="mic"[^]*?<\/button><button type="submit" class="send"[^>]*hidden>Send<\/button><button type="button" id="stop" class="send stop"[^>]*hidden>Stop<\/button><\/div>/)
+  // Send and Stop are words in pills, not icons; no line of pills under the box.
+  assert.doesNotMatch(html, /class="ctx"|class="ctx-btn"|class="bar"/)
+  assert.match(html, /body\.rt form\.composer \.card\{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-end;gap:8px;padding:8px;border:0;border-radius:24px;background:var\(--tint2\)/)
+  assert.match(html, /body\.rt form\.composer textarea\{[^}]*height:32px;min-height:32px;max-height:120px;[^}]*padding:5px 0;[^}]*line-height:22px\}/)
+  assert.match(html, /body\.rt form\.composer \.send\{[^}]*height:32px;[^}]*padding:0 16px;[^}]*background:var\(--fg\);color:var\(--bg\);[^}]*font-size:14px;font-weight:var\(--w-medium\)/)
+  assert.match(html, /body\.rt form\.composer \.send\.stop\{border:1px solid var\(--muted\);background:transparent;color:var\(--fg\)\}body\.rt form\.composer \.send\.stop:hover\{border-color:var\(--fg\)/)
+  assert.match(html, /body\.rt form\.composer :is\(\.plus,\.mic,\.send\)\[hidden\]\{display:none\}/)
   assert.match(html, /form\.composer \.plus\.allow::after\{/)
-  // On a phone only the model pill stays.
-  assert.match(html, /@media\(max-width:47\.99rem\)\{body\.rt,body\.app\{padding:0\}[^]*?body\.rt form\.composer #computer\{display:none\}/)
+  // On a phone: 44px + and mic, 40px Send and Stop, and the computer still in the + menu.
+  assert.match(html, /@media\(max-width:47\.99rem\)\{body\.rt,body\.app\{padding:0\}[^]*?body\.rt form\.composer :is\(\.plus,\.mic\)\{width:44px;height:44px\}[^]*?body\.rt form\.composer \.send\{height:40px/)
+  assert.doesNotMatch(html, /#computer\{display:none\}/)
 })
 
-test('the + menu holds Add image and permissions; the model and computer pills sit in the box\'s bottom row', () => {
+test('the + menu holds Add image, then the model, the computer and permissions', () => {
   const html = styled(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
   const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="menu" id="model-menu"/)
   assert.ok(plus, 'the + menu, then the other menus')
   const rows = [...plus![1].matchAll(/<button type="button" role="menuitem" class="row" id="([a-z]+)"[^>]*>[^]*?<b>([^<]+)<\/b>/g)].map((m) => [m[1], m[2]])
-  assert.deepEqual(rows, [['attach', 'Add image'], ['approval', 'Permissions']])
-  const ctx = html.match(/<div class="ctx">([^]*?)<\/div>/)![1]
-  assert.deepEqual([...ctx.matchAll(/<button type="button" class="ctx-btn" id="([a-z]+)"/g)].map((m) => m[1]), ['model', 'computer'])
+  assert.deepEqual(rows, [['attach', 'Add image'], ['model', 'Model'], ['computer', 'Computer'], ['approval', 'Permissions']])
+  // Each row's first span is its current choice (setChoice writes it).
+  assert.match(plus![1], /id="model"[^>]*>[^]*?<b>Model<\/b><span>test\/model<\/span>/)
+  assert.match(plus![1], /id="computer"[^>]*>[^]*?<b>Computer<\/b><span>Any computer<\/span>/)
   assert.doesNotMatch(html, /class="pill"/)
-  // Without computers, the + menu is Add image alone and the row holds only the model.
+  // Without computers: Add image and the model.
   const bare = styled(chatPage({ ...view, computers: [] }).body)
   assert.doesNotMatch(bare, /id="computer"|id="approval"/)
-  assert.match(bare, /<div class="ctx"><button type="button" class="ctx-btn" id="model"/)
-  assert.match(bare, /<b>Add image<\/b><\/button><\/div><div class="menu" id="model-menu"/)
+  assert.match(bare, /<b>Add image<\/b><\/button><hr><button type="button" role="menuitem" class="row" id="model"[^]*?<\/button><\/div><div class="menu" id="model-menu"/)
 })
 
 test('a reply row carries a copy button beside 👍/👎, outside the pill button rule', () => {

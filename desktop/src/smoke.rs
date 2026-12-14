@@ -61,6 +61,11 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         handle.update(cx, |v, _, _| v.menu = Some(page)).unwrap();
         draw(handle, cx);
     }
+    // The composer's + opens the same model and permissions, under Attach images.
+    for page in [AgentMenu::Plus, AgentMenu::Model, AgentMenu::Permissions] {
+        handle.update(cx, |v, _, _| { v.menu = Some(page); v.menu_at_plus = true; }).unwrap();
+        draw(handle, cx);
+    }
     handle.update(cx, |v, window, cx| {
         v.stop(&Stop, window, cx);
         assert!(v.menu.is_none());

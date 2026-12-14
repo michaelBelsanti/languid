@@ -1856,8 +1856,7 @@ export const CHAT_JS = String.raw`(() => {
   }
   const byId = (sel, id) => [...log.querySelectorAll(sel)].find((n) => n.dataset.id === id)
 ${MODEL_PICKER_JS}
-  // The + button opens one menu: Add image, and a row that opens the permissions menu.
-  // Arrow keys move through it, Enter picks, Escape or a click elsewhere closes it.
+  // The + menu (setupPlusMenu in model-picker.ts): Add image, then the model, computer and permissions.
   const plus = document.getElementById('plus')
   const plusMenu = document.getElementById('plus-menu')
   const plusTitle = plus?.title || ''
@@ -1867,57 +1866,7 @@ ${MODEL_PICKER_JS}
     plus.classList.toggle('allow', value === 'allow')
     plus.title = value === 'allow' ? 'Allow all is on' : plusTitle
   }
-  if (plus && plusMenu) {
-    const items = () => [...plusMenu.querySelectorAll('[role=menuitem]')].filter((b) => !b.hidden && !b.disabled)
-    const closePlus = (refocus) => {
-      if (plusMenu.hidden) return
-      plusMenu.hidden = true
-      plus.setAttribute('aria-expanded', 'false')
-      if (refocus) plus.focus()
-    }
-    const openPlus = () => {
-      for (const m of menus) m.close(false)
-      plusMenu.hidden = false
-      plusMenu.dataset.side = 'above'
-      plus.setAttribute('aria-expanded', 'true')
-      items()[0]?.focus()
-    }
-    plus.addEventListener('click', () => (plusMenu.hidden ? openPlus() : closePlus(true)))
-    plus.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
-      ev.preventDefault()
-      openPlus()
-    })
-    // As in the other menus: keep the focus where it is on a press, so focusout doesn't close it first.
-    plusMenu.addEventListener('mousedown', (ev) => {
-      if (ev.target.closest('button')) ev.preventDefault()
-    })
-    // A row's own handler runs first (Add image opens the file picker, the others their menus); then this closes.
-    plusMenu.addEventListener('click', (ev) => {
-      if (ev.target.closest('[role=menuitem]')) closePlus(false)
-    })
-    plusMenu.addEventListener('keydown', (ev) => {
-      const all = items()
-      const i = all.indexOf(document.activeElement)
-      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
-      if (to !== undefined) {
-        ev.preventDefault()
-        all[(to + all.length) % all.length]?.focus()
-      } else if (ev.key === 'Escape') {
-        ev.preventDefault()
-        closePlus(true)
-      } else if (ev.key === 'Tab') closePlus(false)
-    })
-    plusMenu.addEventListener('focusout', () => {
-      queueMicrotask(() => {
-        if (!plusMenu.contains(document.activeElement)) closePlus(false)
-      })
-    })
-    document.addEventListener('click', (ev) => {
-      if (!plusMenu.contains(ev.target) && !plus.contains(ev.target)) closePlus(false)
-    })
-    menus.push({ close: closePlus })
-  }
+  setupPlusMenu(plus, plusMenu, 'above')
 
   // The computer: sent with each message. Remembered per agent in this browser only.
   const picker = document.getElementById('computer')
@@ -2016,20 +1965,18 @@ ${MODEL_PICKER_JS}
   })
 
 ${ATTACHMENTS_JS}
-  // Mic and Send sit side by side: the mic whenever voice works here, Send faint until there's text or an
-  // image. While a run goes, Stop takes Send's place until there's something to queue.
+  // As in the desktop app: the mic whenever voice works here, Send once there's text or an image, and while a run
+  // goes and there's nothing to queue, Stop in Send's place.
   const mic = document.getElementById('mic')
-  let busyNow = false
   let sending = false
   let micOn = false
   let listening = false
   const canSend = () => {
     const empty = !input.value.trim() && !pending.length
     if (mic) mic.hidden = !micOn
-    // While a run goes, Stop stays; Send joins it once there's something to queue.
-    sendButton.hidden = busyNow && empty
-    sendButton.disabled = empty || sending
-    stopButton.hidden = !run
+    sendButton.hidden = empty
+    sendButton.disabled = sending
+    stopButton.hidden = !run || !empty
   }
   // The mic: click to speak, click again (or wait out 5 minutes) and the words land in the box to edit.
   if (mic && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
@@ -2112,7 +2059,6 @@ ${ATTACHMENTS_JS}
   }
 
   const setBusy = (busy) => {
-    busyNow = busy
     canSend()
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
@@ -3750,6 +3696,15 @@ ${ATTACHMENTS_JS}
     }
   }, true)
 
+  // Esc stops the run, as in the desktop app, when no question waits and no menu is open.
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing || stopButton.hidden) return
+    if (ev.target !== input && ev.target !== document.body) return
+    if (document.querySelector('dialog[open], #nav-open:checked, #agent-switch[open], .fb-pop, #thread-menu:not([hidden]), form.composer .menu:not([hidden])')) return
+    ev.preventDefault()
+    stopButton.click()
+  })
+
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) return
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
@@ -3759,11 +3714,6 @@ ${ATTACHMENTS_JS}
   })
 
   const grow = () => {
-    // Measured in the one-row layout: text that won't fit there moves to its own line.
-    const box = document.getElementById('card')
-    box.classList.remove('multi')
-    input.style.height = ''
-    if (input.scrollHeight > 40) box.classList.add('multi')
     input.style.height = ''
     // The cap is the stylesheet's max-height (five lines in the chat), 224px where none is set.
     const cap = parseFloat(getComputedStyle(input).maxHeight) || 224
@@ -3779,9 +3729,7 @@ ${ATTACHMENTS_JS}
     canSend()
   })
   canSend()
-  // The pill squares up once it is taller than one row (2.25-2.5rem buttons and .3rem padding).
   const card = document.getElementById('card')
-  if (window.ResizeObserver) new ResizeObserver(() => card.classList.toggle('tall', card.offsetHeight > 56)).observe(card)
   // Keep mobile/PWA composer aligned to the visual viewport when the virtual keyboard opens and closes.
   if (window.visualViewport) {
     const vv = window.visualViewport
