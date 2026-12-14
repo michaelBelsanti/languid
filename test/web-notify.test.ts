@@ -8,7 +8,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { chargeSearch, decodeEntities, languidSearch, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
+import { chargeSearch, checkSearchKey, decodeEntities, languidSearch, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
 import { isSealed } from '../src/secrets.ts'
 import { notifyPage } from '../src/notify-page.ts'
 import { webSearchSection } from '../src/search-settings.ts'
@@ -281,8 +281,24 @@ test('Parallel: request shape, excerpts as snippets, and per-result pricing', as
   assert.ok(Math.abs(state.owners['did:a'].spentUsd - 0.004 * 1.05) < 1e-12)
 })
 
+test('Kagi: v1 request shape, web results only, and its error messages', async () => {
+  const kagi = SEARCH_PROVIDERS.find((p) => p.id === 'kagi')!
+  let sent = { url: '', method: '', headers: {} as Record<string, string>, body: {} as unknown }
+  const f = (async (url: string, init: RequestInit) => {
+    sent = { url: String(url), method: String(init.method), headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) }
+    return new Response(JSON.stringify({ meta: { trace: 't' }, data: { search: [{ url: 'https://snails.test/', title: 'Snails', snippet: 'Slow. <b>Very</b> slow.', time: '2026-01-02T00:00:00Z' }, { url: 'https://x.test/', title: 'X' }], related_search: [{ url: 'https://kagi.com/search?q=slugs', title: 'slugs' }] } }), { status: 200 })
+  }) as typeof fetch
+  const r = await kagi.search('k', 'garden snails', 7, f, AbortSignal.timeout(1000))
+  assert.deepEqual([sent.url, sent.method, sent.headers.authorization], ['https://kagi.com/api/v1/search', 'POST', 'Bearer k'])
+  assert.deepEqual(sent.body, { query: 'garden snails', workflow: 'search', limit: 7 })
+  assert.deepEqual(r, [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow. Very slow.', published: '2026-01-02T00:00:00Z' }, { title: 'X', url: 'https://x.test/', snippet: '' }])
+  const bad = (async () => new Response(JSON.stringify({ meta: {}, data: null, error: [{ code: 'auth.invalid', message: 'Invalid token', url: null, location: null }] }), { status: 401 })) as unknown as typeof fetch
+  await assert.rejects(kagi.search('k', 'q', 1, bad, AbortSignal.timeout(1000)), /Kagi answered 401: Invalid token/)
+  assert.equal(await checkSearchKey(kagi, 'k', bad), 'invalid')
+})
+
 test('Languid search: Tavily then Parallel behind it, default for everyone, never Brave or Exa', () => {
-  assert.deepEqual(SEARCH_PROVIDERS.map((p) => [p.id, p.resale, p.endUserApp]), [['brave', false, false], ['exa', false, false], ['tavily', false, true], ['parallel', false, true]])
+  assert.deepEqual(SEARCH_PROVIDERS.map((p) => [p.id, p.resale, p.endUserApp]), [['brave', false, false], ['exa', false, false], ['tavily', false, true], ['parallel', false, true], ['kagi', false, false]])
   assert.equal(languidSearch({ BRAVE_SEARCH_API_KEY: 'k', EXA_API_KEY: 'k' }), undefined)
   assert.equal(languidSearch({ PARALLEL_API_KEY: 'k' })?.backing, 'parallel')
   const both = languidSearch({ PARALLEL_API_KEY: 'k', TAVILY_API_KEY: 'k' })!

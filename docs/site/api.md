@@ -4,7 +4,7 @@ Use Languid's services on their own, from your own scripts and servers, without 
 
 - **[Speech to text](speech-to-text.md):** send audio, get back the words. $0.0015 a minute, plus 5%.
 - **[Run a model](model-api.md):** send a prompt to an open model and get its answer, right away or later for less. The provider's price, plus 5%.
-- **[Search the web](web-search-api.md):** get search results from Brave Search, Exa, Tavily or Parallel, on your own search key.
+- **[Search the web](web-search-api.md):** get search results from Brave Search, Exa, Tavily, Parallel or Kagi, on your own search key.
 - **[Read a page](read-a-page.md):** get any public web page as plain text. Free.
 
 Languid also offers a [cloud computer](computers.md#rent-a-cloud-computer-from-languid) for your agents and [sites](sites.md) your agent publishes. To message your agents from code, see the [Developer API](developer-api.md).

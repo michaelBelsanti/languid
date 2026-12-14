@@ -1,7 +1,7 @@
 // Web search and fetch for agents and outside clients. Search goes to "Languid" by default: Languid's
 // own key for the best provider whose terms let us serve our users (Tavily, then Parallel), billed to
 // the owner's credit at the provider's price plus 5%, like transcription. Owners can instead add their
-// own key for Brave Search, Exa, Tavily or Parallel (sealed in state, free on Languid's side) and pick it. Fetch runs on the service host: it
+// own key for Brave Search, Exa, Tavily, Parallel or Kagi (sealed in state, free on Languid's side) and pick it. Fetch runs on the service host: it
 // refuses private, loopback, link-local, tailnet and Fly 6PN addresses (checked as the socket
 // connects, so a DNS answer can't change in between), checks every redirect hop the same way, caps
 // time and size, and turns HTML into plain text with links. What comes back is web text: untrusted.
@@ -19,7 +19,7 @@ import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
 import type { StateView } from './state-access.ts'
 
-export type SearchProviderId = 'languid' | 'brave' | 'exa' | 'tavily' | 'parallel'
+export type SearchProviderId = 'languid' | 'brave' | 'exa' | 'tavily' | 'parallel' | 'kagi'
 
 export interface SearchResult {
   title: string
@@ -59,7 +59,7 @@ const clean = (s: unknown, n = 600) => (typeof s === 'string' ? s.replace(/<[^>]
 async function json(r: Response, who: string) {
   const j: any = await r.json().catch(() => ({}))
   if (!r.ok) {
-    const why = [j?.error?.detail, j?.error?.message, j?.message, j?.error].find((x) => typeof x === 'string' && x.trim())
+    const why = [j?.error?.detail, j?.error?.message, j?.error?.[0]?.message, j?.error?.[0]?.msg, j?.message, j?.error].find((x) => typeof x === 'string' && x.trim())
     throw new SearchError(r.status, `${who} answered ${r.status}${why ? `: ${clean(why, 200)}` : ''}`)
   }
   return j
@@ -160,6 +160,28 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
       })
       const j = await json(r, 'Parallel')
       return (j?.results ?? []).map((x: any) => ({ title: clean(x.title, 300), url: String(x.url ?? ''), snippet: clean((x.excerpts ?? []).join(' ')), ...(x.publish_date ? { published: String(x.publish_date) } : {}) }))
+    },
+  },
+  {
+    id: 'kagi',
+    name: 'Kagi',
+    env: 'KAGI_API_KEY',
+    // $12 per 1,000 searches (kagi.com/api/pricing).
+    priceUsd: 0.012,
+    blurb: 'Ad-free results, shaped by your Kagi search settings.',
+    // Kagi bills by account and its API terms don't grant passing results on; own key only.
+    resale: false,
+    endUserApp: false,
+    async search(key, query, count, f, signal) {
+      const r = await f('https://kagi.com/api/v1/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ query, workflow: 'search', limit: count }),
+        signal,
+      })
+      const j = await json(r, 'Kagi')
+      const hits: { url?: unknown; title?: unknown; snippet?: unknown; time?: unknown }[] = Array.isArray(j?.data?.search) ? j.data.search : []
+      return hits.map((x) => ({ title: clean(x.title, 300), url: String(x.url ?? ''), snippet: clean(x.snippet), ...(x.time ? { published: String(x.time) } : {}) }))
     },
   },
 ]

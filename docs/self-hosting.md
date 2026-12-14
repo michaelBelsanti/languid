@@ -154,7 +154,7 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 | Auto approvals and eval judges | `LANGUID_DECISION_URL` and `LANGUID_DECISION_MODEL`: any OpenAI-compatible chat server and model, asked yes or no. Free to owners. Or `OPENROUTER_API_KEY`, which runs TypeSafe's Jev billed to owners' credit. Without either, every Auto approval goes to the owner's Inbox. |
 | Email: sign-up links, password resets, notifications | Your own mail server or relay: `LANGUID_SMTP_URL=smtp://user:password@mail.example.com:587` (STARTTLS) or `smtps://…:465`, and `LANGUID_SMTP_FROM` for the sender. Or a comail account: `COMAIL_API_KEY`, `COMAIL_DID` and `COMAIL_FROM`. The sender defaults to `notifications@<your LANGUID_URL host>`. Without either, Languid sends no email. |
 | Browser notifications | An HTTPS address, or `127.0.0.1`. The installer adds the keys. |
-| Web search | Nothing: each person adds a Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` set here, they can also search on your key, paid from their credit. |
+| Web search | Nothing: each person adds a Brave, Exa, Tavily, Parallel or Kagi key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` set here, they can also search on your key, paid from their credit. |
 | Atmosphere groups | `LANGUID_GROUPS=1`, and an HTTPS address the group's host can reach. |
 | Colibri | On already: every Space and channel starts **Off** ([Colibri on a self-hosted Languid](site/colibri.md#self-hosted)). `LANGUID_COLIBRI=0` turns it off. |
 | Cloud sandboxes | A Modal account, billed per use: `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. Without it, agents run tools only on computers you connect. |

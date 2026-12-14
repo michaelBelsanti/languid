@@ -2,7 +2,7 @@
 
 Get web search results from your own code, through the search service you picked for your agents.
 
-- **Price:** free from Languid. Searches go through your own Brave Search, Exa, Tavily or Parallel key. That service bills you.
+- **Price:** free from Languid. Searches go through your own Brave Search, Exa, Tavily, Parallel or Kagi key. That service bills you.
 - **Setup:** add your key on [Model connections](/settings/models) under **Web search** ([how](models.md#choose-a-web-search-service)).
 - **Sign-in:** your sign-in key, as on [Services](api.md#sign-in).
 

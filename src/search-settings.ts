@@ -1,6 +1,6 @@
 // The Web search section of the Model connections page (/settings/models): which search service the
 // owner's agents use (Languid, on their credit, or one of their own keys), and the owner's own
-// Brave Search, Exa, Tavily or Parallel keys. Plain forms posting to
+// Brave Search, Exa, Tavily, Parallel or Kagi keys. Plain forms posting to
 // /settings/models. Pages carry only a key's last four characters.
 
 import { section } from './ui-kit.ts'

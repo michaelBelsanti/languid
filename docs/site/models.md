@@ -322,7 +322,7 @@ Pick your agents' search service under [Web search](/settings/models#search) on 
 | service | cost |
 |---|---|
 | **Languid** (default) | Your credit, at the service's price plus 5%. The picker shows the price per 1,000 searches. |
-| Your own Brave Search, Exa, Tavily or Parallel key | No credit. Apps you sign in to can search with your key too. |
+| Your own Brave Search, Exa, Tavily, Parallel or Kagi key | No credit. Apps you sign in to can search with your key too. |
 
 - **Test** checks a saved key with its service.
 - When your credit runs out, search on Languid stops until you add more on [Billing](/billing).
