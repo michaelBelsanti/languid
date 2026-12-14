@@ -12190,6 +12190,7 @@ export function createService(opts: ServeOptions) {
           call: (nsid, o) => call(nsid, o),
           shown: { get: (place) => colibriShown.get(shownKey(place)), set: (place, at) => colibriShown.set(shownKey(place), at) },
           note: (line) => log(`colibri ${agent}: ${line}`),
+          trouble: (line) => (log(`colibri ${agent}: ${line}`), colibriTrouble(agent, line)),
           hear: (audio, mimeType, seconds) => transcribeHeard(owner, agent, audio, mimeType, seconds),
         },
         heard,

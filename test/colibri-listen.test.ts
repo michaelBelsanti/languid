@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backoffMs, colibriId, colibriImages, hearFiles, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
+import { backoffMs, unansweredTurn, colibriId, colibriImages, hearFiles, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
 import { Inbound } from '../src/inbound/index.ts'
 import type { ColibriSettings } from '../src/records.ts'
 import { colibriWindows, GuestLimits } from '../src/inbound/guard.ts'
@@ -730,4 +730,27 @@ test('audio: a voice file reaches the agent as its transcript; without a transcr
   await hearFiles(files, { fetchFile: async () => undefined, hear: async () => ({ text: 'x' }) })
   assert.deepEqual(files[0].heard, { error: "it couldn't be downloaded" })
   assert.equal(files[1].heard, undefined)
+})
+
+// 2026-12-14: Void's Colibri turns ran ~10s and ended, and nothing said whether they posted.
+test('an addressed turn that ends without a colibri_send post is reported, with the tools it called', async () => {
+  const call = (id: string, tool: string, args: unknown = {}) => ({ type: 'tool_call', id, tool, arguments: JSON.stringify(args) })
+  const result = (id: string, tool: string, isError = false) => ({ type: 'tool_result', id, tool, isError })
+  assert.equal(unansweredTurn({ status: 'done', events: [call('a', 'colibri_send', { action: 'post' }), result('a', 'colibri_send')] }), undefined)
+  assert.equal(unansweredTurn({ status: 'done', events: [call('a', 'colibri_send', { action: 'react' }), result('a', 'colibri_send')] }), undefined)
+  assert.equal(unansweredTurn({ status: 'done', events: [call('d', 'dismiss', { reason: 'not for me' })] }), undefined)
+  assert.equal(unansweredTurn({ status: 'done', events: [] }), 'an addressed turn ended without a colibri_send post (tools: none)')
+  assert.equal(
+    unansweredTurn({ status: 'done', events: [call('r', 'colibri', { action: 'read' }), result('r', 'colibri'), call('r2', 'colibri', {}), result('r2', 'colibri'), call('p', 'colibri_send', { action: 'post' }), result('p', 'colibri_send', true)] }),
+    'an addressed turn ended without a colibri_send post (tools: colibri x2, colibri_send)',
+  )
+  assert.equal(unansweredTurn({ status: 'error', error: 'model said\n no', events: [] }), 'an addressed turn failed: model said no without a colibri_send post (tools: none)')
+  // Through a wake: an addressed one reports, once the run ends; the run's text is never in it.
+  const troubles: string[] = []
+  const views = new Map<string, { status: 'running' | 'done' | 'error'; events: { type: string }[] }>([['r1', { status: 'done', events: [{ type: 'text' }] }]])
+  const inbound = new Inbound<ColibriEntry>({ send: async () => ({ run: 'r1', thread: 'th', accepted: 'started', since: 0 }), run: (id) => views.get(id), answer: async () => false, log: () => undefined })
+  const got = await colibriWake(inbound, wakeAgent({ trouble: (l) => void troubles.push(l) }), heardOf(note(), ME), signals())
+  assert.equal(got.taken, true)
+  await until(() => troubles.length === 1)
+  assert.deepEqual(troubles, ['an addressed turn ended without a colibri_send post (tools: none)'])
 })

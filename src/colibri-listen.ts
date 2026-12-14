@@ -23,7 +23,7 @@ import { Bursts } from './inbound/debounce.ts'
 import { Lru } from './inbound/guard.ts'
 import type { Inbound } from './inbound/index.ts'
 import type { RouteStore } from './inbound/route.ts'
-import type { InboundMessage, Outlet } from './inbound/types.ts'
+import type { InboundMessage, Outlet, RunView } from './inbound/types.ts'
 import type { ColibriSettings } from './records.ts'
 import { parseSpaceUri } from './space-uri.ts'
 
@@ -246,6 +246,8 @@ export interface WakeAgent {
   /** The newest message time it was shown in a place (in memory). */
   shown: { get(place: string): number | undefined; set(place: string, at: number): void }
   note(line: string): void
+  /** A line for the ops log too (ListenHost.trouble): an addressed turn that ended without a post. */
+  trouble?(line: string): void
   /** Fetches an attachment's bytes, at most `max` (tests pass their own); undefined when it can't. */
   fetchFile?(url: string, max?: number): Promise<ArrayBuffer | undefined>
   /** Audio as text, billed to the owner (src/transcribe.ts); without it audio files are only named. */
@@ -485,6 +487,12 @@ export async function colibriWake(
     silent: true,
     reminder: () => '',
     errorText: () => '',
+    // A turn addressed to it that posted nothing is never told to anyone (silent): say so, with what the run did, so
+    // "Void isn't answering" has an answer (2026-12-14: its turns ran ~10s and ended; nothing said whether it posted).
+    ...(addressed !== 'none' ? { ended: async (r: RunView) => {
+      const line = unansweredTurn(r)
+      if (line) (w.trouble ?? w.note)(line)
+    } } : {}),
     buttonPrefix: 'c',
     note: (t) => w.note(t),
   })
@@ -494,6 +502,38 @@ export async function colibriWake(
   }
   w.shown.set(place, Math.max(m.at, ...after.map((x) => x.at)))
   return { taken: true, run: got.sent.run, place, typing: spaceSwitch(w.settings, channel, 'typing') }
+}
+
+/**
+ * Why an addressed Colibri turn has no post, in words, or undefined when it posted, reacted or dismissed: the run's
+ * status, its error, and the tools it called (names only, no content).
+ */
+export function unansweredTurn(r: RunView): string | undefined {
+  const calls = new Map<string, string>()
+  const tools: string[] = []
+  for (const ev of r.events) {
+    if (ev.type === 'tool_call' && ev.tool) {
+      if (ev.tool === 'dismiss') return undefined
+      tools.push(ev.tool)
+      if (ev.id) calls.set(ev.id, ev.tool)
+    } else if (ev.type === 'tool_result' && ev.id && calls.get(ev.id) === 'colibri_send' && !ev.isError) {
+      let action = 'post'
+      for (const e of r.events) if (e.type === 'tool_call' && e.id === ev.id) action = readAction(e.arguments) ?? 'post'
+      if (action === 'post' || action === 'react' || action === 'thread') return undefined
+    }
+  }
+  const counts = [...new Set(tools)].map((t) => { const n = tools.filter((x) => x === t).length; return n > 1 ? `${t} x${n}` : t })
+  const how = r.status === 'error' ? `failed${r.error ? `: ${r.error.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : r.stopped ? 'was stopped' : 'ended'
+  return `an addressed turn ${how} without a colibri_send post (tools: ${counts.length ? counts.join(', ') : 'none'})`
+}
+
+function readAction(args: string | undefined): string | undefined {
+  try {
+    const a = JSON.parse(args ?? '')?.action
+    return typeof a === 'string' ? a : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** The wait before reconnect attempt `n` (0-based): doubling from 1s to 5 minutes, with up to 20% jitter. */
