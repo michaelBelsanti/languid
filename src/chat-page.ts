@@ -163,13 +163,15 @@ export interface ChatGrades {
 export interface GradeMark {
   /** In the judge's order; an eval graded item by item has one result per item, `item` its text. */
   results: { title: string; item?: string; passed: boolean }[]
+  /** How many evals didn't come up in this turn: left out of the list and the score. */
+  na?: number
 }
 
 /** A grade's lines as drawn: an eval with its mark, or an eval's name over its items, each with its mark. */
 export type GradeRow = { text: string; group: true } | { text: string; passed: boolean; item?: true }
 
 /** The rows, score and tag title of a grade: what gradeHtml and chat.js both draw. */
-function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: boolean; tagTitle: string } {
+function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: boolean; tagTitle: string; na?: string } {
   const rows: GradeRow[] = []
   let group: string | undefined
   for (const r of mark.results) {
@@ -182,7 +184,7 @@ function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: 
     rows.push({ text: r.item, passed: r.passed, item: true })
   }
   const failed = mark.results.filter((r) => !r.passed).map((r) => (r.item ? `${r.title}: ${r.item}` : r.title))
-  return { rows, score: `${mark.results.length - failed.length}/${mark.results.length}`, failed: failed.length > 0, tagTitle: failed.length ? `Failed: ${failed.join('; ')}` : 'Passed every eval' }
+  return { rows, score: `${mark.results.length - failed.length}/${mark.results.length}`, failed: failed.length > 0, tagTitle: failed.length ? `Failed: ${failed.join('; ')}` : 'Passed every eval', ...(mark.na ? { na: `${mark.na} n/a` } : {}) }
 }
 
 /**
@@ -202,16 +204,16 @@ export function gradeHtml(mark: GradeMark | 'pending'): string {
       `<span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}Evals</span>`
     )
   }
-  const { rows, score, failed, tagTitle } = gradeRows(mark)
+  const { rows, score, failed, tagTitle, na } = gradeRows(mark)
   const lis = rows
     .map((r) =>
       'group' in r
-        ? `<li class="g-group">${esc(r.text)}</li>`
-        : `<li class="${r.passed ? 'pass' : 'fail'}${r.item ? ' g-item' : ''}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span><span class="g-name">${esc(r.text)}</span></li>`,
+        ? `<li class="g-group" title="${esc(r.text)}">${esc(r.text)}</li>`
+        : `<li class="${r.passed ? 'pass' : 'fail'}${r.item ? ' g-item' : ''}" title="${esc(r.text)}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span><span class="g-name">${esc(r.text)}</span></li>`,
     )
     .join('')
   return (
-    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${lis}</ul></div>` +
+    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${lis}</ul>${na ? `<span class="g-na">${na}</span>` : ''}</div>` +
     `<span class="grade-tag${failed ? ' some-failed' : ''}" title="${esc(tagTitle)}">${failed ? GRADE_FAIL : GRADE_PASS}Evals ${score}</span>`
   )
 }

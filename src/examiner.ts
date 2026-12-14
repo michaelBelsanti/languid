@@ -175,7 +175,7 @@ export const CRITERIA_SYSTEM = `You turn an owner's feedback on their AI agent's
 Prefer code checks. Kinds:
 - {"kind": "max", "measure": <one of ${Object.keys(MEASURES).join(', ')}>, "max": <whole number>}: the reply has at most that many. Measures: ${Object.entries(MEASURES).map(([k, v]) => `${k} = ${v.about}`).join('; ')}.
 - {"kind": "avoid", "phrases": ["..."]}: the reply contains none of these phrases (case-insensitive).
-- {"kind": "judge", "rubric": "..."}: only when code can't decide; a rubric a grader applies to one reply, saying exactly what passes.
+- {"kind": "judge", "rubric": "..."}: only when code can't decide; one short line (under 15 words) naming one thing a reply must do, so a grader can answer yes or no. Two things are two criteria.
 
 Pick limits that a good reply to an ordinary message meets easily and the marked reply clearly breaks: "too many questions" means at most 1 question, not 0 or 5. Each criterion needs an "id" (snake_case) and a one-line "description".
 Every criterion has "kind", "id", "description" and its kind's fields; one without a kind is thrown away. For example:

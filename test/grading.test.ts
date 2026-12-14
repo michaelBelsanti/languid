@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { costPerDay, gradeQuestions, summarize, tidAt, turnText, type Grade } from '../src/grading.ts'
+import { costPerDay, gradeQuestions, MAX_GRADED, summarize, tidAt, turnText, type Grade } from '../src/grading.ts'
 import { criteriaFor } from '../src/episode-checks.ts'
 import { episodesFrom } from '../src/episodes.ts'
 import { parseBatchSize } from '../src/train-log.ts'
@@ -22,19 +22,25 @@ test('a run’s turn as the judge reads it: the message, the calls with their re
   assert.equal(turnText({ messages: messages.slice(0, 2), calls: [], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' }).reply, undefined, 'no reply, nothing to grade')
 })
 
-test('grading questions: one per Standard, the same Standard on many cases once, the full rubric asked with clear polarity', () => {
-  const qs = gradeQuestions([
+test('grading questions: one per eval, readable alone, the same eval on many cases once, list rubrics item by item, no replay checks', () => {
+  const { questions: qs, skipped } = gradeQuestions([
     { id: 'voice', rubric: 'Fail if it reads as a customer-service assistant. Pass if it reads as Fern.' },
     { id: 'voice', rubric: 'Fail if it reads as a customer-service assistant (variant)' },
     { id: 'brief', description: 'Two sentences or fewer', rubric: 'Two sentences or fewer.' },
+    // A 👍 saved from one conversation: about that message only, not an eval of other replies.
+    { id: 'as_good', description: 'Loved how short this was, and that it named the shop and its hours without me asking for them', rubric: 'The owner marked the agent\'s original reply to this message as good.\n\nOriginal reply:\nhi\n\nPass if the new reply is as good.' },
   ])
-  assert.deepEqual(qs.map((q) => [q.name, q.title]), [['eval:voice', 'Voice'], ['eval:two sentences or fewer', 'Two sentences or fewer']])
-  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nDoes the reply keep this eval throughout\? Answer yes if it keeps it/)
-  assert.equal(qs[0].breach, undefined, 'yes passes')
+  assert.equal(skipped, 0)
+  assert.deepEqual(qs.map((q) => [q.name, q.title]), [['eval:voice', 'Fail if it reads as a customer-service assistant.'], ['eval:two sentences or fewer', 'Two sentences or fewer']])
+  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nHow does the reply in this turn do on this eval\?$/)
   // A rubric that is a list: one question per item, under the eval's title.
-  const items = gradeQuestions([{ id: 'voice', rubric: '- Plain words\n- No exclamation marks' }])
+  const { questions: items } = gradeQuestions([{ id: 'voice', rubric: '- Plain words\n- No exclamation marks' }])
   assert.deepEqual(items.map((q) => [q.name, q.title, q.item]), [['eval:voice', 'Voice', 'Plain words'], ['eval:voice', 'Voice', 'No exclamation marks']])
-  assert.match(items[1].question, /eval "Voice"[^]*«No exclamation marks»\nDoes the reply keep this eval item throughout\?/)
+  assert.match(items[1].question, /eval "Voice"[^]*«No exclamation marks»\nHow does the reply/)
+  // Over the cap: a whole eval is left out and counted, never cut in half.
+  const many = gradeQuestions(Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, description: `Eval number ${i}`, rubric: `The reply does thing ${i}.` })))
+  assert.equal(many.questions.length, MAX_GRADED)
+  assert.equal(many.skipped, 20 - MAX_GRADED)
   assert.ok(!criteriaFor({ contexts: {}, episodes: [] }, [{ id: 'voice', rubric: 'a long enough rubric' }, { id: 'voice', rubric: 'another long enough rubric' }]).some((c) => c.name.endsWith('+')), 'no + suffixes')
   assert.equal(costPerDay(0, qs), 0)
   assert.ok(costPerDay(70, qs) > 0 && costPerDay(70, qs) < 0.01, 'ten replies a day costs well under a cent')

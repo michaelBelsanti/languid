@@ -71,3 +71,18 @@ test("a judge saved as Tev1 or Qwen3.5 9B runs Auto's classifier under its name"
   assert.equal(decisionName(AUTO_MODEL, { LANGUID_DECISION_URL: 'http://127.0.0.1:11434/v1', LANGUID_DECISION_MODEL: 'qwen3:8b' }), 'qwen3:8b', 'your own decision model, by its name')
   assert.equal(decisionName('openrouter/x/agent'), 'x/agent')
 })
+
+test('grading picks pass, fail or not applicable: one Decisions choice per question, in one request', async () => {
+  const { askGrades, GRADE_CHOICES } = await import('../src/decision-judge.ts')
+  let sent: { model: string; questions: Record<string, { type: string; criteria: Record<string, string> }> } | undefined
+  const fetchImpl = (async (_url: string, init: { body: string }) => {
+    sent = JSON.parse(init.body)
+    return new Response(JSON.stringify({ answers: { g0: { type: 'choice', choice: 'pass' }, g1: { type: 'choice', choice: 'not_applicable' }, g2: { type: 'refusal' }, g3: { type: 'choice', choice: 'fail' } }, usage: { input_tokens: 900, output_tokens: 4 } }), { status: 200 })
+  }) as unknown as typeof fetch
+  const r = await askGrades('k', 'step', ['a', 'b', 'c', 'd'], AbortSignal.timeout(5000), fetchImpl, {})
+  assert.deepEqual(r.answers, ['pass', 'na', 'unclear', 'fail'], 'a refusal is no answer, never a fail')
+  assert.equal(r.input, 900)
+  assert.equal(sent!.model, 'typesafe/jev-1.13')
+  assert.deepEqual(Object.values(sent!.questions).map((q) => q.type), ['choice', 'choice', 'choice', 'choice'])
+  assert.deepEqual(sent!.questions.g0.criteria, GRADE_CHOICES)
+})

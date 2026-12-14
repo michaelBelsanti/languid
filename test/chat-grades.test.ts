@@ -27,8 +27,8 @@ test('the chat page: each graded reply has its evals and score in its row, the o
   const r1 = row('r1')
   assert.match(r1, /<div class="grades" aria-label="Evals 2\/3">/)
   assert.match(r1, /<span class="g-score">2\/3<\/span>/)
-  assert.equal(r1.match(/<li class="pass">/g)?.length, 2)
-  assert.match(r1, /<li class="fail"><span class="g-mark" role="img" aria-label="failed">[^]*?<span class="g-name">Says &#60;why&#62;<\/span>/, 'titles are escaped')
+  assert.equal(r1.match(/<li class="pass" title=/g)?.length, 2)
+  assert.match(r1, /<li class="fail" title="Says &#60;why&#62;"><span class="g-mark" role="img" aria-label="failed">[^]*?<span class="g-name">Says &#60;why&#62;<\/span>/, 'titles are escaped')
   assert.match(r1, /<span class="grade-tag some-failed" title="Failed: Says &#60;why&#62;">/)
   assert.match(html, /<div class="grades pending" role="status" aria-label="Grading against evals">/)
   // Grading off: nothing of it.
@@ -40,12 +40,13 @@ test('the chat page: each graded reply has its evals and score in its row, the o
     rows: [{ text: 'Answers in grams', passed: true }, { text: 'Two sentences or fewer', passed: true }, { text: 'Says <why>', passed: false }],
   })
   // An eval graded item by item: its name over its items, each with its own mark; the score counts items.
-  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }, { title: 'Answers in grams', passed: true }] }
+  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }, { title: 'Answers in grams', passed: true }], na: 2 }
   assert.deepEqual(gradeView('r3', items), {
-    message: 'r3', score: '2/3', failed: true, tagTitle: 'Failed: Voice: No exclamation marks',
+    message: 'r3', score: '2/3', failed: true, tagTitle: 'Failed: Voice: No exclamation marks', na: '2 n/a',
     rows: [{ text: 'Voice', group: true }, { text: 'Plain words', passed: true, item: true }, { text: 'No exclamation marks', passed: false, item: true }, { text: 'Answers in grams', passed: true }],
   })
-  assert.match(gradeHtml(items), /<li class="g-group">Voice<\/li><li class="pass g-item">[^]*?Plain words[^]*?<li class="fail g-item">[^]*?No exclamation marks/)
+  assert.match(gradeHtml(items), /<li class="g-group" title="Voice">Voice<\/li><li class="pass g-item" title="Plain words">[^]*?<li class="fail g-item" title="No exclamation marks">/, 'one line each, the whole text on hover')
+  assert.match(gradeHtml(items), /<\/ul><span class="g-na">2 n\/a<\/span><\/div>/, 'evals that didn\'t come up: a count, out of the score')
   assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', pending: true })
 })
 

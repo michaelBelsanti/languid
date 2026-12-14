@@ -19,14 +19,14 @@ const DEFS = 'ai.languid.eval.defs'
 
 test('a finished turn is graded against the evals, shown beside the reply, and a queued one survives a restart', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-grading-'))
-  // The judge, asked whether the reply keeps each eval: it keeps the grams one and breaks the one-word one.
+  // The judge, asked pass, fail or not applicable: it keeps the grams one, breaks the one-word one, and the weather one doesn't come up.
   let judged = 0
   const judge = http.createServer((req, res) => {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
       judged++
-      const answer = body.includes('The reply is a single word.') ? 'no' : 'yes'
+      const answer = body.includes('The reply is a single word.') ? 'fail' : body.includes('weather') ? 'not_applicable' : 'pass'
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ choices: [{ message: { content: answer } }] }))
     })
@@ -61,6 +61,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const evalCase = (id: string, name: string, rubric: string) => ({ $type: NSID.evalCase, name, steps: [{ turns: ['Go.'], checks: [{ id, description: name, grader: { $type: `${DEFS}#judgeCheck`, rubric } }] }], createdAt: '2026-12-13T00:00:00.000Z' })
   await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'grams', evalCase('grams', 'Answers in grams', 'Gives the amount in grams.'))
   await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'brief', evalCase('brief', 'One word', 'The reply is a single word.'))
+  await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'weather', evalCase('weather', 'Weather in Celsius', 'Gives temperatures in Celsius when asked about the weather.'))
 
   const token = crypto.randomBytes(16).toString('hex')
   const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
@@ -95,7 +96,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const grades = async () => {
     const r = await fetch(`${url}/agents/${handle}/grades?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'application/json' } })
     assert.equal(r.status, 200)
-    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; score?: string; rows?: { text: string; passed?: boolean; group?: true }[] }[] }
+    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; score?: string; na?: string; rows?: { text: string; passed?: boolean; group?: true }[] }[] }
   }
   let g = await grades()
   for (let i = 0; i < 200 && (g.pending || !g.marks.some((m) => m.score)); i++) {
@@ -105,7 +106,8 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const mark = g.marks.find((m) => m.score)
   assert.ok(mark, `graded: ${JSON.stringify(g)}`)
   assert.equal(g.pending, false)
-  assert.equal(mark.score, '1/2')
+  assert.equal(mark.score, '1/2', 'the weather eval doesn\'t come up: not in the score')
+  assert.equal(mark.na, '1 n/a')
   assert.deepEqual(mark.rows!.map((r) => [r.text, r.passed]).sort(), [['Answers in grams', true], ['One word', false]])
   const after = judged
 

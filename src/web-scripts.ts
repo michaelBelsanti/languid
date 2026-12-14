@@ -2917,16 +2917,18 @@ ${ATTACHMENTS_JS}
     const list = box.appendChild(el('ul'))
     for (const r of m.rows) {
       if (r.group) {
-        list.appendChild(el('li', 'g-group', r.text))
+        list.appendChild(el('li', 'g-group', r.text)).title = r.text
         continue
       }
       const li = list.appendChild(el('li', (r.passed ? 'pass' : 'fail') + (r.item ? ' g-item' : '')))
+      li.title = r.text
       const mark = li.appendChild(el('span', 'g-mark'))
       mark.setAttribute('role', 'img')
       mark.setAttribute('aria-label', r.passed ? 'passed' : 'failed')
       mark.appendChild(glyph(r.passed ? GRADE_PASS : GRADE_FAIL))
       li.appendChild(el('span', 'g-name', r.text))
     }
+    if (m.na) box.appendChild(el('span', 'g-na', m.na))
     tag.title = m.tagTitle
     tag.append(glyph(m.failed ? GRADE_FAIL : GRADE_PASS), 'Evals ' + m.score)
     return [box, tag]

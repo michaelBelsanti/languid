@@ -10,7 +10,7 @@
 
 import type { Message, ToolCall, ToolResult } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
-import { keepsQuestion, renamedCheck, slug, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
+import { renamedCheck, slug, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
 import { rubricCriteria } from './decision-judge.ts'
 
 /** What grading may spend for one agent in a UTC day, in US dollars, unless the owner says otherwise. */
@@ -18,7 +18,7 @@ export const GRADE_DAILY_USD = 0.1
 /** A decision judge's price per million input tokens, as billed (auto-approve.ts PRICE_PER_M_INPUT plus 5%). */
 const JUDGE_PER_M = 0.042 * 1.05
 /** The most questions one reply is graded on (an eval's rubric items each count). */
-export const MAX_GRADED = 12
+export const MAX_GRADED = 16
 
 /** ai.languid.eval.grade: one reply, graded. */
 export interface Grade {
@@ -32,6 +32,10 @@ export interface Grade {
    * is graded item by item (Cameron, 2026-12-14: "the rubric needs to be separated"): one result per item, `item` its text.
    */
   results: { check: string; title: string; item?: string; passed: boolean }[]
+  /** Evals (or rubric items) the judge said don't come up in this turn: not in the score (2026-12-14). */
+  notApplicable?: { check: string; title: string; item?: string }[]
+  /** Evals left out because the reply had more questions than MAX_GRADED. */
+  skipped?: number
   passed: number
   failed: number
   /** The decision model, provider/model. */
@@ -41,29 +45,51 @@ export interface Grade {
   createdAt: string
 }
 
-/** A grading question: an eval, or one item of its rubric. */
+/** A grading question: an eval, or one item of its rubric. `title` is what the chat shows, readable alone. */
 export type GradeQuestion = Criterion & { title: string; item?: string }
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
+
+/** One grading question, answered pass, fail or not applicable (src/decision-judge.ts GRADE_CHOICES). */
+export const gradeQuestion = (shown: string) => `${shown}\nHow does the reply in this turn do on this eval?`
+
+/** A check saved from one conversation (a 👍 or 👎): "as good as the original reply", about that message only. */
+export const replayRubric = (rubric: string) => /\n\nOriginal reply:\n/.test(rubric)
+
+/** An eval as a person reads it in one line: its description when short, else the rubric's first sentence. */
+export function evalText(r: Rubric): string {
+  const d = r.description?.trim()
+  if (d && d.length <= 120 && !/^marked (good|bad)$/i.test(d)) return d.charAt(0).toUpperCase() + d.slice(1)
+  const first = r.rubric.trim().split(/(?<=[.!?])\s|\n/)[0].replace(/^pass(es)? (only )?if /i, '').trim()
+  return clip(first.charAt(0).toUpperCase() + first.slice(1), 160)
+}
 
 /**
  * The questions a reply is graded on: each eval of the agent (the same eval on several cases once, its first rubric
- * speaking for it), asked so yes passes; a rubric that is a list (src/decision-judge.ts rubricCriteria) is asked item
- * by item, each item its own result under the eval's title.
+ * speaking for it), one question each that the judge answers pass, fail or not applicable; a rubric that is a list
+ * (src/decision-judge.ts rubricCriteria) is asked item by item, each item its own result under the eval's title. A
+ * check about one saved conversation (replayRubric) isn't an eval of other replies. An eval that doesn't fit under
+ * MAX_GRADED is left out whole and counted in `skipped`.
  */
-export function gradeQuestions(rubrics: Rubric[]): GradeQuestion[] {
+export function gradeQuestions(rubrics: Rubric[]): { questions: GradeQuestion[]; skipped: number } {
   const out: GradeQuestion[] = []
   const seen = new Set<string>()
+  let skipped = 0
   for (const r of rubrics) {
     const text = r.rubric.trim()
-    const title = titleOf(r)
-    const name = `eval:${slug(title)}`
-    if (text.length < 8 || seen.has(name)) continue
+    const name = `eval:${slug(titleOf(r))}`
+    if (text.length < 8 || seen.has(name) || replayRubric(text)) continue
     seen.add(name)
     const items = rubricCriteria(text)
-    const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
-    if (items.length < 2) out.push({ name, title, question: keepsQuestion(`Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»`, 'eval') })
-    else for (const item of items) out.push({ name, title, item: clip(item, 200), question: keepsQuestion(`Here is one item of the owner's eval "${clip(title, 80)}" for the agent's replies:\n«${clip(item, 600)}»`, 'eval item') })
+    const title = items.length < 2 ? evalText(r) : titleOf(r)
+    const asked: GradeQuestion[] =
+      items.length < 2
+        ? [{ name, title, question: gradeQuestion(`Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»`) }]
+        : items.map((item) => ({ name, title, item: clip(item, 200), question: gradeQuestion(`Here is one item of the owner's eval "${clip(title, 80)}" for the agent's replies:\n«${clip(item, 600)}»`) }))
+    if (out.length + asked.length > MAX_GRADED) skipped++
+    else out.push(...asked)
   }
-  return out.slice(0, MAX_GRADED)
+  return { questions: out, skipped }
 }
 
 /** The turn a run answered, as the judge reads it: what came in, the calls with what they returned, and the reply. */

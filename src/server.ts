@@ -3040,7 +3040,7 @@ export function createService(opts: ServeOptions) {
     void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
   }
   const gradeSpent = new Map<string, { day: string; usd: number }>()
-  const gradeQuestionsCache = new Map<string, { at: number; questions: import('./grading.ts').GradeQuestion[] }>()
+  const gradeQuestionsCache = new Map<string, { at: number; questions: import('./grading.ts').GradeQuestion[]; skipped: number }>()
   let grading = false
   const queueGrade = (h: Harness, rec: RunRecord) => {
     if (!h.config.evals?.grade || rec.status !== 'done' || rec.kind === 'helper') return
@@ -3070,12 +3070,13 @@ export function createService(opts: ServeOptions) {
   /** The evals an agent's replies are graded on (its owner's and held-out judge checks), kept 10 minutes. */
   const gradeQuestionsOf = async (h: Harness) => {
     const had = gradeQuestionsCache.get(h.entry.name)
-    if (had && Date.now() - had.at < 10 * 60_000) return had.questions
+    if (had && Date.now() - had.at < 10 * 60_000) return had
     const [g, evals] = await Promise.all([import('./grading.ts'), import('./evals.ts')])
     const cases = await evals.gateCases({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry)
-    const questions = g.gradeQuestions(cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string }] : [])))))
-    gradeQuestionsCache.set(h.entry.name, { at: Date.now(), questions })
-    return questions
+    const asked = g.gradeQuestions(cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string }] : [])))))
+    const out = { at: Date.now(), ...asked }
+    gradeQuestionsCache.set(h.entry.name, out)
+    return out
   }
   /** Turn grading on or off for an agent; either answer means the owner was asked. */
   const setGrading = async (h: Harness, on: boolean) => {
@@ -3096,7 +3097,7 @@ export function createService(opts: ServeOptions) {
     return {
       on,
       capPerDay: cap,
-      ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.gradeQuestions(rubrics), cap) } } : {}),
+      ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.gradeQuestions(rubrics).questions, cap) } } : {}),
       ...(grades.length ? { summary: g.summarize(grades) } : {}),
       threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
     }
@@ -3118,7 +3119,7 @@ export function createService(opts: ServeOptions) {
     if (!h.config.evals?.grade) return undefined
     const grades = await cachedGrades(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${errMsg(e)}`), []))
     const marks: import('./chat-page.ts').ChatGrades['marks'] = {}
-    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed })) }
+    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed })), ...(g.notApplicable?.length ? { na: g.notApplicable.length } : {}) }
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
     return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
@@ -3140,34 +3141,36 @@ export function createService(opts: ServeOptions) {
     const { decisionJudge, decisionUsable } = await import('./decision-judge.ts')
     const { AUTO_MODEL } = await import('./auto-approve.ts')
     // Decision models only (Cameron, 2026-12-10): pennies per thousand replies. No credit, no grading.
-    if (!decisionUsable(reads.view(), job.owner)) return
+    // Each skip is logged: a reply that's never graded says why in the log (2026-12-14: grades missing with no trace).
+    if (!decisionUsable(reads.view(), job.owner)) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge or no credit`)
     const judge = decisionJudge(job.owner, job.name)
-    if (!judge) return
+    if (!judge) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge`)
     const g = await import('./grading.ts')
-    const questions = await gradeQuestionsOf(h)
-    if (!questions.length) return
+    const { questions, skipped } = await gradeQuestionsOf(h)
+    if (!questions.length) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no evals with a judge check`)
     const turn = g.turnText(h, job.thread, job)
-    if (!turn.reply) return
+    if (!turn.reply) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no reply in the run`)
     const day = new Date().toISOString().slice(0, 10)
     const spent = gradeSpent.get(job.name)?.day === day ? gradeSpent.get(job.name)!.usd : 0
     const cost = g.gradeCost(turn.text, questions)
     const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
     if (spent + cost > cap) return log(`grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
     gradeSpent.set(job.name, { day, usd: spent + cost })
-    const answers = await judge.askAll(questions.map((q) => q.question), turn.text)
-    // episode-checks.ts passed: yes passes, unless the question asks about a breach.
-    const { passed: passOf } = await import('./episode-checks.ts')
-    const results = questions.flatMap((q, i) => {
-      const p = passOf(q, answers[i])
-      return p ? [{ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), passed: p === 'yes' }] : []
-    })
-    if (!results.length) return
+    // One pick per question: pass, fail, or not something this turn is about (left out of the score).
+    if (!judge.grade) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
+    const answers = await judge.grade(questions.map((q) => q.question), turn.text)
+    const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}) })
+    const notApplicable = questions.filter((_, i) => answers[i] === 'na').map(of)
+    const results = questions.flatMap((q, i) => (answers[i] === 'pass' || answers[i] === 'fail' ? [{ ...of(q), passed: answers[i] === 'pass' }] : []))
+    if (!results.length && !notApplicable.length) return log(`grading: ${job.name}'s reply in ${job.thread}: the judge gave no clear answer`)
     const failed = results.filter((r) => !r.passed).length
     const grade: import('./grading.ts').Grade = {
       message: turn.reply.uri,
       thread: job.thread,
       ...(job.via ? { via: job.via } : {}),
       results,
+      ...(notApplicable.length ? { notApplicable } : {}),
+      ...(skipped ? { skipped } : {}),
       passed: results.length - failed,
       failed,
       judge: AUTO_MODEL,
