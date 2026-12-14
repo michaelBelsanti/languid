@@ -10,7 +10,7 @@ import { BSKY_CLIENT_SCOPES, BskyClient, bskyClientReady, noticesOf, repoCovers,
 import { bskyClientPage, richText } from '../src/bluesky-client-page.ts'
 import { facetsOf } from '../src/bsky-post.ts'
 import { CLIENT_SCOPE, OAUTH_SCOPE, OWN_ACCOUNT_SCOPE } from '../src/oauth.ts'
-import { backOf, bskyClientRoutes } from '../src/routes/bluesky-client.ts'
+import { appFeed, backOf, bskyClientRoutes, BskyService } from '../src/routes/bluesky-client.ts'
 import type { PageCtx } from '../src/routes/ctx.ts'
 import { appRail } from '../src/web.ts'
 
@@ -263,4 +263,37 @@ test('the route reads, posts, marks notifications seen, and says a 429 plainly',
   assert.equal(f.status, 200)
   assert.match(await f.text(), /pds.example is rate-limiting requests. Try again in a minute./)
   assert.equal((await send('action=like&uri=at%3A%2F%2Fdid%3Aplc%3Abob%2Fapp.bsky.feed.post%2Fr1&cid=bafyreireply1')).headers.get('location'), `/bluesky?${new URLSearchParams({ error: 'pds.example is rate-limiting requests. Try again in a minute.' })}`, 'writes wait out the hold too')
+})
+
+test('apps get the same feed worked out: times, links, words; Reconnect and errors as values', async () => {
+  const now = Date.parse('2026-12-14T09:00:00Z')
+  const f = appFeed({ posts: timelineOf(TIMELINE).items, cursor: 'next-1' }, now) as { posts: Record<string, unknown>[]; cursor: string }
+  assert.equal(f.cursor, 'next-1')
+  assert.equal(f.posts[0].time, '1h')
+  assert.equal(f.posts[0].url, 'https://bsky.app/profile/bob.test/post/one')
+  assert.equal(f.posts[1].context, 'Reposted by Carol')
+  assert.equal(f.posts[2].replyTo, 'Reply to dan.test')
+  assert.deepEqual(f.posts[3].external, { url: 'https://news.example/story', title: 'A story', host: 'news.example' })
+  const n = appFeed({ notices: noticesOf(NOTIFICATIONS, new Map([[`at://${ME}/app.bsky.feed.post/mine`, { text: 'my own post' } as never]])).items }, now) as { notices: Record<string, unknown>[] }
+  assert.deepEqual(n.notices.map((x) => x.words), ['liked your post', 'replied', 'followed you'])
+  assert.equal(n.notices[0].subject, 'my own post')
+  assert.equal((n.notices[1].post as { text: string }).text, 'nice post')
+  assert.deepEqual(appFeed({ reconnect: true }), { reconnect: '/bluesky' })
+  assert.deepEqual(appFeed({ error: 'x' }), { error: 'x' })
+})
+
+test('the service: one cache for the page and apps, Reconnect without the scopes, actions checked', async () => {
+  const fake = fakeSession({ 'app.bsky.feed.getTimeline': TIMELINE })
+  let scope = OAUTH_SCOPE
+  const svc = new BskyService({ session: async () => fake.s, granted: async () => ({ scope }), keepScopes: () => undefined }, () => undefined)
+  assert.deepEqual(await svc.feed(ME, 'following'), { reconnect: true })
+  assert.deepEqual(await svc.act(ME, { action: 'post', text: 'hi' }), { reconnect: true })
+  scope = OWN_ACCOUNT_SCOPE
+  await svc.feed(ME, 'following')
+  await svc.feed(ME, 'following')
+  assert.equal(fake.calls.length, 1)
+  assert.deepEqual(await svc.act(ME, { action: 'like', uri: 'not a uri', cid: 'x' }), { text: 'That post can’t be found.', error: true })
+  assert.deepEqual(await svc.act(ME, { action: 'post', text: '   ' }), { text: 'Write something to post.', error: true })
+  assert.deepEqual(await svc.act(ME, { action: 'post', text: 'x'.repeat(301) }), { text: 'Posts are at most 300 characters. Nothing was posted.', error: true })
+  assert.deepEqual(await svc.act(ME, { action: 'post', text: 'hello' }), { text: 'Posted.' })
 })

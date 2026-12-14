@@ -1,0 +1,41 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.bluesky.act",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Post, reply, like, repost or undo a like or repost on the caller's own Bluesky, with Bluesky's own record types in their own repo. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["action"],
+          "properties": {
+            "action": { "type": "string", "knownValues": ["post", "like", "unlike", "repost", "unrepost"] },
+            "text": { "type": "string", "maxLength": 3000, "description": "post: the text, at most 300 graphemes. Mentions and links become facets." },
+            "uri": { "type": "string", "description": "like and repost: the post. unlike and unrepost: the caller's like or repost (liked or reposted from getFeed)." },
+            "cid": { "type": "string", "description": "like and repost: the post's cid." },
+            "parent": { "type": "ref", "ref": "#postRef", "description": "post: the post this replies to." },
+            "root": { "type": "ref", "ref": "#postRef", "description": "post: the first post of that thread." }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "message": { "type": "string", "description": "What to tell the person, when there is something to say." },
+            "error": { "type": "boolean", "description": "The message says why nothing was done." },
+            "reconnect": { "type": "string", "description": "The caller's sign-in lacks Bluesky: the path of the web page that signs in again." }
+          }
+        }
+      }
+    },
+    "postRef": {
+      "type": "object",
+      "required": ["uri", "cid"],
+      "properties": { "uri": { "type": "string" }, "cid": { "type": "string" } }
+    }
+  }
+}

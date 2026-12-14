@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.bluesky.getFeed",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The caller's own Bluesky, as apps draw it: the Following timeline or notifications, with times and links worked out. Kept 60 seconds per account. Notifications' first page marks them seen. Owner only.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "view": { "type": "string", "knownValues": ["following", "notifications"], "description": "Default following." },
+          "cursor": { "type": "string", "maxLength": 512, "description": "The cursor from the last page, for older items." }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "posts": { "type": "array", "items": { "type": "unknown" }, "description": "Following: each post's uri, cid, root, author (did, handle, name, avatar), text, time, url, replies, reposts, likes, liked and reposted (the caller's own record URIs), context, replyTo, images, external and quote." },
+            "notices": { "type": "array", "items": { "type": "unknown" }, "description": "Notifications: each one's uri, reason, author, words, time, read, url, subject (the caller's post it is about) and post (a reply, mention or quote, to answer)." },
+            "cursor": { "type": "string" },
+            "error": { "type": "string", "description": "Why there is no list, in words to show (a rate limit, Bluesky not answering)." },
+            "reconnect": { "type": "string", "description": "The caller's sign-in lacks Bluesky: the path of the web page that signs in again." }
+          }
+        }
+      }
+    }
+  }
+}

@@ -237,7 +237,8 @@ import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
 import { blueskyRoutes } from './routes/bluesky.ts'
-import { bskyClientRoutes } from './routes/bluesky-client.ts'
+import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.ts'
+import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
@@ -6845,6 +6846,27 @@ export function createService(opts: ServeOptions) {
     if (client && /^[\w.+-]+$/.test(client)) ev.client = client
     ops.event(ev)
     return {}
+  }
+  // The owner's own Bluesky for apps (the desktop's Bluesky page): the same reads, writes, cache and 429 hold as /bluesky.
+  const bskyDeps = {
+    session: async (did: string) => protocol?.agent?.(did),
+    granted: async (did: string) => protocol?.granted?.(did),
+    keepScopes: (did: string, scopes: string[]) => void keepScopes(did, scopes),
+  }
+  const bskyService = new BskyService(bskyDeps, log)
+  queries['ai.languid.bluesky.getFeed'] = async ({ view, cursor }, caller) => {
+    if (view !== undefined && view !== 'following' && view !== 'notifications') throw invalid('view must be following or notifications')
+    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 512)) throw invalid('cursor must be a string of at most 512 characters')
+    return appFeed(await bskyService.feed(caller.did, view === 'notifications' ? 'notifications' : 'following', (cursor as string | undefined) || undefined))
+  }
+  procedures['ai.languid.bluesky.act'] = async (input, caller) => {
+    const action = input?.action
+    if (!['post', 'like', 'unlike', 'repost', 'unrepost'].includes(action as string)) throw invalid('action must be post, like, unlike, repost or unrepost')
+    const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined)
+    const ref = (v: unknown) => (v && typeof v === 'object' ? { uri: str((v as Record<string, unknown>).uri, 700), cid: str((v as Record<string, unknown>).cid, 200) } : undefined)
+    const r = await bskyService.act(caller.did, { action: action as string, text: str(input.text, 3000), uri: str(input.uri, 700), cid: str(input.cid, 200), parent: ref(input.parent), root: ref(input.root) })
+    if (r.reconnect) return { reconnect: BSKY_CLIENT_PATH }
+    return { ...(r.text ? { message: r.text } : {}), ...(r.error ? { error: true } : {}) }
   }
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
@@ -14465,11 +14487,7 @@ export function createService(opts: ServeOptions) {
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
     ...blueskyRoutes(pageCtx, { store, withLock }),
-    ...bskyClientRoutes(pageCtx, {
-      session: async (did) => protocol?.agent?.(did),
-      granted: async (did) => protocol?.granted?.(did),
-      keepScopes: (did, scopes) => void keepScopes(did, scopes),
-    }),
+    ...bskyClientRoutes(pageCtx, { ...bskyDeps, service: bskyService }),
     ...tangledRoutes(pageCtx, {
       store,
       withLock,
