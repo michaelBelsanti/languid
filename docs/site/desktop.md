@@ -50,6 +50,8 @@ Press Cmd and + on a Mac, or Ctrl and + on Windows and Linux, to make everything
 
 ## Updates
 
+Read the [Desktop release notes on Tangled](https://tangled.org/cameron.stream/languid/blob/main/desktop/CHANGELOG.md) to see what changed in each version.
+
 **Automatic updates on Mac:** install [Languid for Mac](/desktop/download/macos) version 0.0.9 or later in Applications. Open the account menu at the bottom left and choose **Turn on automatic updates**. This option is available for a copy you own on an Apple silicon Mac connected to languid.ai.
 
 Languid checks when you open the app and every six hours. It downloads and verifies the update in the background. A dot on the account button tells you when the update is ready. Quit when you’re ready and open Languid again to use the new version. **Turn off automatic updates** cancels a waiting update.

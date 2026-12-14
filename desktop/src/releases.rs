@@ -139,6 +139,22 @@ mod tests {
         }
     }
     #[test]
+    fn changelog_is_part_of_the_version_cid_but_never_a_download_source() {
+        let mut f = fixture();
+        let r = &mut f["records"];
+        // Computed with the Node publisher's DAG-CBOR codec. The signed artifacts don't change.
+        r["version"]["value"]["changelog"] = json!("https://tangled.org/cameron.stream/languid/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/desktop/CHANGELOG.md#1010");
+        let version_cid = "bafyreiec36u5iwpbyew7jfcyzeetbikn455obqptgwrdfdnuiramx7wq5i";
+        r["version"]["cid"] = json!(version_cid);
+        r["channel"]["value"]["version"]["cid"] = json!(version_cid);
+        r["channel"]["cid"] = json!("bafyreieh55gztn7vonh2icdnp5tty47brq6xuker6r44egkzu3qal7wonq");
+        let release = lookup(&f, "1.0.9").unwrap().unwrap();
+        assert_eq!(release.url, "https://languid.ai/desktop/files/languid-desktop-1.0.10-macos-arm64.zip");
+        release.verify_bytes(b"test-archive").unwrap();
+        f["records"]["version"]["value"]["changelog"] = json!("https://example.org/");
+        assert!(lookup(&f, "1.0.9").is_err());
+    }
+    #[test]
     fn signed_release_and_strict_versions() {
         let f = fixture();
         let release = lookup(&f, "1.0.9").unwrap().unwrap();

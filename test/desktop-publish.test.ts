@@ -12,6 +12,7 @@ const read = (file: string) => Buffer.from(`archive: ${file}`)
 const signed = (version: string) => manifestFor(version, read, publicKey, b => sign(null, b, privateKey).toString('base64'))
 const version = '0.0.9'
 const m = signed(version)
+const commit = 'a'.repeat(40)
 
 test('release.software uses raw CIDv1 SHA-256, signed version, target and bytes', async () => {
   assert.deepEqual(m.artifacts.map(a => a.target), [
@@ -30,7 +31,9 @@ test('release.software uses raw CIDv1 SHA-256, signed version, target and bytes'
 })
 
 test('one transaction, immutable manifest and version, idempotent retry, forward-only latest', async () => {
-  const writes = await plan(version, m, async () => null)
+  const writes = await plan(version, m, async () => null, commit)
+  assert.equal((writes[2].value as Record<string, unknown>).changelog,
+    `https://tangled.org/cameron.stream/languid/blob/${commit}/desktop/CHANGELOG.md#009`)
   assert.deepEqual(writes.map(w => w.collection), ['project','manifest','version','channel'].map(k => `software.release.${k}`))
   assert(writes.every(w => w.$type === 'com.atproto.repo.applyWrites#create'))
   const repo = new Map<string, {uri: string; cid: string; value: Record<string, unknown>}>()
@@ -40,13 +43,15 @@ test('one transaction, immutable manifest and version, idempotent retry, forward
     repo.set(`${collection}/${rkey}`, { uri, cid, value: { ...value } })
   }
   const lookup = async (kind: string, key: string) => repo.get(`software.release.${kind}/${key}`) ?? null
-  assert.deepEqual(await plan(version, m, lookup), [])
-  await assert.rejects(plan(version, signed('0.0.10'), lookup), /different bytes/)
-  await assert.rejects(plan('0.0.8', signed('0.0.8'), lookup), /rollback/)
-  const next = await plan('0.0.10', signed('0.0.10'), lookup)
+  assert.equal((writes[3].value as { version: { cid: string } }).version.cid, (await lookup('version', `languid-desktop:${version}`))?.cid)
+  assert.deepEqual(await plan(version, m, lookup, commit), [])
+  await assert.rejects(plan(version, m, lookup, 'b'.repeat(40)), /changelog/)
+  await assert.rejects(plan(version, signed('0.0.10'), lookup, commit), /different bytes/)
+  await assert.rejects(plan('0.0.8', signed('0.0.8'), lookup, commit), /rollback/)
+  const next = await plan('0.0.10', signed('0.0.10'), lookup, commit)
   assert.deepEqual(next.map(w => w.$type.split('#')[1]), ['create','create','update'])
   assert.equal(next[2].rkey, 'languid-desktop:latest')
   const original = await lookup('project', 'languid-desktop')
   original!.value.renamedTo = 'at://other'
-  await assert.rejects(plan(version, m, lookup), /rename/)
+  await assert.rejects(plan(version, m, lookup, commit), /rename/)
 })

@@ -1,0 +1,19 @@
+# Languid Desktop release notes
+
+[Download Languid Desktop](https://languid.ai/docs/desktop#download) · [How to update](https://languid.ai/docs/desktop#updates) · [Source tags](https://tangled.org/cameron.stream/languid/tags)
+
+## 0.0.10
+
+December 14, 2026
+
+- **Send follow-ups.** Send another message while the first is still on its way. Both appear in the chat right away. Messages go out in order. Choose **Cancel** beside a queued message to take it back.
+- **Approvals after a dropped connection.** If the connection drops when you choose **Allow** or **Deny**, Languid checks whether your answer arrived. The card closes if it did. Otherwise, you can try again on the same card.
+- **Bluesky profile pictures.** Pictures at the top of your feed load first. Desktop keeps them for your next visit and shows the person’s initial if a picture is unavailable.
+
+## 0.0.9
+
+December 14, 2026
+
+- **Automatic updates on Apple silicon Macs.** Install this version or later in Applications. In the account menu, choose **Turn on automatic updates**. Desktop checks when you open the app and every six hours after that.
+- **Update on your schedule.** A dot on the account button tells you when an update is ready. Quit to install it, then reopen Desktop. The previous copy stays on your Mac for recovery.
+- **Signed downloads.** Each Mac, Windows and Linux download now has a signature and a SHA-256 checksum. Automatic updates on Mac verify both before installation. On Windows and Linux, keep updating manually.

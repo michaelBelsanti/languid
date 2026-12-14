@@ -11,6 +11,7 @@ import { CID } from 'multiformats/cid'
 import { create as digest } from 'multiformats/hashes/digest'
 import { tid } from '../src/atproto/tid.ts'
 import { newerVersion } from '../src/client-release.ts'
+import { changelogUrl, releaseNotes, releaseTag, versionPattern } from './desktop-notes.ts'
 
 const did = 'did:plc:ip5vhk6xvdfjdm2ls7rzaxat'
 const pds = 'https://pds.languid.ai/xrpc/com.atproto.'
@@ -24,7 +25,6 @@ const targets = [
   ['linux', 'amd64', 'linux-x86_64.tar.gz'],
   ['windows', 'amd64', 'windows-x86_64.zip'],
 ] as const
-const versionPattern = /^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest()
 const cid = (hash: Uint8Array, codec: number) => CID.createV1(codec, digest(0x12, hash)).toString()
 const recordCid = (value: object) => cid(sha(cbor.encode(value)), cbor.code)
@@ -65,8 +65,8 @@ const write = (kind: string, rkey: string, value: object, update = false) => ({
 })
 
 // Never rewrite a manifest or a version. A lost acknowledgement is safe to retry.
-export async function plan(version: string, manifest: Manifest, read: Read) {
-  assert(versionPattern.test(version))
+export async function plan(version: string, manifest: Manifest, read: Read, commit: string) {
+  const changelog = changelogUrl(version, commit)
   const key = `${name}:${version}`
   const [existing, current, previous] = await Promise.all([read('project', name), read('channel', channel), read('version', key)])
   const projectValue = { $type: 'software.release.project', name }
@@ -85,12 +85,12 @@ export async function plan(version: string, manifest: Manifest, read: Read) {
     assert(/^[234567abcdefghij][a-z2-7]{12}$/.test(id))
     assert.deepEqual(link, ref('manifest', id, manifest), 'this version already names different bytes')
     assert.deepEqual((await read('manifest', id))?.value, manifest)
-    assert.deepEqual(previous.value, { $type: 'software.release.version', project, version, manifest: link })
+    assert.deepEqual(previous.value, { $type: 'software.release.version', project, version, manifest: link, changelog })
     assert.deepEqual(current?.value.version, ref('version', key, previous.value), 'existing version is not latest')
     return []
   }
   const id = tid()
-  const stamp = { $type: 'software.release.version', project, version, manifest: ref('manifest', id, manifest) }
+  const stamp = { $type: 'software.release.version', project, version, manifest: ref('manifest', id, manifest), changelog }
   const latest = { $type: 'software.release.channel', name: 'latest', project, version: ref('version', key, stamp) }
   return [...(existing ? [] : [write('project', name, projectValue)]), write('manifest', id, manifest),
     write('version', key, stamp), write('channel', channel, latest, !!current)]
@@ -141,6 +141,13 @@ async function main() {
   assert(versionPattern.test(version) && readFileSync('desktop/Cargo.toml', 'utf8').includes(`\nversion = "${version}"\n`))
   const file = join(dist, `signed-${version}.json`)
   const read = (f: string) => readFileSync(join(dist, f))
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const notes = releaseNotes(version, commit)
+  if (op === 'notes') {
+    releaseTag(notes, commit, 'check')
+    console.log('checked', notes.tag, notes.url)
+    return
+  }
   if (op === 'preflight') {
     assert.equal(swift('public'), pinned(), 'key does not match the shipped public key')
     await login()
@@ -152,21 +159,29 @@ async function main() {
     writeFileSync(file, JSON.stringify(manifest) + '\n', { flag: 'wx' })
     return
   }
-  assert(op === 'publish' || op === 'verify' || op === 'check')
+  assert(op === 'publish' || op === 'verify' || op === 'check' || op === 'tag')
   const signed: Manifest = JSON.parse(readFileSync(file, 'utf8'))
   const manifest = manifestFor(version, read, publicKey(), (_, i) => signed.artifacts[i].metadata[0].signature)
   assert.deepEqual(signed, manifest)
   if (op === 'check') return
+  // Tag separately from the credentialed PDS write. Only a verified, published build gets a tag.
+  if (op === 'tag') {
+    assert.equal((await plan(version, manifest, getRecord, commit)).length, 0, 'release not published')
+    releaseTag(notes, commit, 'publish')
+    console.log('verified', notes.tag, notes.url)
+    return
+  }
   await checkDownloads(manifest)
   // Pin the whole repo revision before reading any mutable pointers, including on first publish.
   const swapCommit = (await request('sync.getLatestCommit', { did }))?.cid
   assert(typeof swapCommit === 'string' && swapCommit.length > 0)
-  const writes = await plan(version, manifest, getRecord)
+  const writes = await plan(version, manifest, getRecord, commit)
   if (writes.length) {
     assert(op === 'publish', 'release not published')
     await request('repo.applyWrites', {}, { repo: did, swapCommit, writes }, await login())
-    assert.equal((await plan(version, manifest, getRecord)).length, 0)
+    assert.equal((await plan(version, manifest, getRecord, commit)).length, 0)
   }
-  console.log('verified', uri('version', `${name}:${version}`), uri('channel', channel))
+  if (op === 'verify') releaseTag(notes, commit, 'verify')
+  console.log('verified', uri('version', `${name}:${version}`), uri('channel', channel), notes.url)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()

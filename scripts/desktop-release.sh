@@ -51,6 +51,7 @@ fi
 case "$target" in
   Official)
     platforms='macos linux windows'
+    node scripts/desktop-publish.ts notes "$version"
     if [ -z "$resume" ]; then
       [ ! -e "$dist/signed-$version.json" ] || die 'already signed: use --resume to retry these exact archives'
       just secrets run -- node scripts/desktop-publish.ts preflight "$version"
@@ -140,3 +141,6 @@ for p in $platforms; do
   [ "$size" = "$(wc -c < "$f" | tr -d ' ')" ] || die "$origin/desktop/files/$name answers $size bytes, not the build's"
   echo "published $origin/desktop/download/$p ($version)"
 done
+if [ -n "$signed" ]; then
+  node scripts/desktop-publish.ts tag "$version"
+fi

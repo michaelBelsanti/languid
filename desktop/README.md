@@ -1,6 +1,6 @@
 # Languid desktop (GPUI, experimental)
 
-A native desktop client for Languid, built on [GPUI](https://github.com/zed-industries/gpui), Zed's UI framework. It's an experiment: it isn't in `just check` or CI, and may change or go away. Testers download builds from [languid.ai/docs/desktop](https://languid.ai/docs/desktop).
+A native desktop client for Languid, built on [GPUI](https://github.com/zed-industries/gpui), Zed's UI framework. It's an experiment: it isn't in `just check` or CI, and may change or go away. Testers download builds from [languid.ai/docs/desktop](https://languid.ai/docs/desktop). Read the [Desktop release notes](CHANGELOG.md) for changes by version.
 
 What works so far:
 
@@ -30,9 +30,13 @@ Each thread sends in order. The receipt or the same `clientMessageId` in saved h
 
 ## Release a build
 
-Bump `version` in `Cargo.toml` and `Cargo.lock`, then push. On the Apple silicon signing Mac, in a fresh worktree of `origin/main`, run `pnpm install --frozen-lockfile` and `just desktop-release --publish`. Docker needs `linux/amd64` emulation. Without `--publish`, `just desktop-release` only builds for Mac on macOS or Linux and Windows on Linux. Use `--linux-windows` for the latter on a Mac. Outputs go to `desktop/target/release-dist`. The Windows cross-build uses mingw-w64 and the Windows SDK shader compiler under Wine.
+Bump `version` in `Cargo.toml` and `Cargo.lock`. At the top of [CHANGELOG.md](CHANGELOG.md), add a `## x.y.z` heading, the date and a short list of changes starting with `- `. Push the notes and version together. The official build checks the committed notes and any existing tag before compiling.
 
-The publisher signs local archives, checks their immutable HTTPS URLs byte for byte, then writes [release.software](https://release.software/) records in one transaction in the `languid.ai` repo: project `languid-desktop`, a new manifest, version `languid-desktop:<version>` and channel `languid-desktop:latest`. Only the channel moves. Afterward it switches `/desktop/download/<platform>` and `/desktop/release.json` for manual installs. If interrupted after signing, retry `just desktop-release --resume` in that checkout with the same files. Never re-sign downloaded bytes. `node scripts/desktop-publish.ts verify <version>` rechecks local files, downloads and records without writing.
+On the Apple silicon signing Mac, in a fresh worktree of `origin/main`, run `pnpm install --frozen-lockfile` and `just desktop-release --publish`. Docker needs `linux/amd64` emulation. Without `--publish`, `just desktop-release` only builds for Mac on macOS or Linux and Windows on Linux. Use `--linux-windows` for the latter on a Mac. Outputs go to `desktop/target/release-dist`. The Windows cross-build uses mingw-w64 and the Windows SDK shader compiler under Wine.
+
+The publisher signs local archives, checks their immutable HTTPS URLs byte for byte, then writes [release.software](https://release.software/) records in one transaction in the `languid.ai` repo: project `languid-desktop`, a new manifest, version `languid-desktop:<version>` and channel `languid-desktop:latest`. Only the channel moves. Each new version’s `changelog` points to its section on Tangled at the build commit. The first two signed releases (0.0.9 and 0.0.10) link to notes through `software.release.bulletin` documents so their original versions and CIDs stay intact.
+
+After switching `/desktop/download/<platform>` and `/desktop/release.json` for manual installs, the publisher pushes an annotated `desktop-v<version>` tag on the build commit. Its message contains just that version’s notes and the link. If interrupted after signing, retry `just desktop-release --resume` in that checkout with the same files. Never move a tag or re-sign downloaded bytes. If only the tag push failed, retry `node scripts/desktop-publish.ts tag <version>` in the original clean release checkout while the version is latest. `node scripts/desktop-publish.ts verify <version>` rechecks local files, downloads, records and the remote tag without publishing.
 
 The manifest uses `software.release.defs#httpArtifact`. Each artifact has a raw CIDv1 with SHA-256 and an `ai.languid.desktop.signature` metadata fragment. The [schema](../lexicons/ai.languid.desktop.signature.json) specifies the signed bytes. The [pinned Ed25519 public key](release/public-key.txt) is independent of both the download host and the PDS. A compromised server could withhold a release or replay a genuine one newer than the installed version, but cannot authorize new bytes. Losing the signing key requires a trusted manual update. Never generate a replacement during a build.
 
