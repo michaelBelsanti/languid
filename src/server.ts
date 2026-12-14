@@ -48,7 +48,7 @@ import { describeRunError, type RunErrorView } from './run-error.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, pauseReason, type RoutinePauses, tracked } from './routine-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
+import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setOwnerSignIn, setSelfAgentSessions } from './manager.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { rateLimitMessage, Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
@@ -2485,11 +2485,24 @@ export function createService(opts: ServeOptions) {
       throw e
     }
   })
+  // An installation owner bound without a password (manager.ts bindOwner) is acted for through their OAuth sign-in.
+  setOwnerSignIn(async (did) => {
+    if (!protocol) throw new XrpcHttpError(403, 'OwnerUnavailable', "this service has sign-in off, so it can't act as its owner without a password")
+    try {
+      return await protocol.act(did)
+    } catch (e) {
+      if (e instanceof LoginError) throw new XrpcHttpError(401, 'OwnerSignInRequired', `${e.message}. Sign in to Languid as its owner first.`)
+      throw e
+    }
+  })
   /**
-   * Whether to offer an owner Run this account as an agent: they signed in with OAuth (the installation
-   * owner's account is one this service holds a password for, and runs no self agent).
+   * Whether to offer an owner Run this account as an agent: they signed in with OAuth (an installation
+   * owner whose password this service holds runs no self agent).
    */
-  const selfAgentOffer = (who: { did: string }) => !!protocol?.agent && who.did !== installOwner(reads.view())
+  const selfAgentOffer = (who: { did: string }) => {
+    const st = reads.view()
+    return !!protocol?.agent && (who.did !== installOwner(st) || !st.owner?.password)
+  }
   /** Whether an account runs itself as an agent: its OAuth grant is what the agent works through. */
   const runsAsAgent = (did: string) => Object.values(reads.view().agents).some((a) => a.self && a.agent.did === did)
   // ---- more OAuth access for an agent on its owner's account (src/scope-change.ts) ----
@@ -14307,7 +14320,7 @@ export function createService(opts: ServeOptions) {
   /** An account's session for calls to another service (Colibri): the installation owner's password, anyone else's sign-in. */
   async function signedInSession(did: string): Promise<AgentSession> {
     const st = reads.view()
-    if (st.owner && did === st.owner.did) return Session.login(st.pds, st.owner.did, st.owner.password)
+    if (st.owner?.password && did === st.owner.did) return Session.login(st.pds, st.owner.did, st.owner.password)
     if (!protocol?.agent) throw new LoginError(400, "this service can't act for that account")
     return protocol.agent(did)
   }

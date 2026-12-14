@@ -1051,6 +1051,7 @@ async function firstRun() {
  */
 async function publishLexicon(state: ReturnType<typeof loadState>, force: boolean, record: { id: string; defs: { main: { collections: string[] } } } = spaceAgentLexicon()) {
   const owner = state.owner!
+  if (!owner.password) throw new Error(`${owner.handle} signs in with OAuth, so only languid.ai's DNS record publishes Languid's space types for this installation`)
   const session = await Session.login(state.pds, owner.did, owner.password)
   const where = { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: record.id }
   const uri = `at://${owner.did}/${where.collection}/${where.rkey}`
@@ -1933,6 +1934,7 @@ const CLI_OPTIONS = {
   limit: { type: 'string' },
   new: { type: 'boolean', default: false },
   existing: { type: 'boolean', default: false },
+  password: { type: 'boolean', default: false },
   thread: { type: 'string' },
   computer: { type: 'string' },
   continue: { type: 'boolean', short: 'c', default: false },
@@ -2026,6 +2028,15 @@ async function main() {
         if (!handle) throw new UsageError('give the handle of your account on the PDS: languid init --existing <handle>', 'init')
         if (state.owner && state.owner.handle !== handle.replace(/^@/, '').toLowerCase()) {
           throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did}); state is in ${home()}`)
+        }
+        // OAuth by default: the account can be on any PDS, and no password is kept. A password (--password, or
+        // LANGUID_OWNER_PASSWORD) is the fallback for a PDS whose Spaces take password sign-ins.
+        const withPassword = values.password || !!(process.env.LANGUID_OWNER_PASSWORD || process.env.LANGUID_OWNER_APP_PASSWORD)
+        if (!withPassword) {
+          const owner = await (await import('./manager.ts')).bindOwner(state, handle)
+          console.log(`owner ${owner.handle} ${owner.did}`)
+          console.log(c.dim('open Languid and sign in as this account; your first agent starts there'))
+          return
         }
         const password = await readAppPassword(`Password for ${handle}: `)
         if (!password) throw new UsageError('the account\'s password is required (or set LANGUID_OWNER_PASSWORD)', 'init')
@@ -2339,7 +2350,7 @@ async function main() {
       for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => stop(sig))
       // Keep the published space type in step with the code, so a renamed or new collection is covered
       // by sign-in grants without anyone remembering to run publish-lexicon after a deploy.
-      if (state.owner) {
+      if (state.owner?.password) {
         // The PDS may still be starting (a compose stack starts both at once): try for about two minutes.
         const publish = async (lexicon: Parameters<typeof publishLexicon>[2] & {}) => {
           for (let attempt = 1; ; attempt++) {
@@ -2582,6 +2593,8 @@ async function main() {
           const where = state.login ? `you're signed in as ${state.login.handle}, but ` : ''
           throw new Error(`${where}publish-lexicon runs where the installation owner is, on the service's host (e.g. fly ssh console -a <service-app> -C "languid admin publish-lexicon"); the service also publishes it itself when it starts`)
         }
+        // An owner who signs in with OAuth has no password here: other PDSes resolve the space types through languid.ai's DNS record.
+        if (!state.owner.password) return console.log(`${state.owner.handle} signs in with OAuth, so this installation publishes no space types; PDSes resolve them from languid.ai.`)
         const dir = path.join(ROOT, 'lexicons')
         const group = rest[1]
         const groupFiles = group ? fs.readdirSync(dir).filter((f) => f.endsWith('.json') && (group === 'all' || f.startsWith(`ai.languid.${group}.`))).sort() : []
@@ -2590,7 +2603,7 @@ async function main() {
           // A group of lexicons from lexicons/ai.languid.<group>.*.json, or every one (all), as com.atproto.lexicon.schema
           // records in the owner's repo, so other apps can resolve them. One unchanged since last time isn't written again.
           const owner = state.owner
-          const session = await Session.login(state.pds, owner.did, owner.password)
+          const session = await Session.login(state.pds, owner.did, state.owner.password)
           const authorities = new Set<string>()
           let published = 0
           for (const f of groupFiles) {

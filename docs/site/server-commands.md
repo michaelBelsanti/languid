@@ -9,7 +9,8 @@ Run these on the computer that runs the service. The [Docker install](../self-ho
 | command | what it does |
 |---|---|
 | `languid init [handle]` | Make a new account on your PDS the owner of this Languid, and print its password once. The handle defaults to your user name on the PDS's handle domain |
-| `languid init --existing <handle>` | Make an account you already have on the PDS the owner, with its password: typed, piped in, or from `LANGUID_OWNER_PASSWORD`. A PDS on the Spaces beta doesn't accept app passwords for spaces, so use the account's own password |
+| `languid init --existing <handle>` | Make an account you already have, on any PDS, the owner. You sign in to Languid with OAuth, and it keeps no password |
+| `languid init --existing --password <handle>` | The same, keeping the account's password: typed, piped in, or from `LANGUID_OWNER_PASSWORD`. Only for a PDS whose Spaces take password sign-ins; app passwords don't open Spaces |
 | `languid serve` | Start the service on `127.0.0.1:2590` |
 
 `languid serve` flags:

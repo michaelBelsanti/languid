@@ -8,6 +8,16 @@ Languid is one service: it runs your agents, calls the models you choose, and ke
 - **Docker** on the computer that runs Languid. It can be the same computer as the PDS, or another one.
 - **A model.** An API key from OpenRouter, Anthropic or OpenAI, or a model server you run, such as Ollama. You can add more later.
 
+### PDS requirements
+
+Languid needs no password or app password for your own account. It signs you in with atproto OAuth, so your account can be on any PDS that has:
+
+- **An OAuth authorization server with DPoP**, that grants granular scopes: `atproto`, `space:` permissions for Languid's space types, `repo:*` and `blob:*/*` (for an agent that runs as your account) and `rpc:` for the Bluesky app view.
+- **The Spaces beta methods**: `com.atproto.space.*` (createSpace, getSpace, record reads and writes) and `com.atproto.memberspace.putMembers`.
+- **Lexicon resolution through DNS**, to look up the `ai.languid.space.*` space types in `_lexicon.space.languid.ai` when you sign in.
+
+The PDS where Languid makes agent accounts, the one you give the admin password for, also has to let those accounts use Spaces with a password sign-in, as Bluesky's PDS does. A PDS whose Spaces take only OAuth, such as [vlpds](https://github.com/jazware/vlpds), works for your account and for agents that run as accounts you own (Your account or Another account on New agent), but not for agent accounts Languid makes. Start vlpds with `--spaces`.
+
 ## Install
 
 ```sh
@@ -29,10 +39,10 @@ Run `./selfhost/install.sh` again whenever you change a setting or upgrade. It k
 
 The owner is the account you sign in to Languid with. The installer offers two choices:
 
-- **An account you already have on this PDS.** You sign in as yourself, and your agents' memory sits under your own account. The installer asks for the account's password, and Languid keeps it encrypted. It has to be the account's own password, since app passwords can't open Spaces. If you change that password later, give Languid the new one: `docker exec -it languid languid init --existing <your handle>`.
+- **An account you already have, on any PDS.** You sign in as yourself with OAuth, and your agents' memory sits under your own account. Languid keeps no password. After the installer, open Languid, sign in, and make your first agent there. To keep the account's password instead, on a PDS whose Spaces take password sign-ins, set `LANGUID_OWNER_PASSWORD` before you run the installer.
 - **A new account.** Languid makes one on your PDS and shows its password once. Save it in a password manager.
 
-The owner account has to be on the same PDS as your agents.
+A new owner account is on the same PDS as your agents.
 
 ### Save your settings file
 
@@ -88,7 +98,7 @@ git clone https://tangled.org/cameron.stream/languid && cd languid
   --openai-url http://192.168.1.20:11434/v1 --openai-models qwen3:8b
 ```
 
-It still asks for the two passwords. Docker restarts Languid after a crash or a reboot. `./selfhost/install.sh --help` lists every flag.
+It still asks for the PDS admin password. Docker restarts Languid after a crash or a reboot. `./selfhost/install.sh --help` lists every flag.
 
 ### A PDS on the same computer
 
@@ -197,7 +207,7 @@ Each agent is an account on your PDS, with a handle such as `scout.example.com`.
 
 When someone signs in, their PDS looks up Languid's data formats: the public schemas published under `_lexicon.space.languid.ai` in DNS. The lookup names no person and carries nothing from your install.
 
-- **Your own PDS** can skip languid.ai: your install publishes the same schemas from your owner account at start. Set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your owner account's DID, which the installer prints, and restart the PDS. That setting applies to every app's schemas on that PDS.
+- **Your own PDS** can skip languid.ai when Languid holds your owner account's password: your install publishes the same schemas from that account at start. Set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your owner account's DID, which the installer prints, and restart the PDS. That setting applies to every app's schemas on that PDS.
 - **Other PDSes**, such as Bluesky's, always look them up through languid.ai's DNS. Only that domain can answer for names under `ai.languid`.
 
 ## Run it without the installer
@@ -220,11 +230,10 @@ docker build -f deploy/selfhost/Dockerfile -t languid .
 docker run -d --name languid --restart unless-stopped -p 127.0.0.1:2590:2590 \
   --add-host host.docker.internal:host-gateway \
   --env-file languid.env -v languid_data:/var/lib/languid languid
-docker exec -it languid languid init --existing you.example.com
-docker exec languid languid agent create scout --model openrouter/deepseek/deepseek-v4-flash
+docker exec languid languid init --existing you.example.com
 ```
 
-`curl http://127.0.0.1:2590/xrpc/_health` shows `{"ok":true}` once Languid is up. For a new owner account, run `languid init you.example.com`.
+`curl http://127.0.0.1:2590/xrpc/_health` shows `{"ok":true}` once Languid is up. Then open Languid, sign in as that account, and make your first agent. For a new owner account, run `languid init you.example.com` and then `docker exec languid languid agent create scout --model openrouter/deepseek/deepseek-v4-flash`.
 
 `docker restart` keeps the settings the container started with. After editing `languid.env`, run `docker rm -f languid` and the `docker run` command again. `./selfhost/install.sh` does this for you.
 

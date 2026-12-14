@@ -96,7 +96,7 @@ test("a Space's owner approves or denies on the request page, signing in there",
   // Carol has a Space and isn't on Languid; Dave is someone else.
   const carolAccount = await createAccount(pds, `sc${sfx}.test`)
   const daveAccount = await createAccount(pds, `sd${sfx}.test`)
-  const accounts = [carolAccount, daveAccount, { did: state.owner!.did, handle: state.owner!.handle, password: state.owner!.password }]
+  const accounts = [carolAccount, daveAccount, { did: state.owner!.did, handle: state.owner!.handle, password: state.owner!.password! }]
   const carol = await Session.login(pds, carolAccount.did, carolAccount.password)
   const { space } = await carol.call('com.atproto.space.createSpace', { body: { spaceType: NSID.spaceAgent, skey: `club${sfx}`, policy: { $type: 'com.atproto.memberspace.policy' } } })
   await carol.call('com.atproto.memberspace.putMembers', { body: { space, members: [{ did: carolAccount.did, read: true, write: true }] } })
@@ -221,7 +221,7 @@ test("a Space's owner approves or denies on the request page, signing in there",
   assert.equal(await addMember({ did: carolAccount.did, call: (n, o) => carol.call(n, o) }, space, entry.agent.did, 'read'), 'already')
 
   // Through the Inbox (svc.raiseScopeChange, as requestScopes asks): the owner's yes adds the agent to the owner's own Space.
-  const owner = await Session.login(pds, state.owner!.did, state.owner!.password)
+  const owner = await Session.login(pds, state.owner!.did, state.owner!.password!)
   const { space: home } = await owner.call('com.atproto.space.createSpace', { body: { spaceType: NSID.spaceAgent, skey: `home${sfx}`, policy: { $type: 'com.atproto.memberspace.policy' } } })
   const signIn = await fetch(`${url}/oauth/web/start`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url }, body: new URLSearchParams({ handle: state.owner!.handle }) })
   const st = new URL(signIn.headers.get('location')!).searchParams.get('state')!

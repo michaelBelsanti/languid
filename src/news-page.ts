@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 553, date: '2026-12-14', title: 'Self-host with no password', body: 'When you self-host with an account you already have, Languid now signs you in with OAuth and keeps no password, so your account can be on any PDS, including one that takes only OAuth, such as vlpds. If a PDS refuses the password sign-in of an agent account Languid makes, New agent now shows the PDS’s own error and suggests an account you own.', href: '/docs/self-host#pds-requirements' },
   { n: 552, date: '2026-12-14', title: 'Bigger memory files', body: 'Your agent can now set how long each memory file can be, up to 100,000 characters, so long reference notes no longer have to be split into parts. A pinned file, which your agent reads every turn, can be up to 20,000 characters.', href: '/docs/agents#memory-files' },
   { n: 551, date: '2026-12-14', title: 'No false alarm after a retry', body: 'If your agent lost the connection and then finished the reply, reopening the chat could show “Connection dropped” below the answer. The warning now appears only if the reply failed.', href: '/docs/agents#use-the-browser-chat' },
   { n: 550, date: '2026-12-14', title: 'Why runs failed', body: 'If you run a Languid server, the Analytics page and languid stats now separate platform failures, model provider failures and account problems such as running out of credit. Older failures stay in the total as unclassified.', href: '/docs/server-commands#read-feedback-and-shared-error-reports' },

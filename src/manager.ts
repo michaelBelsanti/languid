@@ -15,11 +15,12 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { handleDid } from './atproto/identity.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, personaMemory, type AgentConfig, type Block } from './records.ts'
 import { fileOfBlock, pathOfLabel, type FileRecord } from './files.ts'
 import { tid } from './atproto/tid.ts'
-import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
+import { type Account, type AgentEntry, type OwnerAccount, type State, saveState, updateState } from './state.ts'
 import { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
 import { formatSpaceUri, sameSpaceUri, spaceDidOf, spaceUriForm } from './space-uri.ts'
@@ -204,7 +205,8 @@ export async function moveHandle(pds: string, account: Account, handle: string, 
 export function knownAccounts(state: State): Account[] {
   const seen = new Set<string>()
   return [
-    state.owner,
+    // An owner bound by OAuth sign-in has an account on their own PDS, not one this installation made.
+    state.owner?.password ? (state.owner as Account) : undefined,
     state.ops,
     ...Object.values(state.authorities ?? {}),
     // Self agents' accounts are their owners', on their own PDSes: never this installation's.
@@ -249,16 +251,36 @@ export async function createAccount(pds: string, handle: string, password = cryp
 export async function ensureOwner(state: State, handle: string): Promise<Account> {
   if (state.owner) {
     if (state.owner.handle !== handle) throw new Error(`Owner already set to ${state.owner.handle}`)
-    return state.owner
+    if (!state.owner.password) throw new Error(`${handle} is already the owner, and signs in with OAuth`)
+    return state.owner as Account
   }
-  state.owner = await createAccount(state.pds, handle)
+  const made = await createAccount(state.pds, handle)
+  state.owner = made
+  saveState(state)
+  return made
+}
+
+/**
+ * Make an account that already exists its owner (and admin), without a password: the account can be on
+ * any PDS, including one that takes only OAuth (vlpds). The owner then signs in on the service's page, and
+ * the service acts as them through that OAuth sign-in (installationAuthority). Running it again for the
+ * same handle drops a password kept from before.
+ */
+export async function bindOwner(state: State, handle: string): Promise<OwnerAccount> {
+  handle = handle.replace(/^@/, '').toLowerCase()
+  if (state.owner && state.owner.handle !== handle) throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did})`)
+  const did = state.owner?.did ?? (await handleDid(handle, state.pds).catch((e) => {
+    throw new Error(`couldn't look up ${handle}: ${e instanceof Error ? e.message : String(e)}`)
+  }))
+  if (!did) throw new Error(`${handle} isn't a handle that resolves to an account`)
+  state.owner = { handle, did }
   saveState(state)
   return state.owner
 }
 
 /**
  * Make an account that already exists on this installation's PDS its owner (and admin), with its
- * password, instead of creating a new account. The password is kept like an owner password (sealed
+ * password, instead of creating a new account. The fallback to bindOwner, for a PDS whose Spaces take password sessions. The password is kept like an owner password (sealed
  * with LANGUID_SECRET_KEY): the service signs in as the owner with it to make agents' spaces and
  * publish Languid's space types. A Spaces alpha PDS also takes an app password; the beta refuses
  * app-password sessions on every space method, so there it must be the account's own password.
@@ -267,7 +289,7 @@ export async function adoptOwner(state: State, handle: string, password: string)
   handle = handle.replace(/^@/, '').toLowerCase()
   // Run again with a new password (the old one changed or revoked), it replaces the one kept.
   if (state.owner && state.owner.handle !== handle) throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did})`)
-  if (state.owner?.password === password) return state.owner
+  if (state.owner?.password === password) return state.owner as Account
   const did = state.owner?.did ?? (await resolveHandle(state.pds, handle))
   if (!did) throw new Error(`${handle} isn't a handle ${state.pds} can find`)
   let session: Session
@@ -279,9 +301,25 @@ export async function adoptOwner(state: State, handle: string, password: string)
   if (isAppPasswordSession(session) && spaceUriForm() === 'new') {
     throw new Error(`that's an app password: ${state.pds} runs the Spaces beta, which refuses app passwords for spaces. Give ${handle}'s own password.`)
   }
-  state.owner = { handle, did, password }
+  const owner = { handle, did, password }
+  state.owner = owner
   saveState(state)
-  return state.owner
+  return owner
+}
+
+/**
+ * Whether a PDS refused a password session on a space method because its Spaces take only OAuth: vlpds answers
+ * 403 InsufficientScope (its Spaces docs: "Password session (createSession): 403 InsufficientScope"), and a
+ * PDS with an OAuth-only account switch 401 OAuthRequired.
+ */
+export function refusesPasswordSessions(e: unknown): boolean {
+  return e instanceof XrpcError && ((e.status === 403 && e.error === 'InsufficientScope') || (e.status === 401 && e.error === 'OAuthRequired'))
+}
+
+/** What to tell a self-hoster whose PDS refuses the password sessions of agent accounts Languid makes on it, with the PDS's own error. */
+export function oauthOnlyAgentPds(pds: string, e: XrpcError): string {
+  return `${new URL(pds).host} refused the new agent's password sign-in for Spaces (${e.message}). ` +
+    `It takes only OAuth for Spaces, so Languid can't run agent accounts it makes there. On New agent, pick Your account or Another account instead, or run Languid's agents on a PDS whose Spaces take password sign-ins.`
 }
 
 /** Whether a password session was made with an app password (its token's scope says so). */
@@ -369,12 +407,30 @@ export interface Authority {
   call: PdsCall
 }
 
-/** The installation owner as the authority of their agents' spaces, signed in with the password this installation holds. */
+let ownerSignIn: ((did: string) => Promise<PdsCall>) | undefined
+/** How the service acts as an installation owner it holds no password for: their OAuth sign-in (set by the service, src/server.ts). */
+export function setOwnerSignIn(fn: ((did: string) => Promise<PdsCall>) | undefined) {
+  ownerSignIn = fn
+}
+
+/** The message for an owner who signs in with OAuth, where only a password would do. */
+export function ownerSignsInWithOAuth(owner: { handle: string }): string {
+  return `${owner.handle} signs in with OAuth, and only the running Languid service holds that sign-in: do this from the service's pages instead`
+}
+
+/**
+ * The installation owner as the authority of their agents' spaces: signed in with the password this
+ * installation holds, or, for an owner bound without one (bindOwner), through their OAuth sign-in.
+ */
 export async function installationAuthority(state: StateView): Promise<Authority> {
   const owner = state.owner
   if (!owner) throw new Error('no owner account yet; create one first with: languid init')
-  const session = await Session.login(state.pds, owner.did, owner.password)
-  return { did: owner.did, call: (nsid, opts) => session.call(nsid, opts) }
+  if (owner.password) {
+    const session = await Session.login(state.pds, owner.did, owner.password)
+    return { did: owner.did, call: (nsid, opts) => session.call(nsid, opts) }
+  }
+  if (!ownerSignIn) throw new Error(ownerSignsInWithOAuth(owner))
+  return { did: owner.did, call: await ownerSignIn(owner.did) }
 }
 
 /**
@@ -591,8 +647,14 @@ export async function createAgent(
   }
   const agent = await createAccount(state.pds, handle)
   let space: string
+  let agentSession: Session
   try {
     space = await openAgentSpace(authority, name, [owner.did, agent.did])
+    agentSession = await Session.login(state.pds, agent.did, agent.password)
+    // A PDS whose Spaces take only OAuth (vlpds) refuses the agent's password session: find out before the agent is saved.
+    await agentSession.call('com.atproto.space.getSpace', { params: { space } }).catch((e: unknown) => {
+      if (refusesPasswordSessions(e)) throw new Error(oauthOnlyAgentPds(state.pds, e as XrpcError))
+    })
   } catch (e) {
     await deleteAccount(state.pds, agent.did).catch(() => {})
     throw e
@@ -605,7 +667,6 @@ export async function createAgent(
 
   // The only public records: the owner link, provable from both sides (PUBLIC_COLLECTIONS). The
   // agent's name and everything else is private, in the space.
-  const agentSession = await Session.login(state.pds, agent.handle, agent.password)
   const t = now()
   const putPublic = (s: Session, collection: string, rkey: string, record: object) =>
     s.call('com.atproto.repo.putRecord', {
@@ -616,8 +677,8 @@ export async function createAgent(
   await ensureBotLabel(agentSession).catch((e) => console.warn(`manager: bot label for ${agent.did} failed: ${e instanceof Error ? e.message : e}`))
   // The owner's half of the link goes in the owner's public repo. Only the installation owner's:
   // a signed-in owner grants nothing on their repo.
-  if (local) {
-    const ownerSession = await Session.login(state.pds, state.owner!.did, state.owner!.password)
+  if (local && state.owner?.password) {
+    const ownerSession = await Session.login(state.pds, state.owner.did, state.owner.password)
     await putPublic(ownerSession, NSID.agentLink, agent.did, { agent: agent.did, createdAt: t })
   }
 
@@ -733,8 +794,10 @@ export async function adoptOpsAgent(state: State, opts: { model: { provider: str
   const putPublic = (s: Session, collection: string, rkey: string, record: object) =>
     s.call('com.atproto.repo.putRecord', { body: { repo: s.did, collection, rkey, record: { $type: collection, ...record } } })
   await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
-  const ownerSession = await Session.login(state.pds, owner.did, owner.password)
-  await putPublic(ownerSession, NSID.agentLink, ops.did, { agent: ops.did, createdAt: t })
+  if (owner.password) {
+    const ownerSession = await Session.login(state.pds, owner.did, owner.password)
+    await putPublic(ownerSession, NSID.agentLink, ops.did, { agent: ops.did, createdAt: t })
+  }
 
   const repo = new SpaceRepo(agentSession, space)
   if (!(await repo.get(NSID.agentConfig, 'self'))) {

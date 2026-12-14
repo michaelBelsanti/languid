@@ -95,6 +95,7 @@ export async function migrateAuthority(state: State, name: string, apply: boolea
   if (spaceAuthorityDid(entry.space) === entry.owner) throw new Error(`${name}'s space already belongs to its owner: ${entry.space}`)
   const ownerAccount = state.owner?.did === entry.owner ? state.owner : undefined
   if (!ownerAccount) throw new Error(`${name} belongs to ${entry.owner}, not to this installation's owner; only the installation owner's agents can be moved from here`)
+  if (!ownerAccount.password) throw new Error(`${ownerAccount.handle} signs in with OAuth; moving an agent from an old space needs the owner's password`)
   const oldSpace = entry.space
   const agentSession = await Session.login(state.pds, entry.agent.did, entry.agent.password)
   const ownerSession = await Session.login(state.pds, ownerAccount.did, ownerAccount.password)

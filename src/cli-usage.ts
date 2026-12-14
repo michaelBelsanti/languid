@@ -227,7 +227,7 @@ export const COMMANDS: Record<string, string[]> = {
   ],
   init: [
     'languid init [owner-handle]  make the owner account on your PDS (default: $USER.<your PDS\'s handle domain>)',
-    'languid init --existing <handle>  make an account you already have on your PDS the owner, with its password',
+    'languid init --existing <handle>  make an account you already have, on any PDS, the owner (you sign in with OAuth)',
     '    asked for, or LANGUID_OWNER_PASSWORD, or piped in (an app password works only on a Spaces PDS)',
   ],
   serve: [

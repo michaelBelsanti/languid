@@ -16,6 +16,18 @@ export interface Account {
   password: string
 }
 
+/**
+ * The installation owner. With a password, an account this installation made or one whose password the
+ * self-hoster gave (`languid init --existing <handle> --password`). Without one, the owner's account is on any PDS
+ * and the service acts as them only through their OAuth sign-in (manager.ts installationAuthority), so a PDS that
+ * takes only OAuth, such as vlpds, works.
+ */
+export interface OwnerAccount {
+  handle: string
+  did: string
+  password?: string
+}
+
 export interface AgentEntry {
   name: string
   /**
@@ -200,7 +212,7 @@ export interface State {
   serviceToken?: string
   /** The agent `languid chat` opens when none is named: the last one used. */
   defaultAgent?: string
-  owner?: Account
+  owner?: OwnerAccount
   /** The service's ops account (ops.<handle domain>): authority of the ops space (src/ops.ts). Made on first use. */
   ops?: Account
   /** The service's training account (training.<handle domain>): authority of every training run's space (src/training.ts). Made on first use. */
@@ -329,7 +341,7 @@ const file = () => path.join(home(), 'state.json')
  * profiles: the state is a few hundred KB, and every model call loads and saves it).
  */
 function mapSecrets(state: State, f: (v: string) => string): State {
-  const account = <A extends Account | undefined>(a: A): A => (a?.password ? { ...a, password: f(a.password) } : a)
+  const account = <A extends { password?: string } | undefined>(a: A): A => (a?.password ? { ...a, password: f(a.password) } : a)
   const pair = <E extends { agent?: Account; authority?: Account }>(e: E): E => (e.agent?.password || e.authority?.password ? { ...e, ...(e.agent ? { agent: account(e.agent) } : {}), ...(e.authority ? { authority: account(e.authority) } : {}) } : e)
   const each = <V>(r: Record<string, V> | undefined, g: (v: V) => V) => (r ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, g(v)])) : r)
   const s: State = { ...state }

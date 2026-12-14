@@ -14,8 +14,9 @@
 #   ./selfhost/install.sh --image <ref>         run that image (pulled) instead
 #   ./selfhost/install.sh --build               always build from this checkout (remembered; --pull undoes it)
 #
-# --existing makes an account you already have on the PDS the owner (asks for its password, or reads
-# LANGUID_OWNER_PASSWORD); --new-owner makes a new account instead; with neither, it asks. The PDS
+# --existing makes an account you already have, on any PDS, the owner: you sign in to it with OAuth, and
+# Languid keeps no password (with LANGUID_OWNER_PASSWORD set, it keeps that password instead, for a PDS whose
+# Spaces take password sign-ins); --new-owner makes a new account instead; with neither, it asks. The PDS
 # admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD. It writes selfhost/languid.env
 # (mode 0600, git-ignored) and runs one container, `languid`, with its data in the volume languid_data.
 # See docs/self-hosting.md.
@@ -230,22 +231,25 @@ if [ -z "$owner_handle" ]; then
   echo
   if [ -z "$existing" ]; then
     echo "Who owns this Languid? The owner signs in to it and is the only one who sees /admin."
-    echo "  1) An account you already have on this PDS (recommended; you sign in as yourself)"
+    echo "  1) An account you already have, on any PDS (recommended; you sign in as yourself)"
     echo "  2) A new account Languid makes on this PDS"
     ask choice "Choice" 1
     [ "$choice" = 2 ] && existing=0 || existing=1
   fi
   if [ "$existing" = 1 ]; then
-    [ -n "$owner" ] || ask owner "Your handle on this PDS (e.g. you.example.com)"
+    [ -n "$owner" ] || ask owner "Your handle (e.g. you.example.com)"
     [ -n "$owner" ] || die "your handle is required"
-    app_password=${LANGUID_OWNER_PASSWORD:-${LANGUID_OWNER_APP_PASSWORD:-}}
-    if [ -z "$app_password" ] && [ -t 0 ]; then
-      read -r -s -p "The password of $owner: " app_password; echo
+    owner_password=${LANGUID_OWNER_PASSWORD:-${LANGUID_OWNER_APP_PASSWORD:-}}
+    if [ -n "$owner_password" ]; then
+      init_out=$(printf '%s' "$owner_password" | docker exec -i languid languid init --existing --password "$owner" 2>&1) \
+        || die "couldn't make $owner the owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
+    else
+      # OAuth: no password; the owner signs in on Languid's page, and makes the first agent there.
+      oauth_owner=1
+      init_out=$(docker exec languid languid init --existing "$owner" 2>&1) \
+        || die "couldn't make $owner the owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
     fi
-    [ -n "$app_password" ] || die "the account's password is required (or set LANGUID_OWNER_PASSWORD)"
-    init_out=$(printf '%s' "$app_password" | docker exec -i languid languid init --existing "$owner" 2>&1) \
-      || die "couldn't make $owner the owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
-    unset app_password
+    unset owner_password
   else
     [ -n "$owner" ] || ask owner "A handle for your new account, in your PDS's handle domain (e.g. you.example.com)"
     [ -n "$owner" ] || die "an owner handle is required"
@@ -258,14 +262,16 @@ if [ -z "$owner_handle" ]; then
   for _ in $(seq 1 60); do healthy && break; sleep 2; done
   healthy || die "the service didn't come back; see: docker logs languid"
   default_model=$(setting LANGUID_DEFAULT_MODEL)
-  if [ -n "$agent" ]; then
+  if [ -n "$agent" ] && [ -z "${oauth_owner:-}" ]; then
     lang agent create "$agent" ${default_model:+--model "$default_model"} >/dev/null \
       || echo "Couldn't create the agent $agent yet (no model key?). Make one later at $url."
   fi
-  lang admin publish-lexicon >/dev/null || echo "Couldn't publish Languid's space types yet; the service retries at start (docker restart languid)."
+  [ -n "${oauth_owner:-}" ] || lang admin publish-lexicon >/dev/null || echo "Couldn't publish Languid's space types yet; the service retries at start (docker restart languid)."
   echo
   say "Languid is running at $url"
-  if [ -n "$password" ]; then
+  if [ -n "${oauth_owner:-}" ]; then
+    echo "Open it and sign in as $owner. Your first agent starts there."
+  elif [ -n "$password" ]; then
     echo "Sign in as $owner with this password (shown once; save it in a password manager):"
     echo
     echo "  $password"
@@ -273,7 +279,7 @@ if [ -z "$owner_handle" ]; then
   else
     echo "Sign in as $owner with your own password."
   fi
-  echo "To keep sign-in independent of languid.ai, set PDS_LEXICON_AUTHORITY_DID=$did on your PDS and restart it."
+  [ -n "${oauth_owner:-}" ] || echo "To keep sign-in independent of languid.ai, set PDS_LEXICON_AUTHORITY_DID=$did on your PDS and restart it."
 else
   echo
   say "Languid is running at $url (owner: $owner_handle)"
