@@ -44,6 +44,7 @@ import { NOT_RUN, sendsOf, sendTexts } from './outbound-sends.ts'
 import { scoreReply, type StyleProfile } from './style-profile.ts'
 import { loadStyle } from './style-store.ts'
 import { FixtureRun, historyMessages, renderInbound, type Fixtures, type HistorySpec, type InboundTurn } from './eval-fixtures.ts'
+import { gradingOnly } from './grading.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 
 const DEFS = 'ai.languid.eval.defs'
@@ -1526,7 +1527,9 @@ export function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], act
   return evalRun() ? evalAgentNow(state, entry, cases, actors, opts) : withEvalRun({ kind: opts.gate ? 'gate' : opts.sink ? 'sample' : 'trial', agent: entry.name }, () => evalAgentNow(state, entry, cases, actors, opts))
 }
 
-async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {
+async function evalAgentNow(state: State, entry: AgentEntry, all: CaseRef[], actors: EvalActors, opts: EvalOptions) {
+  // A hand-written eval has no message to start from: it grades replies (src/grading.ts) and never runs as a trial.
+  const cases = all.filter((c) => !gradingOnly(c.value))
   if (!cases.length) throw new Error('no cases to run; add some with: languid eval add <agent> <case.json | dir>')
   if (actors.authority.did !== entry.owner) throw new Error(`only ${entry.name}'s owner can make its scratch spaces`)
   if (opts.sink && cases.some((c) => c.author === 'holdout')) throw new Error('held-out cases never run into a training space')

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 518, date: '2026-12-14', title: 'Write an eval in a few lines', body: 'Choose New eval on the Evals page, name it and add a few short items, one line each. Press Enter to add the next. Each item grades your agent’s replies on its own, beside each reply in the chat.', href: '/docs/evals#write-an-eval' },
   { n: 517, date: '2026-12-14', title: 'Evals that don’t apply stay out of the score', body: 'When grading replies, the judge can now say an eval doesn’t come up in a turn instead of marking it failed. Those are left out of the score and counted in one line, such as “3 checks not applicable”. Evals saved from a 👍 or 👎 are no longer used to grade other replies, and each line in the margin reads on its own.', href: '/docs/evals#see-how-your-agent-is-doing' },
   { n: 516, date: '2026-12-14', title: 'Clickable links on Colibri', body: 'Links your agent posts on Colibri are now clickable.', href: '/docs/colibri#read-and-post' },
   { n: 515, date: '2026-12-14', title: 'Sites work in Safari', body: 'A site that loads its own files, such as a game reading a data file, now works in Safari and on iPhone as well as in other browsers.', href: '/docs/sites#size-name-and-security-limits' },

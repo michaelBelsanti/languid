@@ -61,7 +61,6 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const evalCase = (id: string, name: string, rubric: string) => ({ $type: NSID.evalCase, name, steps: [{ turns: ['Go.'], checks: [{ id, description: name, grader: { $type: `${DEFS}#judgeCheck`, rubric } }] }], createdAt: '2026-12-13T00:00:00.000Z' })
   await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'grams', evalCase('grams', 'Answers in grams', 'Gives the amount in grams.'))
   await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'brief', evalCase('brief', 'One word', 'The reply is a single word.'))
-  await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'weather', evalCase('weather', 'Weather in Celsius', 'Gives temperatures in Celsius when asked about the weather.'))
 
   const token = crypto.randomBytes(16).toString('hex')
   const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
@@ -85,6 +84,23 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
     for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
+
+  // The third eval, written by hand on the Evals page (src/eval-editor.ts): a name and one item, grading only.
+  const evalsAt = (p: string, body?: Record<string, string>) =>
+    fetch(`${url}/agents/${entry.agent.handle}/evals${p}`, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie: `languid_session=${web}`, accept: 'text/html', ...(body ? { origin: url, 'content-type': 'application/x-www-form-urlencoded' } : {}) }, ...(body ? { body: new URLSearchParams(body) } : {}) })
+  assert.equal((await evalsAt('/new')).status, 200)
+  const bad = await evalsAt('/new', { action: 'save', name: 'Weather in Celsius', item: '' })
+  assert.equal(bad.status, 400, 'no items: the form comes back')
+  assert.match(await bad.text(), /Add at least one item/)
+  const added = await evalsAt('/new', { action: 'save', name: 'Weather in Celsius', item: 'Gives temperatures in Celsius when asked about the weather.' })
+  assert.equal(added.status, 303)
+  const listed = await (await evalsAt('')).text()
+  const editHref = listed.match(/href="(\/agents\/[^"]+\/evals\/([^/"]+)\/edit)"/)
+  assert.ok(editHref, 'listed, opening its editor')
+  assert.match(listed, /<span class="k-tag">Grading<\/span>/)
+  assert.match(await (await evalsAt(`/${editHref[2]}/edit`)).text(), /value="Gives temperatures in Celsius when asked about the weather\."/)
+  // A run of every test leaves it out: it has no message to start from.
+  assert.match((await evalsAt('', { action: 'run', trials: '1', case: editHref[2] })).headers.get('location') ?? '', /error=There\+are\+no\+tests\+to\+check/)
 
   const client = () => new LanguidClient(url, token, entry.name)
   await client().setGrading(true)

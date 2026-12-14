@@ -22,7 +22,7 @@ const visible = (html: string) =>
 
 test('no feedback yet: the empty state, and no Check now', () => {
   const html = evalsPage(base).body
-  assert.match(html, /<h2>No feedback yet<\/h2><p>Rate any reply thumbs up or thumbs down<\/p>/)
+  assert.match(html, /<h2>No evals yet<\/h2><p>Write one, or rate any reply thumbs up or thumbs down<\/p>/)
   assert.doesNotMatch(html, /Check now/)
   assert.doesNotMatch(html, /Past checks/)
 })
@@ -38,7 +38,7 @@ test('tests not checked yet: the count, Check now, and each test as a row with i
   }).body
   assert.match(html, /<p class="cc-head">Not checked yet<\/p><p class="sp-sub">Two tests from your feedback<\/p>/)
   assert.match(html, /<form method="post" action="\/agents\/void-comind-network\/evals" class="sp-acts" id="sp-check"><input type="hidden" name="action" value="gate"><button class="k-primary">Check now<\/button><span class="cp-cost">Uses model credit<\/span><\/form>/)
-  assert.match(html, /<h2>Tests<\/h2><span>3<\/span>/)
+  assert.match(html, /<h2>Evals<\/h2><span>3<\/span>/)
   // Newest first, the private one with the rest; its tag says Private.
   assert.match(html, /<span class="k-title">Void Transfer to Languid<\/span><span class="k-sub">Dec 2, 2026<\/span><\/span><span class="sp-right"><span class="k-tag sp-priv"[^>]*><svg[^]*?<\/svg>Private<\/span><\/span>[^]*?Too long[^]*?Checks its links<\/span><span class="k-sub">By void\.comind\.network<\/span>/)
   assert.match(html, /href="\/agents\/void-comind-network\/evals\/cases\/a\?by=holdout"/)

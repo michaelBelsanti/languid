@@ -20,6 +20,7 @@ import { AGENT_OWN, CHANGE_OPTIONS, suggestedMachine, } from '../machines.ts'
 import { machineUsage, } from '../usage.ts'
 import { runTotals, } from '../runs.ts'
 import { tid } from '../atproto/tid.ts'
+import { gradingOnly } from '../grading.ts'
 import { threadsPage } from '../threads-page.ts'
 import { XrpcHttpError } from '../xrpc-error.ts'
 import type { PageCtx } from './ctx.ts'
@@ -643,7 +644,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
    * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
-  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
+  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string, editor?: { rkey?: string }) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
@@ -659,6 +660,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const h = await store(name, who.did)
     const owner = await ownerActor(who.did)
     const readers = { owner, agent: h.session }
+    if (editor) return evalEditorRequest(name, url, req, res, who, h, owner, path, editor)
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -719,11 +721,14 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           const only = form.get('case')
           const gate = action === 'gate'
           // One case from its page names who wrote it, so a held-out one (the owner's feedback) runs too.
-          const cases = gate
-            ? await evals.gateCases(readers, h.entry)
-            : only && byForm
-              ? await evals.agentCases(readers, h.entry, { only: [only], holdout: caseBy === 'holdout', authors: [caseBy] })
-              : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
+          // A hand-written eval grades replies only: nothing to run.
+          const cases = (
+            gate
+              ? await evals.gateCases(readers, h.entry)
+              : only && byForm
+                ? await evals.agentCases(readers, h.entry, { only: [only], holdout: caseBy === 'holdout', authors: [caseBy] })
+                : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
+          ).filter((c) => !gradingOnly(c.value))
           if (!cases.length) return back({ text: gate ? 'None of these tests count yet: rate a reply with thumbs up or thumbs down.' : 'There are no tests to check.', error: true })
           const uri = startDurableEval(h, owner.did, owner, evals, cases, { trials, gate })
           const run = (await uri).split('/').pop()!
@@ -937,6 +942,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           author: k.author as 'owner' | 'agent' | 'holdout',
           ...(k.value.description ? { description: k.value.description } : {}),
           gated: k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)),
+          ...(gradingOnly(k.value) ? { grading: true } : {}),
           ...((k.value as { createdAt?: string }).createdAt ? { createdAt: (k.value as { createdAt?: string }).createdAt } : {}),
           ...(lastOf(k.uri) ? { last: lastOf(k.uri) } : {}),
         })),
@@ -952,6 +958,46 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
+  }
+
+  /**
+   * `/agents/<name>/evals/new` and `/evals/<rkey>/edit`: an eval written by hand, a name and one-line items (src/eval-editor.ts).
+   * Saved by the owner in the agent's space as an eval case with no message to run; saving goes back to the Evals list.
+   */
+  async function evalEditorRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, who: { did: string; handle: string }, h: Harness, owner: Actor, list: string, editor: { rkey?: string }) {
+    const ed = await import('../eval-editor.ts')
+    const repo = new SpaceRepo(owner, h.entry.space, h.entry.owner)
+    const view = { agent: name, handle: h.entry.agent.handle }
+    // Only the owner's own hand-written evals open here; a saved 👍/👎 or an imported case has its own page.
+    const existing = editor.rkey ? await repo.get<{ name: string; steps: import('../evals.ts').Step[]; tags?: string[]; createdAt?: string }>(NSID.evalCase, editor.rkey) : null
+    if (editor.rkey && (!existing || !gradingOnly(existing.value))) return writePage(req, res, notFoundPage(url.pathname))
+    const goList = (text: string) => {
+      issueNotice(who.did, list, 'done', text)
+      seeOther(res, `${list}?${new URLSearchParams({ done: text })}`)
+    }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, maxBody.register))
+      const action = form.get('action') ?? ''
+      if (action === 'delete' && editor.rkey) {
+        await repo.delete(NSID.evalCase, editor.rkey)
+        invalidateWatch(name, NSID.evalCase)
+        log(`${who.handle} deleted ${name}'s eval ${editor.rkey}`)
+        return goList('Deleted the eval.')
+      }
+      if (action !== 'save') return writePage(req, res, simplePage(400, 'Bad request', '<p>Use the form on the page.</p>'))
+      const parsed = ed.parseEval(form)
+      if ('error' in parsed) return writePage(req, res, ed.evalEditorPage({ ...view, ...(editor.rkey ? { rkey: editor.rkey } : {}), name: parsed.name, items: parsed.items, error: parsed.error }))
+      const rkey = editor.rkey ?? tid()
+      await repo.put(NSID.evalCase, rkey, ed.gradingCase(parsed, existing?.value.createdAt ?? new Date().toISOString()))
+      invalidateWatch(name, NSID.evalCase)
+      log(`${who.handle} ${editor.rkey ? 'changed' : 'added'} ${name}'s eval ${rkey} (${parsed.items.length} item${parsed.items.length === 1 ? '' : 's'})`)
+      return goList(editor.rkey ? 'Saved.' : 'Added.')
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
+    const e = existing ? ed.evalItems(existing.value) : { name: '', items: [] }
+    return writePage(req, res, ed.evalEditorPage({ ...view, ...(editor.rkey ? { rkey: editor.rkey } : {}), ...e }))
   }
 
   return { threadsListRequest, activityRequest, machinesRequest, memoryRequest, spaceRows, recordsRequest, evalsRequest }

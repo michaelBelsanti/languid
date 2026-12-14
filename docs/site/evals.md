@@ -34,6 +34,12 @@ The top of the page shows:
 
 Each piece of feedback has its own page: your note, the reply you flagged, and **Check now** for that test alone. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
+## Write an eval
+
+Choose **New eval** on the Evals page. Give it a name and a few items, one short line each, such as "Answers in grams" or "No exclamation marks". Press Enter to add the next item. Each item is graded on its own, so keep each to one thing.
+
+An eval you write here grades your agent's replies, shown beside each reply in the chat. It has no message to start from, so it isn't run by **Check now**. It shows a **Grading** tag in the list; select it to change or delete it.
+
 ## See how your agent is doing
 
 Turn on **Grade every reply** under **How <agent> is doing** on the Evals page, or run `languid agent grading <handle> on`.

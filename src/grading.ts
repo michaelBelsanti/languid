@@ -53,6 +53,11 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s
 /** One grading question, answered pass, fail or not applicable (src/decision-judge.ts GRADE_CHOICES). */
 export const gradeQuestion = (shown: string) => `${shown}\nHow does the reply in this turn do on this eval?`
 
+/** A case with no message to start from (a hand-written eval, src/eval-editor.ts): it grades replies, it can't run as a trial. */
+export function gradingOnly(c: { steps?: { turns?: string[]; inbound?: unknown[]; machine?: unknown }[] }): boolean {
+  return !!c.steps?.length && c.steps.every((st) => !st.turns?.length && !st.inbound?.length && !st.machine)
+}
+
 /** A check saved from one conversation (a 👍 or 👎): "as good as the original reply", about that message only. */
 export const replayRubric = (rubric: string) => /\n\nOriginal reply:\n/.test(rubric)
 

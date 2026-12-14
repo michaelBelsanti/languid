@@ -1123,7 +1123,11 @@ export function createService(opts: ServeOptions) {
   /** Listings recordWritten Machines watch, by agent and collection: read at most every WATCH_MS, so the 30-second sweep stays cheap. */
   const watchCache = new Map<string, { at: number; records: Promise<WatchedRecord[]> }>()
   const WATCH_MS = 2 * 60_000
-  const invalidateWatch = (agentName: string, collection: string) => watchCache.delete(`${agentName}|${collection}`)
+  const invalidateWatch = (agentName: string, collection: string) => {
+    watchCache.delete(`${agentName}|${collection}`)
+    // A changed eval changes what replies are graded on (gradeQuestionsOf keeps them 10 minutes).
+    if (collection === NSID.evalCase) gradeQuestionsCache.delete(agentName)
+  }
   /**
    * The records of `collection` a recordWritten Machine on `h` can fire on: the agent's own space
    * (including owner-written eval cases and runs in that space, never the holdout), and for the
@@ -14856,15 +14860,19 @@ export function createService(opts: ServeOptions) {
       res.writeHead(308, { location: `${oldStandards[1]}evals${oldStandards[2]}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
     }
-    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+))?$/.exec(url.pathname)
+    // An eval written by hand opens on its own page: /evals/new, /evals/<rkey>/edit (src/eval-editor.ts).
+    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+)|\/(new)|\/([^/]+)\/edit)?$/.exec(url.pathname)
     if (evalsOf) {
       let name = ''
       let rkey: string | undefined
+      let editor: { rkey?: string } | undefined
       try {
         name = decodeURIComponent(evalsOf[1])
         rkey = evalsOf[2] === undefined ? undefined : decodeURIComponent(evalsOf[2])
+        if (evalsOf[3]) editor = {}
+        else if (evalsOf[4] !== undefined) editor = { rkey: decodeURIComponent(evalsOf[4]) }
       } catch { /* ignored */ }
-      return evalsRequest(name, url, req, res, ip, rkey)
+      return evalsRequest(name, url, req, res, ip, rkey, editor)
     }
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.

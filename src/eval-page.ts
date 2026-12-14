@@ -15,6 +15,8 @@ export interface EvalCaseRow {
   tags?: string[]
   saved?: 'good' | 'bad'
   gated: boolean
+  /** Written by hand on the Evals page (src/eval-editor.ts): grades replies only, never runs. */
+  grading?: boolean
   createdAt?: string
   /** Its trials in the latest run that had it. */
   last?: { passed: number; trials: number; when: string }
@@ -197,6 +199,7 @@ const SP_CSS =
   '.sp-learn .k-title,.sp-learn .k-sub{white-space:normal}.sp-learn .sp-glyph{font-size:var(--t-md)}.sp-learn .sp-glyph.pass{color:var(--fg)}.sp-learn-foot{margin:var(--s-2) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.k-row .sp-glyph{flex:none;display:grid;place-items:center;width:1.5rem;color:var(--muted)}.sp-glyph svg{width:1.125rem;height:1.125rem}' +
   '.k-row .sp-right{flex:none;display:flex;align-items:center;gap:var(--s-3)}' +
+  '.sp-new{margin:var(--s-4) 0 0}' +
   '.sp-priv{gap:.3rem}.sp-priv svg{width:.8rem;height:.8rem}' +
   '.sp-marks{font-size:var(--t-sm);letter-spacing:.1em;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--fg)}.sp-marks .no{color:var(--red)}' +
   '.sp-past{max-width:46rem;margin:0}.sp-past>summary{margin-bottom:var(--s-2)}' +
@@ -218,10 +221,14 @@ export function evalsPage(v: EvalsView): Page {
   // ---- the score: the latest full check (every test, the private ones too), and the one before it.
   const checks = v.runs.filter((r) => r.gate && finished(r))
   const [latest, previous] = checks
-  const mine = v.cases.filter((c) => c.author !== 'agent').length
+  const runnable = v.cases.filter((c) => !c.grading)
+  const mine = runnable.filter((c) => c.author !== 'agent').length
   let top: string
   if (!v.cases.length) {
-    top = emptyState({ icon: THUMB, title: 'No feedback yet', line: 'Rate any reply thumbs up or thumbs down', action: { href: base, label: 'Open a thread' } })
+    top = emptyState({ icon: THUMB, title: 'No evals yet', line: 'Write one, or rate any reply thumbs up or thumbs down', action: { href: `${action}/new`, label: 'New eval' } })
+  } else if (!runnable.length) {
+    // Only hand-written evals: they grade replies, there's nothing to check.
+    top = ''
   } else {
     const score = latest && runScore(latest)
     const pct = (n: number) => `width:${score && score.of ? Math.round((100 * n) / score.of) : 0}%`
@@ -233,19 +240,19 @@ export function evalsPage(v: EvalsView): Page {
           `<div class="cc-score"><p class="cc-pass"><strong>${score.passed} of ${score.of}</strong> tests pass${previous ? `<span class="cc-was-n">was ${runScore(previous).passed}</span>` : ''}</p>` +
           `<div class="cc-meter" aria-hidden="true">${previous ? `<span class="cc-bar cc-was" style="${pct(runScore(previous).passed)}"></span>` : ''}<span class="cc-bar cc-now" style="${pct(score.passed)}"></span></div></div>`
         : `<p class="cc-head">Not checked yet</p>` +
-          `<p class="sp-sub">${mine ? `${tests(mine)} from your feedback` : tests(v.cases.length)}</p>`) +
+          `<p class="sp-sub">${mine ? `${tests(mine)} from your feedback` : tests(runnable.length)}</p>`) +
       form('gate', `<button class="k-primary">Check now</button><span class="cp-cost">Uses model credit</span>`, ' class="sp-acts" id="sp-check"') +
       `</div>`
   }
 
   // ---- the tests: yours, the private ones and the agent's own, newest first.
-  const caseHref = (c: EvalCaseRow) => `${action}/cases/${encodeURIComponent(c.rkey)}${c.author === 'owner' ? '' : `?by=${c.author}`}`
+  const caseHref = (c: EvalCaseRow) => (c.grading ? `${action}/${encodeURIComponent(c.rkey)}/edit` : `${action}/cases/${encodeURIComponent(c.rkey)}${c.author === 'owner' ? '' : `?by=${c.author}`}`)
   const marks = (l: NonNullable<EvalCaseRow['last']>) =>
     `<span class="sp-marks" title="${l.passed} of ${l.trials} passed">${'✓'.repeat(l.passed)}${l.trials > l.passed ? `<span class="no">${'✗'.repeat(l.trials - l.passed)}</span>` : ''}</span>`
   const sorted = [...v.cases].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || caseTitle(a.name).localeCompare(caseTitle(b.name)))
   const caseRow = (c: EvalCaseRow) => {
     const sub = c.author === 'agent' ? `By ${esc(who)}` : c.createdAt ? esc(day(c.createdAt)) : ''
-    const right = (c.author === 'holdout' ? `<span class="k-tag sp-priv" title="${esc(who)} can’t read this one">${EYE_OFF}Private</span>` : '') + (c.last ? marks(c.last) : '')
+    const right = (c.grading ? '<span class="k-tag">Grading</span>' : '') + (c.author === 'holdout' ? `<span class="k-tag sp-priv" title="${esc(who)} can’t read this one">${EYE_OFF}Private</span>` : '') + (c.last ? marks(c.last) : '')
     return (
       `<li><a class="k-row" href="${caseHref(c)}"><span class="sp-glyph" aria-hidden="true">${caseGlyph(c)}</span>` +
       `<span class="k-main"><span class="k-title">${esc(caseTitle(c.name))}</span>${sub ? `<span class="k-sub">${sub}</span>` : ''}</span>` +
@@ -253,7 +260,8 @@ export function evalsPage(v: EvalsView): Page {
       `${CHEVRON}</a></li>`
     )
   }
-  const testsSec = v.cases.length ? section('Tests', `<ul class="k-list">${sorted.map(caseRow).join('')}</ul>`, `<span>${v.cases.length}</span>`) : ''
+  const newEval = `<p class="sp-new"><a class="k-btn" href="${action}/new">New eval</a></p>`
+  const testsSec = v.cases.length ? section('Evals', `<ul class="k-list">${sorted.map(caseRow).join('')}</ul>${newEval}`, `<span>${v.cases.length}</span>`) : ''
 
   // ---- past checks, folded.
   const pastRow = (r: EvalRunRow) => {
@@ -362,7 +370,7 @@ export function evalsPage(v: EvalsView): Page {
         `<div class="field"><label for="daily">Checks a day</label><input type="number" id="daily" name="dailyTrials" min="0" max="1000" value="${v.dailyTrials}"> <span class="muted">${v.usedToday} used today</span></div>` +
         `<p><button class="small">Save</button></p>`,
     ) +
-    (v.cases.length ? `<div class="field"><label for="trials">Trials per test</label><input type="number" id="trials" name="trials" form="sp-check" min="1" max="10" value="3"> <span class="muted">for Check now</span></div>` : '') +
+    (runnable.length ? `<div class="field"><label for="trials">Trials per test</label><input type="number" id="trials" name="trials" form="sp-check" min="1" max="10" value="3"> <span class="muted">for Check now</span></div>` : '') +
     `<h3>Add a test from a file</h3>` +
     `<div class="cmd"><pre><code>${esc(cli)}</code></pre><button type="button" class="copy" data-copy-text="${esc(cli)}" aria-label="Copy command">Copy</button></div>` +
     `</details>`

@@ -849,6 +849,60 @@ export const FORMS_JS = String.raw`(() => {
       } else at.value = day + 'T' + p(d.getHours()) + ':00'
     }
   }
+  // An eval's items (eval-editor.ts): Enter goes to the next line or adds one, Add item adds one, x removes one; a line
+  // past its soft length shows how long it is. Without a script, the page has an empty line to fill and blanks are dropped.
+  for (const list of document.querySelectorAll('ul[data-items]')) {
+    const max = Number(list.dataset.max) || 16
+    const first = list.querySelector('li')
+    if (!first) continue
+    const blank = first.cloneNode(true)
+    const input0 = blank.querySelector('input')
+    input0.removeAttribute('value')
+    input0.value = ''
+    blank.querySelector('.ee-count').hidden = true
+    const renumber = () => [...list.children].forEach((li, i) => {
+      li.querySelector('input').setAttribute('aria-label', 'Item ' + (i + 1))
+      li.querySelector('[data-item-remove]').setAttribute('aria-label', 'Remove item ' + (i + 1))
+    })
+    const add = (after) => {
+      if (list.children.length >= max) return
+      const li = blank.cloneNode(true)
+      if (after) after.after(li)
+      else list.append(li)
+      renumber()
+      li.querySelector('input').focus()
+    }
+    list.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !e.target.matches('input')) return
+      e.preventDefault()
+      const li = e.target.closest('li')
+      const next = li.nextElementSibling
+      if (next && !next.querySelector('input').value) next.querySelector('input').focus()
+      else add(li)
+    })
+    list.addEventListener('input', (e) => {
+      const i = e.target
+      if (!i.matches('input')) return
+      const c = i.closest('li').querySelector('.ee-count')
+      c.textContent = String(i.value.length)
+      c.hidden = i.value.length <= Number(i.dataset.soft || 80)
+    })
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-item-remove]')
+      if (!b) return
+      const li = b.closest('li')
+      if (list.children.length > 1) {
+        ;(li.previousElementSibling || li.nextElementSibling).querySelector('input').focus()
+        li.remove()
+        renumber()
+      } else {
+        li.querySelector('input').value = ''
+        li.querySelector('.ee-count').hidden = true
+      }
+    })
+    const addButton = list.parentElement.querySelector('[data-item-add]')
+    if (addButton) addButton.addEventListener('click', () => add(null))
+  }
 })()`
 export const FORMS_JS_HREF = `/forms.js?v=${crypto.createHash('sha256').update(FORMS_JS).digest('hex').slice(0, 10)}`
 
