@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeLog, homeMain, machineHref, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeView } from '../src/home-page.ts'
+import { HOME_SIGN_IN_AGAIN, homeLog, homeMain, machineHref, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeView } from '../src/home-page.ts'
 import { parseSuggestions, settle, staticSuggestions, writeSuggestions } from '../src/home-suggest.ts'
 import { suggestedMachine } from '../src/machines.ts'
 import { RISK_TITLE } from '../src/computer-risk.ts'
@@ -259,4 +259,12 @@ test("thread lists group by the last message's day in the app's zone: Today, Yes
   assert.equal(threadWhen('2026-12-01T12:00:00Z', now, la), 'Earlier')
   assert.equal(threadWhen('not a date', now, la), 'Earlier')
   assert.equal(threadWhen('2026-12-14T08:30:00Z', now, 'Not/AZone'), 'Today', 'an unknown zone counts as UTC')
+})
+
+test('A lapsed sign-in on Home says so in plain words and offers Sign in as that account', () => {
+  const html = homeMain(view(), { ...opts, sendError: HOME_SIGN_IN_AGAIN, handle: 'cameron.example.com' })
+  assert.match(html, /<form class="signin-again" method="post" action="\/oauth\/web\/start"><input type="hidden" name="handle" value="cameron.example.com">/)
+  assert.doesNotMatch(html, /languid login|atproto account/)
+  // Any other send error has no button.
+  assert.doesNotMatch(homeMain(view(), { ...opts, sendError: 'Write a message first.', handle: 'cameron.example.com' }), /<form class="signin-again"/)
 })

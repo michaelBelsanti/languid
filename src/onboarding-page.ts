@@ -401,7 +401,7 @@ export function accountPage(who: {
   return page(
     200,
     'Home · Languid',
-    homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup, ...(who.draft ? { draft: who.draft } : {}) }) +
+    homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, handle: who.handle, showSetup: who.showSetup, ...(who.draft ? { draft: who.draft } : {}) }) +
       `<script src="${DOCS_JS_HREF}" defer></script><script src="${HOME_JS_HREF}" defer></script>`,
     // script: true, as the chat: the box previews pasted images from blob: URLs.
     { app: true, script: true },

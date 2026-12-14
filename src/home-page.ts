@@ -121,6 +121,7 @@ export const HOME_STYLE =
   // The + menu: the chat's rows, opening below the box.
   '.home .ask .plus-menu{top:calc(100% + 6px);bottom:auto;left:0;width:min(19rem,100%)}' +
   '.home .ask .error{margin:0;font-size:var(--t-sm)}' +
+  '.home .signin-again{display:flex;justify-content:center;margin:12px 0 0}' +
   // Decisions waiting: one quiet line under the box.
   '.home .needs{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2)}' +
   // Open Inbox: a Control, the outlined pill (docs/design-system.md).
@@ -405,7 +406,19 @@ export function homeLog(
 }
 
 /** Home's main column, about `agent` (the one the sidebar shows), called `name` (empty: the owner's own unnamed account). `draft` fills the box (a suggestion's link). */
-export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean; draft?: string }): string {
+/** What Home says when the agent can't work because its owner's sign-in lapsed; Sign in follows it. */
+export const HOME_SIGN_IN_AGAIN = 'Your sign-in ran out, so your agent can’t work. Sign in again to pick up where you left off.'
+
+/** Sign in again as the account already in use, back to Home. */
+function signInAgainForm(handle: string): string {
+  return (
+    `<form class="signin-again" method="post" action="/oauth/web/start">` +
+    `<input type="hidden" name="handle" value="${esc(handle)}"><input type="hidden" name="next" value="/">` +
+    `<button>Sign in</button></form>`
+  )
+}
+
+export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean; draft?: string; handle?: string }): string {
   const base = agentBase(o.agent)
   // The chat's composer (as the desktop app's): images waiting above, then one row: +, the text, and Send once there's
   // something to send. + opens Add image and the model for new threads; with no model to pick, + adds an image.
@@ -430,7 +443,9 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<p class="attach-status" role="status"></p>` +
     (picker ? `<span class="model-status" role="status"></span>` : '') +
     (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
-    `</form>`
+    `</form>` +
+    // A lapsed sign-in is fixed by signing in, not by sending again: the button starts it for this account.
+    (o.sendError === HOME_SIGN_IN_AGAIN && o.handle ? signInAgainForm(o.handle) : '')
 
   const lived = !!v.log?.days.length
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

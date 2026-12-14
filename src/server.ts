@@ -83,7 +83,7 @@ import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, extraScope, FIL
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { SETTINGS_LIMITS, } from './agent-settings.ts'
 import { validZone, } from './schedules-page.ts'
-import { homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
+import { HOME_SIGN_IN_AGAIN, homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { SpaceRepo, notePdsLimit, pdsLimit, withWritePatience, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
@@ -11772,6 +11772,8 @@ export function createService(opts: ServeOptions) {
       return go(`${agentBase(agent)}?thread=${encodeURIComponent(started.thread)}`)
     } catch (e: unknown) {
       if (!(e instanceof XrpcHttpError)) log(`home send to ${agent} failed: ${errStack(e)}`)
+      // Home offers Sign in for this one, in place of the service's wording (2026-12-14: it named a CLI command).
+      if (e instanceof XrpcHttpError && e.error === 'OwnerSignInRequired') return fail(HOME_SIGN_IN_AGAIN)
       return fail(sentence((e ? errMsg(e) : 'That failed. Try again.')))
     }
   }

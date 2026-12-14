@@ -313,6 +313,21 @@ export function clientMetadata(origin: string, loopback: boolean, confidential =
 }
 
 /**
+ * What an owner sees when their sign-in with their own account's host can't be used any more. `signInLapsed`
+ * (colibri-listen.ts) matches "has lapsed".
+ */
+export const LAPSED_SIGN_IN = 'your sign-in has lapsed; sign in again'
+
+/** An error and its causes on one line, for the log. */
+function describeCause(e: unknown): string {
+  const parts: string[] = []
+  for (let c: unknown = e, i = 0; c && i < 4; c = (c as { cause?: unknown }).cause, i++) {
+    parts.push(c instanceof Error ? `${c.name}: ${c.message}` : String(c))
+  }
+  return parts.join(' <- ') || 'unknown'
+}
+
+/**
  * How long after start the session store keeps sign-ins the client would drop after a failed refresh.
  * Authorization servers cache client metadata (Bluesky's for 10 minutes), so right after the client
  * becomes confidential a refresh can fail on a stale copy and would otherwise lose the sign-in. The
@@ -446,7 +461,11 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     },
   }
   const locks = new Map<string, Promise<unknown>>()
+  const lapsedLogged = new Set<string>()
   const client = new NodeOAuthClient({
+    // Why the client dropped a saved sign-in (a refused refresh, a revoked token, the PDS moving to another address).
+    onSessionDeleted: (sub: string, cause: unknown) => console.warn(`oauth sign-in for ${sub} dropped: ${describeCause(cause)}`),
+    onSessionUpdated: (sub: string) => lapsedLogged.delete(sub),
     // The DID document of whoever signs in names their PDS, and the PDS names its authorization server: every
     // request there is checked as it connects (src/net-guard.ts), on every redirect hop.
     ...(opts.allowHttp ? {} : { fetch: oauthFetch([opts.resolver, opts.plc ?? 'https://plc.directory']) }),
@@ -469,8 +488,14 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   async function restore(did: string) {
     try {
       return await client.restore(did)
-    } catch {
-      throw new LoginError(401, 'your sign-in with your atproto account has lapsed; sign in again with: languid login')
+    } catch (e) {
+      // Why, once per DID until it works again: a sign-in is lost for a reason worth knowing (2026-12-14: Modal PDS
+      // sign-ins kept lapsing, and nothing said it was the PDS's address changing under them).
+      if (!lapsedLogged.has(did)) {
+        lapsedLogged.add(did)
+        console.warn(`oauth restore(${did}) failed: ${describeCause(e)}`)
+      }
+      throw new LoginError(401, LAPSED_SIGN_IN)
     }
   }
   /**

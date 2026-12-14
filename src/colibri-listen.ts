@@ -999,7 +999,7 @@ class Conn {
 }
 
 /** Whether a failure to connect is the account's sign-in having lapsed (oauth.ts LoginError 401, OwnerSignInRequired). */
-export const signInLapsed = (why: string) => /sign-in with your atproto account has lapsed|OwnerSignInRequired/.test(why)
+export const signInLapsed = (why: string) => /sign-in (with your atproto account )?has lapsed|OwnerSignInRequired/.test(why)
 
 /** One socket per listening agent: opened lazily, staggered at boot, closed when the agent leaves Colibri or is gone. */
 export class ColibriListener {
