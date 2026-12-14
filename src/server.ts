@@ -26,7 +26,8 @@ import { registerEvalsSleepXrpc, type PendingEval, type PendingFix } from './xrp
 import { agentSettingsHandlers, atprotoConnected } from './routes/agent-settings.ts'
 import { mcpFileTools, MCP_PATHS, mcpOauthHandlers } from './routes/mcp-oauth.ts'
 import { configureToolSchemaReport } from './strict-tools.ts'
-import { JUDGE_INPUT as JUDGE_INPUT_NOW } from './episode-checks.ts'
+import { JUDGE_INPUT as JUDGE_INPUT_NOW, messageOf as messageOfEp, replyOf as replyOfEp } from './episode-checks.ts'
+import { AnnotateError, annotateService } from './annotate-service.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
@@ -7197,8 +7198,17 @@ export function createService(opts: ServeOptions) {
     const cx = await import('./corrections.ts')
     const { heldOut } = cx.splitCorrections(await te.loadCorrections(owner, space))
     const pairs = heldOut.map((r) => ({ ...cx.correctionCriterion(r.rkey, r.value), onlyThread: r.value.source.thread }))
+    // The owner's answers on annotation tasks (src/annotate.ts): replies they said pass or fail per check. A grant that
+    // doesn't reach those records yet leaves them out, never the validation.
+    const anm = await import('./annotate.ts')
+    const labeled = await Promise.all([anm.listTasks(owner, space), anm.listItems(owner, space), anm.listAnswers(owner, space)])
+      .then(([t, i, a]) => ({ moments: anm.labeledMoments(t, i, a, owner.did, Object.keys(eps.set.contexts).at(-1) ?? 'none'), digest: anm.answersDigest(a.filter((x) => x.value.labeler === owner.did)) }))
+      .catch((e: unknown) => {
+        log(`training: ${h.entry.name}'s annotations not read: ${e instanceof Error ? e.message : e}`)
+        return { moments: [], digest: '' }
+      })
     // `good:2`: known-good picked by stretches and imported good replies (2026-12-10), so older validations are made again.
-    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`), ...(inEra ? [`era:${ec.eraLine(eraSet)}`] : []), 'good:2'].sort().join(',')
+    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`), ...(inEra ? [`era:${ec.eraLine(eraSet)}`] : []), ...(labeled.moments.length ? [`annotate:${labeled.digest}`] : []), 'good:2'].sort().join(',')
     // Within the record's 2,000 characters however many marks there are.
     const version = `${eps.version}|${markKey.length > 300 ? crypto.createHash('sha256').update(markKey).digest('hex').slice(0, 32) : markKey}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
@@ -7211,7 +7221,7 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs, inEra, stretches))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs, inEra, stretches, labeled.moments))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples, disputed }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
@@ -8749,6 +8759,48 @@ export function createService(opts: ServeOptions) {
     log(`training: ${caller.handle ?? caller.did} imported ${fresh.length} good replies for ${h.entry.name} (${all.length} kept)`)
     return { added: Math.max(0, added), kept: all.length, says: `${all.length} good replies kept (${Math.max(0, added)} new); validation reads ${Math.min(all.length, (await import('./episode-checks.ts')).REF_SAMPLE)} of them` }
   }
+  // Annotation (src/annotate.ts, src/annotate-service.ts): tasks of items the owner answers questions about, in the
+  // agent's holdout space. One service for the web page, the CLI and XRPC; owner only, behind the Training gate.
+  const annotate = annotateService(
+    {
+      log,
+      open: async (agent, caller) => {
+        trainingCaller(caller)
+        const [te, ec] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts')])
+        const { h, owner, evals, readers } = await ownerEvals(agent, caller as Caller)
+        const space = evals.holdoutSpace(h.entry)
+        // A sign-in that can't read the records yet asks for one, as a write would.
+        const { listTasks } = await import('./annotate.ts')
+        await listTasks(owner, space).catch((e: unknown) => holdoutWrite(owner.did, h, () => Promise.reject(e)))
+        const eps = () => te.loadEpisodes(owner, space)
+        return {
+          name: h.entry.name,
+          handle: h.entry.agent.handle ?? h.entry.name,
+          owner,
+          space,
+          write: (fn) => holdoutWrite(owner.did, h, async () => fn(await evals.openHoldout(owner, h.entry))),
+          criteria: async () => ec.criteriaFor((await eps())?.set ?? { contexts: {}, episodes: [] }, rubricsOf(await evals.gateCases(readers, h.entry))),
+          episodes: async () => (await eps())?.set.episodes ?? [],
+          validation: async () => (await te.loadValidation(owner, space))?.validation,
+        }
+      },
+    },
+    { replyOf: (calls, final) => replyOfEp(calls, final), messageOf: (t) => messageOfEp(t), sends: (name, args) => sendsOf(name, args) },
+  )
+  const annotating = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn()
+    } catch (e) {
+      if (e instanceof AnnotateError) throw new XrpcHttpError(e.status, e.status === 404 ? 'NotFound' : 'InvalidRequest', e.message)
+      throw e
+    }
+  }
+  queries['ai.languid.annotate.listTasks'] = async (input, caller) => annotating(() => annotate.list(input?.agent, caller))
+  procedures['ai.languid.annotate.createTask'] = async (input, caller) => annotating(() => annotate.create(input?.agent, caller, input ?? {}))
+  queries['ai.languid.annotate.getItem'] = async (input, caller) => annotating(() => annotate.item(input?.agent, caller, input ?? {}))
+  procedures['ai.languid.annotate.putAnswer'] = async (input, caller) => annotating(() => annotate.answer(input?.agent, caller, input ?? {}))
+  queries['ai.languid.annotate.exportTasks'] = async (input, caller) => annotating(() => annotate.exportTasks(input?.agent, caller, input ?? {}))
+  procedures['ai.languid.annotate.deleteTask'] = async (input, caller) => annotating(() => annotate.remove(input?.agent, caller, input ?? {}))
   // Stretches of an agent's history never trained on: read, add or clear (languid train exclude).
   procedures['ai.languid.train.setExcluded'] = async (input, caller) => {
     trainingCaller(caller)
@@ -14559,7 +14611,7 @@ export function createService(opts: ServeOptions) {
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
     ...correctRoutes(pageCtx, { load: correctionSource, save: saveCorrection, continue: continueCorrection, report: (e, at) => ops.event(errorEvent(e instanceof XrpcHttpError && e.status < 500 ? 'warn' : 'error', 'bug', e, at)) }),
-    ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), scoreCurrent: async (who, key) => {
+    ...trainingRoutes(pageCtx, { training, canTrain, annotate, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), scoreCurrent: async (who, key) => {
       // The cap is the estimate with room to spare, so a run the owner saw the price of finishes, and one far over it stops.
       const est = await estimateRun(who as Caller, key)
       return evaluateRun(who as Caller, key, { current: true, steps: [], maxCost: Math.max(0.5, Math.ceil(est.current.usd * 1.5 * 100) / 100) })

@@ -74,6 +74,10 @@ export const NSID = {
   trainMark: 'ai.languid.train.mark',
   trainMarks: 'ai.languid.train.marks',
   trainCorrection: 'ai.languid.train.correction',
+  /** Annotation (src/annotate.ts), owner-written in the holdout space: a task's questions, one item each, one answer per item and labeler. */
+  annotateTask: 'ai.languid.annotate.task',
+  annotateItem: 'ai.languid.annotate.item',
+  annotateAnswer: 'ai.languid.annotate.answer',
   /** One change the agent made to its account through ai.languid.account.applyWrites, with the record before and after (src/account-writes.ts). */
   accountChange: 'ai.languid.account.change',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */

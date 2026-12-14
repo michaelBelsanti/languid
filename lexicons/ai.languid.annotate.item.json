@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.item",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One item of an annotation task, in the agent's private holdout space: a context and one candidate (a reply) or two (a pair).",
+      "record": {
+        "type": "object",
+        "required": ["task", "context", "candidates", "createdAt"],
+        "properties": {
+          "task": { "type": "string", "maxLength": 100, "description": "The task's record key, in the same space." },
+          "context": { "type": "ref", "ref": "ai.languid.annotate.defs#context" },
+          "candidates": { "type": "array", "minLength": 1, "maxLength": 2, "items": { "type": "ref", "ref": "ai.languid.annotate.defs#candidate" } },
+          "ref": { "type": "string", "maxLength": 200, "description": "Where it came from: an episode id, or the importer's own id." },
+          "at": { "type": "string", "format": "datetime", "description": "When the candidate was written." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

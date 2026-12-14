@@ -1,0 +1,78 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.task",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A set of items for people to judge and the questions asked of each, in the agent's private holdout space. Its items are ai.languid.annotate.item records naming it; answers are ai.languid.annotate.answer records. Written last, once every item is.",
+      "record": {
+        "type": "object",
+        "required": [
+          "name",
+          "itemKind",
+          "questions",
+          "source",
+          "count",
+          "createdAt"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 480
+          },
+          "itemKind": {
+            "type": "string",
+            "knownValues": [
+              "reply",
+              "pair"
+            ],
+            "description": "reply: one candidate in its context; pair: two candidates for the same context."
+          },
+          "questions": {
+            "type": "array",
+            "maxLength": 25,
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.annotate.defs#question"
+            }
+          },
+          "source": {
+            "type": "string",
+            "knownValues": [
+              "replies",
+              "import"
+            ],
+            "description": "replies: the agent's own replies; import: a file."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sources": {
+            "type": "array",
+            "maxLength": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "The distinct sources the candidates name."
+          },
+          "labelers": {
+            "type": "array",
+            "maxLength": 50,
+            "items": {
+              "type": "string",
+              "format": "did"
+            },
+            "description": "Who may answer besides the owner. Not used yet."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

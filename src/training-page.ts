@@ -21,6 +21,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 
 const CSS =
   '<style>' +
+  '.tr-labels{margin:0 0 var(--s-2);padding:0 var(--s-2);font-size:var(--t-sm)}' +
   '.tr-form{max-width:46rem}.tr-form .k-kv dt label{margin:0;font:inherit;color:inherit}' +
   '.tr-form .k-kv dd>select,.tr-form .k-kv dd>input:not(.n){flex:1 1 auto;width:100%;max-width:26rem;min-width:0}' +
   '.tr-form .k-kv dd>input.n{flex:none;width:5rem;text-align:right;font-variant-numeric:tabular-nums}.tr-form .u{font-size:var(--t-sm);color:var(--muted)}' +
@@ -199,6 +200,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
       `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals${c.baseline ? `<span class="tr-base">${esc(c.baseline)}</span>` : ''}</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
+      (c.name ? `<p class="tr-labels"><a href="${TRAINING_PATH}/${encodeURIComponent(c.name)}/labels">Labels</a></p>` : '') +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
       // The dates are an override (good replies are picked on their own): shown only once set.
       (c.name && (c.era?.from || c.era?.until) ? eraForm(c.name, c.era) : '') +

@@ -126,6 +126,10 @@ These commands train and score models on an agent's own history. They run on the
 | `languid train episodes mark-bad <agent> <thread\|episode>` | Mark a moment as bad. `--eval <name>` marks it for one eval; `--note "…"` |
 | `languid train episodes mark-silent <agent> <thread\|wake>` | Mark a moment where staying silent was right. `--note "…"` |
 | `languid train import-good <agent> <replies.jsonl>` | Add past replies that were good, to validate checks against. They stay private |
+| `languid train labels <agent>` | Your label tasks: how many you answered, and per question the answers and how often the judge agreed |
+| `languid train labels import <agent>` | Replies or pairs to label from a file (`{ message, reply, model? }` or `{ message, a, b }` a line). Asks the agent's checks unless you give questions. `--from items.jsonl`, `--name`, `--question "…"` |
+| `languid train labels add <agent>` | Label the agent's newest replies. `--replies 50` |
+| `languid train labels export <agent>` | Tasks, items and answers as JSON. `--task <key>`, `--out <file>` |
 | `languid train exclude <agent>` | Leave stretches of the agent's history out of training. `--from <time> --to <time>`, `--note "…"`, `--clear` |
 | `languid train community <agent> [on\|off]` | Train on the community suite: its train split goes in the data, its held-out split into every checkpoint's gate |
 | `languid train era <agent>` | When the agent's replies to others were good. Validation counts only those, and your 👍, as known good. `--from`, `--until`, `--clear` |

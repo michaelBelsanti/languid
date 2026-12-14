@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.answer",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One labeler's answers to one item, in the agent's private holdout space. Answering again replaces it.",
+      "record": {
+        "type": "object",
+        "required": ["task", "item", "labeler", "answers", "createdAt"],
+        "properties": {
+          "task": { "type": "string", "maxLength": 100 },
+          "item": { "type": "string", "maxLength": 200, "description": "The item's record key." },
+          "labeler": { "type": "string", "format": "did" },
+          "answers": { "type": "array", "maxLength": 25, "items": { "type": "ref", "ref": "ai.languid.annotate.defs#value" } },
+          "note": { "type": "string", "maxGraphemes": 500, "maxLength": 2000 },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

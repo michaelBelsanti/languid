@@ -398,6 +398,8 @@ export interface CheckValidation {
   bad: [number, number]
   /** Whether bad moments count towards agreement (checks about that badness: Stopped, a correction). */
   needsBad: boolean
+  /** Replies the owner answered for this check (src/annotate.ts): the judge agreed on how many, of how many. Counted in good and bad too. */
+  labels?: [number, number]
   flagged: boolean
 }
 
@@ -638,6 +640,11 @@ export async function validateChecks(
   inEra?: (e: Episode) => boolean,
   /** Filled with the agent's stretches (by model, else by month) and which were left out as regressed (stretchesOf). */
   stretches: Stretch[] = [],
+  /**
+   * Replies the owner answered pass or fail per check (src/annotate.ts labeledMoments): a pass is a known-good moment
+   * for that check only, a fail a known-bad one; the judge is asked only the checks answered.
+   */
+  labeled: { moment: Episode; verdicts: Record<string, 'pass' | 'fail'> }[] = [],
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -763,8 +770,26 @@ export async function validateChecks(
       rewriteStats.set(c.name, st)
     }
   }
+  // The owner's own answers, per check: the judge's answer on each reply they answered, against theirs.
+  const labelAnswers = await Promise.all(
+    labeled.map(async (l) => {
+      const asked = criteria.filter((c) => l.verdicts[c.name])
+      if (!asked.length) return new Map<string, 'yes' | 'no' | undefined>()
+      const reply = l.moment.recordedReply ?? ''
+      const answers = await judge.askAll(asked.map((c) => c.question), stepText(l.moment, l.moment.recorded ?? [], reply, set.contexts[l.moment.context]))
+      return new Map(asked.map((c, i) => [c.name, passed(c, answers[i])]))
+    }),
+  )
   for (const c of criteria) {
     const g: [number, number] = [0, 0]
+    const lab: [number, number] = [0, 0]
+    labeled.forEach((l, i) => {
+      const want = l.verdicts[c.name]
+      const v = labelAnswers[i].get(c.name)
+      if (!want || (v !== 'yes' && v !== 'no')) return
+      lab[1]++
+      if ((v === 'yes') === (want === 'pass')) lab[0]++
+    })
     for (const a of goodAnswers) {
       const v = a.get(c.name)
       if (v === 'yes' || v === 'no') (g[1]++, v === 'yes' && g[0]++)
@@ -787,8 +812,15 @@ export async function validateChecks(
     }
     const made = (rewritten.get(c.name) ?? []).filter((v): v is 'yes' | 'no' => !!v)
     for (const v of made) (b[1]++, v === 'no' && b[0]++)
+    labeled.forEach((l, i) => {
+      const want = l.verdicts[c.name]
+      const v = labelAnswers[i].get(c.name)
+      if (!want || (v !== 'yes' && v !== 'no')) return
+      if (want === 'pass') (g[1]++, v === 'yes' && g[0]++)
+      else (b[1]++, v === 'no' && b[0]++)
+    })
     const synthetic = pool.filter((x) => x.synthetic).length + made.length
-    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(synthetic ? { synthetic } : {}), ...(rewriteStats.has(c.name) ? { rewrites: rewriteStats.get(c.name) } : {}) }
+    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(synthetic ? { synthetic } : {}), ...(rewriteStats.has(c.name) ? { rewrites: rewriteStats.get(c.name) } : {}), ...(lab[1] ? { labels: lab } : {}) }
   }
   // Known-good moments a judge check failed, never one the owner confirmed: is the check wrong, or the reply? The owner says.
   for (const [i, e] of good.entries()) {

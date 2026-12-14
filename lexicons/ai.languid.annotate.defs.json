@@ -1,0 +1,128 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.defs",
+  "defs": {
+    "question": {
+      "type": "object",
+      "description": "One question a task asks of each item.",
+      "required": [
+        "id",
+        "text",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Stable within the task: the check's name when it names one (grounded, eval:<name>), else q: and a slug."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "passFail",
+            "pick"
+          ],
+          "description": "passFail: pass or fail (na when allowNa); pick: a, b or tie, for a pair."
+        },
+        "allowNa": {
+          "type": "boolean"
+        },
+        "check": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "The agent's check this question is: the owner's answers to it validate that check's judge."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 320
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "description": "One output being judged: a reply, or one side of a pair.",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "calls": {
+          "type": "array",
+          "maxLength": 40,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": "The calls made on the way to it, by name."
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "What wrote it (a model or checkpoint). Hidden while labeling when a task has more than one."
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "description": "What the candidates answer.",
+      "required": [
+        "message"
+      ],
+      "properties": {
+        "message": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Who wrote the message."
+        },
+        "earlier": {
+          "type": "array",
+          "maxLength": 3,
+          "items": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "description": "The turns before it, oldest first."
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 40
+        }
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": [
+        "question",
+        "value"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "value": {
+          "type": "string",
+          "knownValues": [
+            "pass",
+            "fail",
+            "na",
+            "a",
+            "b",
+            "tie"
+          ]
+        }
+      }
+    }
+  }
+}

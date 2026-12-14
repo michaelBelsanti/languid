@@ -1,0 +1,71 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.exportTasks",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One task, or every task, with its items and every answer: what annotation produced, as JSON. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name or handle."
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The task's key."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "tasks"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "type": "unknown"
+              },
+              "description": "Each task's record with its key, and its items: { key, context, candidates, ref?, at?, createdAt, answers: [{ labeler, at, note?, values: { <question>: <value> } }] }."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        },
+        {
+          "name": "SignInNeeded",
+          "description": "403: the owner's sign-in doesn't reach the agent's holdout space for these records yet."
+        },
+        {
+          "name": "NotFound",
+          "description": "404: no such task or item."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad value, said in words."
+        }
+      ]
+    }
+  }
+}

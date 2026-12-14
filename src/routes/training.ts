@@ -34,6 +34,8 @@ export interface TrainingDeps {
   /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
   buildData?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<void>
   /** Each checkpoint's gate, and the agent's model now by name. */
+  /** Annotation (src/annotate-service.ts): an agent's label tasks, for the Labels pages. */
+  annotate?: import('../annotate-service.ts').AnnotateService
   gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean; queued?: number[]; autoEval?: boolean; baseline?: { scores?: import('../training.ts').Scores; attempt?: import('../training.ts').Scores; running: boolean; model?: string } }>
 }
 
@@ -118,6 +120,46 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       return writePage(req, res, newRunPage({ agents, agent: url.searchParams.get('agent') ?? undefined, checkpoints: await checkpoints(), notice: noticeFor(path) }))
     }
 
+    // An agent's labels: /training/<agent>/labels, one task at /training/<agent>/labels/<task>, either as JSON with .json.
+    const lb = /^\/training\/([^/]+)\/labels(?:\/([\w.:~-]{1,100}?))?(\.json)?$/.exec(path)
+    if (lb && deps.annotate) {
+      const an = deps.annotate
+      const [agent, task, json] = [decodeURIComponent(lb[1]), lb[2], !!lb[3]]
+      if (!agents.some((a) => a.name === agent)) return writePage(req, res, notFoundPage(url.pathname))
+      const caller = { did: who.did, handle: who.handle }
+      const { annotateErrorText, labelsPage, labelTaskPage, labelsPath, answersFromForm } = await import('../annotate-page.ts')
+      const back = labelsPath(agent, task)
+      try {
+        if (json) {
+          const body = JSON.stringify(await an.exportTasks(agent, caller, task ? { task } : {}), null, 2)
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${agent.replace(/[^\w.-]/g, '_')}-labels${task ? `-${task}` : ''}.json"` })
+          return void res.end(body)
+        }
+        if (form && !task && form.get('action') === 'replies') {
+          const made = await an.create(agent, caller, {})
+          return seeOtherWithNotice(res, who.did, labelsPath(agent, made.key), { text: `${sentence(made.says)}` })
+        }
+        if (form && task && form.get('action') === 'answer') {
+          const got = await an.answer(agent, caller, { task, item: form.get('item') ?? '', answers: answersFromForm(form), note: form.get('note') ?? '' })
+          return seeOther(res, got.next ? `${back}?item=${encodeURIComponent(got.next)}` : back)
+        }
+        if (form && task && form.get('action') === 'delete') {
+          await an.remove(agent, caller, { task })
+          return seeOtherWithNotice(res, who.did, labelsPath(agent), { text: 'Deleted.' })
+        }
+        if (form) return seeOther(res, back)
+        const list = await an.list(agent, caller)
+        if (!task) return writePage(req, res, labelsPage({ agent, list, notice: noticeFor(path) }))
+        const one = await an.item(agent, caller, { task, ...(url.searchParams.get('item') ? { item: url.searchParams.get('item') } : {}), ...(url.searchParams.get('after') ? { after: url.searchParams.get('after') } : {}) })
+        return writePage(req, res, labelTaskPage({ agent, one, summary: list.tasks.find((t) => t.key === task), notice: noticeFor(path) }))
+      } catch (e) {
+        const text = annotateErrorText(e)
+        if (text === undefined) return writePage(req, res, notFoundPage(url.pathname))
+        log(`training: labels ${agent}${task ? `/${task}` : ''}: ${e instanceof Error ? e.message : e}`)
+        if (form || json) return seeOtherWithNotice(res, who.did, form?.get('action') === 'replies' ? labelsPath(agent) : back.replace(/\.json$/, ''), { text, error: true })
+        return writePage(req, res, simplePage(500, 'Labels', `<p>${text}</p>`))
+      }
+    }
     // One check of an agent: /training/<agent>/checks/<check>.
     const ck = /^\/training\/([^/]+)\/checks\/([^/]+)$/.exec(path)
     if (ck && deps.checkPage) {

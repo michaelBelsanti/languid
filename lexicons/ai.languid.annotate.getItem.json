@@ -1,0 +1,90 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.getItem",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One item to answer: the one asked for, else the next one the caller hasn't answered (after `after`, wrapping). Without an item in the answer, every item has the caller's answers. Where candidates came from is left out when they come from more than one source. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent",
+          "task"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name or handle."
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The task's key."
+          },
+          "item": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Skip: the next unanswered item after this one."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "task",
+            "answered"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "task": {
+              "type": "unknown",
+              "description": "{ key, name, itemKind, questions, count, blind }"
+            },
+            "answered": {
+              "type": "integer"
+            },
+            "item": {
+              "type": "unknown",
+              "description": "{ key, index, context: { message, from?, earlier?, channel? }, candidates: [{ text, calls?, source? }], at? }"
+            },
+            "answer": {
+              "type": "unknown",
+              "description": "The caller's answers to it so far: { answers: [{ question, value }], note? }."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        },
+        {
+          "name": "SignInNeeded",
+          "description": "403: the owner's sign-in doesn't reach the agent's holdout space for these records yet."
+        },
+        {
+          "name": "NotFound",
+          "description": "404: no such task or item."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad value, said in words."
+        }
+      ]
+    }
+  }
+}

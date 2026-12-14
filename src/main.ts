@@ -1848,6 +1848,10 @@ const CLI_OPTIONS = {
   agent: { type: 'string' },
   ttl: { type: 'string', default: '15' },
   label: { type: 'string', multiple: true },
+  question: { type: 'string', multiple: true },
+  task: { type: 'string' },
+  replies: { type: 'string' },
+  out: { type: 'string' },
   foreground: { type: 'boolean', default: false },
   days: { type: 'string' },
   migrate: { type: 'boolean' },
@@ -2734,6 +2738,51 @@ async function main() {
         if (values.json) return console.log(JSON.stringify(r, null, 2))
         console.log(r.says)
         return console.log(c.dim(`languid train checks ${agent} validates with them`))
+      }
+      if (rest[0] === 'labels') {
+        // Annotation (src/annotate.ts): tasks of replies or pairs the owner answers questions about, on the Labels page.
+        const [sub, agent] = rest[1] && !['import', 'export', 'add', 'delete'].includes(rest[1]) ? ['list', rest[1]] : [rest[1], rest[2]]
+        const usage = 'use train labels <agent> · train labels import <agent> --from <items.jsonl> [--name …] [--question "…"]… · train labels add <agent> [--replies 50] · train labels export <agent> [--task <key>] [--out <file>] · train labels delete <agent> --task <key>'
+        if (!agent) throw new UsageError(usage, cmd)
+        const client = clientFromState(state, agent)
+        const questions = (values.question as string[] | undefined) ?? []
+        const name = typeof values.name === 'string' ? values.name : undefined
+        if (sub === 'import' || sub === 'add') {
+          const file = typeof values.from === 'string' ? values.from : undefined
+          if (sub === 'import' && !file) throw new UsageError('use train labels import <agent> --from <items.jsonl>', cmd)
+          const replies = typeof values.replies === 'string' ? Number(values.replies) : undefined
+          const r = await client.annotateCreate({ agent, ...(file ? { items: fs.readFileSync(file, 'utf8') } : { ...(replies ? { replies } : {}) }), ...(name ? { name } : {}), ...(questions.length ? { questions } : {}) })
+          if (values.json) return console.log(JSON.stringify(r, null, 2))
+          console.log(`${r.name}: ${r.says}`)
+          return console.log(c.dim(`${client.url.replace(/\/$/, '')}/training/${encodeURIComponent(r.agent ?? agent)}/labels/${r.key}`))
+        }
+        if (sub === 'export') {
+          const r = await client.annotateExport({ agent, ...(typeof values.task === 'string' ? { task: values.task } : {}) })
+          const body = JSON.stringify(r, null, 2)
+          if (typeof values.out === 'string') {
+            fs.writeFileSync(values.out, `${body}\n`, { mode: 0o600 })
+            return console.log(`${r.tasks.length} task${r.tasks.length === 1 ? '' : 's'} written to ${values.out}`)
+          }
+          return console.log(body)
+        }
+        if (sub === 'delete') {
+          if (typeof values.task !== 'string') throw new UsageError('use train labels delete <agent> --task <key>', cmd)
+          await client.annotateDelete({ agent, task: values.task })
+          return console.log(`Deleted ${values.task}.`)
+        }
+        if (sub !== 'list') throw new UsageError(usage, cmd)
+        const r = await client.annotateList(agent)
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        if (!r.tasks.length) return console.log(`${r.agent} has no label tasks. languid train labels import ${agent} --from <items.jsonl>`)
+        for (const t of r.tasks) {
+          console.log(`${t.key}  ${t.name}  ${t.answered} of ${t.count} answered`)
+          for (const q of t.questions) {
+            const n = (k: string) => (q.counts as Record<string, number>)[k] ?? 0
+            const counts = q.kind === 'pick' ? `A ${n('a')} · B ${n('b')} · tie ${n('tie')}` : `pass ${n('pass')} · fail ${n('fail')}${q.allowNa ? ` · n/a ${n('na')}` : ''}`
+            console.log(c.dim(`  ${q.title ?? q.text}: ${counts}${q.agreement ? ` · judge agreed ${q.agreement.agreed}/${q.agreement.of}` : ''}`))
+          }
+        }
+        return
       }
       if (rest[0] === 'exclude') {
         // Stretches of the agent's history never trained on (eval trials that posted for real, or anything flagged).

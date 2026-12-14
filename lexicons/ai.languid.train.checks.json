@@ -13,7 +13,7 @@
           "episodes": { "type": "string", "maxLength": 2000, "description": "The episode sets validated on, by CID." },
           "judge": { "type": "string", "maxLength": 300, "description": "provider/model of the judge." },
           "criteria": { "type": "array", "maxLength": 64, "items": { "type": "ref", "ref": "#criterion" } },
-          "checks": { "type": "unknown", "description": "By check name: { agreement (thousandths), good: [passed, of], bad: [caught, of], needsBad, flagged }." },
+          "checks": { "type": "unknown", "description": "By check name: { agreement (thousandths), good: [passed, of], bad: [caught, of], needsBad, flagged, labels?: [agreed, of] (the owner's answers, ai.languid.annotate.answer) }." },
           "at": { "type": "string", "format": "datetime" }
         }
       }

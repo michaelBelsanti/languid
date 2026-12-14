@@ -868,6 +868,25 @@ export class LanguidClient {
     return this.post<{ added: number; kept: number; says: string }>('ai.languid.train.importGood', { agent, replies })
   }
 
+  /** The agent's label tasks (src/annotate.ts), newest first, with each question's answers and the judge's agreement. */
+  async annotateList(agent: string) {
+    return this.get<Awaited<ReturnType<import('./annotate-service.ts').AnnotateService['list']>>>('ai.languid.annotate.listTasks', { agent })
+  }
+
+  /** A label task from JSONL items, or the agent's newest replies; asks the agent's checks unless questions are given. */
+  async annotateCreate(input: { agent: string; items?: string; replies?: number; name?: string; questions?: string[] }) {
+    return this.post<{ key: string; agent?: string; name: string; count: number; questions: number; says: string }>('ai.languid.annotate.createTask', input)
+  }
+
+  /** One task, or every task, with items and answers. */
+  async annotateExport(input: { agent: string; task?: string }) {
+    return this.get<{ agent: string; tasks: unknown[] }>('ai.languid.annotate.exportTasks', input)
+  }
+
+  async annotateDelete(input: { agent: string; task: string }) {
+    return this.post<{ deleted: string }>('ai.languid.annotate.deleteTask', input)
+  }
+
   /** Stretches of the agent's history never trained on: add one (from, to, why), clear them, or read them. */
   async trainExcluded(input: { agent: string; from?: string; to?: string; why?: string; clear?: boolean }) {
     return this.post<{ agent: string; excluded: { from: string; to: string; why?: string }[]; says: string }>('ai.languid.train.setExcluded', input)

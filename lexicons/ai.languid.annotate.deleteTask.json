@@ -1,0 +1,67 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.deleteTask",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Delete a task, its items and every answer to them. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "task"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "task": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The task's key."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "deleted"
+          ],
+          "properties": {
+            "deleted": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        },
+        {
+          "name": "SignInNeeded",
+          "description": "403: the owner's sign-in doesn't reach the agent's holdout space for these records yet."
+        },
+        {
+          "name": "NotFound",
+          "description": "404: no such task or item."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad value, said in words."
+        }
+      ]
+    }
+  }
+}

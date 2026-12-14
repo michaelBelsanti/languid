@@ -1,0 +1,104 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.createTask",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Make an annotation task: from a file's items (JSONL: { message, reply, model?, from?, earlier?, channel?, at?, id? }, a chat example { messages }, or a pair { message, a, b }), or from the agent's newest replies not in a task yet. It asks the agent's judge checks, so its answers validate them, unless questions are given. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "items": {
+              "type": "string",
+              "description": "JSONL, up to 8 MB and 2,000 items. Without it, the agent's own replies."
+            },
+            "replies": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "description": "How many of the agent's newest replies, without items (default 50)."
+            },
+            "questions": {
+              "type": "array",
+              "maxLength": 24,
+              "items": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "description": "Questions of the task's own, pass or fail each. Without them, the agent's checks."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "key",
+            "name",
+            "count",
+            "questions",
+            "says"
+          ],
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "questions": {
+              "type": "integer"
+            },
+            "says": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string",
+              "description": "The agent's name, for its Labels page."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        },
+        {
+          "name": "SignInNeeded",
+          "description": "403: the owner's sign-in doesn't reach the agent's holdout space for these records yet."
+        },
+        {
+          "name": "NotFound",
+          "description": "404: no such task or item."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad value, said in words."
+        }
+      ]
+    }
+  }
+}

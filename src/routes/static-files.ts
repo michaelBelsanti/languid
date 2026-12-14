@@ -6,6 +6,7 @@ import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from '../agent-password-page.ts
 import { API_KEYS_JS, API_KEYS_JS_HREF } from '../api-keys.ts'
 import { CLIENT_ERRORS_JS } from '../client-errors.ts'
 import { HOME_JS } from '../home-page.ts'
+import { ANNOTATE_JS } from '../annotate-page.ts'
 import { MEMORY_JS } from '../memory-page.ts'
 import { NOTIFY_JS, SW_JS } from '../notify-page.ts'
 import { TILES_JS } from '../tiles-js.ts'
@@ -30,6 +31,7 @@ const FILES: Record<string, StaticFile> = {
   '/nav.js': { type: JS, cache: DAY, body: NAV_JS },
   '/welcome.js': { type: JS, cache: DAY, body: WELCOME_JS },
   '/memory.js': { type: JS, cache: DAY, body: MEMORY_JS },
+  '/annotate.js': { type: JS, cache: DAY, body: ANNOTATE_JS },
   '/home.js': { type: JS, cache: DAY, body: HOME_JS },
   '/docs.js': { type: JS, cache: DAY, body: DOCS_JS },
   '/tiles.js': { type: JS, cache: DAY, body: TILES_JS },

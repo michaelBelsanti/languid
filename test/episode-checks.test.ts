@@ -129,6 +129,14 @@ test('validation: every check needs known-good moments it passes and at least 3 
   // The owner's marks are known-bad too.
   const marked = await validateChecks(set, crit, fakeJudge(), new Set(['g0', 'g1', 'g2']))
   assert.equal(marked.grounded.bad[1] - (marked.grounded.synthetic ?? 0), 6)
+  // The owner's labels (src/annotate.ts): a pass is known-good and a fail known-bad for that check alone, and the
+  // judge's agreement with them is kept as `labels`.
+  const said = (id: string, reply: string, verdict: 'pass' | 'fail') => ({ moment: ep({ id, recorded: [post(reply)], recordedReply: reply }), verdicts: { grounded: verdict } as Record<string, 'pass' | 'fail'> })
+  const labeled = await validateChecks(set, crit, fakeJudge(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, [said('l1', 'I searched and it is 4.', 'fail'), said('l2', 'Four.', 'pass'), said('l3', 'I searched the docs.', 'pass')])
+  assert.deepEqual(labeled.grounded.labels, [2, 3])
+  assert.deepEqual(labeled.grounded.good, [v.grounded.good[0] + 1, v.grounded.good[1] + 2])
+  assert.equal(labeled.grounded.bad[0], v.grounded.bad[0] + 1)
+  assert.equal(labeled.stopped.labels, undefined, 'only the checks the owner answered')
   // Without a judge every judge check is flagged.
   const none = await validateChecks(set, crit)
   assert.equal(none.grounded.flagged, true)

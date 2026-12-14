@@ -43,7 +43,7 @@ test('the spending cap: no new replay starts once it is reached, and a stopped e
 
 test('a granted space scope covers what was asked, in any form the host writes it', () => {
   // Asked for the training collections; the host wrote the agent space type's collections out into one grant.
-  const granted = 'atproto space:ai.languid.space.agent?collection=ai.languid.eval.case&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.mark&collection=ai.languid.train.marks&action=read_self&action=create&action=update&action=delete blob:*/*'
+  const granted = 'atproto space:ai.languid.space.agent?collection=ai.languid.eval.case&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.mark&collection=ai.languid.train.marks&collection=ai.languid.annotate.task&collection=ai.languid.annotate.item&collection=ai.languid.annotate.answer&action=read_self&action=create&action=update&action=delete blob:*/*'
   assert.ok(grantCoversScope(granted, TRAINING_SPACE_SCOPE))
   assert.ok(grantCoversScope(granted, TRACE_MARK_SCOPE))
   const old = granted.replace('collection=ai.languid.train.mark&', '')
@@ -56,7 +56,7 @@ test('a granted space scope covers what was asked, in any form the host writes i
   // A bare grant says nothing about which collections its token holds (one from before they were declared didn't).
   assert.ok(!grantCoversScope('space:ai.languid.space.agent?action=read_self&action=create&action=update&action=delete', TRAINING_SPACE_SCOPE))
   // Same permission, parameters in another order.
-  assert.ok(grantCoversScope('space:ai.languid.space.agent?action=create&action=delete&action=read_self&action=update&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.marks&collection=ai.languid.train.mark', TRAINING_SPACE_SCOPE))
+  assert.ok(grantCoversScope('space:ai.languid.space.agent?action=create&action=delete&action=read_self&action=update&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.marks&collection=ai.languid.annotate.answer&collection=ai.languid.annotate.item&collection=ai.languid.annotate.task&collection=ai.languid.train.mark', TRAINING_SPACE_SCOPE))
   // A grant for one collection only, or without delete, doesn't cover it.
   assert.ok(!grantCoversScope('space:ai.languid.space.agent?collection=ai.languid.train.episodes&action=read_self&action=create&action=update&action=delete', TRAINING_SPACE_SCOPE))
   assert.ok(!grantCoversScope('space:ai.languid.space.agent?action=read_self&action=create&action=update', TRAINING_SPACE_SCOPE))

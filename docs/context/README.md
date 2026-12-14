@@ -17,6 +17,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | [ops.md](ops.md) | Logging, telemetry, feedback, admin pages, problem reports, health. |
 | [inbound.md](inbound.md) | Changing Discord, Telegram, Colibri or Tangled: the shared inbound path (access, guest limits, rendering, routing, approval buttons) and what's left to move. |
 | [git.md](git.md) | Agents and git (knotless): the decision to go through knotless's own service, and how an agent can sign in. |
+| [annotation.md](annotation.md) | Changing labels (annotation): tasks, items and answers people give an agent's replies, and what reads them (judge validation). |
 | [computers.md](computers.md) | Desktop apps, the runner, Linux/Windows/Mac trays, connecting computers. |
 | [copy.md](copy.md) | Writing any user-facing text: UI, docs, What's new, README, slides, marketing. |
 | [brand.md](brand.md) | Logo, illustrations, social images. The design system itself is in [../design-system.md](../design-system.md). |

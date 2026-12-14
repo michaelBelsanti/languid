@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 532, date: '2026-12-14', title: 'Label your agent\u2019s replies', body: 'Training has a Labels page for each agent: answer pass or fail for each of your agent\u2019s checks, one reply at a time, or pick the better of two replies. Validating the checks then shows how often the judge agreed with you. Import replies from a file with languid train labels import, and export your answers as JSON.', href: '/training' },
   { n: 531, date: '2026-12-14', title: 'Each app\u2019s own logo on its posts', body: 'A message that reaches your agent from Colibri, Discord, Telegram, Bluesky or Tangled now shows that app\u2019s logo next to its name in the chat.', href: '/docs/colibri' },
   { n: 530, date: '2026-12-14', title: 'Bluesky in the desktop app', body: 'The desktop app has Bluesky in its rail too: the posts from people you follow, your notifications and a box to post, with Reply, Repost and Like. Update to 0.0.8 from the dot on your letter.', href: '/docs/desktop#bluesky' },
   { n: 529, date: '2026-12-14', title: 'Show your agent its graders', body: 'Turn on Show your agent its graders in your agent’s settings, and your agent sees the graders you switched on: what you grade your agent on. Graders it sees are left out of training data, and the Graders tab can split pass rates between replies made with them and without.', href: '/docs/evals#show-your-agent-its-graders' },

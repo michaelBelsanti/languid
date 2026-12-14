@@ -1,0 +1,93 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.annotate.putAnswer",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "The caller's answers to one item: pass, fail or na for a pass/fail question (na only where allowed), a, b or tie for a pick. Answering again replaces them. Validation reads the owner's answers to questions that are checks the next time it runs. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "task",
+            "item",
+            "answers"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "task": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The task's key."
+            },
+            "item": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "answers": {
+              "type": "array",
+              "maxLength": 25,
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.annotate.defs#value"
+              }
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "answered",
+            "count"
+          ],
+          "properties": {
+            "answered": {
+              "type": "integer"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "next": {
+              "type": "string",
+              "description": "The next item without the caller's answers."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "404: Training is not open to this account."
+        },
+        {
+          "name": "SignInNeeded",
+          "description": "403: the owner's sign-in doesn't reach the agent's holdout space for these records yet."
+        },
+        {
+          "name": "NotFound",
+          "description": "404: no such task or item."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: a bad value, said in words."
+        }
+      ]
+    }
+  }
+}
