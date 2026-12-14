@@ -20,13 +20,14 @@ mod quick;
 #[cfg(feature = "mock-smoke")]
 mod smoke;
 mod conversation;
+mod outgoing;
 mod work;
 mod find;
 mod voice;
 mod zoom;
 mod sidebar;
 mod bluesky;
-use workspace::{Address, Delivery, Draft, Workspace, following};
+use workspace::{Address, Delivery, Draft, Target, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
 use gpui::{
@@ -1776,10 +1777,10 @@ impl Languid {
                     let th = &self.threads[i];
                     let on = current.as_ref() == Some(&th.rkey);
                     let rkey = th.rkey.clone();
-                    let key = Address(self.agent.clone().unwrap_or_default(), Some(rkey.clone()));
-                    let note = if let Some(d) = self.workspace.outbox.get(&key) {
-                        Some(if d.failure.is_some() { "Retry" } else { "Sending…" })
-                    } else if self.workspace.drafts.contains_key(&key) { Some("Draft") } else { None };
+                    let key = Address(self.agent.clone().unwrap_or_default(), Target::Thread(rkey.clone()));
+                    let note = if let Some(q) = self.workspace.outbox.get(&key) {
+                        (!on || q.failure.is_some()).then(|| q.status())
+                    } else if self.workspace.drafts.contains_key(&key) { Some("Draft".into()) } else { None };
                     let name = if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() };
                     let ink = if on { t.fg } else { t.muted };
                     div()
@@ -2406,9 +2407,12 @@ impl Languid {
             .gap(px(S4)).py(px(S5)).px(px(S5)).overflow_y_scroll().track_scroll(&self.scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let selected = self.find.as_ref().and_then(find::Find::current);
+        let copier = self.copier(cx);
+        let thread_key = format!("{:?}.{}", cx.entity_id(), self.fresh_gen);
+        let pending = self.pending_rows(&thread_key, t, &copier, cx);
         if self.turns.is_empty() && self.loading {
             log = log.child(div().pt(px(S5)).child(Self::loading_note(t)));
-        } else if self.turns.is_empty() && self.live.is_none() && self.error.is_none() && !self.offline && !self.reconnecting {
+        } else if pending.is_empty() && self.turns.is_empty() && self.live.is_none() && self.error.is_none() && !self.offline && !self.reconnecting {
             log = log.child(
                 div()
                     .pt(px(96.))
@@ -2423,10 +2427,8 @@ impl Languid {
                     })),
             );
         }
-        let copier = self.copier(cx);
+        if self.thread.is_none() && self.workspace.local == 0 { log = log.children(self.local_threads(t, cx)); }
         let mut last_user = false;
-        // Keyed by when the thread was opened, so a new thread getting its key doesn't replay them.
-        let thread_key = format!("{:?}.{}", cx.entity_id(), self.fresh_gen);
         let fresh_from = self.fresh_from;
         let live_slot = self.live.as_ref().map(|l| l.fold_index(&self.turns));
         for (n, turn) in self.turns.iter().enumerate() {
@@ -2434,42 +2436,11 @@ impl Languid {
             let fresh = n >= fresh_from;
             let mut row = line().when(selected == Some(n), |d| d.border_l_2().border_color(t.fg).pl(px(S3)));
             match turn {
-                Turn::You { text, from, images } => {
-                    let _ = from;
-                    let pics = *images;
-                    row = row.child(arrive(
-                        format!("{thread_key}.{n}"),
-                        fresh,
-                        120,
-                        div().flex().justify_end().when(!last_user, |d| d.mt(px(S2))).child(
-                            div()
-                                .max_w(relative_85())
-                                .px(px(S4))
-                                .py(px(S3))
-                                .bg(t.tint)
-                                .rounded_tl(px(14.))
-                                .rounded_tr(px(14.))
-                                .rounded_bl(px(14.))
-                                .rounded_br(px(4.))
-                                .text_color(t.fg)
-                                .flex()
-                                .flex_col()
-                                .gap(px(S1))
-                                .when(pics > 0, |d| {
-                                    d.child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(S1))
-                                            .text_size(px(T_XS))
-                                            .text_color(t.muted)
-                                            .child(svg().path("image.svg").size(px(14.)).text_color(t.muted))
-                                            .child(if pics == 1 { "1 image".to_string() } else { format!("{pics} images") }),
-                                    )
-                                })
-                                .when(!text.trim().is_empty(), |d| d.child(markdown::selectable(format!("{thread_key}.u{n}"), text, t, &copier))),
-                        ),
-                    ));
+                Turn::You { text, images, .. } => {
+                    let token = turn.message_id().map(|id| format!("{thread_key}.send.{id}"))
+                        .unwrap_or_else(|| format!("{thread_key}.u{n}"));
+                    let bubble = outgoing::bubble(token.clone(), text, *images, t, &copier);
+                    row = row.child(arrive(token, fresh, 120, bubble.when(!last_user, |d| d.mt(px(S2)))));
                     last_user = true;
                 }
                 Turn::Routine { name, goal } => {
@@ -2581,7 +2552,7 @@ impl Languid {
             .flex()
             .flex_col()
             .when_some(self.find_bar(t, cx), |d, bar| d.child(bar))
-            .child(log)
+            .child(log.children(pending))
             .when(!following(&self.scroll), |d| d.child(div().flex().justify_center().child(
                 outline("latest", "Jump to latest", t).on_click(cx.listener(|this, _, _, cx| {
                     this.scroll.scroll_to_bottom();
@@ -2595,10 +2566,9 @@ impl Languid {
         let placeholder = placeholder.to_string();
         self.composer.update(cx, |c, _| c.set_placeholder(placeholder));
         let has_text = self.composer.read(cx).has_text();
-        let pending = self.delivery_note(t, cx);
         let running = self.live.is_some() && self.view == View::Chat;
         let busy = self.voice.active();
-        let ready = self.agent.is_some() && pending.is_none();
+        let ready = self.agent.is_some();
         let symbol = |id: &'static str, icon: &'static str, tip: &'static str| {
             div().id(id).size(px(CONTROL)).flex_none().flex().items_center().justify_center()
                 .tooltip(move |_, cx| cx.new(|_| ComposerTip(tip)).into())
@@ -2623,7 +2593,6 @@ impl Languid {
         }
         let thumbs = self.attachments.clone();
         div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2))
-            .when_some(pending, |d, row| d.child(row))
             .when_some(self.voice_note(t, cx), |d, row| d.child(row))
             .when(!thumbs.is_empty(), |d| {
             let mut row = div().w_full().max_w(px(640.)).flex().gap(px(S2));

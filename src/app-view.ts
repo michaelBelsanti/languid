@@ -98,7 +98,7 @@ export function routineWhen(t: MachineTrigger | undefined): string {
 
 /** One entry in a thread as apps draw it (ai.languid.thread.getItems). */
 export type AppItem =
-  | { kind: 'you'; text: string; at: string; from?: string; /** How many images came with it. */ images?: number }
+  | { kind: 'you'; text: string; at: string; from?: string; clientMessageId?: string; /** How many images came with it. */ images?: number }
   | { kind: 'routine'; name: string; goal: string; at: string }
   | { kind: 'task'; title: string; outcome: string; reply: string; at: string }
   /** What the agent said, and the steps (tool calls) it took since the last thing it said, folded as the web chat folds them. */

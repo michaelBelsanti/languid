@@ -190,7 +190,8 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     }).unwrap();
     handle.update(cx, |view, window, cx| {
         let key = view.address().unwrap();
-        let delivery = view.workspace.retry(&key).unwrap();
+        let id = view.workspace.outbox[&key].head.id.clone();
+        let delivery = view.workspace.retry(&key, &id).unwrap();
         view.deliver(key, delivery, cx);
         view.toggle_split(&ToggleSplit, window, cx);
     }).unwrap();
@@ -258,6 +259,42 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         view.opened_output.insert((1, 0));
     }).unwrap();
     draw(handle, cx);
+    handle.update(cx, |view, window, cx| {
+        view.new_thread(&NewThread, window, cx);
+        for text in ["Queue check", "skip me", "two", "two"] {
+            view.composer.update(cx, |field, cx| field.set_text(text, window, cx));
+            view.send(window, cx);
+            assert!(view.composer.read(cx).text().is_empty());
+        }
+        let key = view.address().unwrap();
+        let q = &view.workspace.outbox[&key];
+        assert_eq!(q.waiting.len(), 3);
+        let cancel = q.waiting[0].id.clone();
+        assert_eq!(view.workspace.cancel(&key, &cancel).unwrap().text, "skip me");
+        view.composer.update(cx, |field, cx| field.set_text("unfinished", window, cx));
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |v, window, cx| v.new_thread(&NewThread, window, cx)).unwrap();
+    draw(handle, cx);
+    until(handle, cx, "background queue delivered", |v| v.workspace.outbox.is_empty()
+        && v.threads.iter().any(|t| t.name == "Queue check")).await;
+    handle.update(cx, |v, _, cx| {
+        assert!(v.thread.is_none() && v.composer.read(cx).text().is_empty());
+        let key = v.threads.iter().find(|t| t.name == "Queue check").unwrap().rkey.clone();
+        v.open_thread(key, cx);
+    }).unwrap();
+    until(handle, cx, "same words, distinct sends in order", |v| !v.loading && v.turns.iter().filter_map(|t| {
+        if let Turn::You { text, .. } = t { Some(text.as_str()) } else { None }
+    }).eq(["Queue check", "two", "two"])).await;
+    handle.update(cx, |v, window, cx| {
+        assert_eq!(v.composer.read(cx).text(), "unfinished");
+        for text in ["lost receipt", "after receipt"] {
+            v.composer.update(cx, |field, cx| field.set_text(text, window, cx));
+            v.send(window, cx);
+        }
+    }).unwrap();
+    until(handle, cx, "history confirmed lost receipt, queue resumed", |v| v.workspace.outbox.is_empty()
+        && v.turns.iter().filter_map(Turn::message_id).count() == 5).await;
     handle.update(cx, |view, _, cx| view.show(View::Bluesky, cx)).unwrap();
     until(handle, cx, "Bluesky's Following", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.posts.len() == 1 && f.cursor.is_some())).await;
     handle.update(cx, |view, _, cx| view.bluesky_load(Some("c2".into()), cx)).unwrap();

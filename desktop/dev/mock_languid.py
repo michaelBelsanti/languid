@@ -181,7 +181,7 @@ class Service:
         if client_id:
             self.seen[agent, client_id] = (t, prompt, uri)
         t["updatedAt"] = iso(now)
-        t["items"].append({**you(prompt, len(images)), "at": iso(now)})
+        t["items"].append({**you(prompt, len(images)), "at": iso(now), **({"clientMessageId": client_id} if client_id else {})})
         out = {"thread": t["rkey"], "message": uri}
         active = self.active(t)
         if active:

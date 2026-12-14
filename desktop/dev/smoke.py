@@ -17,6 +17,8 @@ class RestartingService(Service):
 
     limit_finished = False
     answers = 0
+    lost_key = None
+    confirmed = False
 
     def call(self, method, data):
         if method == "agent.getRun" and data.get("run") == "limit":
@@ -51,7 +53,17 @@ class RestartingService(Service):
             if self.answers == 2:
                 super().call(method, data)
             raise Failure("UND_ERR_SOCKET error", 500, "InternalServerError")
+        if method == "agent.run" and data.get("prompt") == "after receipt" and not self.confirmed:
+            raise Failure("sent the follow-up before confirmation")
         result = super().call(method, data)
+        if method == "agent.run" and data.get("prompt") == "lost receipt":
+            self.lost_key = data["clientMessageId"]
+            raise Failure("Try again later", 429, "PdsRateLimited")
+        if method == "thread.getItems" and self.lost_key:
+            self.confirmed |= any(m.get("clientMessageId") == self.lost_key for m in result["items"])
+        if method == "thread.getItems" and data.get("thread") == "3mweek":
+            # Older hosts don't echo keys; exercise manual same-ID retry too.
+            result["items"] = [{k: v for k, v in m.items() if k != "clientMessageId"} for m in result["items"]]
         if method == "thread.getItems" and data.get("thread") == "3mweek" and result.get("run") and not self.expired_run:
             self.expired_run = True
             return {**result, "run": "before-restart"}
@@ -75,6 +87,8 @@ def main():
                 raise SystemExit("Expected an expired run, one send, one automatic retry and one explicit Retry")
             if server.service.answers != 2:
                 raise SystemExit("Expected one approval POST per explicit choice")
+            if not server.service.confirmed:
+                raise SystemExit("A saved receipt should have released the queued follow-up")
             if server.service.recordings != 2:
                 raise SystemExit("Expected exactly two completed recordings and no upload on cancel")
             if server.service.attempts != 2:

@@ -301,7 +301,7 @@ Every error: [Errors](errors.md).
 
 ## Send a message again safely
 
-If a request times out or your connection drops, you can't tell whether Languid got your message. Send it again with the **same** `clientMessageId`:
+If your connection drops, check `ai.languid.thread.getItems` for your `clientMessageId` when you know the thread. A matching key confirms delivery. If you have no confirmation, send the message again with the **same** `clientMessageId`:
 
 - If Languid already has the message, `accepted` is `"duplicate"`, and your agent doesn't get it twice. `run` can be empty: read the reply in the thread.
 - If your agent is still working in that thread, `accepted` is `"queued"`. Your message joins the run in progress: read it from `since`.

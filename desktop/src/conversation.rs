@@ -3,12 +3,12 @@ use super::*;
 
 impl Languid {
     pub(super) fn address(&self) -> Option<Address> {
-        self.agent.clone().map(|a| Address(a, self.thread.clone()))
+        self.agent.clone().map(|a| Address(a, self.thread.clone().map(Target::Thread).unwrap_or(Target::New(self.workspace.local))))
     }
 
     fn destination(&self) -> Option<Address> {
         match self.view {
-            View::Home => self.agent.clone().map(|a| Address(a, None)),
+            View::Home => self.agent.clone().map(|a| Address(a, Target::New(0))),
             View::Chat => self.address(),
             _ => None,
         }
@@ -25,7 +25,7 @@ impl Languid {
     }
 
     pub(super) fn reset_chat(&mut self) {
-        if let Some(key @ Address(_, Some(_))) = self.address() {
+        if let Some(key @ Address(_, Target::Thread(_))) = self.address() {
             self.workspace.positions.insert(key, self.scroll.clone());
         }
         self.scroll = ScrollHandle::new();
@@ -34,6 +34,7 @@ impl Languid {
         self.fresh_gen += 1;
         self.fresh_from = 0;
         self.thread = None;
+        self.workspace.local = 0;
         self.turns.clear();
         self.live = None;
         self.reconnecting = false;
@@ -58,7 +59,7 @@ impl Languid {
             self.reset_chat();
             self.thread = Some(rkey.clone());
             self.workspace.last.insert(agent.clone(), rkey.clone());
-            let key = Address(agent.clone(), Some(rkey.clone()));
+            let key = Address(agent.clone(), Target::Thread(rkey.clone()));
             if let Some(position) = self.workspace.positions.remove(&key) { self.scroll = position; }
             if let Some(cached) = self.turn_cache.get(&(agent, rkey)) {
                 self.turns = cached.clone();
@@ -100,8 +101,20 @@ impl Languid {
                 if !r.as_ref().is_err_and(api::is_offline) { this.reconnecting = false; }
                 let h = match r { Ok(h) => h, Err(e) => return this.fail(e, cx) };
                 this.offline = false;
+                let saved = Address(key.0.clone(), Target::Thread(key.1.clone()));
                 this.turn_cache.insert(key, h.items.clone());
                 this.turns = h.items;
+                // A refresh may beat the POST, or be the only receipt we get.
+                // Never match by text: two identical messages are legitimate.
+                let confirmed: Vec<_> = this.workspace.outbox.iter().filter(|(k, q)| {
+                    k.0 == saved.0 && (**k == saved || matches!(k.1, Target::New(_)))
+                        && this.turns.iter().any(|t| t.message_id() == Some(q.head.id.as_str()))
+                }).map(|(k, q)| (k.clone(), q.head.id.clone())).collect();
+                for (key, id) in confirmed {
+                    if let Some((_, Some(next))) = this.workspace.confirm(&key, &id, &saved) {
+                        this.deliver(saved.clone(), next, cx);
+                    }
+                }
                 this.slow = h.waiting;
                 if first { this.fresh_from = this.turns.len(); }
                 this.refresh_find(false, cx);
@@ -117,22 +130,24 @@ impl Languid {
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.voice.active() { return; }
         let Some(key) = self.destination() else { return };
-        if self.client.is_none() || self.workspace.bound.as_ref() != Some(&key) || self.workspace.outbox.contains_key(&key) { return; }
+        if self.client.is_none() || self.workspace.bound.as_ref() != Some(&key) { return; }
         let text = self.composer.read(cx).text();
         if text.trim().is_empty() && self.attachments.is_empty() { return; }
         if self.view == View::Home { self.new_thread(&NewThread, window, cx); }
+        let key = self.workspace.begin(key);
         let draft = Draft { text, images: std::mem::take(&mut self.attachments) };
-        let Some(delivery) = self.workspace.submit(key.clone(), draft) else { return };
         self.find = None;
+        self.error = None;
         self.composer.update(cx, |c, cx| c.clear(window, cx));
-        self.deliver(key, delivery, cx);
+        self.scroll.scroll_to_bottom();
+        if let Some(delivery) = self.workspace.submit(key.clone(), draft) {
+            self.deliver(key, delivery, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn deliver(&mut self, key: Address, delivery: Delivery, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
-        self.error = None;
-        self.scroll.scroll_to_bottom();
-        cx.notify();
         let request = key.clone();
         let id = delivery.id.clone();
         let task = cx.background_executor().spawn(async move {
@@ -140,70 +155,54 @@ impl Languid {
             let images: Vec<_> = delivery.draft.images.iter().map(|i| {
                 (base64::engine::general_purpose::STANDARD.encode(&i.bytes), image_mime(i.format).to_string())
             }).collect();
-            client.send(&request.0, request.1.as_deref(), &delivery.draft.text, &images, &delivery.id)
+            client.send(&request.0, request.1.thread(), &delivery.draft.text, &images, &delivery.id)
         });
         // Navigation cancels a follower, never an outstanding delivery.
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                let Some(pending) = this.workspace.outbox.get_mut(&key).filter(|d| d.id == id) else { return };
                 let started = match result {
                     Err(e) => {
+                        let Some(pending) = this.workspace.outbox.get_mut(&key).filter(|q| q.head.id == id) else { return };
                         pending.failure = Some(api::send_failure(&e));
                         if api::is_unauthorized(&e) { this.fail(e, cx); }
+                        else if this.address().as_ref() == Some(&key) && key.1.thread().is_some() {
+                            // Check the saved thread once, without replaying the write.
+                            this.reload_items(cx);
+                        }
                         cx.notify();
                         return;
                     }
                     Ok(s) => s,
                 };
-                let delivery = this.workspace.outbox.remove(&key).unwrap();
-                if this.address().as_ref() == Some(&key) {
-                    if key.1.is_none() {
-                        this.thread = Some(started.thread.clone());
-                        this.workspace.last.insert(key.0.clone(), started.thread.clone());
-                        // Text typed after pressing Send belongs to the new thread.
-                        if this.workspace.bound.as_ref() == Some(&key) && this.view == View::Chat {
-                            this.workspace.bound = this.address();
-                        }
-                    }
-                    if started.accepted != "duplicate" {
-                        this.turns.push(Turn::you(delivery.draft.text, delivery.draft.images.len()));
+                let saved = Address(key.0.clone(), Target::Thread(started.thread.clone()));
+                let Some((delivery, next)) = this.workspace.confirm(&key, &id, &saved) else { return };
+                if this.address().as_ref() == Some(&key) && matches!(key.1, Target::New(_)) {
+                    this.workspace.local = 0;
+                    this.thread = Some(started.thread.clone());
+                    this.workspace.last.insert(key.0.clone(), started.thread);
+                }
+                if this.address().as_ref() == Some(&saved) {
+                    if started.accepted != "duplicate" && !this.turns.iter().any(|t| t.message_id() == Some(&id)) {
+                        this.turns.push(Turn::You { text: delivery.draft.text, images: delivery.draft.images.len(),
+                            client_message_id: Some(id), from: None });
                     }
                     if !started.run.is_empty() { this.follow(started.run, started.since, cx); }
                     this.reload_items(cx);
                 }
+                if let Some(next) = next { this.deliver(saved, next, cx); }
                 if this.agent.as_ref() == Some(&key.0) { this.load_threads(false, cx); }
                 cx.notify();
             });
         }).detach();
     }
 
-    pub(super) fn delivery_note(&self, t: Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let key = self.destination()?;
-        let d = self.workspace.outbox.get(&key)?;
-        let mut row = div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted);
-        if let Some(error) = &d.failure {
-            let retry = key.clone();
-            row = row.child(div().flex_1().min_w_0().text_color(t.red).child(error.clone()))
-                .child(outline("retry", "Retry", t).on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(delivery) = this.workspace.retry(&retry) { this.deliver(retry.clone(), delivery, cx); }
-                })))
-                .child(quiet_id("edit-failed".into(), "Edit", t).on_click(cx.listener(move |this, _, window, cx| {
-                    if this.workspace.bound.as_ref() != Some(&key) { return; }
-                    let Some(d) = this.workspace.outbox.get(&key) else { return };
-                    if d.failure.is_none() || !this.composer.read(cx).text().is_empty() || !this.attachments.is_empty() { return; }
-                    let draft = this.workspace.outbox.remove(&key).unwrap().draft;
-                    this.composer.update(cx, |c, cx| c.set_text(&draft.text, window, cx));
-                    this.attachments = draft.images;
-                    window.focus(&this.composer.focus_handle(cx), cx);
-                    cx.notify();
-                })).when(!self.composer.read(cx).text().is_empty() || !self.attachments.is_empty(), |b| b.opacity(0.4).cursor_default()));
-        } else {
-            row = row.child("Sending…");
-        }
-        let mut summary = first_line(&d.draft.text);
-        if !d.draft.images.is_empty() { summary.push_str(&format!("  ·  Images: {}", d.draft.images.len())); }
-        Some(div().w_full().max_w(px(640.)).flex().flex_col().gap(px(S1)).child(div().text_size(px(T_SM)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(summary)).child(row))
+    pub(super) fn open_local(&mut self, local: u64, cx: &mut Context<Self>) {
+        self.reset_chat();
+        self.view = View::Chat;
+        self.workspace.local = local;
+        self.scroll.scroll_to_bottom();
+        cx.notify();
     }
 
     fn follow(&mut self, run: String, mut since: u64, cx: &mut Context<Self>) {

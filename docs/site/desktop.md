@@ -24,6 +24,12 @@ If a link answers "not found", that system's build isn't out yet.
 
 Then choose **Sign in**. Your browser opens with a code. Approve it there.
 
+## Send a follow-up
+
+Press Enter again while your first message says **Sending…**. Your follow-up appears in the chat as **Queued**. Choose **Cancel** before Languid starts sending it.
+
+Languid sends messages in order in each pane and thread. If Languid can’t confirm a message, later messages in that queue wait. Choose **Retry** to check again without sending a duplicate. You can switch threads, but keep the app open and stay signed in until your messages go through.
+
 ## Follow a reply
 
 The line beside the spinning shell shows what your agent is doing. Between steps and after the reply, it shows the last step. Click the line to see all the steps, then click a step to see the command and output.

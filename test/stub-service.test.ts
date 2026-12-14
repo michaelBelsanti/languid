@@ -60,9 +60,10 @@ test('a stubbed thread is read back from the PDS for a turn, its context and sea
     fauxAssistantMessage([fauxText('Looking.'), fauxToolCall('memory', { command: 'view', path: 'ai.languid.file/', call_intention: 'List files' })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'Reached the 40-step limit' }),
   ])
-  const stopped = await client.runToCompletion('Look for notes', { thread, pollMs: 50 })
+  const stopped = await client.runToCompletion('Look for notes', { thread, clientMessageId: 'desktop-receipt', pollMs: 50 })
   assert.equal(stopped.status, 'error')
   const immediate = await client.threadItems(thread)
+  assert.ok(immediate.items.some((m) => m.kind === 'you' && m.text === 'Look for notes' && m.clientMessageId === 'desktop-receipt'))
   const tail = immediate.items.at(-1)
   assert.ok(tail?.kind === 'reply' && tail.steps === 1 && tail.error === 'Reached the 40-step limit')
   assert.equal(tail.calls[0].what, 'List files')

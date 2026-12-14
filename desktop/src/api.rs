@@ -353,6 +353,8 @@ pub enum Turn {
     /// Something you wrote (`from`: someone else, through a chat app), and how many images came with it.
     You {
         text: String,
+        #[serde(default, rename = "clientMessageId")]
+        client_message_id: Option<String>,
         #[serde(default)]
         from: Option<String>,
         #[serde(default)]
@@ -405,9 +407,16 @@ pub fn step_count(steps: usize, calls: &[Step]) -> String {
 }
 
 impl Turn {
-    /// Your own message, as the app shows it while the service has it.
+    pub fn message_id(&self) -> Option<&str> {
+        match self {
+            Turn::You { client_message_id, from: None, .. } => client_message_id.as_deref(),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
     pub fn you(text: String, images: usize) -> Self {
-        Turn::You { text, from: None, images }
+        Turn::You { text, from: None, images, client_message_id: None }
     }
 }
 

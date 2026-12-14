@@ -91,6 +91,10 @@
           "type": "string",
           "format": "datetime"
         },
+        "clientMessageId": {
+          "type": "string",
+          "description": "The message key supplied by the caller, only for the caller’s own messages. Match this to a pending send if the receipt was lost."
+        },
         "from": {
           "type": "string",
           "description": "Who sent it, when it wasn't the caller: a handle, or a DID."

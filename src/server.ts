@@ -11892,7 +11892,11 @@ export function createService(opts: ServeOptions) {
           messages.push({ kind: 'task', title: t.title, outcome: t.outcome, reply: t.reply, at })
         } else {
           const images = m.value.parts.filter((p) => p.type === 'image').length
-          messages.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
+          // A client can reconcile a send even if the POST receipt was lost. Never echo another sender's key.
+          const sender = m.value.author === viewer
+            ? (m.value.clientMessageId ? { clientMessageId: m.value.clientMessageId } : {})
+            : { from: h.handles.get(m.value.author) ?? m.value.author }
+          messages.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...sender })
         }
       } else {
         messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage })
