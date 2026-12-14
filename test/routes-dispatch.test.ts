@@ -400,6 +400,9 @@ const ROWS: Row[] = [
   ["GET","/analytics/abcdefghij","out",303,"/"],
   ["GET","/analytics/abcdefghij","owner",404,"Languid"],
   ["GET","/analytics/abcdefghij","other",404,"Languid"],
+  ["GET","/bluesky","out",303,"/"],
+  ["GET","/bluesky","owner",200,"Bluesky · Languid"],
+  ["GET","/bluesky","other",200,"Bluesky · Languid"],
 ]
 
 test('each path is answered by the same handler: status, and redirect, page title or content type', async (t) => {

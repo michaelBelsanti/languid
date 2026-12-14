@@ -160,14 +160,14 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   assert.doesNotMatch(none, /\/threads|\/memory|\/routines/)
 })
 
-test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines, then Settings and the account', () => {
+test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines, Bluesky, then Settings and the account', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test' }]
   const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout', inbox: 2, creditUsd: 3.5 })
   // The snail once, at the top; no shell anywhere else on the rail.
   assert.equal(rail.match(/class="logo"/g)?.length, 1)
   assert.doesNotMatch(rail, /class="shell/)
   assert.doesNotMatch(rail, /id="agent-switch"/)
-  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout/threads', '/agents/scout/memory', '/agents/scout/routines', '/settings'])
+  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout/threads', '/agents/scout/memory', '/agents/scout/routines', '/bluesky', '/settings'])
   // On the chat page, Threads is the one marked; it goes to the threads page, not the palette.
   assert.match(rail, /<a class="rb" href="\/agents\/scout\/threads" title="Threads" data-nav="threads" aria-current="page" data-base="\/agents\/scout">/)
   assert.doesNotMatch(rail, /data-find/)
