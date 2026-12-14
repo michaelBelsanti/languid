@@ -171,7 +171,9 @@ const finished = (r: EvalRunRow) => !!r.summary && r.status !== 'running'
 
 /** A case's title: the name less the 👍/👎 it was saved with, which the row shows on its own. */
 const caseTitle = plainCaseName
-const caseGlyph = (c: EvalCaseRow) => VERDICT_ICONS[c.author === 'agent' ? 'agent' : c.saved === 'bad' || /^\s*\u{1F44E}/u.test(c.name) ? 'bad' : 'good']
+/** A hand-written eval: its lines, each one graded. */
+const ITEMS_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l1.5 1.5L9 6.5M5 15.5l1.5 1.5L9 14.5M12 8h7M12 16h7"/></svg>'
+const caseGlyph = (c: EvalCaseRow) => c.grading ? ITEMS_GLYPH : VERDICT_ICONS[c.author === 'agent' ? 'agent' : c.saved === 'bad' || /^\s*\u{1F44E}/u.test(c.name) ? 'bad' : 'good']
 
 const EYE_OFF =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +

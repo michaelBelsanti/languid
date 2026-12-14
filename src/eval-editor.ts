@@ -125,7 +125,7 @@ export function evalEditorPage(v: EvalEditorView): Page {
       `<p class="ee-acts"><button class="k-primary">${v.rkey ? 'Save' : 'Add eval'}</button>${v.error ? `<span class="ee-err" role="alert">${esc(v.error)}</span>` : ''}</p>` +
       `</form>` +
       (v.rkey
-        ? `<form class="ee-del" method="post" action="${action}">${hidden('action', 'delete')}<button class="small k-danger-go">Delete eval</button></form>`
+        ? `<form class="ee-del" method="post" action="${action}">${hidden('action', 'delete')}<button class="k-quiet">Delete eval</button></form>`
         : ''),
     { path: list, app: true, script: true },
   )
