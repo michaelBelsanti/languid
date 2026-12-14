@@ -113,6 +113,12 @@ deploy-host: _clean _preflight
     -deploy/publish-image.sh {{label}} --background
     @# Job workers run the service's own code (src/job-worker.ts): same commit, or jobs run on the host.
     -modal deploy infra/modal/jobs.py >/dev/null && echo "job workers (languid-jobs) deployed" || echo "job workers not deployed: trials run on the host until: modal deploy infra/modal/jobs.py"
+    @# Languid on the Modal PDS, end to end: reported, never fails the deploy.
+    -just e2e-modal-pds
+
+# Languid end to end on the Modal PDS as its test account: sign in, send a message, the run finishes, the thread reads back (scripts/e2e-modal-pds.ts)
+e2e-modal-pds *args:
+    deploy/secrets.sh run -- node scripts/e2e-modal-pds.ts {{args}}
 
 # Build and push the self-host image from origin/main to ATCR (atproto's container registry), as the Languid account: <image>:git-<commit> and :latest. Needs ATCR_APP_PASSWORD in the secrets source (an app password of LANGUID_BRAND_HANDLE's account)
 publish-image: _clean

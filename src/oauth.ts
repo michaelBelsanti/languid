@@ -464,7 +464,10 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   const lapsedLogged = new Set<string>()
   const client = new NodeOAuthClient({
     // Why the client dropped a saved sign-in (a refused refresh, a revoked token, the PDS moving to another address).
-    onSessionDeleted: (sub: string, cause: unknown) => console.warn(`oauth sign-in for ${sub} dropped: ${describeCause(cause)}`),
+    // "deleted by another process" only means there was none saved: restore says that once per account.
+    onSessionDeleted: (sub: string, cause: unknown) => {
+      if (!/deleted by another process/.test(describeCause(cause))) console.warn(`oauth sign-in for ${sub} dropped: ${describeCause(cause)}`)
+    },
     onSessionUpdated: (sub: string) => lapsedLogged.delete(sub),
     // The DID document of whoever signs in names their PDS, and the PDS names its authorization server: every
     // request there is checked as it connects (src/net-guard.ts), on every redirect hop.
