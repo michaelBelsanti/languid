@@ -18,6 +18,8 @@ export const FILE_ROOT = FILE_NSID
 export const FILE_TEXT_MAX = 100_000
 /** A new file's limit when nobody set one: the same budget a new block had. */
 export const DEFAULT_FILE_LIMIT = 5000
+/** The most a pinned file's limit can be set to, or a file can hold when the agent pins it: it's in every turn. */
+export const PINNED_FILE_MAX = 20_000
 /** Revisions kept per file; older ones are deleted as new ones are written. */
 export const REVISIONS_KEPT = 50
 /** A folder with more files than this is listed in <files> as one line: its count and frontmatter keys. */

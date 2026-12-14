@@ -258,6 +258,7 @@ A new agent starts with these files:
 - **Pinned:** your agent sees the whole file every turn, in every thread.
 - **Not pinned:** your agent sees the path and description, and opens the file when needed.
 - **Frontmatter:** the lines at the top of each file hold its description, whether it's pinned, who it's about, and any keys your agent adds. Files in one folder with the same keys work as a table.
+- **Size:** a file holds up to 5,000 characters unless your agent sets its limit higher: up to 100,000 for a file that isn't pinned, and 20,000 for a pinned one. A file over 20,000 characters can't be pinned.
 - **History:** each change keeps the text before it, the last 50 per file, so a change can be undone.
 - **Search:** your agent finds words in any file with `memory_search`, and lists a folder's files by their frontmatter with `memory_query`.
 - **Archive:** memory brought from [Letta](import.md#import-a-letta-agent) sits under `archive/`, by month, read only. Search reaches it.

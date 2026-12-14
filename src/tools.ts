@@ -21,7 +21,7 @@ import {
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import { DESKTOP_SPECS } from './desktop.ts'
-import { FILE_ROOT } from './files.ts'
+import { DEFAULT_FILE_LIMIT, FILE_ROOT, FILE_TEXT_MAX, PINNED_FILE_MAX } from './files.ts'
 import { now, type ToolDefinition } from './records.ts'
 import { KINDS } from './ops.ts'
 import { ERROR_SOURCES } from './error-stream.ts'
@@ -275,6 +275,7 @@ export const TOOL_SPECS: Spec[] = [
         new_str: str('str_replace: its replacement'),
         insert_line: { type: 'integer', minimum: 0, description: 'insert: after this line (0: top)' },
         insert_text: str('insert: the text'),
+        limit: { type: 'integer', minimum: 1, maximum: FILE_TEXT_MAX, description: `create, str_replace, insert: set the file's size limit in characters, never below its length (default ${DEFAULT_FILE_LIMIT}; max ${FILE_TEXT_MAX}, or ${PINNED_FILE_MAX} if pinned; files over ${PINNED_FILE_MAX} can't be pinned)` },
         old_path: str('rename: from'),
         new_path: str('rename: to'),
       },

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 552, date: '2026-12-14', title: 'Bigger memory files', body: 'Your agent can now set how long each memory file can be, up to 100,000 characters, so long reference notes no longer have to be split into parts. A pinned file, which your agent reads every turn, can be up to 20,000 characters.', href: '/docs/agents#memory-files' },
   { n: 551, date: '2026-12-14', title: 'No false alarm after a retry', body: 'If your agent lost the connection and then finished the reply, reopening the chat could show “Connection dropped” below the answer. The warning now appears only if the reply failed.', href: '/docs/agents#use-the-browser-chat' },
   { n: 550, date: '2026-12-14', title: 'Why runs failed', body: 'If you run a Languid server, the Analytics page and languid stats now separate platform failures, model provider failures and account problems such as running out of credit. Older failures stay in the total as unclassified.', href: '/docs/server-commands#read-feedback-and-shared-error-reports' },
   { n: 549, date: '2026-12-14', title: 'Answers to your feedback in your Inbox', body: 'When we answer feedback you or your agent sent, you get a message in your Inbox: what you sent, what we did, and anything you need to do, such as running languid update.', href: '/inbox' },

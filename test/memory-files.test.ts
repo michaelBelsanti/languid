@@ -214,6 +214,24 @@ test('blocks become files once, the memory tool works on them, and every change 
   assert.equal((await again.writeFile('big.md', 'x'.repeat(7000), {}, { limit: 7000 })).rec.value.limit, 7000)
   assert.equal((await again.writeFile('big.md', 'y'.repeat(6000), {}, { limit: 6000 })).rec.value.limit, 7000)
   await again.deleteFiles('big.md')
+  // The agent sets a file's own limit (ekana, 2026-12-14): up to 100000 unpinned, 20000 pinned, never below its text.
+  await assert.rejects(mem({ command: 'create', path: 'ref.md', file_text: 'x'.repeat(5001) }), /pass a higher limit \(up to 100000\)/)
+  assert.match(await mem({ command: 'create', path: 'ref.md', file_text: 'x'.repeat(30_000), limit: 40_000 }), /30000\/40000 characters/)
+  assert.match(await mem({ command: 'insert', path: 'ref.md', insert_line: 4, insert_text: 'end', limit: 100_000 }), /30004\/100000 characters/)
+  await assert.rejects(mem({ command: 'insert', path: 'ref.md', insert_line: 3, insert_text: 'z', limit: 100 }), /would be 30006 characters; its limit is 100\b/)
+  await assert.rejects(mem({ command: 'create', path: 'ref.md', file_text: 'x', limit: 100_001 }), /from 1 to 100000/)
+  await assert.rejects(mem({ command: 'view', path: 'ref.md', limit: 9000 }), /limit goes with create, str_replace or insert/)
+  // Pinning: a file over 20000 can't be; a pinned file's limit stops at 20000, and pinning lowers a higher one.
+  await assert.rejects(mem({ command: 'create', path: 'ref.md', file_text: `---\npinned: true\n---\n${'x'.repeat(20_001)}` }), /a pinned file holds at most 20000/)
+  assert.match(await mem({ command: 'create', path: 'ref.md', file_text: `---\npinned: true\n---\n${'x'.repeat(12_000)}` }), /12000\/20000 characters\)\. Pinned/)
+  await assert.rejects(mem({ command: 'insert', path: 'ref.md', insert_line: 3, insert_text: 'z', limit: 25_000 }), /is pinned, so its limit can be at most 20000/)
+  assert.match(await mem({ command: 'insert', path: 'ref.md', insert_line: 3, insert_text: 'z', limit: 15_000 }), /12002\/15000 characters/)
+  assert.match(await mem({ command: 'str_replace', path: 'ref.md', old_str: 'pinned: true', new_str: 'pinned: false', limit: 60_000 }), /12002\/60000 characters\)\. Unpinned/)
+  await again.deleteFiles('ref.md')
+  // A file pinned before (an import) keeps its size and limit.
+  await again.writeFile('core.md', `---\npinned: true\n---\n${'x'.repeat(25_000)}`, {}, { limit: 25_000 })
+  assert.match(await mem({ command: 'str_replace', path: 'core.md', old_str: '---\nxx', new_str: '---\nyy' }), /25000\/25000 characters/)
+  await again.deleteFiles('core.md')
   assert.match(await mem({ command: 'rename', old_path: 'people', new_path: 'contacts' }), /Successfully renamed ai\.languid\.file\/people to ai\.languid\.file\/contacts \(2 files\)/)
   assert.ok(again.files.has('contacts/bob.md') && !again.files.has('people/bob.md'))
 

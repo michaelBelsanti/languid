@@ -5,7 +5,7 @@ import type { SpaceRepo } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
 import { ARCHIVE, FileIndex, fileDoc, PassageIndexer, type QueryRow, type SearchHit, type Where } from './file-index.ts'
-import { entryOf, FILE_ROOT, labelOf, limitOf, listing, normalizePath, numbered, parseDocument, pathOfLabel, renderDocument, REVISIONS_KEPT, shown, snippet, type FileEntry, type FileRecord, type FileRevision } from './files.ts'
+import { DEFAULT_FILE_LIMIT, entryOf, FILE_ROOT, FILE_TEXT_MAX, labelOf, limitOf, PINNED_FILE_MAX, listing, normalizePath, numbered, parseDocument, pathOfLabel, renderDocument, REVISIONS_KEPT, shown, snippet, type FileEntry, type FileRecord, type FileRevision } from './files.ts'
 import { NSID, now, type Block } from './records.ts'
 import type { AgentEntry } from './state.ts'
 import { blockOf, clean, contentChanged, type FileChange, type Rec, type Relation, type RevisionEntry } from './store-types.ts'
@@ -229,8 +229,24 @@ export class AgentMemory {
     if (next.description) next = { ...next, description: gateText(next.description) }
     if (!next.blob) {
       const len = (next.text ?? '').length
+      if (how.limit !== undefined) {
+        if (prev?.value.readOnly) throw new Error(`${shown(next.path)} is read-only, so its limit can't change`)
+        next = { ...next, limit: how.limit }
+      }
+      if (how.pinnedMax && next.pinned) {
+        if (how.limit !== undefined && how.limit > PINNED_FILE_MAX)
+          throw new Error(`${shown(next.path)} is pinned, so its limit can be at most ${PINNED_FILE_MAX}. Unpin it (pinned: false) for a limit up to ${FILE_TEXT_MAX}.`)
+        if (!prev?.value.pinned) {
+          if (len > PINNED_FILE_MAX) throw new Error(`${shown(next.path)} would be ${len} characters; a pinned file holds at most ${PINNED_FILE_MAX}. Keep it unpinned and view it when you need it, or split it.`)
+          if (limitOf(next) > PINNED_FILE_MAX) next = { ...next, limit: PINNED_FILE_MAX }
+        }
+      }
       const limit = limitOf(next)
-      if (len > limit) throw new Error(`${shown(next.path)} would be ${len} characters; its limit is ${limit}. Shorten it, or split it into more files.`)
+      if (len > limit) {
+        const cap = next.pinned ? PINNED_FILE_MAX : FILE_TEXT_MAX
+        const raise = how.pinnedMax && limit < cap && !next.readOnly ? `, or pass a higher limit (up to ${cap}${next.pinned ? ' while pinned' : ''})` : ''
+        throw new Error(`${shown(next.path)} would be ${len} characters; its limit is ${limit}. Shorten it, split it into more files${raise}.`)
+      }
     }
     if (this.host.filesRefused) return this.putAsBlock(next, prev)
     const value = { $type: NSID.file, ...next, updatedAt: now() } as FileRecord
@@ -466,6 +482,14 @@ export class AgentMemory {
       if (!required && v === undefined) return ''
       throw new Error(`${k} is required (a string)`)
     }
+    const lim = args?.limit
+    if (lim !== undefined && lim !== null) {
+      if (typeof lim !== 'number' || !Number.isInteger(lim) || lim < 1 || lim > FILE_TEXT_MAX)
+        throw new Error(`limit is a whole number of characters from 1 to ${FILE_TEXT_MAX} (${PINNED_FILE_MAX} for a pinned file; ${DEFAULT_FILE_LIMIT} when not set)`)
+      if (!['create', 'str_replace', 'insert'].includes(args?.command as string)) throw new Error('limit goes with create, str_replace or insert')
+      how = { ...how, limit: lim }
+    }
+    how = { ...how, pinnedMax: true }
     switch (args?.command) {
       case 'view':
         return this.viewPath(args?.path, args?.view_range)

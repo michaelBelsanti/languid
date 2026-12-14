@@ -396,6 +396,10 @@ export interface FileChange {
   by?: string
   via?: RevisionVia
   revision?: boolean
+  /** Set the file's limit (the memory tool's `limit`): from 1 to FILE_TEXT_MAX, at most PINNED_FILE_MAX when pinned, never below its text. */
+  limit?: number
+  /** Hold a file being pinned to PINNED_FILE_MAX (the memory tool). Imports and files already pinned keep theirs. */
+  pinnedMax?: boolean
 }
 
 /** A revision as listed: everything but its text. */
