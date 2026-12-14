@@ -6204,16 +6204,29 @@ export function createService(opts: ServeOptions) {
       let added = 0
       if (Array.isArray(add) && add.length) {
         if (add.length > 50) throw invalid('at most 50 graders at a time')
-        const repo = new SpaceRepo(owner, h.entry.space, h.entry.owner)
+        // The owner's repo, or the agent's when the owner's sign-in can't write graders yet (its own graders count live too).
+        const ownerRepo = new SpaceRepo(owner, h.entry.space, h.entry.owner)
+        const scopeMissing = (e: unknown) => e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message))
+        let repo = ownerRepo
         const now = new Date().toISOString()
         for (const x of add as { text?: unknown; group?: unknown }[]) {
           const text = typeof x?.text === 'string' ? x.text.replace(/\s+/g, ' ').trim() : ''
           if (text.length < 8 || text.length > 300) throw invalid('each grader is one line of 8 to 300 characters')
           const group = typeof x.group === 'string' && x.group.trim() ? x.group.trim().slice(0, 80) : undefined
           const g = gr.ownerGrader({ text, ...(group ? { group } : {}), enabled: enabled === true }, now)
-          const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, g.rkey)
-          const value = had ? gr.editedGrader(had.value, { retired: false, ...(enabled === true ? { enabled: true } : {}), ...(group ? { group } : {}) }, now) : g.value
-          await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...value } as unknown as Record<string, unknown>)
+          const put = async () => {
+            const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, g.rkey)
+            const value = had ? gr.editedGrader(had.value, { retired: false, ...(enabled === true ? { enabled: true } : {}), ...(group ? { group } : {}) }, now) : g.value
+            await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...value } as unknown as Record<string, unknown>)
+          }
+          try {
+            await put()
+          } catch (e) {
+            if (!(scopeMissing(e) && repo === ownerRepo && h.entry.agent.did !== h.entry.owner)) throw e
+            repo = new SpaceRepo(h.session, h.entry.space)
+            log(`graders: ${name}'s owner's sign-in can't write graders yet; adding them as ${name}'s own`)
+            await put()
+          }
           added++
         }
         invalidateWatch(name, NSID.evalGrader)

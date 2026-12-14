@@ -103,7 +103,7 @@ export const rkeyOf = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1)
 export function graderName(text: string, description?: string): string {
   const d = norm(description ?? '')
   if (d && d.length <= 120 && d.split(' ').length >= 2 && !/^marked (good|bad)$/i.test(d)) return cap(d)
-  const first = norm(text.trim().split(/(?<=[.!?])\s|\n/)[0] ?? text).replace(/^[-*•]\s*/, '').replace(/^pass(es)? (only )?(if|when) /i, '')
+  const first = norm(text.trim().split(/(?<=[.!?])\s|\n/)[0] ?? text).replace(/^[-*•]\s*/, '').replace(/^pass(es)? (only )?(if|when),? /i, '')
   return clip(cap(first), 120)
 }
 
@@ -151,52 +151,111 @@ export interface Split {
   changed: boolean
 }
 
+/** What a case's checks are judged against: the checks and descriptions its repo's other cases share. */
+export interface Shared {
+  /** Judge rubrics (normalized) on two or more cases, or already a grader: reusable, so graders. */
+  rubrics: ReadonlySet<string>
+  /** Descriptions (normalized) two or more cases share, a standard they are pairs of, with the grader's one line. */
+  standards: ReadonlyMap<string, string>
+}
+
+const rubricKey = (r: string) => norm(r).toLowerCase()
+/** Cases written by the examiner or the sleep pass, or saved from a rating: their descriptions are boilerplate, never a standard. */
+const generated = (c: { tags?: string[] }) => (c.tags ?? []).some((t) => ['practice', 'heldout', 'examiner', 'sleep', 'regression', 'saved', 'grading'].includes(t) || t.startsWith('sleep:'))
+
 /**
- * One case, read as graders and a thin case. Each judge check (not a replay comparison, not pinned to a model or
- * records) becomes a grader per rubric item, and each style check a style grader; the case keeps every other check
- * and names the graders. A case with no step that runs anything (a hand-written eval) leaves only its graders,
- * grouped under its name. Graders are enabled where the check was graded live before: the owner's and held-out cases,
- * not advisory, not superseded.
+ * What a repo's cases share (Cameron, 2026-12-14: "What we built today should really be 12 graders and 24 cases").
+ * A judge check on one case with a starting message is about that situation ("Does the answer identify the separate
+ * compact mapping…"): its expected outcome, kept with it. The same check on two or more cases, or one already a
+ * grader (`known`), is reusable. A description two or more hand-written cases share is the standard they are a pair
+ * of: one grader, named by the part of their names before the colon when they agree ("01A · Initiative: …").
  */
-export function splitCase(c: { uri: string; rkey: string; author: GraderAuthor; value: AnyCase }, createdAt: string): Split {
+export function sharedOf(cases: { value: AnyCase }[], known: Iterable<Grader> = []): Shared {
+  const byDesc = new Map<string, AnyCase[]>()
+  for (const c of cases) {
+    const d = c.value?.description?.trim()
+    if (!d || d.length < 12 || generated(c.value) || !Array.isArray(c.value.steps) || !c.value.steps.some(runs)) continue
+    byDesc.set(rubricKey(d), [...(byDesc.get(rubricKey(d)) ?? []), c.value])
+  }
+  const standards = new Map<string, string>()
+  for (const [d, group] of byDesc) {
+    if (group.length < 2) continue
+    const heads = [...new Set(group.map((c) => (c.name.includes(':') ? c.name.split(':')[0].replace(/^\s*[\w.-]*\d[\w.-]*\s*[·\-–—]\s*/u, '').trim() : '')))]
+    const first = graderName(group[0].description!)
+    standards.set(d, clip(heads.length === 1 && heads[0] ? `${heads[0]}: ${first}` : first, 120))
+  }
+  // A check is reusable when cases of different situations hold it: the two cases of one standard's pair are one
+  // situation told two ways, so a check only they share is still that pair's expected outcome.
+  const where = new Map<string, Set<string>>()
+  cases.forEach((c, i) => {
+    if (!Array.isArray(c.value?.steps)) return
+    const d = c.value.description ? rubricKey(c.value.description) : ''
+    const situation = standards.has(d) && !generated(c.value) ? `standard:${d}` : `case:${i}`
+    for (const st of c.value.steps) for (const k of st.checks ?? []) if (graderCheck(k) && typeof k.grader.rubric === 'string') where.set(rubricKey(k.grader.rubric), (where.get(rubricKey(k.grader.rubric)) ?? new Set()).add(situation))
+  })
+  const rubrics = new Set([...where].filter(([, at]) => at.size > 1).map(([r]) => r))
+  for (const g of known) if (g.kind === 'judge') rubrics.add(rubricKey(g.text))
+  return { rubrics, standards }
+}
+
+const NO_SHARED: Shared = { rubrics: new Set(), standards: new Map() }
+
+/**
+ * One case, read as graders and a thin case. A case with no step that runs anything (a hand-written eval) is
+ * graders only: each judge check a grader per rubric item, grouped under its name. A case with a starting message
+ * keeps its own judge checks as its expected outcome, unless they are shared (`shared.rubrics`); its standard, a
+ * description it shares with another case, becomes a grader it names. Style checks are graders anywhere. The case
+ * keeps every other check (replay comparisons, record, call and script checks) and names its graders. Graders are
+ * enabled where the check was graded live before: the owner's and held-out cases, not advisory, not superseded.
+ */
+export function splitCase(c: { uri: string; rkey: string; author: GraderAuthor; value: AnyCase }, createdAt: string, shared: Shared = NO_SHARED): Split {
   const v = c.value
   if (!Array.isArray(v.steps)) return { graders: [], case: v, changed: false }
   const out = new Map<string, Grader>()
   const refs: GraderRef[] = [...(v.graders ?? [])]
+  let changed = false
   const lastRun = v.steps.reduce((n, st, i) => (runs(st) ? i : n), -1)
   const runnable = lastRun >= 0
   const when = runnable ? caseSituation(v as never) : undefined
   const by = byOf(v.tags, c.author)
   const live = (c.author === 'owner' || c.author === 'holdout') && !superseded(v)
+  const add = (g: Omit<Grader, 'enabled' | 'version' | 'createdAt' | 'provenance'>, o: { enabled: boolean; advisory?: boolean; step?: number; when?: string }) => {
+    const rkey = graderKey(g.kind, g.text, g.code)
+    if (!out.has(rkey)) out.set(rkey, { ...g, ...(o.when ? { when: clip(norm(o.when), 300) } : {}), enabled: o.enabled, version: 1, provenance: { by, from: c.uri }, createdAt: v.createdAt ?? createdAt })
+    else if (o.enabled) out.get(rkey)!.enabled = true
+    if (!refs.some((r) => rkeyOf(r.uri) === rkey)) {
+      refs.push({ uri: graderUri(c.uri, rkey), ...(o.advisory ? { advisory: true } : {}), ...(o.step !== undefined ? { step: o.step } : {}) })
+      changed = true
+    }
+  }
+  const moves = (k: AnyCheck) => graderCheck(k) && (!runnable || k.grader.$type === `${DEFS}#styleCheck` || shared.rubrics.has(rubricKey(k.grader.rubric as string)))
   const steps = v.steps.map((st, i) => {
     const checks = st.checks ?? []
-    const moved = checks.filter(graderCheck)
+    const moved = checks.filter(moves)
     if (!moved.length) return st
+    changed = true
     for (const k of moved) {
-      const enabled = live && !k.advisory
-      const add = (g: Omit<Grader, 'enabled' | 'version' | 'createdAt' | 'provenance'>) => {
-        const rkey = graderKey(g.kind, g.text, g.code)
-        if (!out.has(rkey)) out.set(rkey, { ...g, ...(when ? { when: clip(norm(when), 300) } : {}), enabled, version: 1, provenance: { by, from: c.uri }, createdAt: v.createdAt ?? createdAt })
-        else if (enabled) out.get(rkey)!.enabled = true
-        if (!refs.some((r) => rkeyOf(r.uri) === rkey)) refs.push({ uri: graderUri(c.uri, rkey), ...(k.advisory ? { advisory: true } : {}), ...(runnable && i !== lastRun ? { step: i } : {}) })
-      }
+      const o = { enabled: live && !k.advisory, advisory: k.advisory, ...(runnable && i !== lastRun ? { step: i } : {}), when }
       if (k.grader.$type === `${DEFS}#styleCheck`) {
         const style = { ...(typeof k.grader.mode === 'string' ? { mode: k.grader.mode } : {}), ...(typeof k.grader.threshold === 'string' ? { threshold: k.grader.threshold } : {}) }
-        add({ kind: 'style', name: graderName('Sounds like the agent', k.description), text: k.description?.trim() || 'Its words fit the agent’s own style profile.', ...(Object.keys(style).length ? { style } : {}) })
+        add({ kind: 'style', name: graderName('Sounds like the agent', k.description), text: k.description?.trim() || 'Its words fit the agent’s own style profile.', ...(Object.keys(style).length ? { style } : {}) }, { ...o, when: undefined })
         continue
       }
       const rubric = (k.grader.rubric as string).trim()
       const items = rubricCriteria(rubric)
       // A hand-written eval of several items, or a rubric written as a list: one grader an item, grouped.
       const group = items.length > 1 ? clip(norm(k.description && k.description.split(' ').length >= 2 ? k.description : runnable ? k.description || v.name : v.name), 100) : !runnable && v.name ? clip(norm(v.name), 100) : undefined
-      if (items.length > 1) for (const item of items) add({ kind: 'judge', name: graderName(item), text: item, ...(group ? { group } : {}) })
-      else add({ kind: 'judge', name: graderName(rubric, k.description), text: rubric, ...(group ? { group } : {}) })
+      if (items.length > 1) for (const item of items) add({ kind: 'judge', name: graderName(item), text: item, ...(group ? { group } : {}) }, o)
+      else add({ kind: 'judge', name: graderName(rubric, k.description), text: rubric, ...(group ? { group } : {}) }, o)
     }
-    const kept = checks.filter((k) => !graderCheck(k))
+    const kept = checks.filter((k) => !moves(k))
     const { checks: _c, ...rest } = st
     return kept.length ? { ...rest, checks: kept } : rest
   })
-  if (!out.size) return { graders: [], case: v, changed: false }
+  // The standard a pair of cases share: a grader of its own, about replies in general.
+  const standard = runnable && v.description && !generated(v) ? shared.standards.get(rubricKey(v.description)) : undefined
+  if (standard) add({ kind: 'judge', name: standard, text: norm(v.description!) }, { enabled: live })
+  if (!changed) return { graders: [...out].map(([rkey, value]) => ({ rkey, value })), case: v, changed: false }
   const graders = [...out].map(([rkey, value]) => ({ rkey, value }))
   if (!runnable) return { graders, changed: true }
   return { graders, case: { ...v, steps, graders: refs }, changed: true }
@@ -287,9 +346,10 @@ export async function storedGraders(repo: SpaceRepo, author: GraderAuthor, log?:
  */
 export function readAsNew<C extends { uri: string; rkey: string; value: AnyCase }>(cases: C[], stored: GraderRec[], author: GraderAuthor, now = new Date().toISOString()): { cases: C[]; graders: GraderRec[] } {
   const graders = new Map(stored.map((g) => [g.rkey, g]))
+  const shared = sharedOf(cases, stored.map((g) => g.value))
   const out: C[] = []
   for (const c of cases) {
-    const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now)
+    const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now, shared)
     for (const g of s.graders) {
       const had = graders.get(g.rkey)
       if (!had) graders.set(g.rkey, { uri: graderUri(c.uri, g.rkey), rkey: g.rkey, author, value: g.value, virtual: true })
@@ -315,9 +375,11 @@ export interface MigrationCounts {
 export async function migrateRepo(repo: SpaceRepo, author: GraderAuthor, now = new Date().toISOString()): Promise<MigrationCounts> {
   const counts: MigrationCounts = { graders: 0, cases: 0, dropped: 0 }
   const cases = await repo.list<AnyCase>(NSID.evalCase).catch((e: unknown) => (missing(e) ? ([] as SpaceRecord<AnyCase>[]) : Promise.reject(e)))
-  const have = new Set((await storedGraders(repo, author)).map((g) => g.rkey))
+  const stored = await storedGraders(repo, author)
+  const have = new Set(stored.map((g) => g.rkey))
+  const shared = sharedOf(cases, stored.map((g) => g.value))
   for (const c of cases) {
-    const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now)
+    const s = splitCase({ uri: c.uri, rkey: c.rkey, author, value: c.value }, now, shared)
     if (!s.changed) continue
     for (const g of s.graders) {
       if (have.has(g.rkey)) continue
@@ -342,9 +404,11 @@ export async function migrateRepo(repo: SpaceRepo, author: GraderAuthor, now = n
  */
 export async function putCaseWithGraders(repo: SpaceRepo, author: GraderAuthor, rkey: string, value: AnyCase, o: { proposed?: boolean; have?: Set<string> } = {}): Promise<void> {
   const uri = `${repo.space}/${repo.repo}/${NSID.evalCase}/${rkey}`
-  const s = splitCase({ uri, rkey, author, value }, new Date().toISOString())
+  const stored = await storedGraders(repo, author)
+  // Its checks are graders when they're already graders here (an examiner's test set holds its practice set's).
+  const s = splitCase({ uri, rkey, author, value }, new Date().toISOString(), sharedOf([{ value }], stored.map((g) => g.value)))
   if (s.changed) {
-    const have = o.have ?? new Set((await storedGraders(repo, author)).map((g) => g.rkey))
+    const have = o.have ?? new Set(stored.map((g) => g.rkey))
     for (const g of s.graders) {
       if (have.has(g.rkey)) continue
       await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...g.value, ...(o.proposed ? { enabled: false } : {}) } as unknown as Record<string, unknown>)
@@ -360,11 +424,14 @@ export async function putCaseWithGraders(repo: SpaceRepo, author: GraderAuthor, 
  * created or updated. `there`: the case keys already in the repo.
  */
 export async function caseWrites(repo: SpaceRepo, author: GraderAuthor, list: { rkey: string; value: AnyCase }[], there: ReadonlySet<string>, o: { proposed?: boolean } = {}): Promise<SpaceWrite[]> {
-  const have = new Set((await storedGraders(repo, author)).map((g) => g.rkey))
+  const stored = await storedGraders(repo, author)
+  const have = new Set(stored.map((g) => g.rkey))
+  // A check the list's cases share (a practice set's), or one already a grader here, is a grader.
+  const shared = sharedOf(list, stored.map((g) => g.value))
   const out: SpaceWrite[] = []
   const now = new Date().toISOString()
   for (const c of list) {
-    const s = splitCase({ uri: `${repo.space}/${repo.repo}/${NSID.evalCase}/${c.rkey}`, rkey: c.rkey, author, value: c.value }, now)
+    const s = splitCase({ uri: `${repo.space}/${repo.repo}/${NSID.evalCase}/${c.rkey}`, rkey: c.rkey, author, value: c.value }, now, shared)
     for (const g of s.graders) {
       if (have.has(g.rkey)) continue
       have.add(g.rkey)

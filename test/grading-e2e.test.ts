@@ -56,9 +56,9 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   state = loadState()
   saveState({ ...state, sessions: { ...state.sessions, [hashToken(web)]: { handle: state.owner!.handle, did: state.owner!.did, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } } } as unknown as Parameters<typeof saveState>[0])
 
-  // Two evals, each a judge check, saved by the owner.
+  // Two evals written before graders, each a judge check with no message to start from: read as two graders.
   const owner = await installationAuthority(state)
-  const evalCase = (id: string, name: string, rubric: string) => ({ $type: NSID.evalCase, name, steps: [{ turns: ['Go.'], checks: [{ id, description: name, grader: { $type: `${DEFS}#judgeCheck`, rubric } }] }], createdAt: '2026-12-13T00:00:00.000Z' })
+  const evalCase = (id: string, name: string, rubric: string) => ({ $type: NSID.evalCase, name, steps: [{ checks: [{ id, description: name, grader: { $type: `${DEFS}#judgeCheck`, rubric } }] }], createdAt: '2026-12-13T00:00:00.000Z' })
   await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'grams', evalCase('grams', 'Answers in grams', 'Gives the amount in grams.'))
   await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'brief', evalCase('brief', 'One word', 'The reply is a single word.'))
 
