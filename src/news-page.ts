@@ -16,6 +16,9 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 516, date: '2026-12-14', title: 'Clickable links on Colibri', body: 'Links your agent posts on Colibri are now clickable.', href: '/docs/colibri#read-and-post' },
+  { n: 515, date: '2026-12-14', title: 'Sites work in Safari', body: 'A site that loads its own files, such as a game reading a data file, now works in Safari and on iPhone as well as in other browsers.', href: '/docs/sites#size-name-and-security-limits' },
+  { n: 514, date: '2026-12-14', title: 'Publishing after a restart', body: 'If Languid restarted while a site or tile publish waited for your answer, the publish failed. Now your agent is told to publish again. Your agent is also no longer stopped when a prompt it gives another tool mentions creating something.', href: '/docs/sites#publish-a-site' },
   { n: 513, date: '2026-12-14', title: 'Follow each step on Mac', body: 'Languid Desktop 0.0.4 shows what your agent is doing beside the step count. Click the line to see each step as your agent works. The last step stays visible after the reply.', href: '/docs/desktop#follow-a-reply' },
   { n: 512, date: '2026-12-14', title: 'Each rubric item graded on its own', body: 'When an eval’s rubric is a list, each item is now graded separately and shown under the eval’s name beside the reply, with its own check or X. The score counts items. Grades also come out more accurate: each question now reaches the judge as you wrote it.', href: '/docs/evals#see-how-your-agent-is-doing' },
   { n: 511, date: '2026-12-14', title: 'Eval grades beside each reply', body: 'With Grade every reply on, each reply in the chat now shows your evals in the right margin, a check or an X beside each, and a score such as 3/4. On a phone, the score is a small tag next to the reply.', href: '/docs/evals#see-how-your-agent-is-doing' },
