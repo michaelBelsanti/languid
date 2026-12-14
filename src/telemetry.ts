@@ -381,6 +381,12 @@ export class AgentTelemetry {
     return feedback.map((r) => ({ ...r.value, rkey: r.rkey, uri: r.uri, cid: r.cid, ...(latest.has(r.rkey) ? { reply: latest.get(r.rkey)! } : {}) }))
   }
 
+  /** One feedback record, or undefined. */
+  async feedback(rkey: string): Promise<Feedback | undefined> {
+    await this.open()
+    return (await this.repo.get<Feedback>(NSID.telemetryFeedback, rkey))?.value ?? undefined
+  }
+
   async listReplies(): Promise<SpaceRecord<FeedbackReply>[]> {
     await this.open()
     return this.repo.list<FeedbackReply>(NSID.telemetryFeedbackReply)

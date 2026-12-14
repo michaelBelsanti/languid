@@ -24,6 +24,7 @@ import { errorEvent } from './ops.ts'
 import { NSID, spaceAgentLexicon, spaceOwnerLexicon, spaceTelemetryLexicon, spaceTrainLexicon, type Block } from './records.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient, type RunResult } from './client.ts'
+import type { FeedbackOwnerNotice } from './feedback-notice.ts'
 import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
 import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
@@ -1306,6 +1307,17 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
   console.log(`${o.handle}: ${o.budgetUsd !== undefined ? `$${o.spentUsd.toFixed(2)} of $${o.budgetUsd}` : 'no budget'}`)
 }
 
+/** What a feedback reply told the agent's owner, in one line. */
+function ownerLine(owner: FeedbackOwnerNotice | undefined): string {
+  if (!owner) return ''
+  const who = owner.handle ?? owner.did ?? 'the owner'
+  if (owner.notified) return owner.existing ? `${who} already had this in their Inbox.` : `${who} has it in their Inbox.`
+  if (owner.reason === 'own') return 'Your own agent, so no Inbox notice.'
+  if (owner.reason === 'no-ops') return `${who} wasn't told: this service has no ops account.`
+  if (owner.reason === 'no-feedback') return `${who} wasn't told: the feedback is gone.`
+  return `${who} wasn't told: sending the Inbox notice failed (see the service log).`
+}
+
 /** `languid feedback`: what agents shared with the maintainer, and answering it. The service checks it's the installation owner. */
 async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'feedback'
@@ -1315,11 +1327,20 @@ async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string
     const [, agent, rkey, ...words] = rest
     const statuses = ['fixed', 'wontfix', 'needs-info', 'noted']
     const text = words.join(' ').trim()
-    if (!agent || !rkey || !text) throw new UsageError('languid feedback reply <handle> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"', cmd)
+    if (!agent || !rkey || !text) throw new UsageError('languid feedback reply <handle> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] [--action "<what they can do>"] "<text>"', cmd)
     if (!statuses.includes(values.status)) throw new UsageError(`--status must be one of ${statuses.join(', ')}`, cmd)
-    const { reply } = await client.replyFeedback({ agent, rkey, status: values.status, text, ...(values.version ? { version: values.version } : {}) })
-    if (values.json) return console.log(JSON.stringify(reply, null, 2))
-    return console.log(`replied to ${agent}'s feedback ${rkey}: ${reply.status}${reply.version ? ` (${reply.version})` : ''}. ${agent} sees the reply on the next turn.`)
+    const res = await client.replyFeedback({ agent, rkey, status: values.status, text, ...(values.version ? { version: values.version } : {}), ...(values.action ? { action: values.action } : {}) })
+    if (values.json) return console.log(JSON.stringify(res, null, 2))
+    const { reply } = res
+    return console.log(`replied to ${agent}'s feedback ${rkey}: ${reply.status}${reply.version ? ` (${reply.version})` : ''}. ${agent} sees the reply on the next turn. ${ownerLine(res.owner)}`)
+  }
+  if (rest[0] === 'notify') {
+    const [, agent, rkey] = rest
+    if (!agent || !rkey) throw new UsageError('languid feedback notify <handle> <rkey> [--action "<what they can do>"] [--dry-run]', cmd)
+    const { owner } = await client.notifyFeedbackOwner({ agent, rkey, ...(values.action ? { action: values.action } : {}), ...(values['dry-run'] ? { dryRun: true } : {}) })
+    if (values.json) return console.log(JSON.stringify(owner, null, 2))
+    if (values['dry-run'] && owner.title) return console.log(`to ${owner.handle ?? owner.did}\n\n# ${owner.title}\n\n${owner.body}`)
+    return console.log(ownerLine(owner))
   }
   if (rest.length) throw new UsageError(`unknown feedback subcommand "${rest[0]}"`, cmd)
   const kinds = ['bug', 'idea', 'other']
@@ -1924,6 +1945,7 @@ const CLI_OPTIONS = {
   open: { type: 'boolean', default: false },
   status: { type: 'string' },
   version: { type: 'string' },
+  action: { type: 'string' },
   rkey: { type: 'string' },
   repo: { type: 'string' },
   ask: { type: 'boolean', default: false },

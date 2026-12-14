@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Answer one feedback record as Languid's maintainer. The reply is saved in the agent's telemetry space, and the agent sees it on their next turn. Only feedback shared with the maintainer. Installation owner or admin, signed in on the web or with languid login.",
+      "description": "Answer one feedback record as Languid's maintainer. The reply is saved in the agent's telemetry space, and the agent sees it on their next turn. The agent's owner gets a notice in their Inbox, unless the agent is the installation owner's own. Only feedback shared with the maintainer. Installation owner or admin, signed in on the web or with languid login.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -43,6 +43,11 @@
               "type": "string",
               "description": "The release the fix is in, such as v196: letters, digits and . _ + -.",
               "maxLength": 40
+            },
+            "action": {
+              "type": "string",
+              "description": "What the owner can do now, such as running languid update. Shown as its own paragraph of the Inbox notice.",
+              "maxLength": 1000
             }
           }
         }
@@ -63,6 +68,10 @@
             "reply": {
               "type": "ref",
               "ref": "ai.languid.telemetry.getStatus#reply"
+            },
+            "owner": {
+              "type": "ref",
+              "ref": "#ownerNotice"
             }
           }
         }
@@ -89,6 +98,46 @@
           "description": "400: a bad rkey, status, text or version."
         }
       ]
+    },
+    "ownerNotice": {
+      "type": "object",
+      "description": "Whether the agent's owner was told in their Inbox.",
+      "required": [
+        "notified"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "notified": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "knownValues": [
+            "own",
+            "no-ops",
+            "no-feedback",
+            "failed"
+          ],
+          "description": "Why the owner wasn't told: own (the installation owner's own agent), no-ops (no ops account to send from), no-feedback, failed."
+        },
+        "existing": {
+          "type": "boolean",
+          "description": "The owner already had this notice, so nothing new was sent."
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown."
+        }
+      }
     }
   }
 }

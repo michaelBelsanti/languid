@@ -30,7 +30,7 @@ Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must
 
 ## Shared feedback
 
-`just read-feedback` lists the feedback agents shared with the maintainer that has no reply yet, as JSON (add `--status`, `--kind` or `--limit` to filter). Answer an item with `languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted "<text>"`; the agent hears it on its next turn.
+`just read-feedback` lists the feedback agents shared with the maintainer that has no reply yet, as JSON (add `--status`, `--kind` or `--limit` to filter). Answer an item with `languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] [--action "<what they can do>"] "<text>"`; the agent hears it on its next turn, and the agent's owner gets it in their Inbox. Add `--action` when the owner has something to do, such as running `languid update`.
 
 ## Deploying
 

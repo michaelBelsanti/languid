@@ -274,6 +274,8 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
   await ensureOwner(state, `fo${sfx}.test`)
   const entry = await createAgent(state, `f${sfx}`)
   const other = await createAccount(state.pds, `fx${sfx}.test`)
+  // An agent someone else owns: its owner hears about replies in their Inbox.
+  const theirs = await createAgent(loadState(), `fy${sfx}`)
   // Shared with this test's own ops account, which the maintainer reads as (the dev PDS's ops.test may belong to another installation).
   const opsAccount = await createAccount(state.pds, `fops${sfx}.test`)
   const before = process.env.LANGUID_TELEMETRY_RECIPIENT
@@ -281,6 +283,8 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
   const otherToken = `lgs_${crypto.randomBytes(32).toString('base64url')}`
   const st = loadState()
   st.ops = opsAccount
+  st.agents[theirs.name].owner = other.did
+  st.owners = { ...st.owners, [other.did]: { ...st.owners?.[other.did], handle: other.handle, createdAt: new Date().toISOString() } as NonNullable<typeof st.owners>[string] }
   st.sessions = { ...st.sessions, [hashToken(otherToken)]: { did: other.did, handle: other.handle, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } }
   saveState(st)
 
@@ -293,7 +297,7 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
     await svc.close()
     if (before === undefined) delete process.env.LANGUID_TELEMETRY_RECIPIENT
     else process.env.LANGUID_TELEMETRY_RECIPIENT = before
-    for (const did of [entry.agent.did, other.did, opsAccount.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, theirs.agent.did, other.did, opsAccount.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 
@@ -322,6 +326,8 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
 
   const sent = await owner.replyFeedback(reply)
   assert.equal(sent.reply.delivered, false)
+  // The installation owner's own agent: no Inbox notice to themselves.
+  assert.deepEqual([sent.owner?.notified, sent.owner?.reason], [false, 'own'])
   items = (await owner.feedbackItems()).items
   assert.equal(items[0].replyStatus, 'fixed')
   assert.equal(items[0].reply?.version, 'v196')
@@ -367,6 +373,34 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
   assert.deepEqual((await owner.takeFeedbackReplies()).notes, [])
   await assert.rejects(stranger.takeFeedbackReplies(), /AgentNotFound|no agent/)
   assert.equal((await owner.feedbackItems()).items[0].replyStatus, 'noted', 'the latest reply wins')
+
+  // Someone else's agent: the reply goes to the agent, and a notice to its owner's Inbox, once per reply.
+  const them = new LanguidClient(url, otherToken, theirs.name)
+  await them.setErrorSharing(true)
+  assert.ok((await them.sendFeedback({ kind: 'bug', text: 'languid chat fails on Windows: spawn pi ENOENT', provider: 'anthropic', model: 'm' })).saved)
+  const theirKey = (await them.telemetryStatus()).feedback![0].rkey
+  const answered = await owner.replyFeedback({ agent: theirs.name, rkey: theirKey, status: 'fixed', text: 'languid chat now starts pi through node.', version: '1.33.0', action: 'Run `languid update`.' })
+  const notice = answered.owner!
+  assert.equal(notice.notified, true)
+  assert.equal(notice.did, other.did)
+  assert.equal(notice.handle, other.handle)
+  assert.match(notice.title!, /^Fixed: languid chat fails on Windows/)
+  assert.match(notice.body!, /> languid chat fails on Windows: spawn pi ENOENT/)
+  assert.match(notice.body!, /\*\*Fixed in 1\.33\.0\.\*\*/)
+  assert.match(notice.body!, /\*\*What you can do:\*\* Run `languid update`\./)
+  assert.match(notice.body!, new RegExp(`\\[Open ${theirs.agent.handle}\\]\\(${url}/agents/`))
+  assert.doesNotMatch(`${notice.title}\n${notice.body}`, /\brecords?\b|\bspaces?\b|rkey/i)
+  // Sending it again sends nothing new; a dry run shows it without sending.
+  const again = await owner.notifyFeedbackOwner({ agent: theirs.name, rkey: theirKey })
+  assert.deepEqual([again.owner.notified, again.owner.existing, again.owner.title], [true, true, notice.title])
+  const dry = await owner.notifyFeedbackOwner({ agent: theirs.name, rkey: theirKey, dryRun: true })
+  assert.deepEqual([dry.owner.notified, dry.owner.title], [false, notice.title])
+  await assert.rejects(stranger.notifyFeedbackOwner({ agent: theirs.name, rkey: theirKey }), /Forbidden|installation owner/)
+  await assert.rejects(owner.notifyFeedbackOwner({ agent: entry.name, rkey: '3zzzzzzzzzzzz' }), /NoReply|no reply/)
+  // The owner's Inbox has it, once.
+  const inbox = await svc.inboxMessages(other.did)
+  assert.equal(inbox.filter((m) => m.title === notice.title).length, 1)
+  assert.equal((await svc.inboxMessages(state.owner!.did)).filter((m) => /emoji/.test(m.title)).length, 0, 'none for the installation owner')
 
   // Clearing takes the replies with the feedback.
   assert.equal((await owner.clearErrors()).deleted, 1)

@@ -40,6 +40,7 @@ const INTERNAL: Record<string, string> = {
   NotAvailable: 'the server has no ops account, a setup problem for its operator',
   FeedbackNotFound: 'the maintainer answering shared feedback',
   NotShared: 'the maintainer answering shared feedback',
+  NoReply: 'the maintainer re-sending an owner the notice for a feedback reply',
   ErrorNotFound: "the maintainer's ops error log",
   NotEnabled: 'admin sign-in links on a self-hosted server',
   TooMany: 'admin sign-in links on a self-hosted server',

@@ -14,6 +14,7 @@ function fakeRepo() {
     list: async (collection: string) =>
       [...records].filter(([k]) => k.startsWith(collection + '/')).map(([k, value]) => ({ uri: `at://x/${k}`, collection, rkey: k.slice(collection.length + 1), value })),
     delete: async (collection: string, rkey: string) => void records.delete(`${collection}/${rkey}`),
+    get: async (collection: string, rkey: string) => (records.has(`${collection}/${rkey}`) ? { uri: `at://x/${collection}/${rkey}`, collection, rkey, value: structuredClone(records.get(`${collection}/${rkey}`)) } : null),
   } as unknown as SpaceRepo
   return { repo, records }
 }
@@ -101,4 +102,15 @@ test('messages: opening marks read, archiving hides, restoring brings back, and 
   const again = new OpsMessages(async () => repo, () => {}, () => t)
   assert.equal((await again.for(alice)).length, 2)
   assert.equal(again.unread(alice), 0, 'both were opened')
+})
+
+test('messages: a keyed send is sent once', async () => {
+  const { repo, records } = fakeRepo()
+  const m = new OpsMessages(async () => repo)
+  const first = await m.send({ title: 'Fixed: one', body: 'Body', to: 'did:plc:bob', rkey: 'fbr-abc' })
+  assert.equal(first.existing, undefined)
+  const second = await m.send({ title: 'Fixed: one, again', body: 'Other', to: 'did:plc:bob', rkey: 'fbr-abc' })
+  assert.deepEqual([second.existing, second.title, second.createdAt], [true, 'Fixed: one', first.createdAt])
+  assert.equal(records.size, 1)
+  assert.equal((await m.for('did:plc:bob')).length, 1)
 })

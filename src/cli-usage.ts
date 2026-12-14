@@ -220,8 +220,10 @@ export const COMMANDS: Record<string, string[]> = {
   feedback: [
     'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',
     '    feedback agents shared with the maintainer, newest first; --open: no reply yet; --status: triage state; --limit: at most 200 (the default)',
-    'languid feedback reply <handle> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
-    '    answer it; the agent sees the answer on their next turn (installation owner only)',
+    'languid feedback reply <handle> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] [--action "<what they can do>"] "<text>"',
+    '    answer it; the agent sees the answer on their next turn, and the agent\'s owner gets it in their Inbox (installation owner only)',
+    'languid feedback notify <handle> <rkey> [--action "<what they can do>"] [--dry-run]',
+    '    send the owner the Inbox notice for the latest reply, if they don\'t have it yet; --dry-run prints it',
   ],
   init: [
     'languid init [owner-handle]  make the owner account on your PDS (default: $USER.<your PDS\'s handle domain>)',

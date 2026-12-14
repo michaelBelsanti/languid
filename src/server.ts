@@ -113,6 +113,7 @@ import { smoke } from './smoke.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
+import { feedbackNotice, feedbackNoticeKey, type FeedbackOwnerNotice } from './feedback-notice.ts'
 import { SystemNote } from './system-note.ts'
 import { groupApprovals, type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
@@ -251,7 +252,7 @@ import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
 import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra, stampClientScopes } from './scopes.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, latestReplies, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type FeedbackReply, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { StepContext } from './trace.ts'
 import type { AgentActivity } from './signups.ts'
@@ -1134,6 +1135,51 @@ export function createService(opts: ServeOptions) {
   }
   /** Who the installation owner reads shared feedback as: themselves (old shares) and the ops account. */
   const maintainerDids = () => [reads.installOwner(), reads.ops()?.did].filter((d): d is string => !!d)
+  /** An agent's telemetry, when its owner shares feedback with the maintainer (the same test sharedWith makes); else 404 or 403. */
+  const sharedFeedbackOf = async (agent: unknown) => {
+    if (typeof agent !== 'string' || !reads.agent(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    const t = await telemetryOf(agent)
+    const sharing = await t.existingSharing()
+    if (!sharing?.share || !maintainerDids().includes(sharing.recipient) || !(await t.members()).some((m) => m.did === sharing.recipient && m.read)) {
+      throw new XrpcHttpError(403, 'NotShared', `${agent}'s feedback isn't shared with the Languid maintainer`)
+    }
+    return t
+  }
+  /**
+   * The Inbox notice for a reply to an agent's feedback, sent to the agent's owner (Cameron, 2026-12-14): never to the
+   * installation owner, who wrote the reply. One per reply, keyed by it, so a retry sends nothing new. Never throws:
+   * the reply stands whether or not the owner could be told.
+   */
+  const noticeFeedbackOwner = async (
+    agent: string,
+    t: AgentTelemetry,
+    feedbackRkey: string,
+    replyRkey: string,
+    reply: FeedbackReply,
+    action: string | undefined,
+    dryRun = false,
+  ): Promise<FeedbackOwnerNotice> => {
+    const entry = reads.agent(agent)
+    const state = reads.view()
+    const did = entry?.owner ?? reads.installOwner()
+    const handle = did ? state.owners?.[did]?.handle ?? (did === state.owner?.did ? state.owner.handle : undefined) : undefined
+    const who = { ...(did ? { did } : {}), ...(handle ? { handle } : {}) }
+    if (!entry || !did || did === reads.installOwner()) return { ...who, notified: false, reason: 'own' }
+    if (!reads.ops()) return { ...who, notified: false, reason: 'no-ops' }
+    try {
+      const feedback = await t.feedback(feedbackRkey)
+      if (!feedback) return { ...who, notified: false, reason: 'no-feedback' }
+      const name = entry.agent.handle ?? entry.name
+      const notice = feedbackNotice({ agent: name, feedback, reply, action, agentUrl: `${serviceOrigin()}${agentBase(entry.name)}` })
+      if (dryRun) return { ...who, notified: false, ...notice }
+      const m = await opsMessages.send({ ...notice, to: did, rkey: feedbackNoticeKey(entry.agent.did, feedbackRkey, replyRkey) })
+      log(`told ${handle ?? did} about the reply to ${agent}'s feedback ${feedbackRkey}${m.existing ? ' (already told)' : ''}`)
+      return { ...who, notified: true, ...(m.existing ? { existing: true } : {}), title: m.title, body: m.body }
+    } catch (e: unknown) {
+      log(`couldn't tell ${handle ?? did} about the reply to ${agent}'s feedback ${feedbackRkey}: ${errMsg(e)}`)
+      return { ...who, notified: false, reason: 'failed' }
+    }
+  }
   /** The maintainer's feedback inbox (src/feedback-triage.ts): shared feedback with its triage, as items or text. */
   const inbox = feedbackInbox({ shared: () => sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER), journal: feedbackTriage })
   const feedbackItems = inbox.items
@@ -6118,16 +6164,12 @@ export function createService(opts: ServeOptions) {
       }
     },
     'ai.languid.telemetry.clear': async ({ agent }, caller) => ({ deleted: await (await telemetryOf(ownAgent(agent, caller))).clear() }),
-    // The maintainer answers one feedback record: written into the agent's telemetry space, told to the agent on its next turn.
-    'ai.languid.telemetry.replyFeedback': async ({ agent, rkey, status, text, version }, caller) => {
+    // The maintainer answers one feedback record: written into the agent's telemetry space, told to the agent on its next turn,
+    // and told to the agent's owner in their Inbox (src/feedback-notice.ts).
+    'ai.languid.telemetry.replyFeedback': async ({ agent, rkey, status, text, version, action }, caller) => {
       requireInstallOwner(caller)
-      if (typeof agent !== 'string' || !reads.agent(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
-      const t = await telemetryOf(agent)
-      // Only feedback the owner shared with the maintainer, the same test sharedWith makes.
-      const sharing = await t.existingSharing()
-      if (!sharing?.share || !maintainerDids().includes(sharing.recipient) || !(await t.members()).some((m) => m.did === sharing.recipient && m.read)) {
-        throw new XrpcHttpError(403, 'NotShared', `${agent}'s feedback isn't shared with the Languid maintainer`)
-      }
+      if (action !== undefined && typeof action !== 'string') throw invalid('action must be a string')
+      const t = await sharedFeedbackOf(agent)
       let reply, replyKey
       try {
         reply = replyRecord({ feedback: rkey, status, text, version })
@@ -6137,7 +6179,20 @@ export function createService(opts: ServeOptions) {
         throw e
       }
       log(`maintainer replied to ${agent}'s feedback ${rkey}: ${reply.status}`)
-      return { rkey: replyKey, reply }
+      const owner = await noticeFeedbackOwner(agent as string, t, rkey as string, replyKey, reply, action as string | undefined)
+      return { rkey: replyKey, reply, owner }
+    },
+    // Tell the agent's owner about the latest reply to one feedback item, again or for a reply sent before owners were told.
+    // Sends nothing twice (one notice per reply); dryRun returns the notice without sending.
+    'ai.languid.telemetry.notifyFeedbackOwner': async ({ agent, rkey, action, dryRun }, caller) => {
+      requireInstallOwner(caller)
+      if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+      if (action !== undefined && typeof action !== 'string') throw invalid('action must be a string')
+      const t = await sharedFeedbackOf(agent)
+      const reply = latestReplies(await t.listReplies()).get(rkey)
+      if (!reply) throw new XrpcHttpError(404, 'NoReply', `no reply to ${agent}'s feedback ${rkey}`)
+      const owner = await noticeFeedbackOwner(agent as string, t, rkey, reply.rkey, reply, action as string | undefined, dryRun === true)
+      return { owner }
     },
     // A local run's notes for its next turn: the maintainer's replies to the agent's feedback, marked told.
     'ai.languid.telemetry.takeReplies': async ({ agent }, caller) => {
@@ -15565,6 +15620,11 @@ export function createService(opts: ServeOptions) {
     },
     /** Ask an agent's owner for more OAuth access, from server code (raiseScopeChange). Returns the Inbox request's URI. */
     raiseScopeChange: async (agent: string, owner: string, input: unknown, o?: { thread?: string; call?: { uri: string; cid: string } }) => raiseScopeChange(await store(agent, owner), input, o),
+    /** An owner's Messages from Languid in their Inbox, read fresh (tests). */
+    inboxMessages: async (owner: string) => {
+      await opsMessages.load(true)
+      return opsMessages.for(owner)
+    },
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
     /** Evict least-recently-used idle agent stores past `storeIdleMs` or above `maxLoadedStores` (tests). */

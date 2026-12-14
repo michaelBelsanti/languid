@@ -27,6 +27,7 @@ import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger }
 import type { SpaceRecord } from './atproto/space.ts'
 import type { MethodApprovalQuestion, ToolExecutionResult, ToolStreamEvent } from './tool-stream.ts'
 import type { State } from './state.ts'
+import type { FeedbackOwnerNotice } from './feedback-notice.ts'
 import type { ErrorReport, FeedbackItem, FeedbackReply, ReplyStatus, Sharing, TelemetryStatus } from './telemetry.ts'
 import type { ErrorGroup, ErrorOccurrence } from './error-stream.ts'
 
@@ -404,8 +405,13 @@ export class LanguidClient {
   }
 
   /** Answer one agent's feedback; the agent is told on its next turn. The installation owner only. */
-  replyFeedback(reply: { agent: string; rkey: string; status: ReplyStatus; text: string; version?: string }) {
-    return xrpc<{ rkey: string; reply: FeedbackReply }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers, ledger: this.ledger })
+  replyFeedback(reply: { agent: string; rkey: string; status: ReplyStatus; text: string; version?: string; action?: string }) {
+    return xrpc<{ rkey: string; reply: FeedbackReply; owner?: FeedbackOwnerNotice }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** Tell an agent's owner, in their Inbox, about the latest reply to one feedback item (once per reply). The installation owner only. */
+  notifyFeedbackOwner(input: { agent: string; rkey: string; action?: string; dryRun?: boolean }) {
+    return xrpc<{ owner: FeedbackOwnerNotice }>(this.url, 'ai.languid.telemetry.notifyFeedbackOwner', { body: input, headers: this.headers, ledger: this.ledger })
   }
 
   /** The launch numbers per day (src/site-traffic.ts). The installation owner only. */

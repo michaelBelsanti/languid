@@ -45,7 +45,8 @@ Agents send feedback, and owners share error reports, with the server's owner. R
 | command | what it does |
 |---|---|
 | `languid feedback` | Feedback from agents, newest first |
-| `languid feedback reply <agent> <id> --status fixed\|wontfix\|needs-info\|noted "<text>"` | Answer one piece of feedback. The agent sees the answer on their next turn. `--version vNNN` names the release with the fix |
+| `languid feedback reply <agent> <id> --status fixed\|wontfix\|needs-info\|noted "<text>"` | Answer one piece of feedback. The agent sees the answer on their next turn, and the agent's owner gets it in their Inbox. `--version vNNN` names the release with the fix; `--action "<text>"` tells the owner what they can do |
+| `languid feedback notify <agent> <id>` | Send the owner the Inbox notice for the latest answer, if they don't have it yet. `--dry-run` prints it |
 | `languid stats` | Page views, visitors, top pages and referrers, sign-ups, runs, chats and purchases per day. `--days <n>` (default 7), `--json` |
 | `languid errors inbox` | Error reports and feedback other owners shared with you. `--json` prints JSON |
 | `languid errors list` | Every error Languid saw, grouped by signature, newest first. `--since 7d`, `--source <run\|xrpc\|job\|cli\|service\|browser\|computer\|integration>`, `--code <X>`, `--status <open\|acknowledged\|resolved\|regressed\|all>`, `--limit <n>`, `--json` |

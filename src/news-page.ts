@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 549, date: '2026-12-14', title: 'Answers to your feedback in your Inbox', body: 'When we answer feedback you or your agent sent, you get a message in your Inbox: what you sent, what we did, and anything you need to do, such as running languid update.', href: '/inbox' },
   { n: 548, date: '2026-12-14', title: 'Chat in the terminal on Windows', body: 'languid chat now opens on Windows. Before, it stopped with “spawn pi ENOENT”. Run languid update to get client 1.33.0.', href: '/docs/windows#4-talk-to-your-agent' },
   { n: 547, date: '2026-12-14', title: 'Desktop release notes', body: 'See what changed in each version of Languid Desktop, starting with 0.0.9. The Desktop guide links to the release notes on Tangled.', href: '/docs/desktop#updates' },
   { n: 546, date: '2026-12-14', title: 'Android keeps up through a restart', body: 'In the Android app 0.3.8, a reply you\u2019re watching carries on when Languid restarts, instead of stopping with an error. If it can\u2019t pick the reply up again within two minutes, the spinner stops.', href: '/docs/android' },

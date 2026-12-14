@@ -137,14 +137,21 @@ export class OpsMessages {
     return this.visible(owner, since).length
   }
 
-  /** Send a message. Throws when the PDS refuses. */
-  async send(input: { title: string; body: string; to?: string }): Promise<InboxMessage> {
+  /**
+   * Send a message. Throws when the PDS refuses. With `rkey`, sending is idempotent: when a message
+   * with that key is already there, it is returned as it is and nothing is written.
+   */
+  async send(input: { title: string; body: string; to?: string; rkey?: string }): Promise<InboxMessage & { existing?: boolean }> {
     const title = input.title.trim().slice(0, MESSAGE_LIMITS.title)
     const body = input.body.replace(/\r\n?/g, '\n').trim().slice(0, MESSAGE_LIMITS.body)
     if (!title || !body) throw new Error('A message needs a title and a body.')
     const value: OpsMessage = { title, body, createdAt: new Date(this.clock()).toISOString(), ...(input.to ? { to: input.to } : {}) }
-    const rkey = tid()
+    const rkey = input.rkey ?? tid()
     const repo = await this.space()
+    if (input.rkey) {
+      const had = (await repo.get<OpsMessage>(MESSAGE_COLLECTION, rkey))?.value
+      if (had) return { rkey, title: had.title, body: had.body, createdAt: had.createdAt, ...(had.to ? { to: had.to } : {}), existing: true }
+    }
     await repo.put(MESSAGE_COLLECTION, rkey, { ...value })
     await this.load()
     const m = { rkey, ...value }
