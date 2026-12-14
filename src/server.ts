@@ -516,6 +516,12 @@ interface Queued {
   text: string
   images: { data: string; mimeType: string }[]
   from: Sender
+  /** The sender's key, so a resend of a message still waiting is the same message, and its record carries it. */
+  clientMessageId?: string
+  /** The permissions mode it was sent with: the run that answers it after a client's turn uses it. */
+  approval?: ApprovalMode
+  /** When it was sent. */
+  at?: string
 }
 
 export interface Run {
@@ -2393,7 +2399,8 @@ export function createService(opts: ServeOptions) {
     if (!isVia(via)) throw invalid('via must be a short lowercase label (letters, digits, ".", "_" or "-"), such as "discord"')
     return { did: caller.did, via }
   }
-  const clientTurnBusy = (thread: string) => new XrpcHttpError(409, 'ThreadBusy', `a client's turn is going on thread ${thread}; try again when it ends`)
+  // Only automatic wakes see this (startWake waits and tries again): a person's message is queued instead.
+  const clientTurnBusy = () => new XrpcHttpError(409, 'ThreadBusy', 'Your agent is busy in this thread. Try again in a moment.')
   /**
    * Whether a client's turn is open in the thread (ClientTurns). The first time after a boot, the
    * thread's records say: a recent latest message that is a reply asking for tools, or a user's typed
@@ -2419,7 +2426,8 @@ export function createService(opts: ServeOptions) {
    * turn is going in its thread: it waits for that turn to end rather than cut in (src/thread-state.ts).
    */
   async function startWake(...args: Parameters<typeof startRun>): ReturnType<typeof startRun> {
-    const [, input] = args
+    const [caller, given, approval] = args
+    const input = { ...given, wake: true }
     for (;;) {
       if (typeof input.thread === 'string' && typeof input.agent === 'string') {
         const h = await store(input.agent, null)
@@ -2429,7 +2437,7 @@ export function createService(opts: ServeOptions) {
         }
       }
       try {
-        return await startRun(...args)
+        return await startRun(caller, input, approval)
       } catch (e) {
         if (!(e instanceof XrpcHttpError && e.error === 'ThreadBusy' && typeof input.thread === 'string' && typeof input.agent === 'string' && clientTurns.active(runKey(input.agent, input.thread)))) throw e
       }
@@ -2928,7 +2936,7 @@ export function createService(opts: ServeOptions) {
 
   async function startRunNow(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; guest?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string; speed?: Speed }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; guest?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string; speed?: Speed }; from?: Sender; stream?: () => void; queue?: boolean; task?: string; wake?: boolean },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string; queued?: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -2994,7 +3002,18 @@ export function createService(opts: ServeOptions) {
         const active = th ? runs.activeFor(name, th) : undefined
         if (th && ((!active && h.chatIntent(th)) || active?.stopped)) throw recoveringThread(th)
         // A client (pi) is mid-turn here, recording its own messages: a run now would refuse its next write.
-        if (th && !active && clientTurns.active(runKey(name, th))) throw clientTurnBusy(th)
+        // A message is never refused for it: it waits in the thread's queue (kept in the host store), goes
+        // into that turn at its next model call (streamModel), or starts a run once the turn ends.
+        if (th && key && !active && clientTurns.active(key)) {
+          if (input.wake) throw clientTurnBusy()
+          const waiting = keyed ? queues.list(key).find((m) => m.clientMessageId === clientMessageId) : undefined
+          if (waiting) return { run: '', thread: th, accepted: 'duplicate', since: 0, message: '', queued: waiting.id }
+          const id = crypto.randomUUID()
+          const item: Queued = { id, text, images, from: runSession.from, approval, at: new Date().toISOString(), ...(keyed ? { clientMessageId: clientMessageId as string } : {}) }
+          if (!queues.add(key, item)) throw new XrpcHttpError(429, 'QueueFull', `At most ${queues.max} messages can wait in a thread. Try again when your agent catches up.`)
+          flushAfterClientTurn(name, th)
+          return { run: '', thread: th, accepted: 'queued', since: 0, message: '', queued: id }
+        }
         // A message never joins a run that lets more run unasked than its sender may (an app's or an MCP
         // client's message into a chat on Allow all).
         const activeMode = active ? runs.controls(active.id)?.mode?.() : undefined
@@ -4255,52 +4274,105 @@ export function createService(opts: ServeOptions) {
     await sweep()
   }
 
-  /** Persist and run any queued messages saved in host.sqlite before an unclean shutdown. */
+  /** Persist and run any queued messages saved in host.sqlite before a restart. */
   async function flushCrashQueuedMessages() {
     for (const key of queues.keys()) {
       if (threadState.stopping) return
       const slash = key.indexOf('/')
       if (slash <= 0) continue
-      const agent = key.slice(0, slash)
-      const thread = key.slice(slash + 1)
-      if (!reads.agent(agent) || runs.busy(agent, thread) || pickingUp.has(key)) continue
-      const h = await store(agent, null).catch((e: unknown) => {
-        log(`crash queue flush ${key}: loading agent failed: ${errMsg(e)}`)
-        return undefined
-      })
-      if (!h || threadState.stopping || runs.busy(agent, thread) || pickingUp.has(key)) continue
-      const items = queues.drain(key)
-      if (!items.length) continue
-      let wrote = 0
-      try {
-        await withLock(agent, async () => {
-          for (const m of items) {
-            const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
-            await h.persistUser(thread, { role: 'user', content, timestamp: Date.now() }, m.from)
-            wrote++
-          }
-        })
-      } catch (e: unknown) {
-        log(`crash queue flush ${key} failed: ${errMsg(e)}`)
-        for (const m of items.slice(wrote)) queues.add(key, m)
-        continue
-      }
-      if (threadState.stopping || runs.busy(agent, thread) || !h.pending(thread)) continue
-      const lastFrom = items[wrote - 1]?.from
-      const caller: Caller = { did: h.entry.owner, via: 'session' }
-      let release: (() => void) | undefined
-      try {
-        const { model, auth, end } = await reserveModel(caller, h, thread)
-        release = end
-        const runSession = { ...sessionOf(h, {}), from: lastFrom }
-        launchRun(h, caller, thread, { model, auth, approval: 'deny', via: lastFrom?.via ?? 'web', runSession, release: end, durable: true })
-        release = undefined
-        log(`flushed ${wrote} crash-queued message(s) on ${agent}/${thread}`)
-      } catch (e: unknown) {
-        release?.()
-        log(`starting run for crash-queued messages on ${agent}/${thread} failed: ${errMsg(e)}`)
-      }
+      await flushQueued(key.slice(0, slash), key.slice(slash + 1), 'crash-queued')
     }
+  }
+
+  /** The thread's queued message as the user message it becomes. */
+  const queuedContent = (m: Queued) => (m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text)
+
+  /**
+   * Write a thread's queued messages and start a run to answer them, when nothing else is answering there:
+   * no run, no pickup, and no client's turn (then it waits for that turn to end: flushAfterClientTurn).
+   * A run going there takes them itself (deliverQueued). One that fails to write stays queued.
+   */
+  async function flushQueued(agent: string, thread: string, why: string) {
+    const key = runKey(agent, thread)
+    if (threadState.stopping || !queues.count(key) || !reads.agent(agent) || runs.busy(agent, thread) || pickingUp.has(key)) return
+    const h = await store(agent, null).catch((e: unknown) => {
+      log(`${why} flush ${key}: loading agent failed: ${errMsg(e)}`)
+      return undefined
+    })
+    if (!h || threadState.stopping || runs.busy(agent, thread) || pickingUp.has(key)) return
+    if (await clientTurnOpen(h, thread)) return flushAfterClientTurn(agent, thread)
+    let wrote = 0
+    let last: Queued | undefined
+    try {
+      await withLock(agent, async () => {
+        if (runs.busy(agent, thread) || clientTurns.active(key)) return
+        for (let m = queues.first(key); m; m = queues.first(key)) {
+          await h.persistUser(thread, { role: 'user', content: queuedContent(m), timestamp: Date.now() }, m.from, m.clientMessageId)
+          queues.remove(key, m)
+          last = m
+          wrote++
+        }
+      })
+    } catch (e: unknown) {
+      log(`${why} flush ${key} failed: ${errMsg(e)}`)
+      return
+    }
+    // A client's turn began meanwhile: its next model call or its end takes them.
+    if (!wrote && clientTurns.active(key)) return flushAfterClientTurn(agent, thread)
+    if (!wrote || threadState.stopping || runs.busy(agent, thread) || !h.pending(thread)) return
+    const caller: Caller = { did: h.entry.owner, via: 'session' }
+    let release: (() => void) | undefined
+    try {
+      const { model, auth, end } = await reserveModel(caller, h, thread)
+      release = end
+      const from = last?.from
+      // The mode it was sent with, as a run started then would have had; older queued messages carry none.
+      const sent = last?.approval ?? 'deny'
+      const approval = outsideTurns(h, thread) ? outsideApproval(sent) : sent
+      const runSession = { ...sessionOf(h, {}), from }
+      launchRun(h, caller, thread, { model, auth, approval, via: from?.via ?? 'web', runSession, release: end, durable: true })
+      release = undefined
+      log(`flushed ${wrote} ${why} message(s) on ${agent}/${thread}`)
+    } catch (e: unknown) {
+      release?.()
+      log(`starting a run for ${why} messages on ${agent}/${thread} failed: ${errMsg(e)}`)
+    }
+  }
+
+  /** Threads whose queue waits for a client's turn to end (flushAfterClientTurn). */
+  const queuedAfterClient = new Set<string>()
+  /** Once the client's turn in the thread ends (its last reply, or it went quiet), answer what was queued meanwhile. */
+  function flushAfterClientTurn(agent: string, thread: string) {
+    const key = runKey(agent, thread)
+    if (queuedAfterClient.has(key)) return
+    queuedAfterClient.add(key)
+    clientTurns
+      .idle(key, wakeupAbort.signal)
+      .then(() => {
+        queuedAfterClient.delete(key)
+        return flushQueued(agent, thread, 'after-client-turn')
+      })
+      .catch((e: unknown) => {
+        queuedAfterClient.delete(key)
+        // Stopping: the queue is in the host store, and the next process answers it (flushCrashQueuedMessages).
+        if (!threadState.stopping) log(`queued messages on ${key} not answered: ${errMsg(e)}`)
+      })
+  }
+
+  /**
+   * A client's turn is about to call the model (streamModel): the messages queued in its thread go in
+   * first, so this call answers them, as a service run's next request does (deliverQueued).
+   */
+  async function deliverIntoClientTurn(h: Harness, thread: string) {
+    const key = runKey(h.entry.name, thread)
+    if (!queues.count(key)) return
+    await withLock(h.entry.name, async () => {
+      if (runs.busy(h.entry.name, thread)) return
+      for (let m = queues.first(key); m; m = queues.first(key)) {
+        await h.persistUser(thread, { role: 'user', content: queuedContent(m), timestamp: Date.now() }, m.from, m.clientMessageId)
+        queues.remove(key, m)
+      }
+    })
   }
 
   async function recoverChat(h: Harness, intent: SpaceRecord<ChatIntent>, manual = false) {
@@ -10051,6 +10123,8 @@ export function createService(opts: ServeOptions) {
       await s.prepareThread(thread)
       busyThread(s, thread)
       clientTurns.touch(runKey(s.entry.name, thread))
+      // Messages sent while this turn went on (startRunNow queued them): this call sees them.
+      await deliverIntoClientTurn(s, thread)
       try {
         model = s.model()
       } catch (e: unknown) {
@@ -12003,6 +12077,13 @@ export function createService(opts: ServeOptions) {
         }
       } else {
         messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage })
+      }
+    }
+    // Messages waiting for a client's turn to end (startRunNow): in the thread for every app already, as their sender sent them.
+    if (!active) {
+      for (const m of queues.list(runKey(h.entry.name, thread))) {
+        const sender = m.from.did === viewer ? (m.clientMessageId ? { clientMessageId: m.clientMessageId } : {}) : { from: h.handles.get(m.from.did) ?? m.from.did }
+        messages.push({ kind: 'you', text: m.text, at: m.at ?? new Date().toISOString(), ...(m.images.length ? { images: m.images.length } : {}), ...sender })
       }
     }
     const ends: AppRunEnd[] = h.recordsOf<RunRecord>(NSID.run).filter((r) => r.value.thread === thread).map((r) => r.value)

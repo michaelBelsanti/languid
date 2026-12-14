@@ -144,3 +144,15 @@ test("a client's turn is open from its user message to a reply without tools, or
   await assert.rejects(gave, /aborted/)
   turns.note('a/v', false)
 })
+
+test("a client that goes away mid-turn frees its thread on its own: what waits on the turn is woken without another call", async () => {
+  const turns = new ClientTurns(30)
+  turns.note('a/t', true)
+  assert.ok(turns.active('a/t'))
+  const started = Date.now()
+  const alive = setTimeout(() => undefined, 1000) // the timer is unref'd: a service keeps the process up
+  await turns.idle('a/t') // only the idle timer ends it: nothing else touches the turn
+  clearTimeout(alive)
+  assert.ok(Date.now() - started >= 25)
+  assert.equal(turns.active('a/t'), false)
+})

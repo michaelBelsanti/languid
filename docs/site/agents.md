@@ -196,6 +196,7 @@ A thread is one conversation with your agent. Each pi session, browser chat, and
 
 - **Threads run at the same time.** Your agent can work in one while you talk in another.
 - **One turn at a time per thread.** Messages you send while your agent works wait under the chat. You can edit or remove them until the next step. **Stop** ends the run and puts waiting messages back in the message box.
+- **Send from anywhere, anytime.** A message you send from the desktop app, the browser or a chat app while your agent works in pi in that thread is never refused. Your agent reads it before its next step, or answers it when the pi turn ends.
 - **Named for you.** Inkling 2 Small titles each new chat from its first message, for a little [credit](models.md#pay-with-languid-credit). Turn off **Auto-title chats** in [Settings → Models](/settings/models#background) to keep the first message as its name. Use `/rename` to name one yourself. A thread started by a Bluesky, Discord, Telegram or Colibri message is named by who wrote it and what they said, like "Wolf: do you remember me?".
 - **See every thread.** The **Threads** page (`/agents/<handle>/threads`) lists them all, with a search box and **Archived**.
 - **Find any thread.** **Threads** in the rail opens a page with every thread, newest first, a search box and Active or Archived. `⌘K` (`Ctrl+K`), or the search button in the chat's header, searches the names and messages of all your agent's threads, archived ones too. If nothing matches, Enter starts a new thread with what you typed.

@@ -1,8 +1,8 @@
 // Per-thread chat state the service keeps in memory beside its live runs (src/runs.ts): messages
 // queued while a thread has a run, and the work going on for each thread right now (a send, a
 // pickup after a restart, a task starting or delivering, an approval being answered or waited on). Keys are
-// runKey(agent, thread) unless a field says otherwise. Nothing here is durable: the records are the
-// truth, and a restart resumes from them.
+// runKey(agent, thread) unless a field says otherwise. Only the queues are kept (in the host store, by
+// the service): for the rest the records are the truth, and a restart resumes from them.
 
 /** Messages queued on threads with a run, oldest first, at most `max` a thread. */
 export class MessageQueues<Q extends { id: string }> {
@@ -173,7 +173,8 @@ export class ApprovalWaiters {
  * (ai.languid.message.record), and between its user message and its last reply no service-side run may
  * start there, or the client's next write is refused as ThreadBusy. A turn is open after a user message
  * or a reply that asks for tools, and ends with any other reply, or after `idleMs` without a write from
- * the client (it went away mid-turn). Automatic wakes (a task's result, say) wait for it to end.
+ * the client (it went away mid-turn). Automatic wakes (a task's result, say) wait for it to end; a message
+ * someone sends meanwhile is queued, goes into the turn at its next model call, or starts a run once it ends.
  */
 export class ClientTurns {
   private readonly turns = new Map<string, number>()

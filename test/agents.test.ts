@@ -377,6 +377,79 @@ test("a task's result waits for a client's turn in its thread to end, and never 
   assert.equal(loadState().tasks, undefined, 'delivered')
 })
 
+test("a message sent during a client's turn is queued, never refused: it goes into the turn's next model call, or starts a run when the turn ends", { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `cq${sfx}.test`)
+  const scout = await createAgent(state, `q${sfx}`)
+  const faux = fauxProvider()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false } as unknown as Parameters<typeof createService>[0])
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    for (const did of [scout.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const client = new LanguidClient(url, token, scout.name)
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  const seen: string[] = []
+  faux.setResponses(Array(20).fill(async (ctx: Parameters<typeof said>[0]) => {
+    // A context can end in a tools or context update: the last user message is what it answers.
+    const asked = JSON.stringify(ctx.messages.findLast((m: { role: string }) => m.role === 'user' && !isContextUpdate(m))?.content ?? '')
+    seen.push(asked)
+    return fauxAssistantMessage([fauxText(`Answered: ${/also check the docs|and the changelog/.exec(asked)?.[0] ?? 'something'}`)])
+  }))
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+  const reply = (content: AssistantMessage['content'], stopReason: 'toolUse' | 'stop'): AssistantMessage => ({ role: 'assistant', content, api: 'faux', provider: 'faux', model: 'faux', usage, stopReason, timestamp: Date.now() })
+  const result = (toolCallId: string, toolName: string, text: string): ToolResultMessage => ({ role: 'toolResult', toolCallId, toolName, content: [{ type: 'text', text }], isError: false, timestamp: Date.now() })
+
+  // pi's turn, recorded by pi itself.
+  const thread = await client.createThread('pi session')
+  await client.recordMessage(thread, { role: 'user', content: 'look around', timestamp: Date.now() })
+  await client.recordMessage(thread, reply([{ type: 'toolCall', id: 'r1', name: 'read', arguments: { path: 'x' } }], 'toolUse'))
+  // The desktop app sends meanwhile: queued, not refused, and the same message again is the same one.
+  const sent = await client.run('also check the docs', { thread, clientMessageId: 'desk-1' })
+  assert.equal(sent.accepted, 'queued')
+  assert.equal(sent.run, '', 'no run cuts into the turn')
+  assert.ok(sent.queued)
+  const again = await client.run('also check the docs', { thread, clientMessageId: 'desk-1' })
+  assert.equal(again.accepted, 'duplicate')
+  assert.equal(again.queued, sent.queued)
+  // Every app shows it in the thread already, under its sender's key.
+  const shown = (await client.threadItems(thread)).items.filter((i) => i.kind === 'you' && i.text === 'also check the docs')
+  assert.equal(shown.length, 1)
+  assert.equal((shown[0] as { clientMessageId?: string }).clientMessageId, 'desk-1')
+  // pi's next model call sees it, and pi's own writes go on.
+  await client.recordMessage(thread, result('r1', 'read', 'x'))
+  const answer = await client.streamModel(faux.getModel(), thread).result()
+  assert.match(seen.at(-1)!, /also check the docs/, 'the turn answers it')
+  const delivered = (await client.getContext(thread)).filter((m) => m.role === 'user' && JSON.stringify(m.content).includes('also check the docs'))
+  assert.equal(delivered.length, 1, 'written once')
+  await client.recordMessage(thread, answer)
+  assert.equal((await client.threadActivity(thread)).run, '', 'that reply ended the turn; nothing was left to answer')
+
+  // A message sent after the turn's last model call: the turn ends, then a run answers it.
+  await client.recordMessage(thread, { role: 'user', content: 'one more round', timestamp: Date.now() })
+  const late = await client.run('and the changelog', { thread, clientMessageId: 'desk-2' })
+  assert.equal(late.accepted, 'queued')
+  await client.recordMessage(thread, reply([{ type: 'text', text: 'Done with the round.' }], 'stop'))
+  await eventually('a run answers the queued message', async () => seen.some((x) => x.includes('and the changelog')))
+  await eventually('the run to write its reply', async () =>
+    (await client.getContext(thread)).some((m) => m.role === 'assistant' && JSON.stringify(m.content).includes('Answered: and the changelog')))
+  assert.equal(Object.keys(hostStore()?.allKv('queuedMessages') ?? {}).length, 0, 'nothing left queued')
+})
+
 test('a task call links its thread', async () => {
   const { taskThread } = await import('../src/web.ts')
   assert.equal(taskThread('task', 'Task 3mabc123 started.\n\nTask thread: 3mabc123'), '3mabc123')

@@ -156,14 +156,16 @@ export type RunEvent =
 
 /** How the service took a message (ai.languid.agent.run). */
 export interface RunStarted {
-  /** The run answering it: a new one, or the thread's running one. Empty for a duplicate with no run going. */
+  /** The run answering it: a new one, or the thread's running one. Empty for a duplicate with no run going, or a message waiting for a client's turn to end. */
   run: string
   thread: string
   accepted: 'started' | 'queued' | 'duplicate'
   /** Where this message's events start in the run's events. */
   since: number
-  /** The message record's AT URI. */
+  /** The message record's AT URI; empty while it waits in the thread's queue. */
   message: string
+  /** Its id in the thread's queue, while it waits there (a client's turn is going in the thread). */
+  queued?: string
 }
 
 export interface RunStatus {
