@@ -10142,6 +10142,8 @@ export function createService(opts: ServeOptions) {
       })
     : undefined
   let logins: Logins | undefined
+  /** Told when an account signs in (again): what stopped on its lapsed sign-in starts again (the Colibri listener). */
+  const signedInHooks: ((did: string) => void)[] = []
   if ('origin' in where) {
     const state = reads.view()
     protocol =
@@ -10227,7 +10229,10 @@ export function createService(opts: ServeOptions) {
       onEvent: (e) => {
         const did = e.did ?? ownerByHandle(e.handle)
         if (e.type === 'started') funnelStep('sign-in-started', did, { detail: e.kind })
-        else if (e.type === 'signed-in') funnelStep('signed-in', did, { detail: e.kind })
+        else if (e.type === 'signed-in') {
+          funnelStep('signed-in', did, { detail: e.kind })
+          if (e.did) for (const f of signedInHooks) f(e.did)
+        }
         else {
           log(`sign-in failed${e.handle ? ` for ${e.handle}` : ''}: ${e.reason}`)
           funnelStep('sign-in-failed', did, { detail: e.reason })
@@ -12668,6 +12673,7 @@ export function createService(opts: ServeOptions) {
     trouble: (agent, line) => colibriTrouble(agent, line),
   })
   colibriHooks.threadOwned = (agent) => colibriListener.refresh(agent)
+  signedInHooks.push((did) => colibriListener.signedIn(did))
 
   /**
    * Bluesky wake-on-mention (src/bsky-listen.ts): for each agent whose owner turned it on (Settings →

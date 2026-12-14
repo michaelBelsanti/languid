@@ -701,6 +701,8 @@ class Conn {
 
   private later(why: string) {
     if (this.stopped) return
+    // A lapsed sign-in doesn't come back by trying again: stop until the owner signs in again (ColibriListener.signedIn).
+    if (signInLapsed(why)) return this.l.pause(this.agent.name, why)
     const wait = (this.l.o.backoff ?? backoffMs)(this.attempts++)
     this.l.host.log(`colibri ${this.agent.name}: ${why}; reconnecting in ${Math.round(wait / 1000)}s`)
     // A drain or a dropped connection is routine; a failure to connect (a dead sign-in, Colibri down) is trouble.
@@ -996,6 +998,9 @@ class Conn {
   }
 }
 
+/** Whether a failure to connect is the account's sign-in having lapsed (oauth.ts LoginError 401, OwnerSignInRequired). */
+export const signInLapsed = (why: string) => /sign-in with your atproto account has lapsed|OwnerSignInRequired/.test(why)
+
 /** One socket per listening agent: opened lazily, staggered at boot, closed when the agent leaves Colibri or is gone. */
 export class ColibriListener {
   private conns = new Map<string, Conn>()
@@ -1008,6 +1013,11 @@ export class ColibriListener {
   private out = new Map<string, number>()
   /** Unaddressed messages claimed by an agent on this host: message uri -> agent. */
   private claims = new Lru<string, string>(2000, 3600_000)
+  /**
+   * Agents whose account's sign-in lapsed, and when: not tried again until it's signed in again (signedIn), or after
+   * recheckMs. Trying every few minutes only made a 401 each time (cameron.pds-test, 2026-12-14).
+   */
+  private paused = new Map<string, number>()
 
   readonly host: ListenHost
   readonly o: ListenOptions
@@ -1041,6 +1051,11 @@ export class ColibriListener {
       this.host
         .agents()
         .filter((a) => {
+          const lapsed = this.paused.get(a.name)
+          if (lapsed !== undefined) {
+            if (now - lapsed <= (this.o.recheckMs ?? 6 * 3600_000)) return false
+            this.paused.delete(a.name)
+          }
           const at = this.out.get(a.name)
           if (at === undefined) return true
           if ((a.member && !a.ownersAccount) || now - at > (this.o.recheckMs ?? 6 * 3600_000)) return void this.out.delete(a.name), true
@@ -1079,6 +1094,31 @@ export class ColibriListener {
     this.conns.delete(name)
     this.queue = this.queue.filter((a) => a.name !== name)
     this.sync()
+  }
+
+  /** Called by a socket whose account's sign-in lapsed: it stops until the account signs in again. */
+  pause(name: string, why: string) {
+    this.paused.set(name, Date.now())
+    this.conns.get(name)?.stop()
+    this.conns.delete(name)
+    this.host.log(`colibri ${name}: ${why}; not listening until its account signs in again`)
+    this.host.trouble?.(name, 'not listening: its account\'s sign-in has lapsed; paused until it signs in again')
+  }
+
+  /** An account signed in again: its agents that stopped on a lapsed sign-in listen again. */
+  signedIn(did: string) {
+    let any = false
+    for (const a of this.host.agents()) {
+      if (a.did !== did || !this.paused.has(a.name)) continue
+      this.paused.delete(a.name)
+      any = true
+    }
+    if (any) this.sync()
+  }
+
+  /** Whether an agent is paused on a lapsed sign-in. */
+  isPaused(name: string): boolean {
+    return this.paused.has(name)
   }
 
   /** Re-read an agent's Spaces and what it listens to (a join, a new thread, a settings change). */

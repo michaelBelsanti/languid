@@ -754,3 +754,45 @@ test('an addressed turn that ends without a colibri_send post is reported, with 
   await until(() => troubles.length === 1)
   assert.deepEqual(troubles, ['an addressed turn ended without a colibri_send post (tools: none)'])
 })
+
+test("a lapsed sign-in pauses listening (no retry every few minutes) until the account signs in again", async (t) => {
+  let lapsed = true
+  let urls = 0
+  const troubles: string[] = []
+  const sockets: FakeSocket[] = []
+  const l = new ColibriListener(
+    {
+      agents: () => [{ name: 'scout', did: ME, member: true }],
+      url: async () => {
+        urls++
+        if (lapsed) throw new Error("your sign-in with your atproto account has lapsed; sign in again with: languid login. The agent that runs as this account can't work until then.")
+        return 'wss://appview.test/x'
+      },
+      call: async (_a, nsid) => (nsid === COLIBRI.listCommunities ? { communities: [{ did: COMMUNITY }] } : {}),
+      member: () => undefined,
+      wake: async () => ({ taken: false, why: 'test' }),
+      log: () => undefined,
+      trouble: (_a, line) => void troubles.push(line),
+      socket: () => {
+        const s = new FakeSocket()
+        sockets.push(s)
+        return s
+      },
+    },
+    { backoff: () => 5, staggerMs: 1, syncMs: 10 },
+  )
+  t.after(() => l.stop())
+  l.start()
+  await until(() => l.isPaused('scout'))
+  // Syncs come and go; nothing tries the dead sign-in again.
+  await tick(60)
+  assert.equal(urls, 1)
+  assert.deepEqual(troubles, ["not listening: its account's sign-in has lapsed; paused until it signs in again"])
+  // Another account signing in changes nothing; this one does.
+  l.signedIn('did:plc:someoneelse')
+  assert.ok(l.isPaused('scout'))
+  lapsed = false
+  l.signedIn(ME)
+  await until(() => sockets.length === 1)
+  assert.equal(l.isPaused('scout'), false)
+})
