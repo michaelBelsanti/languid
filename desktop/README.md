@@ -31,6 +31,7 @@ Bump `version` in `Cargo.toml` (and `Cargo.lock`), push, then from a fresh workt
 
 - On Linux, `just desktop-release --publish` builds Linux and Windows in Docker (`release/Dockerfile`, `release/build.sh`) and uploads them to the host's volume. Windows is cross-compiled with mingw-w64; GPUI's Direct3D shaders are compiled by `fxc.exe` from Microsoft's Windows SDK NuGet package under Wine, since GPUI only compiles them on Windows.
 - On an Apple silicon Mac, the same command builds and uploads the Mac app (`scripts/bundle-mac.sh`, ad-hoc signed, not notarized).
+- To build Linux and Windows on a Mac, run `just desktop-release --linux-windows --publish` in a separate fresh worktree. Docker must support `linux/amd64` emulation. The first build is slow. Docker keeps the compiler output for the next build.
 
 Without `--publish` it only builds, into `target/release-dist`. Each platform is published once per version. The host serves the current build at `/desktop/download/<windows|macos|linux>` and tells older apps about it through `/desktop/release.json` (`src/desktop-release.ts`); the app shows a dot on the account and an update row in its menu.
 

@@ -165,7 +165,7 @@ secrets *args:
 android-release *args:
     @scripts/android-release.sh {{args}}
 
-# The desktop app: Linux and Windows builds in Docker here, the Mac build on a Mac; --publish (clean origin/main only) serves them at https://languid.ai/desktop/download/<platform>
+# Desktop: Mac on a Mac, Linux and Windows in Docker on Linux or with --linux-windows. Add --publish from clean origin/main.
 desktop-release *args:
     @scripts/desktop-release.sh {{args}}
 

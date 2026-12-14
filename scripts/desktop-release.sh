@@ -1,5 +1,5 @@
 #!/bin/sh
-# The desktop app's release builds (desktop/): just desktop-release [--publish]
+# The desktop app's release builds (desktop/): just desktop-release [--linux-windows] [--publish]
 # On Linux it builds Linux and Windows in Docker (desktop/release/Dockerfile and build.sh); on a Mac it
 # builds the Mac app (desktop/scripts/bundle-mac.sh) and zips it. Archives go to desktop/target/release-dist.
 # --publish, only from a clean checkout at origin/main, puts them and a manifest per platform on the host's
@@ -11,23 +11,31 @@ die() { echo "desktop-release: $*" >&2; exit 1; }
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 publish=
-case "${1:-}" in --publish) publish=1 ;; "") ;; *) die "usage: just desktop-release [--publish]" ;; esac
+target=$(uname)
+for arg in "$@"; do
+  case "$arg" in
+    --linux-windows) target=Linux ;;
+    --publish) publish=1 ;;
+    *) die "usage: just desktop-release [--linux-windows] [--publish]" ;;
+  esac
+done
 app=${LANGUID_HOST_APP:-languid-nimbus}
 origin=${LANGUID_ORIGIN:-https://languid.ai}
 remote=/data/nimbus/downloads/desktop
 
-if [ -n "$publish" ]; then
+check_main() {
   git fetch -q origin main
   [ -z "$(git status --porcelain)" ] || die "the checkout has changes; publish from a fresh worktree of origin/main"
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "HEAD isn't origin/main; push, then publish from a fresh worktree of origin/main"
-fi
+}
+if [ -n "$publish" ]; then check_main; fi
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
 echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "desktop/Cargo.toml has no plain x.y.z version"
 dist=desktop/target/release-dist
 mkdir -p "$dist"
 
-case "$(uname)" in
+case "$target" in
   Darwin)
     [ "$(uname -m)" = arm64 ] || die "the Mac build is for Apple silicon; build it on an arm64 Mac"
     desktop/scripts/bundle-mac.sh
@@ -40,9 +48,10 @@ case "$(uname)" in
     ;;
   Linux)
     command -v docker >/dev/null || die "the Linux and Windows builds need Docker"
-    docker build -q -t languid-desktop-release -f desktop/release/Dockerfile desktop >/dev/null
+    # The Linux archive is x86_64 even when the Docker host is an Apple silicon Mac.
+    docker build --platform linux/amd64 -q -t languid-desktop-release -f desktop/release/Dockerfile desktop >/dev/null
     # The cargo registry, build output and the Windows SDK package stay in volumes between releases.
-    docker run --rm \
+    docker run --platform linux/amd64 --rm \
       -v "$root/desktop:/src:ro" -v "$root/src/fonts:/fonts:ro" -v "$root/$dist:/out" \
       -v languid-desktop-cargo:/usr/local/cargo/registry -v languid-desktop-target:/target -v languid-desktop-cache:/cache \
       -e OUT_UID="$(id -u)" -e OUT_GID="$(id -g)" \
@@ -67,6 +76,8 @@ for p in $platforms; do
 done
 [ -n "$publish" ] || exit 0
 
+# Cross-builds under emulation can take long enough for main to move.
+check_main
 commit=$(git rev-parse HEAD)
 fly ssh console -a "$app" -C "mkdir -p $remote" >/dev/null
 for p in $platforms; do
