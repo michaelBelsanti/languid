@@ -30,6 +30,7 @@ import {
   RAIL_ROUTINES,
   RAIL_THREADS,
   RAIL_TRAINING,
+  RAIL_BLUESKY,
   SETTINGS_NAV,
   SOURCE_URL,
   STYLE_LINK,
@@ -201,7 +202,8 @@ export {
 /**
  * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): a 64px column of icon buttons. The snail at the top
  * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home,
- * Inbox (a count only while something waits on the owner), Threads (the agent's threads page; ⌘K and the header's search stay the palette), Memory and Routines; at the foot Settings
+ * Inbox (a count only while something waits on the owner), Threads (the agent's threads page; ⌘K and the header's search stay the palette), Memory, Routines and Bluesky
+ * (the owner's own, /bluesky, 2026-12-14); at the foot Settings
  * and the account. On a phone it's the sheet the menu button opens, each button with its name beside it.
  */
 export function appRail(v: RailView): string {
@@ -226,6 +228,7 @@ export function appRail(v: RailView): string {
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
         btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>`
       : '') +
+    btn('/bluesky', RAIL_BLUESKY, 'Bluesky', v.path === '/bluesky') + `</a>` +
     (v.training ? btn('/training', RAIL_TRAINING, 'Training', v.path === '/training' || v.path.startsWith('/training/')) + `</a>` : '') +
     (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href, '', 'group') + (g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${g.waiting}</span>` : '') + `</a>`).join('') +
     `</nav>` +

@@ -46,7 +46,7 @@ joseProto.getKeyObj = function (alg: string) {
 import { withRetryAfter, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { handleDid, resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
-import { BSKY_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
+import { BSKY_APPVIEW_SCOPE, BSKY_WRITE_SCOPES, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
 import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
@@ -133,7 +133,7 @@ export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, LINKED_AGE
 export const withAllServices = (scope: string) => [...new Set([...scope.split(' '), ...EXTRA_SCOPES.flatMap(scopesOfExtra)])].join(' ')
 /** What every own-account sign-in asks for: running the agent, and every service it can use. */
 export const OWN_ACCOUNT_SCOPE = withAllServices(SELF_AGENT_SCOPE)
-export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.flatMap((e) => [e.scope, ...(e.also ?? [])]).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE, COLIBRI_SPACE_SCOPE_V1].join(' ')
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.flatMap((e) => [e.scope, ...(e.also ?? [])]).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE, COLIBRI_SPACE_SCOPE_V1, ...BSKY_WRITE_SCOPES].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
 export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))
@@ -1085,7 +1085,19 @@ export class Logins {
           return null
         })) ?? undefined
     }
-    return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? this.withExtras(did, all) : OAUTH_SCOPE
+    if (did && (await Promise.resolve(this.agentScope(did)).catch(() => false))) return this.withExtras(did, all)
+    return did ? this.withKept(did) : OAUTH_SCOPE
+  }
+
+  /**
+   * OAUTH_SCOPE and what this owner allowed since (keepScopes: /bluesky's Reconnect, training's records), declared ones only.
+   * An owner who doesn't run their account as an agent asked for OAUTH_SCOPE alone before 2026-12-14, so kept scopes waited forever.
+   */
+  private async withKept(did: string): Promise<string> {
+    const base = OAUTH_SCOPE.split(' ')
+    const extras = this.extraScopes ? await Promise.resolve(this.extraScopes(did)).catch(() => []) : []
+    const declared = new Set([...CLIENT_SCOPE.split(' '), ...(this.declared?.() ?? [])])
+    return [...base, ...new Set(extras.filter((x) => declared.has(x) && !base.includes(x)))].join(' ')
   }
 
   /** SELF_AGENT_SCOPE and the EXTRA_SCOPES this account keeps or was just allowed: only declared ones, so none can turn the sign-in away. */

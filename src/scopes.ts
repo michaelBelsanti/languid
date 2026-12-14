@@ -8,6 +8,16 @@
  */
 export const BSKY_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.bsky.app%23bsky_appview'
 
+/**
+ * What /bluesky writes to the owner's own repo (src/bluesky-client.ts): posts, and likes and reposts with undo, Bluesky's
+ * own record types and nothing else. Declared in the client metadata; asked for when the owner presses Reconnect there.
+ */
+export const BSKY_WRITE_SCOPES: readonly string[] = [
+  'repo:app.bsky.feed.post?action=create',
+  'repo:app.bsky.feed.like?action=create&action=delete',
+  'repo:app.bsky.feed.repost?action=create&action=delete',
+]
+
 /** Calls to Bluesky chat (chat.bsky.*) as the account: asked for only when an agent asks and its owner allows (EXTRA_SCOPES). */
 export const BSKY_CHAT_SCOPE = 'rpc:*?aud=did:web:api.bsky.chat%23bsky_chat'
 

@@ -236,6 +236,7 @@ import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
 import { blueskyRoutes } from './routes/bluesky.ts'
+import { bskyClientRoutes } from './routes/bluesky-client.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
@@ -14352,6 +14353,11 @@ export function createService(opts: ServeOptions) {
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
     ...blueskyRoutes(pageCtx, { store, withLock }),
+    ...bskyClientRoutes(pageCtx, {
+      session: async (did) => protocol?.agent?.(did),
+      granted: async (did) => protocol?.granted?.(did),
+      keepScopes: (did, scopes) => void keepScopes(did, scopes),
+    }),
     ...tangledRoutes(pageCtx, {
       store,
       withLock,

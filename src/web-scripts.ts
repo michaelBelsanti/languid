@@ -900,6 +900,25 @@ export const FORMS_JS = String.raw`(() => {
     const addButton = list.parentElement.querySelector('[data-item-add]')
     if (addButton) addButton.addEventListener('click', () => add(null))
   }
+  // A field with a grapheme limit (/bluesky's composer): the count left beside it, red past the limit, and its button off.
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    for (const field of document.querySelectorAll('textarea[data-max-graphemes]')) {
+      const max = Number(field.dataset.maxGraphemes)
+      const out = field.form && field.form.querySelector('output[data-count-for="' + field.name + '"]')
+      const send = field.form && field.form.querySelector('button:not([type=button])')
+      if (!out || !max) continue
+      const count = () => {
+        let n = 0
+        for (const _ of seg.segment(field.value)) n++
+        out.textContent = String(max - n)
+        out.classList.toggle('over', n > max)
+        if (send) send.disabled = n > max
+      }
+      field.addEventListener('input', count)
+      count()
+    }
+  }
 })()`
 export const FORMS_JS_HREF = `/forms.js?v=${crypto.createHash('sha256').update(FORMS_JS).digest('hex').slice(0, 10)}`
 

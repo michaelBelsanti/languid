@@ -1634,6 +1634,10 @@ export const RAIL_THREADS = ICON_NAV(`<path d="${THREAD_PATH}"/>`)
 /** Memory: a page of notes (never the shell). */
 export const RAIL_MEMORY = ICON_NAV('<path d="M13 20H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7c0 3.6-2.7 7-6 7-3.1 0-3.1-5.8 1.1-5.8H16M9 8.2h6M9 11.5h3"/>')
 export const RAIL_ROUTINES = ICON_NAV('<path d="M4 8.5a8.2 8.2 0 1 1-.1 6M4 4v4.6h4.6M12 7.8V12l3 2"/>')
+/** Bluesky (/bluesky, src/bluesky-client-page.ts): a butterfly, in the rail's own hand. */
+export const RAIL_BLUESKY = ICON_NAV(
+  '<path d="M12 11c-1.4-2.8-4.9-6.3-7.2-6.3-1.5 0-1.6 2.5-1.2 4.6.4 2.3 2.3 3.2 4.4 3-2.5.6-3.5 2.6-1.9 4.3 1.8 2 4.5.3 5.9-3.1 1.4 3.4 4.1 5.1 5.9 3.1 1.6-1.7.6-3.7-1.9-4.3 2.1.2 4-.7 4.4-3 .4-2.1.3-4.6-1.2-4.6-2.3 0-5.8 3.5-7.2 6.3Z"/>',
+)
 /** Training (src/training.ts): a curve settling, over a baseline. */
 export const RAIL_TRAINING = ICON_NAV('<path d="M4 5c1.5 7 3.5 10 7 10.5S17 14 20 14"/><path d="M4 19.5h16"/>')
 /** Tool calls: a wrench. While they run, a quarter arc turning on a faint ring takes its place. */

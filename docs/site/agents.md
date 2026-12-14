@@ -219,6 +219,17 @@ Your agent's [memory files](#memory-files) carry across all threads.
 - **Background tabs:** the tab's title says **Done**, **Waiting for approval**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
 - **Keyboard:** `/` goes to the message box, `⌘K` (`Ctrl+K`) searches threads, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. In the message box or on a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies. With no question open and the box empty, `Esc` stops your agent's reply. An open menu or dialog takes those keys first.
 
+## Read Bluesky in Languid
+
+**Bluesky** in the rail is your own Bluesky account: **Following** shows the posts from people you follow, and **Notifications** shows likes, reposts, follows, replies, mentions and quotes. Opening Notifications marks them seen.
+
+- **Post:** write in the box at the top of Following and choose **Post**. The number beside it counts down from 300. Mentions and links work as on Bluesky.
+- **Reply, repost, like:** use the buttons under a post. **Reply** opens a box under that post; a second press undoes a repost or like.
+- **Load more** at the end shows older posts.
+- **Reconnect:** if the page shows **Reconnect**, choose it and sign in again. Languid asks for reading Bluesky as you and for writing posts, likes and reposts, nothing else.
+
+What you do here is you on Bluesky, not your agent.
+
 ## Send images to your agent
 
 - Paste or drop an image into the message box, or choose **Add image** from the **+** menu.
