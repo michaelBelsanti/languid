@@ -37,9 +37,11 @@ export type AcpClient = Pick<
   'describe' | 'listModels' | 'setModel' | 'setApproval' | 'run' | 'getRun' | 'stopRun' | 'listApprovals' | 'answerApproval' | 'compact' | 'getContext' | 'listThreads'
 >
 
-/** The agent this process speaks for, and this machine's computer name when the agent has it. */
+/** The agent a session speaks for, and this machine's computer name when the agent has it. */
 export interface AcpTarget {
   client: AcpClient
+  /** The agent's name, when the owner picks among their agents (AcpOptions.agents). */
+  agent?: string
   /** This machine, when it has joined as one of the agent's computers: tools then run here, in the session's folder. */
   computer?: string
 }
@@ -47,9 +49,20 @@ export interface AcpTarget {
 /** Thrown by AcpOptions.connect when this computer isn't signed in: the client offers `languid login`. */
 export class SignInNeeded extends Error {}
 
+/** One of the owner's agents, for the Agent picker. */
+export interface AcpAgentChoice {
+  name: string
+  handle: string
+}
+
 export interface AcpOptions {
-  /** Signs in and finds the agent; called again after `authenticate` (a `languid login` may have changed the sign-in). */
-  connect: () => Promise<AcpTarget>
+  /**
+   * Signs in and finds an agent: the named one, or with no name the one sessions start with. Called again after
+   * `authenticate` (a `languid login` may have changed the sign-in).
+   */
+  connect: (agent?: string) => Promise<AcpTarget>
+  /** The owner's agents. Given, each session has an Agent picker; without it, every session is connect()'s agent. */
+  agents?: () => Promise<AcpAgentChoice[]>
   log?: (line: string) => void
   /** How often a prompt reads its run's new events. */
   pollMs?: number
@@ -61,6 +74,8 @@ export interface AcpOptions {
 interface AcpSession {
   id: string
   cwd: string
+  /** The agent the session speaks for. */
+  target: AcpTarget
   /** The Languid thread, made by the first prompt (a new session that is never used leaves none behind). */
   thread?: string
   mode: ApprovalMode
@@ -163,15 +178,25 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
     }
   })
   const sessions = new Map<string, AcpSession>()
-  let target: AcpTarget | undefined
+  /** Signed-in agents, by name ('' for the one sessions start with). */
+  let targets = new Map<string, Promise<AcpTarget>>()
   let terminalAuth = false
 
-  const connect = async () => {
+  const connect = async (agent = '') => {
+    let t = targets.get(agent)
+    if (!t) {
+      t = opts.connect(agent || undefined)
+      targets.set(agent, t)
+      // A failed sign-in is tried again next time.
+      t.catch(() => targets.get(agent) === t && targets.delete(agent))
+    }
     try {
-      return (target ??= await opts.connect())
+      return await t
     } catch (e) {
       if (e instanceof SignInNeeded) throw RequestError.authRequired(undefined, e.message)
-      throw e
+      // The client shows the message itself (an unknown LANGUID_AGENT, no agents yet), not "Internal error".
+      if (e instanceof RequestError) throw e
+      throw new RequestError(-32603, errorText(e))
     }
   }
   const session = (id: string) => {
@@ -183,24 +208,38 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
 
   const modeState = (mode: ApprovalMode): SessionModeState => ({ currentModeId: mode, availableModes: MODES })
 
-  /** The model picker, when the service lists models. */
+  /** The Agent picker (with AcpOptions.agents) and the model picker, when the service lists models. */
   const configOptions = async (t: AcpTarget, info: AgentInfo): Promise<SessionConfigOption[]> => {
-    const models = await t.client.listModels().catch((e) => {
-      log(`acp: couldn't list models: ${errorText(e)}`)
-      return []
-    })
-    const current = `${info.model.provider}/${info.model.id}`
-    if (!models.length) return []
-    const options = models.map((m) => ({ value: `${m.provider}/${m.id}`, name: m.name || m.id, description: m.provider }))
-    if (!options.some((o) => o.value === current)) options.unshift({ value: current, name: info.model.id, description: info.model.provider })
-    return [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current, options }]
+    const [agents, models] = await Promise.all([
+      opts.agents?.().catch((e) => {
+        log(`acp: couldn't list agents: ${errorText(e)}`)
+        return []
+      }) ?? [],
+      t.client.listModels().catch((e) => {
+        log(`acp: couldn't list models: ${errorText(e)}`)
+        return []
+      }),
+    ])
+    const out: SessionConfigOption[] = []
+    if (agents.length && t.agent) {
+      const options = agents.map((a) => ({ value: a.name, name: a.handle }))
+      if (!options.some((o) => o.value === t.agent)) options.unshift({ value: t.agent, name: info.handle || t.agent })
+      out.push({ id: 'agent', name: 'Agent', description: 'Changing it starts a new conversation', type: 'select', currentValue: t.agent, options })
+    }
+    if (models.length) {
+      const current = `${info.model.provider}/${info.model.id}`
+      const options = models.map((m) => ({ value: `${m.provider}/${m.id}`, name: m.name || m.id, description: m.provider }))
+      if (!options.some((o) => o.value === current)) options.unshift({ value: current, name: info.model.id, description: info.model.provider })
+      out.push({ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current, options })
+    }
+    return out
   }
 
   /** Open a session (new or loaded), with the agent's saved permissions mode and its model. */
   const open = async (id: string, cwd: unknown, thread?: string) => {
     const t = await connect()
     const info = await t.client.describe()
-    const s: AcpSession = { id, cwd: workdir(cwd), thread, mode: info.approval ?? 'ask', cancelled: false, asking: new Map() }
+    const s: AcpSession = { id, target: t, cwd: workdir(cwd), thread, mode: info.approval ?? 'ask', cancelled: false, asking: new Map() }
     sessions.set(id, s)
     return { s, t, modes: modeState(s.mode), configOptions: await configOptions(t, info) }
   }
@@ -433,12 +472,8 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
     })
     .onRequest('authenticate', async () => {
       // `languid login` ran (Terminal Auth) or the person ran it: sign in again from what it saved.
-      target = undefined
-      try {
-        target = await opts.connect()
-      } catch (e) {
-        throw e instanceof SignInNeeded ? RequestError.authRequired(undefined, 'Not signed in. Run: languid login') : e
-      }
+      targets = new Map()
+      await connect()
       return {}
     })
     .onRequest('session/new', async ({ params, client }) => {
@@ -467,23 +502,37 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
       const s = session(params.sessionId)
       const mode = MODES.find((m) => m.id === params.modeId)?.id
       if (!mode) throw RequestError.invalidParams(undefined, `unknown mode ${params.modeId}; one of ${MODES.map((m) => m.id).join(', ')}`)
-      await (await connect()).client.setApproval(mode)
+      await s.target.client.setApproval(mode)
       s.mode = mode
       await update(client, s.id, { sessionUpdate: 'current_mode_update', currentModeId: mode })
       return {}
     })
-    .onRequest('session/set_config_option', async ({ params }) => {
-      session(params.sessionId)
-      if (params.configId !== 'model' || typeof params.value !== 'string') throw RequestError.invalidParams(undefined, `unknown option ${params.configId}`)
+    .onRequest('session/set_config_option', async ({ params, client }) => {
+      const s = session(params.sessionId)
+      if (typeof params.value !== 'string') throw RequestError.invalidParams(undefined, `unknown option ${params.configId}`)
+      if (params.configId === 'agent' && opts.agents) {
+        if (s.run) throw RequestError.invalidParams(undefined, 'wait for the reply, or cancel it, before changing the agent')
+        const agents = await opts.agents()
+        if (!agents.some((a) => a.name === params.value)) throw RequestError.invalidParams(undefined, `you have no agent ${params.value}; yours: ${agents.map((a) => a.handle).join(', ')}`)
+        const t = await connect(params.value)
+        const info = await t.client.describe()
+        // Another agent's conversation: the next prompt starts a new thread with it.
+        if (t.agent !== s.target.agent) s.thread = undefined
+        s.target = t
+        s.mode = info.approval ?? 'ask'
+        await update(client, s.id, { sessionUpdate: 'current_mode_update', currentModeId: s.mode })
+        return { configOptions: await configOptions(t, info) }
+      }
+      if (params.configId !== 'model') throw RequestError.invalidParams(undefined, `unknown option ${params.configId}`)
       const slash = params.value.indexOf('/')
       if (slash < 1) throw RequestError.invalidParams(undefined, `model must be provider/id, not ${params.value}`)
-      const t = await connect()
+      const t = s.target
       await t.client.setModel(params.value.slice(0, slash), params.value.slice(slash + 1))
       return { configOptions: await configOptions(t, await t.client.describe()) }
     })
     .onRequest('session/prompt', async ({ params, client, signal }) => {
       const s = session(params.sessionId)
-      const t = await connect()
+      const t = s.target
       s.cancelled = false
       const { text, images } = promptInput(params.prompt)
       const slash = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
@@ -516,8 +565,8 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
       s.cancelled = true
       for (const ac of s.asking.values()) ac.abort()
       const run = s.run
-      if (!run || !target) return
-      await target.client.stopRun(run).catch((e) => log(`acp: couldn't stop run ${run}: ${errorText(e)}`))
+      if (!run) return
+      await s.target.client.stopRun(run).catch((e) => log(`acp: couldn't stop run ${run}: ${errorText(e)}`))
     })
 
   // A script that writes its messages and closes stdin (printf … | languid acp) still gets every answer:

@@ -2,12 +2,12 @@
 
 Use your agent from any app that speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). ACP is how an app talks to an AI agent that runs as a separate program. Code editors such as Zed and JetBrains IDEs use it. So do terminal apps, phone apps, Slack and Telegram bridges, tools that coordinate several agents, and your own scripts.
 
-The app starts `languid acp <handle>` and talks to your agent through it. Your agent answers with the same model, memory and [credit](models.md) as in the browser. Each conversation is a [thread](agents.md#threads) you can also open in the browser chat.
+The app starts `languid acp <handle>`, or `languid-acp` for apps that take no arguments, and talks to your agent through it. Your agent answers with the same model, memory and [credit](models.md) as in the browser. Each conversation is a [thread](agents.md#threads) you can also open in the browser chat.
 
 You need:
 
 - The `languid` command, signed in. See [Terminal](terminal.md#install-the-languid-command).
-- Your agent's handle, such as `scout.languid.ai`. Run `languid acp` on its own to list your agents' handles.
+- Your agent's handle, such as `scout.languid.ai`. Run `languid acp` in a terminal to list your agents' handles.
 
 ## Add your agent to an ACP app
 
@@ -21,6 +21,25 @@ Every ACP app asks for the same two things: a command and its arguments.
 Use the full path. Apps opened from a dock or menu often can't find `languid` by name. The app starts the command itself, so you don't run it in a terminal. To use a second agent, add another entry with that agent's handle.
 
 ACP's [list of clients](https://agentclientprotocol.com/get-started/clients) has hundreds of apps. The sections below set up one of each kind.
+
+### Apps that take no arguments: Sesh
+
+[Sesh](https://sesh.codes) starts agents on your computer from your phone. It runs a program with no arguments, so use `languid-acp`:
+
+1. In Sesh, choose **Add an Agent…**, then **Custom…**.
+2. Fill in:
+
+   | Field | Value |
+   | --- | --- |
+   | Name | `Languid` |
+   | Path | The output of `command -v languid-acp`, such as `/home/you/.local/bin/languid-acp` |
+   | Interpreter | Leave empty |
+
+3. Pick an agent in the session's **Agent** menu. To start with a particular agent, set the variable `LANGUID_AGENT` in Sesh to that agent's handle.
+
+Sesh can't sign you in. Run `languid login` in a terminal on that computer first.
+
+Without a handle, `languid-acp` starts with `LANGUID_AGENT`, else the agent you last opened, else your first. Changing the **Agent** menu starts a new conversation with that agent.
 
 ### Code editors: Zed
 
@@ -162,6 +181,7 @@ The app's mode menu sets what asks first. It's the same setting as the **Permiss
 
 ## Change the model, compact or stop
 
+- **Agent**: with `languid-acp`, or `languid acp` with no handle, the app's **Agent** menu lists your agents. Picking one starts a new conversation with that agent.
 - **Model**: the app's model menu lists the models your agent can use. Picking one changes your agent's model everywhere, as in [Settings](/agent/settings).
 - **`/compact`**: send it to summarize the thread's older messages now and free up room. Add what to keep: `/compact keep the test plan`.
 - **Stop**: the app's stop button ends your agent's answer, as **Stop** does in the browser chat.
@@ -183,6 +203,7 @@ Closing the app doesn't stop your agent. They finish what they were doing, and t
 | What you see | What to do |
 | --- | --- |
 | The app asks you to sign in | Choose **Sign in to Languid**, or run `languid login` in a terminal and try again. |
-| `missing <handle> argument` or `you have no agent with the handle` in the app's log | Put your agent's full handle after `acp` in the arguments. The message lists your agents' handles. |
+| `you have no agent with the handle` in the app's log | Put your agent's full handle after `acp` in the arguments, or in `LANGUID_AGENT`. The message lists your agents' handles. |
+| `languid-acp` isn't found | Run `languid` once to add it, or `languid update`. |
 | The agent doesn't start, or the log says `languid` isn't found | Use the full path from `which languid` as the command. |
 | `languid has no command "acp"` | Your `languid` is older than this feature. Run `languid update`. |

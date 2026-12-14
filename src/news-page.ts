@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 510, date: '2026-12-14', title: 'Your agents in Sesh', body: 'Apps that start an agent with no arguments, such as Sesh, can now run languid-acp. Pick which of your agents to talk to from the app\'s Agent menu, or set LANGUID_AGENT to a handle. Run languid update, or languid once, to get languid-acp.', href: '/docs/acp#apps-that-take-no-arguments-sesh' },
   { n: 509, date: '2026-12-14', title: 'New navigation icons', body: 'Look for the open envelope for Inbox, the folded page for Memory and the clock with an arrow for Routines. The person icon opens your account menu on the web, where you can still see your profile pictures.', href: '/home' },
   { n: 508, date: '2026-12-14', title: 'Model, Permissions and Memory on Android', body: 'In the Android app, Settings now has the open agent\'s Model, with how much it reasons, and Permissions. Memory lists the agent\'s files, pinned first, and each one opens to read in full. Copy sits under every reply.', href: '/docs/android#your-agents-settings' },
   { n: 507, date: '2026-12-13', title: 'Every step on Android', body: 'In the Android app, tap the steps under a reply to read each one in full, with the tool and computer under it, and tap a step for what it ran and what came back. Approval requests have Preview for a site, and Always allow comes first once you\'ve allowed the same thing a few times.', href: '/docs/android#threads-and-approvals' },

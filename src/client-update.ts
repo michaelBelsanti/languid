@@ -123,3 +123,26 @@ export function updateCheckFailure(e: unknown, service: string): string {
   if (status) return `${host} couldn't answer the update check (${status}). Try again in a minute`
   return `couldn't check for updates: ${message}`
 }
+
+/**
+ * `languid-acp` next to `languid`, for installs whose installer predates it (`languid update` runs the old
+ * installer). The installer writes it from then on; this only fills the gap, and never replaces a file.
+ */
+export function ensureAcpCommand(root = CLIENT_ROOT): void {
+  const installed = installedClient(root)
+  if (!installed) return
+  const win = process.platform === 'win32'
+  const file = path.join(installed.binDir, win ? 'languid-acp.cmd' : 'languid-acp')
+  if (fs.existsSync(file) || !fs.existsSync(installed.binDir)) return
+  const cli = path.join(root, 'src', 'cli.ts')
+  const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+  const body = win
+    ? `@echo off\r\n"${process.execPath.replace(/%/g, '%%')}" "${cli.replace(/%/g, '%%')}" acp %*\r\n`
+    : `#!/bin/sh\nNODE=${q(process.execPath)}\n[ -x "$NODE" ] || NODE=node\nexec "$NODE" ${q(cli)} acp "$@"\n`
+  try {
+    fs.writeFileSync(file, body, { mode: 0o755, flag: 'wx' })
+  } catch (e) {
+    // Another process wrote it first, or the folder isn't writable: `languid acp <handle>` still works.
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') console.error(`languid: couldn't add ${file}: ${e instanceof Error ? e.message : e}`)
+  }
+}

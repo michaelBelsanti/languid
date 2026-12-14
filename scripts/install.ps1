@@ -291,6 +291,8 @@ function Install-Languid {
     Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`n$nodeCmd `"$cliPath`" %*"
     Move-Item -Force $Wrapper (Join-Path $Bin 'languid.cmd')
     Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
+    # languid-acp: `languid acp` for apps that start an agent with no arguments.
+    Set-Content -Path (Join-Path $Bin 'languid-acp.cmd') -Encoding ASCII -Value "@echo off`r`n$nodeCmd `"$cliPath`" acp %*"
     $Committed = $true
     if (Test-Path $Old) { Remove-Item -Recurse -Force $Old -ErrorAction SilentlyContinue }
   } finally {
@@ -306,7 +308,7 @@ function Install-Languid {
   }
 
   $script:LanguidStep = 'path'
-  Say "installed languid ${ReleaseVersion}: $Bin\languid.cmd (and $Bin\marshell.cmd)"
+  Say "installed languid ${ReleaseVersion}: $Bin\languid.cmd (and $Bin\marshell.cmd, $Bin\languid-acp.cmd)"
 
   # A computer set up from this install keeps running the old code until the tray restarts it.
   if ($tray) {

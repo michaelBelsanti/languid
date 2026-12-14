@@ -452,40 +452,65 @@ async function agentByHandle(state: ReturnType<typeof loadState>, arg: string): 
 }
 
 /**
- * `languid acp <handle>`: the agent as an ACP agent on stdin and stdout, for any ACP client (src/acp.ts). stdout is
- * the protocol, so everything else goes to stderr. A missing or unknown handle fails before serving; with no
- * sign-in yet it serves anyway, so the client can offer `languid login` and connect afterwards.
+ * `languid acp [handle]` (and `languid-acp`, the same with no arguments, for clients that can't pass any): the
+ * owner's agents as an ACP agent on stdin and stdout, for any ACP client (src/acp.ts). stdout is the protocol, so
+ * everything else goes to stderr. With a handle, every session is that agent. Without one, sessions start with
+ * LANGUID_AGENT (a handle or name), else the agent this account last opened, else its first, and each session can
+ * switch agents. An unknown handle fails before serving; with no sign-in yet it serves anyway, so the client can
+ * offer `languid login` and connect afterwards.
  */
 async function acpCommand(arg: string | undefined) {
   console.log = console.error
   const { serveAcpStdio, SignInNeeded } = await import('./acp.ts')
-  const connect = async () => {
+  const fixed = arg?.trim() || undefined
+  if (!fixed && process.stdin.isTTY) {
+    // A person typed it: ACP apps start it themselves, with pipes.
+    const known = await fetchOwnerAgentHandles(loadState()).catch((e) => {
+      console.error(`languid acp: couldn't list agents: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
+    throw new UsageError(`an ACP app starts this command itself${known ? yourHandles(known) : ''}`, 'acp')
+  }
+  const preferred = fixed ?? (process.env.LANGUID_AGENT?.trim() || undefined)
+  const signedIn = () => {
     // Read the sign-in again each time: `languid login` may have run since this process started.
     const fresh = loadState()
     const { url, token } = activeServer(fresh)
-    if (!url || !token) throw new SignInNeeded('not signed in; run: languid login')
-    const agents = await fetchOwnerAgentHandles(fresh)
-    if (!arg) throw new UsageError(`missing <handle> argument${yourHandles(agents)}`, 'acp')
-    const hit = withHandle(agents, arg) ?? agents.find((a) => a.name === arg)
-    if (!hit) throw new UsageError(`you have no agent with the handle ${arg.replace(/^@/, '')}${yourHandles(agents)}`, 'acp')
+    if (!url || !token) throw new SignInNeeded('Not signed in to Languid. Run languid login in a terminal, then try again.')
+    return fresh
+  }
+  const agents = () => fetchOwnerAgentHandles(signedIn())
+  const pick = (list: OwnerAgent[], state: ReturnType<typeof loadState>, name?: string): OwnerAgent => {
+    if (name) {
+      const hit = list.find((a) => a.name === name)
+      if (!hit) throw new UsageError(`you have no agent ${name}${yourHandles(list)}`, 'acp')
+      return hit
+    }
+    if (preferred) {
+      const hit = withHandle(list, preferred) ?? list.find((a) => a.name === preferred)
+      if (!hit) throw new UsageError(`you have no agent with the handle ${preferred.replace(/^@/, '')}${fixed ? '' : ' (from LANGUID_AGENT)'}${yourHandles(list)}`, 'acp')
+      return hit
+    }
+    const remembered = rememberedAgent(state)
+    const hit = list.find((a) => a.name === remembered) ?? list[0]
+    if (!hit) throw new UsageError(`you have no agents yet; make one at ${activeServer(state).url} or with: languid agent create <name>`, 'acp')
+    return hit
+  }
+  const connect = async (name?: string) => {
+    const fresh = signedIn()
+    const hit = pick(await fetchOwnerAgentHandles(fresh), fresh, name)
     const client = clientFromState(fresh, hit.name)
     client.via = 'acp'
     // Tools run on this machine, in the session's folder, when it has joined as one of the agent's computers.
     const here = computerName(fresh)
     const computer = here && (await client.describe()).computers.includes(here) ? here : undefined
     console.error(c.dim(`languid acp: ${hit.handle}${computer ? `, tools on ${computer}` : ''}`))
-    return { client, computer }
+    return { client, computer, agent: hit.name }
   }
-  if (!arg) {
-    const known = await fetchOwnerAgentHandles(loadState()).catch((e) => {
-      console.error(`languid acp: couldn't list agents: ${e instanceof Error ? e.message : e}`)
-      return undefined
-    })
-    throw new UsageError(`missing <handle> argument${known ? yourHandles(known) : ''}`, 'acp')
-  }
-  // Signed in: check the handle now, so a wrong one fails at once, on stderr, where the client logs it.
-  if (activeServer(loadState()).token) await connect()
-  await serveAcpStdio({ connect, log: (l) => console.error(l), version: languidVersion() ?? undefined })
+  // Signed in with a handle: check it now, so a wrong one fails at once, on stderr, where the client logs it.
+  // Without one (languid-acp), a problem is the answer to session/new, which the client shows.
+  if (fixed && activeServer(loadState()).token) await connect()
+  await serveAcpStdio({ connect, ...(fixed ? {} : { agents }), log: (l) => console.error(l), version: languidVersion() ?? undefined })
 }
 
 /** `languid colibri <handle>`: each Space, its channels' levels and switches, and listening for an own-account agent. */

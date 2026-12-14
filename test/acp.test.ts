@@ -501,3 +501,66 @@ test('a client that answers cancelled leaves the approval waiting in the Inbox, 
   assert.equal(fake.calls.some((x) => x.method === 'answerApproval'), false, 'nothing answered for the owner')
   c.close()
 })
+
+test('with the owner\'s agents (languid-acp, no handle): sessions start with the default agent and switch with the Agent option', async () => {
+  const fakes: Record<string, FakeLanguid> = { scout: new FakeLanguid(), heron: new FakeLanguid() }
+  fakes.heron.approval = 'ask'
+  const connects: (string | undefined)[] = []
+  const toAgent = new TransformStream<Uint8Array, Uint8Array>()
+  const toClient = new TransformStream<Uint8Array, Uint8Array>()
+  const updates: SessionNotification['update'][] = []
+  void serveAcp(ndJsonStream(toClient.writable, toAgent.readable), {
+    connect: async (agent) => {
+      connects.push(agent)
+      const name = agent ?? 'scout'
+      return { client: fakes[name]!.client, agent: name }
+    },
+    agents: async () => [
+      { name: 'scout', handle: 'scout.test' },
+      { name: 'heron', handle: 'heron.test' },
+    ],
+    pollMs: 1,
+  })
+  const conn = acpClient({ name: 'sesh' })
+    .onNotification('session/update', ({ params }) => void updates.push(params.update))
+    .connect(ndJsonStream(toAgent.writable, toClient.readable))
+  await init(conn.agent)
+  const s = await conn.agent.request('session/new', { cwd: WORK, mcpServers: [] })
+  const agentOpt = s.configOptions?.find((o) => o.id === 'agent')
+  assert.ok(agentOpt && 'options' in agentOpt, 'an Agent picker')
+  assert.equal(agentOpt.currentValue, 'scout')
+  assert.deepEqual((agentOpt.options as { value: string; name: string }[]).map((o) => [o.value, o.name]), [['scout', 'scout.test'], ['heron', 'heron.test']])
+  assert.equal(s.configOptions?.[1]?.id, 'model')
+
+  // The first prompt makes a thread with scout.
+  fakes.scout.next = [(r) => fakes.scout.push(r, { type: 'text', text: 'scout here' })]
+  await conn.agent.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: 'hi' }] })
+  assert.equal(fakes.scout.calls.filter((x) => x.method === 'run').length, 1)
+
+  // Switching to heron: heron's saved mode, and the next prompt starts a new thread with heron.
+  const switched = await conn.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'agent', value: 'heron' })
+  assert.equal(switched.configOptions.find((o) => o.id === 'agent')?.currentValue, 'heron')
+  await settle()
+  assert.ok(updates.some((u) => u.sessionUpdate === 'current_mode_update' && u.currentModeId === 'ask'))
+  fakes.heron.next = [(r) => fakes.heron.push(r, { type: 'text', text: 'heron here' })]
+  await conn.agent.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: 'hi again' }] })
+  const heronRun = fakes.heron.calls.find((x) => x.method === 'run')
+  assert.equal((heronRun?.args[1] as { thread?: string }).thread, undefined, 'a new thread with the other agent')
+  assert.equal((heronRun?.args[1] as { approval?: string }).approval, 'ask')
+  assert.equal(fakes.scout.calls.filter((x) => x.method === 'run').length, 1)
+  assert.match(text(updates), /scout here.*heron here/s)
+
+  // An agent the owner doesn't have is refused; each agent signed in once.
+  await assert.rejects(conn.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'agent', value: 'nobody' }), /no agent nobody/)
+  assert.deepEqual(connects, [undefined, 'heron'])
+  conn.close()
+})
+
+test('with one fixed agent (languid acp <handle>): no Agent picker', async () => {
+  const c = connect(new FakeLanguid())
+  await init(c.agent)
+  const s = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
+  assert.deepEqual(s.configOptions?.map((o) => o.id), ['model'])
+  await assert.rejects(c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'agent', value: 'heron' }), /unknown option agent/)
+  c.close()
+})

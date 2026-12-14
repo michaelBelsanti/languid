@@ -41,8 +41,9 @@ export const COMMANDS: Record<string, string[]> = {
     '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
   acp: [
-    'languid acp <handle>  your agent for any Agent Client Protocol app (editors such as Zed, terminal and phone apps, other agents), on stdin and stdout',
+    'languid acp [handle]  your agent for any Agent Client Protocol app (editors such as Zed, terminal and phone apps, other agents), on stdin and stdout',
     '    the app starts this command itself; put it in the app\'s agent settings; docs: https://languid.ai/docs/acp',
+    '    with no handle: LANGUID_AGENT, else the agent you last opened, and the app can switch agents; languid-acp is the same for apps that take no arguments',
   ],
   login: [
     'languid login [handle] [--url service-url]  sign in through your browser (languid.ai unless --url)',

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { renderClientInstaller } from '../src/client-release.ts'
+import { ensureAcpCommand } from '../src/client-update.ts'
 
 const template = fs.readFileSync(new URL('../scripts/install.sh', import.meta.url), 'utf8')
 test('Unix installer verifies archives, records version, locks, and restores failed updates', { skip: process.platform === 'win32' }, () => {
@@ -32,6 +33,9 @@ test('Unix installer verifies archives, records version, locks, and restores fai
     const metadata = JSON.parse(fs.readFileSync(path.join(app, 'client-install.json'), 'utf8'))
     assert.equal(metadata.version, release.version); assert.equal(metadata.sha256, release.sha256); assert.equal(metadata.binDir, bin)
     assert.equal(spawnSync('/bin/sh', [path.join(bin, 'languid')], { encoding: 'utf8' }).stdout.trim(), 'fixture client')
+    // languid-acp runs `languid acp` with this Node, even for an app without the shell's PATH (Sesh).
+    assert.match(fs.readFileSync(path.join(bin, 'languid-acp'), 'utf8'), / acp "\$@"\n$/)
+    assert.equal(spawnSync(path.join(bin, 'languid-acp'), { encoding: 'utf8', env: { PATH: '/nonexistent' } }).stdout.trim(), 'fixture client')
     fs.writeFileSync(path.join(app, 'keep'), 'old install')
     const badHash = run({ LANGUID_RELEASE_SHA256: '0'.repeat(64) }); assert.notEqual(badHash.status, 0); assert.match(badHash.stderr, /checksum mismatch/); assert.ok(fs.existsSync(path.join(app, 'keep')))
     const failedDeps = run({ TEST_DEPS_EXIT: '1' }); assert.notEqual(failedDeps.status, 0); assert.match(failedDeps.stderr, /restoring/); assert.equal(fs.readFileSync(path.join(app, 'keep'), 'utf8'), 'old install')
@@ -122,4 +126,22 @@ test('the Windows tray starts with no console window: the Run key, setup and the
   const install = read('../scripts/install.ps1')
   assert.match(install, /Start-Process -FilePath wscript\.exe/)
   assert.equal(install.match(/Start-Process[^\n]*Languid\.ps1/g)?.length, 1, 'only the fallback for an older copy starts powershell directly')
+})
+
+test('an install from an older installer gets languid-acp on its next run, and an existing one is left alone', { skip: process.platform === 'win32' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-acp-shim-'))
+  try {
+    const app = path.join(dir, 'app'), bin = path.join(dir, 'bin')
+    fs.mkdirSync(path.join(app, 'src'), { recursive: true }); fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(app, 'src/cli.ts'), "console.log(process.argv.slice(2).join(' '))\n")
+    fs.writeFileSync(path.join(app, 'client-install.json'), JSON.stringify({ version: '1.0.0', revision: 'a'.repeat(40), sha256: 'b'.repeat(64), service: 'https://example.test', binDir: bin }))
+    ensureAcpCommand(app)
+    const shim = path.join(bin, 'languid-acp')
+    assert.equal(spawnSync(shim, ['x'], { encoding: 'utf8', env: { PATH: '/nonexistent' } }).stdout.trim(), 'acp x')
+    fs.writeFileSync(shim, '#!/bin/sh\necho mine\n')
+    ensureAcpCommand(app)
+    assert.equal(fs.readFileSync(shim, 'utf8'), '#!/bin/sh\necho mine\n')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

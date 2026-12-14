@@ -104,7 +104,7 @@ cleanup() {
     rm -rf "$APP"
     if [ -d "$OLD" ]; then mv "$OLD" "$APP"; fi
   fi
-  rm -rf "$NEW" "$NEW.tgz" "$BIN/.languid.new.$$"
+  rm -rf "$NEW" "$NEW.tgz" "$BIN/.languid.new.$$" "$BIN/.languid-acp.new.$$"
   rmdir "$LOCK" 2>/dev/null || true
   exit "$result"
 }
@@ -139,9 +139,15 @@ chmod +x "$BIN/.languid.new.$$"
 mv "$BIN/.languid.new.$$" "$BIN/languid"
 # marshell: the same command, by another name.
 ln -sf languid "$BIN/marshell"
+# languid-acp: `languid acp` for apps that start an agent with no arguments (Sesh). Such apps may not
+# have your shell's PATH, so it names this Node, and falls back to PATH's if that one goes away.
+NODE_Q=$(sh_quote "$(command -v node)")
+printf '#!/bin/sh\nNODE=%s\n[ -x "$NODE" ] || NODE=node\nexec "$NODE" %s acp "$@"\n' "$NODE_Q" "$CLI_Q" > "$BIN/.languid-acp.new.$$"
+chmod +x "$BIN/.languid-acp.new.$$"
+mv "$BIN/.languid-acp.new.$$" "$BIN/languid-acp"
 COMMITTED=yes
 rm -rf "$OLD"
-say "installed languid $RELEASE_VERSION: $BIN/languid (and $BIN/marshell)"
+say "installed languid $RELEASE_VERSION: $BIN/languid (and $BIN/marshell, $BIN/languid-acp)"
 
 # A computer set up from this install keeps running the old code until its runner restarts.
 if [ -z "$first" ]; then

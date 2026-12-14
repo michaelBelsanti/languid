@@ -19,6 +19,7 @@ process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
 
 try {
   const args = process.argv.slice(2)
+  ;(await import('./client-update.ts')).ensureAcpCommand()
   if (args[0] === 'update') {
     const { clientUpdateCommand } = await import('./client-update.ts')
     process.exitCode = await clientUpdateCommand(args.slice(1))
