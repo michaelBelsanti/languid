@@ -983,6 +983,7 @@ const GRADER_HOWTO =
 const graderSummary = (g: import('./graders.ts').GraderRec, cases: number) => ({
   rkey: g.rkey,
   author: g.author,
+  ...(g.value.title ? { title: g.value.title } : {}),
   name: g.value.name,
   text: g.value.text,
   kind: g.value.kind,
@@ -1013,32 +1014,42 @@ const listGraders: Method = {
 const putGrader: Method = {
   nsid: 'ai.languid.eval.putGrader',
   kind: 'procedure',
-  description: `Write a grader about yourself, in your own repo (judged graders only; code and style ones are read-only). It lands off, proposed: your owner turns it on, or you ask with enableGrader. With rkey, changes one of your own graders (its version goes up). ${GRADER_HOWTO}`,
-  input: obj({ text: str('The one line, about 80 characters or fewer'), group: str('Optional: a heading it belongs under, e.g. "Voice"'), rkey: str('Optional: one of your own graders to change') }, ['text']),
+  description: `Write a grader about yourself, in your own repo: a judged line, or a built-in check by id (check), which reads your calls with no judge. It lands off, proposed: your owner turns it on, or you ask with enableGrader. With rkey, changes one of your own graders (its version goes up). ${GRADER_HOWTO}`,
+  input: obj({ title: str('A shorthand of two to five words for lists, e.g. "Bluesky post length"'), text: str('The one line, about 80 characters or fewer'), check: str('Instead of a line: a built-in check by id (no judge, read from your calls): ends-after-send, sends-on-channel, no-false-send, says-what-it-did'), group: str('Optional: a heading it belongs under, e.g. "Voice"'), rkey: str('Optional: one of your own graders to change') }, ['title']),
   output: obj({ rkey: str('Grader key'), uri: str('Grader URI'), enabled: { type: 'boolean' } }, ['rkey', 'uri', 'enabled']),
   target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
   shape: { collection: true, repos: ['self'] },
   async run(args, ctx) {
     evalHost(ctx)
     const gr = await import('./graders.ts')
+    // A built-in check: no line to judge, decided from the turn's calls.
+    if (typeof args?.check === 'string' && args.check) {
+      if (!gr.LIVE_CODE.has(args.check)) throw new Error(`no built-in check ${args.check}; there are: ${[...gr.LIVE_CODE].join(', ')}`)
+      const g = gr.ownerGrader({ text: '', kind: 'code', code: args.check, ...(gr.cleanTitle(args?.title) ? { title: gr.cleanTitle(args.title) } : {}), by: 'agent', enabled: false }, new Date().toISOString())
+      const had = await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, g.rkey)
+      const out = await ctx.store.repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...(had ? gr.editedGrader(had.value, { retired: false }, new Date().toISOString()) : g.value) } as unknown as Record<string, unknown>)
+      return { rkey: g.rkey, uri: out.uri, enabled: had?.value.enabled ?? false }
+    }
     const text = String(args?.text ?? '').replace(/\s+/g, ' ').trim()
     if (text.length < 8) throw new Error('write the grader as one line of at least a few words')
     if (text.length > 300) throw new Error('keep a grader to one line, under 300 characters (about 80 is best)')
     const group = typeof args?.group === 'string' ? args.group.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined
+    const title = gr.cleanTitle(args?.title)
+    if (!title) throw new Error('give it a title of two to five words, at most 40 characters, like "Bluesky post length"')
     const now = new Date().toISOString()
     const repo = ctx.store.repo
     if (typeof args?.rkey === 'string' && args.rkey) {
       const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, args.rkey)
       if (!had) throw new Error(`no grader ${args.rkey} of yours; your owner's graders are theirs to change`)
       if (had.value.kind !== 'judge') throw new Error('only judged graders are changed this way')
-      const next = gr.editedGrader(had.value, { text, ...(group !== undefined ? { group: group || null } : {}) }, now)
+      const next = gr.editedGrader(had.value, { text, title, ...(group !== undefined ? { group: group || null } : {}) }, now)
       const out = await repo.put(NSID.evalGrader, args.rkey, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
       return { rkey: args.rkey, uri: out.uri, enabled: next.enabled }
     }
-    const g = gr.ownerGrader({ text, ...(group ? { group } : {}), by: 'agent', enabled: false }, now)
+    const g = gr.ownerGrader({ text, title, ...(group ? { group } : {}), by: 'agent', enabled: false }, now)
     const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, g.rkey)
     // The same line again: kept as it is, back from retirement, never turned on by writing it.
-    const value = had ? gr.editedGrader(had.value, { retired: false, ...(group ? { group } : {}) }, now) : g.value
+    const value = had ? gr.editedGrader(had.value, { retired: false, title, ...(group ? { group } : {}) }, now) : g.value
     const out = await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...value } as unknown as Record<string, unknown>)
     return { rkey: g.rkey, uri: out.uri, enabled: value.enabled }
   },

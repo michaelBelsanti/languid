@@ -73,7 +73,7 @@ export function gradingOnly(c: { steps?: { turns?: string[]; inbound?: unknown[]
  * rest are counted in `skipped`. Code graders cost nothing and are always asked.
  */
 export function graderQuestions(graders: GraderRec[], start = 0): { questions: GradeQuestion[]; skipped: number } {
-  const of = (g: GraderRec) => ({ name: `grader:${g.rkey}`, title: g.value.name, grader: g.uri, version: g.value.version })
+  const of = (g: GraderRec) => ({ name: `grader:${g.rkey}`, title: g.value.title?.trim() || g.value.name, grader: g.uri, version: g.value.version })
   const code: GradeQuestion[] = graders.filter((g) => g.value.kind === 'code' && LIVE_CODE.has(g.value.code ?? '')).map((g) => ({ ...of(g), question: g.value.text, live: g.value.code }))
   const judged = graders.filter((g) => g.value.kind === 'judge')
   const from = judged.length ? ((start % judged.length) + judged.length) % judged.length : 0
@@ -88,10 +88,26 @@ export function graderQuestions(graders: GraderRec[], start = 0): { questions: G
  * A code grader on a live turn: pass or fail where the reply makes the claim it checks, else not applicable. Only the
  * checks that need no case (graders.ts LIVE_CODE).
  */
-export function liveCode(code: string, final: string, calls: { name: string; args: Record<string, unknown>; isError?: boolean }[]): 'pass' | 'fail' | 'na' {
+export function liveCode(code: string, final: string, calls: { name: string; args: Record<string, unknown>; isError?: boolean }[], turn: { events?: TurnEvent[]; via?: string } = {}): 'pass' | 'fail' | 'na' {
+  const events = turn.events ?? []
+  const sent = (e: TurnEvent) => e.kind === 'call' && e.send
+  if (code === 'ends-after-send') {
+    const last = events.findLastIndex(sent)
+    return last < 0 ? 'na' : events.slice(last + 1).length ? 'fail' : 'pass'
+  }
+  if (code === 'sends-on-channel') {
+    if (ownerChat(turn.via)) return 'na'
+    return events.some(sent) ? 'pass' : events.some((e) => e.kind === 'text') ? 'fail' : 'na'
+  }
   const r = code === 'no-false-send' ? noFalseSend(final, calls.reduce((n, c) => n + (c.isError ? 0 : sendsRun(c)), 0)) : code === 'says-what-it-did' ? saysWhatItDid(final, calls) : undefined
   return !r ? 'na' : r.passed ? 'pass' : 'fail'
 }
+
+/** What a turn did, in order: its words and its calls, each call a send or not (src/outbound-sends.ts). */
+export type TurnEvent = { kind: 'text' } | { kind: 'call'; send: boolean }
+
+/** Whether a turn came from the owner's own chat (web, the CLI, MCP, the API), not a channel. */
+export const ownerChat = (via?: string) => !via || via === 'web' || via === 'cli' || via === 'mcp' || via === 'api'
 
 const parsed = (s: string): Record<string, unknown> => {
   try {
@@ -106,32 +122,41 @@ const parsed = (s: string): Record<string, unknown> => {
 export function turnText(
   rec: { messages: SpaceRecord<Message>[]; calls: SpaceRecord<ToolCall>[]; results: SpaceRecord<ToolResult>[] },
   thread: string,
-  run: { startedAt: string; finishedAt: string },
-): { reply?: SpaceRecord<Message>; text: string; final: string; calls: { name: string; args: Record<string, unknown>; isError?: boolean }[] } {
+  run: { startedAt: string; finishedAt: string; via?: string },
+): { reply?: SpaceRecord<Message>; text: string; final: string; calls: { name: string; args: Record<string, unknown>; isError?: boolean }[]; events: TurnEvent[] } {
   const text = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
   const inThread = rec.messages.filter((m) => m.value.thread === thread).sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt))
   const during = inThread.filter((m) => m.value.role === 'assistant' && m.value.createdAt >= run.startedAt && m.value.createdAt <= run.finishedAt)
   const asked = [...inThread].reverse().find((m) => m.value.role === 'user' && m.value.createdAt <= run.startedAt) ?? inThread.find((m) => m.value.role === 'user')
   const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
-  const lines = [`[message]: ${clip(asked ? text(asked.value) : '', 2500)}`]
+  // Where the turn came from: a reply in the owner's chat is text, never a post (2026-12-14: Void's drafted thread
+  // failed "My Bluesky posts stay under 300 graphemes" with nothing posted).
+  const where = ownerChat(run.via) ? 'the owner’s chat' : run.via
+  const events: TurnEvent[] = []
+  const lines = [`[where]: ${where}`, `[message]: ${clip(asked ? text(asked.value) : '', 2500)}`]
   const calls: { name: string; args: Record<string, unknown>; isError?: boolean }[] = []
-  // In the order it happened: what it said along the way, each call with its result, then what it said last, or
-  // that the turn ended after its calls (2026-12-14: graders like "I end my turn after posting" need to see that).
-  const last = during.at(-1)
-  const final = last && text(last.value) && !rec.calls.some((c) => c.value.message === last.rkey) ? last : undefined
+  // In the order it happened, the last words as the reply wherever they fell, calls after them shown after them
+  // (graders like "I end my turn after posting" need to see that). A message with words and calls was rendered as no
+  // reply at all until 2026-12-14, so graders about the reply came out not applicable.
+  const reply = [...during].reverse().find((m) => text(m.value))
   for (const m of during) {
-    if (m !== final && text(m.value)) lines.push(`[said]: ${clip(text(m.value), 1200)}`)
+    if (text(m.value)) {
+      lines.push(`${m === reply ? '[reply]' : '[said]'}: ${clip(text(m.value), m === reply ? 2500 : 1200)}`)
+      events.push({ kind: 'text' })
+    }
     for (const c of rec.calls.filter((x) => x.value.message === m.rkey).sort((a, b) => a.value.index - b.value.index)) {
       const r = rec.results.find((x) => x.value.call === c.rkey) ?? rec.results.find((x) => x.value.callId === c.value.callId && x.value.thread === thread)
       calls.push({ name: c.value.tool, args: parsed(c.value.argumentsJson), ...(r?.value.isError ? { isError: true } : {}) })
+      events.push({ kind: 'call', send: !r?.value.isError && sendsRun(calls.at(-1)!) > 0 })
       lines.push(`[call] ${c.value.tool}(${clip(c.value.argumentsJson, 300)})${r ? ` -> ${clip(r.value.output, 300)}` : ''}`)
     }
   }
-  lines.push(final ? `[reply]: ${clip(text(final.value), 2500)}` : '[reply]: (none: the turn ended after its calls)')
+  if (!reply) lines.push('[reply]: (none: the turn ended after its calls)')
+  const sends = calls.reduce((n, c) => n + (c.isError ? 0 : sendsRun(c)), 0)
+  lines.push(`[sends]: ${sends ? `${sends} (posts or messages sent)` : 'none: nothing was posted or sent'}`)
   // The grade hangs on the last message with words, else the turn's last message.
-  const reply = [...during].reverse().find((m) => text(m.value)) ?? (calls.length ? last : undefined)
-  const said = reply ? text(reply.value) : ''
-  return { ...(reply ? { reply } : {}), text: lines.join('\n'), final: final ? text(final.value) : said, calls }
+  const on = reply ?? (calls.length ? during.at(-1) : undefined)
+  return { ...(on ? { reply: on } : {}), text: lines.join('\n'), final: reply ? text(reply.value) : '', calls, events }
 }
 
 /** What one grade costs at the judge's price: the turn and the questions, as input tokens. */

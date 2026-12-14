@@ -218,31 +218,39 @@ function naHtml(na: NonNullable<GradeMark['na']>): string {
  * phone. Pending: an arc. The chat puts this markup in as the service draws it (gradeView), as it comes.
  */
 export function gradeHtml(mark: GradeMark | 'pending'): string {
-  if (mark === 'pending') {
-    return (
-      `<div class="grades pending" role="status" aria-label="Grading against evals"><div class="g-head"><span class="g-label">Evals</span>${GRADE_ARC}</div></div>` +
-      `<span class="grade-pop"><span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}</span></span>`
-    )
-  }
-  const { rows, passed, of, pct, failed, label, na } = gradeRows(mark)
-  const lis = rows.map((r) => ('group' in r ? `<li class="g-group" title="${esc(r.text)}">${esc(r.text)}</li>` : graderLi(r))).join('')
-  const list = (lis ? `<ul>${lis}</ul>` : '') + naHtml(na)
+  if (mark === 'pending') return `<span class="grade-pop"><span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}</span></span>`
+  const { passed, of, failed, label, na, pct, rows } = gradeRows(mark)
   const score = of ? `${pct}%` : 'n/a'
   return (
-    `<div class="grades" aria-label="${esc(label)}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div>${list}</div>` +
     `<span class="grade-pop">` +
     `<button type="button" class="grade-tag${failed ? ' some-failed' : ''}" aria-label="${esc(label)}" aria-haspopup="dialog" aria-expanded="false" data-grade-open>${of ? (failed ? GRADE_FAIL : GRADE_PASS) : ''}${score}</button>` +
     `<span class="grade-panel" role="dialog" aria-label="Evals" tabindex="-1" hidden>` +
     `<span class="gp-head"><span class="g-label">Evals</span><span class="gp-score">${of ? `${passed} of ${of} passed` : 'None applied'}</span>` +
     `<button type="button" class="gp-x" data-grade-close aria-label="Close">${GRADE_FAIL}</button></span>` +
-    `<span class="grades gp-list">${list}</span>` +
+    `<span class="grades gp-list">${listHtml(rows, na)}</span>` +
     `</span></span>`
   )
 }
 
+const listHtml = (rows: GradeRow[], na: NonNullable<GradeMark['na']>) => {
+  const lis = rows.map((r) => ('group' in r ? `<li class="g-group" title="${esc(r.text)}">${esc(r.text)}</li>` : graderLi(r))).join('')
+  return (lis ? `<ul>${lis}</ul>` : '') + naHtml(na)
+}
+
+/**
+ * A reply's grade in the right margin on a wide screen, its top at the reply's first line (Cameron, 2026-12-14: "make
+ * the evals box top align with the text"): put just before the reply, taking no room in the column.
+ */
+export function gradeMarginHtml(message: string, mark: GradeMark | 'pending'): string {
+  const at = (inner: string) => `<div class="grade-at" data-message="${esc(message)}">${inner}</div>`
+  if (mark === 'pending') return at(`<div class="grades pending" role="status" aria-label="Grading against evals"><div class="g-head"><span class="g-label">Evals</span>${GRADE_ARC}</div></div>`)
+  const { of, label, na, pct, rows } = gradeRows(mark)
+  return at(`<div class="grades" aria-label="${esc(label)}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${of ? `${pct}%` : 'n/a'}</span></div>${listHtml(rows, na)}</div>`)
+}
+
 /** A reply's grade for the chat to put in as it comes: the reply, and the service's markup (thin clients). */
 export function gradeView(message: string, mark: GradeMark | 'pending') {
-  return { message, html: gradeHtml(mark), ...(mark === 'pending' ? { pending: true } : {}) }
+  return { message, html: gradeHtml(mark), margin: gradeMarginHtml(message, mark), ...(mark === 'pending' ? { pending: true } : {}) }
 }
 
 /** pi's thinking levels, as the model picker names them. */
@@ -825,7 +833,8 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
       html += workHtml([s], working, liveTurn && i === lastCall) + s.calls.map(sentHtml).join('') + s.calls.map((c) => after(c.id)).join('')
     })
     said.forEach((s, i) => {
-      html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey, gradeOf(s.rkey)) : '')
+      const graded = i === said.length - 1 && s.rkey ? gradeOf(s.rkey) : undefined
+      html += (graded && s.rkey ? gradeMarginHtml(s.rkey, graded) : '') + `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey, graded) : '')
     })
     html += errors.map((e) => runEndHtml(e)).join('')
     steps = []

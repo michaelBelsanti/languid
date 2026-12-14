@@ -40,7 +40,7 @@ const EDITOR_CSS =
   '.ee-head{margin:0 0 var(--s-5);max-width:42rem}.app-body>main .ee-head h2{margin:0;font-size:var(--d-sm);overflow-wrap:anywhere}' +
   '.ee-form{max-width:42rem;margin:0;display:grid;gap:var(--s-5)}.ee-f{display:grid;gap:var(--s-2);margin:0;min-width:0}' +
   '.ee-l{margin:0;font-size:var(--t-sm);color:var(--muted);line-height:1.2}' +
-  '.app-body>main .ee-form input:is([name=group],[name=text]){width:100%;max-width:none}' +
+  '.app-body>main .ee-form input:is([name=group],[name=text],[name=title]){width:100%;max-width:none}' +
   '.ee-items{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-2)}' +
   '.ee-items li{display:flex;align-items:center;gap:var(--s-2);margin:0;padding:0;text-indent:0}.ee-items li::before{content:none}' +
   '.app-body>main .ee-items input{flex:1;min-width:0;width:auto;max-width:none;margin:0}' +
@@ -100,11 +100,11 @@ export function newGraderPage(v: NewGraderView): Page {
       `<p class="k-crumb"><a href="${list}">Evals</a></p>` +
       `<div class="ee-head"><h2>New grader</h2></div>` +
       `<form class="ee-form" method="post" action="${list}/new">${hidden('action', 'save')}` +
-      `<div class="ee-f"><span class="ee-l" id="ee-kind-l">Kind</span>${segmented({ name: 'kind', value: v.kind, options: [['judge', 'Judged'], ['code', 'Code']], labelledBy: 'ee-kind-l' })}</div>` +
+      `<div class="ee-f"><span class="ee-l" id="ee-kind-l">Kind</span>${segmented({ name: 'kind', value: v.kind, options: [['judge', 'Judged line'], ['code', 'Built-in check']], labelledBy: 'ee-kind-l' })}</div>` +
       `<div class="ee-f ee-judge"><span class="ee-l" id="ee-items-l">Lines</span><ul class="ee-items" aria-labelledby="ee-items-l" data-items data-max="${MAX_GRADED}">${rows.map((r, i) => itemRow(r, i + 1)).join('')}</ul>` +
       `<p class="ee-acts"><button type="button" class="small" data-item-add>Add line</button></p></div>` +
       `<div class="ee-f ee-judge"><label class="ee-l" for="ee-group">Group</label><input id="ee-group" name="group" maxlength="${MAX_NAME}" value="${esc(v.group)}" autocomplete="off"></div>` +
-      `<div class="ee-f ee-code"><span class="ee-l" id="ee-code-l">Check</span><ul class="ee-codes" role="radiogroup" aria-labelledby="ee-code-l">${codes}</ul></div>` +
+      `<div class="ee-f ee-code"><span class="ee-l" id="ee-code-l">Built-in check</span><ul class="ee-codes" role="radiogroup" aria-labelledby="ee-code-l">${codes}</ul></div>` +
       `<p class="ee-acts"><button class="k-primary">Add</button>${v.error ? `<span class="ee-err" role="alert">${esc(v.error)}</span>` : ''}</p>` +
       `</form>`,
     { path: list, app: true, script: true },
@@ -144,6 +144,7 @@ export function graderPage(v: GraderPageView): Page {
   const edit =
     mine && g.kind === 'judge' && !g.retired
       ? `<form class="ee-form" method="post" action="${self}">${hidden('action', 'save')}` +
+        `<div class="ee-f"><label class="ee-l" for="ee-title">Title</label><input id="ee-title" name="title" maxlength="40" value="${esc(g.title ?? '')}" autocomplete="off"></div>` +
         `<div class="ee-f"><label class="ee-l" for="ee-text">Line</label><input id="ee-text" name="text" required maxlength="${MAX_ITEM}" value="${esc(g.text)}" autocomplete="off"></div>` +
         `<div class="ee-f"><label class="ee-l" for="ee-group">Group</label><input id="ee-group" name="group" maxlength="${MAX_NAME}" value="${esc(g.group ?? '')}" autocomplete="off"></div>` +
         `<p class="ee-acts"><button class="k-primary">Save</button>${v.error ? `<span class="ee-err" role="alert">${esc(v.error)}</span>` : ''}</p></form>`
@@ -154,13 +155,13 @@ export function graderPage(v: GraderPageView): Page {
     : ''
   return page(
     v.error ? 400 : 200,
-    `${g.name} · Languid`,
+    `${g.title?.trim() || g.name} · Languid`,
     KIT_CSS +
       EDITOR_CSS +
       AGENT_HEAD('evals') +
       toast(v.notice) +
       `<p class="k-crumb"><a href="${list}">Evals</a></p>` +
-      `<div class="ee-head"><h2>${esc(g.name)}</h2>${g.retired ? '<p class="ee-text">Retired</p>' : ''}${g.when ? `<p class="ee-text">When: ${esc(g.when)}</p>` : ''}</div>` +
+      `<div class="ee-head"><h2>${esc(g.title?.trim() || g.name)}</h2>${g.title?.trim() ? `<p class="ee-text">${esc(g.name)}</p>` : ''}${g.retired ? '<p class="ee-text">Retired</p>' : ''}${g.when ? `<p class="ee-text">When: ${esc(g.when)}</p>` : ''}</div>` +
       live +
       edit +
       cases +

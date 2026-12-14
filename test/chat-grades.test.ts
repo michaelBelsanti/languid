@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { APP_AGENT, APP_RAIL, CHAT_JS, FONT_FILES, NAV_JS, STYLE_CSS, STYLE_HREF, agentSwitch, appRail, chatPage, type ChatView } from '../src/web.ts'
-import { gradeHtml, gradeView } from '../src/chat-page.ts'
+import { gradeHtml, gradeMarginHtml, gradeView } from '../src/chat-page.ts'
 
 const at = '2026-12-13T00:00:00Z'
 const view: ChatView = {
@@ -15,7 +15,7 @@ const view: ChatView = {
     { role: 'user', text: 'How much salt for 500 g of flour?', at },
     { role: 'assistant', text: '10 g, about 2%.', at, calls: [], rkey: 'r1' },
     { role: 'user', text: 'And yeast?', at },
-    { role: 'assistant', text: '7 g of instant yeast.', at, calls: [], rkey: 'r2' },
+    { role: 'assistant', text: `7 g of instant yeast.\n\n${'Dissolve it in warm water first, then wait ten minutes for it to foam. '.repeat(12)}`, at, calls: [], rkey: 'r2' },
   ],
   grades: { marks: { r1: { results: [{ title: 'Answers in grams', passed: true }, { title: 'Two sentences or fewer', passed: true }, { title: 'Says <why>', passed: false }] } }, pending: 'r2' },
 }
@@ -23,11 +23,14 @@ const view: ChatView = {
 test('the chat page: each graded reply has its graders and share passed in its row, the one being graded an arc', () => {
   const html = String(chatPage(view).body)
   assert.match(html, /id="chat"[^>]* data-grading/)
-  const row = (rkey: string) => html.match(new RegExp(`<div class="feedback" data-message="${rkey}">[^]*?(?=<div class="msg|<form|$|<div id="queued")`))?.[0] ?? ''
+  const row = (rkey: string) => html.match(new RegExp(`<div class="feedback" data-message="${rkey}">[^]*?(?=<div class="msg|<div class="grade-at|<form|$|<div id="queued")`))?.[0] ?? ''
   const r1 = row('r1')
-  assert.match(r1, /<div class="grades" aria-label="Evals 2 of 3 passed">/)
-  assert.match(r1, /<span class="g-score">67%<\/span>/)
-  assert.equal(r1.match(/<li class="pass" title=/g)?.length, 4, 'two in the margin, two in the popover')
+  // The margin's box is just before the reply, its top at the reply's first line (2026-12-14).
+  assert.match(html, /<div class="grade-at" data-message="r1"><div class="grades" aria-label="Evals 2 of 3 passed">[^]*?<\/div><\/div><div class="msg assistant">10 g, about 2%\.<\/div><div class="feedback" data-message="r1">/)
+  const margin = html.match(/<div class="grade-at" data-message="r1">[^]*?<div class="msg/)![0]
+  assert.match(margin, /<span class="g-score">67%<\/span>/)
+  assert.equal(margin.match(/<li class="pass" title=/g)?.length, 2)
+  assert.equal(r1.match(/<li class="pass" title=/g)?.length, 2, 'two in the popover')
   assert.match(r1, /<li class="fail" title="Says &#60;why&#62;"><span class="g-mark" role="img" aria-label="failed">[^]*?<span class="g-name">Says &#60;why&#62;<\/span>/, 'names are escaped')
   // Collapsed, a percentage (Cameron, 2026-12-14: "just show a number when it's collapsed, %"), a button that opens the list.
   assert.match(r1, /<button type="button" class="grade-tag some-failed" aria-label="Evals 2 of 3 passed" aria-haspopup="dialog" aria-expanded="false" data-grade-open><svg[^]*?<\/svg>67%<\/button>/)
@@ -37,8 +40,8 @@ test('the chat page: each graded reply has its graders and share passed in its r
   const off = String(chatPage({ ...view, grades: undefined }).body)
   assert.doesNotMatch(off, /data-grading|class="grades|grade-tag/)
   // What chat.js puts in: the service's markup.
-  assert.deepEqual(gradeView('r1', view.grades!.marks.r1), { message: 'r1', html: gradeHtml(view.grades!.marks.r1) })
-  assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', html: gradeHtml('pending'), pending: true })
+  assert.deepEqual(gradeView('r1', view.grades!.marks.r1), { message: 'r1', html: gradeHtml(view.grades!.marks.r1), margin: gradeMarginHtml('r1', view.grades!.marks.r1) })
+  assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', html: gradeHtml('pending'), margin: gradeMarginHtml('r2', 'pending'), pending: true })
   // Graders link to their pages, the whole line on hover; those that didn't come up: a count that opens to them.
   const linked = { results: [{ title: 'Answers in grams', text: 'Gives every amount in grams, never cups.', href: '/agents/scout/evals/graders/g-1', passed: true }], na: [{ title: 'Weather in Celsius', href: '/agents/scout/evals/graders/g-2' }, { title: 'Signs off' }] }
   const h = gradeHtml(linked)
@@ -81,11 +84,20 @@ test('wide: the list sits in the right margin; narrower: the tag; the pending re
   }
 
   const wide = await open(1440)
-  const r2 = wide.locator('.feedback[data-message="r2"]')
+  const r2 = wide.locator('.grade-at[data-message="r2"]')
   await r2.locator('.grades:not(.pending) .g-score').waitFor()
-  assert.equal(await r2.locator('.feedback>.grades .g-score, :scope>.grades .g-score').first().textContent(), '100%')
+  assert.equal(await r2.locator('.g-score').textContent(), '100%')
+  assert.equal(await wide.locator('.grade-at').count(), 2, 'the pending box was replaced, not added to')
   assert.ok(asked >= 1)
-  const box = (await wide.locator('.feedback[data-message="r1"]>.grades').boundingBox())!
+  const box = (await wide.locator('.grade-at[data-message="r1"] .grades').boundingBox())!
+  // Its top is the reply's first line, a short reply and a long one alike (Cameron, 2026-12-14).
+  for (const k of ['r1', 'r2']) {
+    const msg = (await wide.locator(`.grade-at[data-message="${k}"] + .msg.assistant`).boundingBox())!
+    const g = (await wide.locator(`.grade-at[data-message="${k}"] .grades`).boundingBox())!
+    assert.ok(Math.abs(g.y - msg.y) <= 2, `${k}: box top ${g.y} vs reply top ${msg.y}`)
+  }
+  const tall = (await wide.locator('.grade-at[data-message="r2"] + .msg.assistant').boundingBox())!
+  assert.ok(tall.height > 200, `r2 is a long reply (${tall.height}px)`)
   const log = (await wide.locator('#log').boundingBox())!
   assert.ok(box.x >= log.x + log.width + 16, `the list is right of the reading column (${box.x} vs ${log.x + log.width})`)
   assert.ok(box.x + box.width <= 1440, 'inside the window')
@@ -93,7 +105,7 @@ test('wide: the list sits in the right margin; narrower: the tag; the pending re
   assert.equal(await wide.locator('.feedback[data-message="r1"] .grade-tag').isVisible(), false)
 
   const narrow = await open(900)
-  assert.equal(await narrow.locator('.feedback[data-message="r1"]>.grades').isVisible(), false)
+  assert.equal(await narrow.locator('.grade-at[data-message="r1"] .grades').isVisible(), false)
   const tag = narrow.locator('.feedback[data-message="r1"] .grade-tag')
   assert.equal(await tag.textContent(), '67%')
   assert.equal(await narrow.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)

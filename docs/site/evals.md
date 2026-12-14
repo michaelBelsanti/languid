@@ -51,9 +51,15 @@ A good grader:
 - can be decided from the turn: the message, your agent's tool calls with their results, and what it said after them
 - holds in general, not in one conversation
 
-Pick **Code** instead for a check code decides, such as **Says it sent only what it sent**.
+Pick **Built-in check** instead for a check Languid reads straight from your agent's calls, with no AI judge:
 
-Select a grader to edit its line, change its group, see which cases use it, or **Retire** it. A changed line gets a new version, and each grade records the version it used.
+- **Ends turn after posting:** after its last post or message, the turn calls nothing and says nothing more. Not applicable when it sent nothing.
+- **Replies through the send tool:** woken on a channel, your agent answers with that channel's send tool, not plain text. Not applicable in your chat.
+- **Says it sent only what it sent** and **Says what it did**.
+
+Built-in checks cost nothing and don't count toward the 16 questions a reply.
+
+Each grader has a short title, such as "Bluesky post length", for the lists and the chat; hover it to read the whole line. Languid writes a title for any grader without one, and you can change it. Select a grader to edit its title, line or group, see which cases use it, or **Retire** it. A changed line gets a new version, and each grade records the version it used.
 
 Your agent can write graders for itself too. They arrive switched off, marked **Written by the agent**, and your agent asks you before switching one on. The nightly pass's proposals arrive switched off too.
 
@@ -67,10 +73,10 @@ Graders you show are left out of training data. A model trained on your agent's 
 
 Turn on **Grade every reply** on the Graders tab, or run `languid agent grading <handle> on`. Then switch on each grader you want used on live replies.
 
-After each run, a small AI model reads the turn, on any channel, and marks each grader that's switched on as passed, failed or not applicable. Grading doesn't run your agent's model again.
+After each run, a small AI model reads the turn, on any channel, and marks each grader that's switched on as passed, failed or not applicable. A grader about posts or sends is not applicable to a turn that posted and sent nothing, such as a draft in your chat. Grading doesn't run your agent's model again.
 
 - **Cost:** about a cent a day for a busy agent, at most $0.10 a day, from your credit. With no credit, grading waits. At most 16 graders are asked about one reply; with more, each reply leaves out a different few, so all of them are graded over time.
-- **In the chat:** each graded reply lists its graders in the right margin, one line each with a check or an X; hover a line to read it whole, or select it to open the grader. Graders that don't come up in a turn are left out of the score and counted in one line, such as "3 checks not applicable"; select it to see which. On a narrower window or a phone, the share passed, such as 67%, sits next to the reply's buttons; select it to see the list. A reply that is still being graded shows a turning arc.
+- **In the chat:** each graded reply lists its graders in the right margin, level with the start of the reply, one title each with a check or an X; hover a line to read it whole, or select it to open the grader. Graders that don't come up in a turn are left out of the score and counted in one line, such as "3 checks not applicable"; select it to see which. On a narrower window or a phone, the share passed, such as 67%, sits next to the reply's buttons; select it to see the list. A reply that is still being graded shows a turning arc.
 - **On the Graders tab:** each grader's pass rate over the last 7 and 30 days, with a trend, and the latest replies that failed one, linked to their threads.
 - **Learning:** the nightly pass can [learn from](#learn-from-your-corrections-every-night) those replies.
 

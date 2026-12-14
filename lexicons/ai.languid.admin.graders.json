@@ -79,6 +79,32 @@
                 "maxLength": 300
               },
               "description": "Graders to retire, by their line: kept, no longer used."
+            },
+            "titles": {
+              "type": "boolean",
+              "description": "Make shorthand titles now for graders without one."
+            },
+            "convert": {
+              "type": "array",
+              "maxLength": 50,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "code"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              },
+              "description": "Judged graders, by their line, made a built-in check: the same record, a new version."
             }
           }
         }

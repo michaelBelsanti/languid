@@ -1396,7 +1396,8 @@ const STYLE = [
   // A reply's grade against the agent's evals (src/grading.ts), in the right margin beside its feedback row on a wide
   // screen, its bottom on the row; a small score tag in the row otherwise. Ink only: a check or an X per eval.
   'body.rt #log .feedback{position:relative}',
-  'body.rt #log .feedback>.grades{display:none;position:absolute;bottom:0;left:calc(680px + 6px + var(--s-6));width:13rem;color:var(--muted);font-size:var(--t-xs);line-height:1.4}',
+  // Its box sits just before the reply (chat-page.ts gradeMarginHtml), taking no room: its top is the reply's first line.
+  'body.rt #log .grade-at{display:none}body.rt #log .grade-at>.grades{position:absolute;top:0;left:calc(680px + var(--s-6));width:13rem;color:var(--muted);font-size:var(--t-xs);line-height:1.4}',
   'body.rt #log .grades .g-head{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-1)}',
   'body.rt #log .grades .g-label{font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase}',
   'body.rt #log .grades .g-score{margin-left:auto;color:var(--fg);font-weight:var(--w-medium);font-variant-numeric:tabular-nums}',
@@ -1429,7 +1430,7 @@ const STYLE = [
   'body.rt #log :is(.grades,.grade-tag) .spin{animation:rtspin 1s linear infinite}',
   '@media(prefers-reduced-motion:reduce){body.rt #log :is(.grades,.grade-tag) .spin{animation:none}}',
   // Room for the margin: 680px of reading, 13rem and a gap each side, the rail; not with the details panel open.
-  '@media(min-width:82rem){body.rt:not(:has(#details:not([hidden]))) #log .feedback>.grades{display:block}body.rt:not(:has(#details:not([hidden]))) #log .grade-pop{display:none}}',
+  '@media(min-width:82rem){body.rt:not(:has(#details:not([hidden]))) #log .grade-at{display:block;position:relative;height:0;margin-bottom:-26px}body.rt:not(:has(#details:not([hidden]))) #log .grade-pop{display:none}}',
   // Approvals, in the turn: a 1px box with 18px corners, the question and its tool on one line, items on hairlines, Allow / Always allow / Deny.
   'body.rt #log .approval{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px var(--s-3);padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-panel);background:none;box-shadow:none}',
   'body.rt #log .approval>*{grid-column:1/-1}body.rt #log .approval>.q{grid-column:1}body.rt #log .approval>.sub{grid-column:2;grid-row:1}',

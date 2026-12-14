@@ -2954,8 +2954,12 @@ ${ATTACHMENTS_JS}
       for (const m of st.marks || []) {
         const row = [...log.querySelectorAll('.feedback')].find((f) => f.dataset.message === m.message)
         if (!row) continue
-        for (const old of row.querySelectorAll(':scope>.grades,:scope>.grade-pop')) old.remove()
+        for (const old of row.querySelectorAll(':scope>.grade-pop')) old.remove()
+        for (const old of log.querySelectorAll('.grade-at')) if (old.dataset.message === m.message) old.remove()
         row.insertAdjacentHTML('beforeend', m.html)
+        // The margin's box goes just before the reply, its top at the reply's first line.
+        const reply = row.previousElementSibling
+        if (m.margin) (reply && reply.classList.contains('msg') ? reply : row).insertAdjacentHTML('beforebegin', m.margin)
       }
       if (!st.pending && tries >= 1) return
     }

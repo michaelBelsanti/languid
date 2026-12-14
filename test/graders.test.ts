@@ -5,8 +5,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpaceRepo } from '../src/atproto/space.ts'
 import { NSID } from '../src/records.ts'
-import { caseWrites, dedupeHoldout, graderKey, graderName, liveGraders, migrateRepo, readAsNew, resplitRepo, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
-import { graderQuestions, liveCode, MAX_GRADED } from '../src/grading.ts'
+import { caseWrites, dedupeHoldout, editedGrader, graderKey, ownerGrader, parseTitles, shortOf, titlesPrompt, graderName, liveGraders, migrateRepo, readAsNew, resplitRepo, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
+import { graderQuestions, liveCode, MAX_GRADED, turnText } from '../src/grading.ts'
 import { gradeCode } from '../src/evals.ts'
 
 const DEFS = 'ai.languid.eval.defs'
@@ -232,6 +232,24 @@ test('one grader per text: a held-out case names the agent space\'s grader; copi
   assert.deepEqual(await dedupeHoldout(m.repo, [kept]), { removed: 0, cases: 0, dangling: 0, heldOnly: 1 }, 'idempotent')
 })
 
+test('shorthand titles: asked for in one list, cleaned, shown in lists and grades, the whole line kept', () => {
+  assert.match(titlesPrompt(['My Bluesky posts stay under 300 graphemes.', 'I end my turn after posting.']), /^Give each line below a shorthand title[^]*\n1\. My Bluesky posts stay under 300 graphemes\.\n2\. I end my turn after posting\.\n\nAnswer with only a JSON array of 2 strings, in order\.$/)
+  assert.deepEqual(parseTitles('Sure: ["Bluesky post length", "\u201cEnds turn after posting.\u201d"]', 2), ['Bluesky post length', 'Ends turn after posting'])
+  assert.deepEqual(parseTitles('["one", "This title is far too long to be a shorthand for any list at all"]', 3), ['One', undefined, undefined])
+  assert.deepEqual(parseTitles('no list here', 1), [undefined])
+  const g = ownerGrader({ text: 'My Bluesky posts stay under 300 graphemes.', title: 'Bluesky post length' }, at).value
+  assert.equal(g.title, 'Bluesky post length')
+  assert.equal(shortOf(g), 'Bluesky post length')
+  assert.equal(shortOf({ name: 'Plain words' }), 'Plain words')
+  const edited = editedGrader(g, { text: 'My Bluesky posts stay under 280 graphemes.' }, at)
+  assert.deepEqual([edited.title, edited.name, edited.version], ['Bluesky post length', 'My Bluesky posts stay under 280 graphemes.', 2], 'a new line keeps its title')
+  assert.equal(editedGrader(g, { title: null }, at).title, undefined)
+  // Grades and the margin say the title.
+  const q = graderQuestions([{ uri: 'u', rkey: 'g', author: 'owner', value: g }]).questions[0]
+  assert.equal(q.title, 'Bluesky post length')
+  assert.match(q.question, /«My Bluesky posts stay under 300 graphemes\.»/, 'the judge reads the whole line')
+})
+
 test('the sleep pass saves cases with their checks as proposed graders, off until the owner turns them on', async () => {
   const m = memRepo()
   const practice = Array.from({ length: 20 }, (_, i) => ({ rkey: `practice-x-${i}`, value: { name: `Practice ${i}`, tags: ['practice', 'examiner'], steps: [{ turns: [`msg ${i}`], checks: [judge('q', 'At most one question per reply')] }], createdAt: at } as AnyCase }))
@@ -273,6 +291,35 @@ test('live grading: only enabled, unretired graders; at most 16 judge questions,
   assert.equal(asked.size, 22)
   // A grader with a situation: outside it, not applicable.
   assert.match(graderQuestions([rec('w', { when: 'Run the tests' })]).questions[0].question, /situation like this message:\n«Run the tests»\nIt comes up only when/)
+})
+
+test('built-in checks from the turn\'s calls, no judge: ends after posting, replies through the send tool', () => {
+  const t = (role: 'user' | 'assistant', text: string, at: string, rkey: string) => ({ uri: `u/${rkey}`, cid: 'c', rkey, value: { thread: 't', role, author: 'did:plc:a', parts: [{ type: 'text', text }], createdAt: at } })
+  const call = (rkey: string, message: string, index: number, tool: string, args: object) => ({ uri: `u/${rkey}`, cid: 'c', rkey, value: { thread: 't', message, index, tool, argumentsJson: JSON.stringify(args), callId: rkey } })
+  const turn = (msgs: ReturnType<typeof t>[], calls: ReturnType<typeof call>[], via?: string) => {
+    const r = turnText({ messages: msgs, calls, results: [] } as never, 't', { startedAt: '2026-12-14T00:00:01Z', finishedAt: '2026-12-14T00:00:09Z', ...(via ? { via } : {}) })
+    const o = { events: r.events, ...(via ? { via } : {}) }
+    return [liveCode('ends-after-send', r.final, r.calls, o), liveCode('sends-on-channel', r.final, r.calls, o)]
+  }
+  const msg = t('user', 'good evening', '2026-12-14T00:00:00Z', 'm0')
+  // The owner's chat, a reply and nothing sent (Void, 2026-12-14): neither applies.
+  assert.deepEqual(turn([msg, t('assistant', 'Good evening.', '2026-12-14T00:00:02Z', 'm1')], [], 'web'), ['na', 'na'])
+  // A channel: a send, then words after it, fails the first; the send passes the second.
+  assert.deepEqual(turn([msg, t('assistant', '', '2026-12-14T00:00:02Z', 'm1'), t('assistant', 'Posted it.', '2026-12-14T00:00:05Z', 'm2')], [call('c1', 'm1', 0, 'colibri_send', { action: 'post', text: 'evening' })], 'colibri'), ['fail', 'pass'])
+  // A send, then another call: fails. A clean send: passes both.
+  assert.deepEqual(turn([msg, t('assistant', '', '2026-12-14T00:00:02Z', 'm1')], [call('c1', 'm1', 0, 'send_message', { text: 'hi' }), call('c2', 'm1', 1, 'memory_replace', {})], 'discord'), ['fail', 'pass'])
+  assert.deepEqual(turn([msg, t('assistant', '', '2026-12-14T00:00:02Z', 'm1')], [call('c1', 'm1', 0, 'send_message', { text: 'hi' })], 'discord'), ['pass', 'pass'])
+  // A channel wake answered with plain text only: fails the send-tool check; nothing sent, so the first doesn't apply.
+  assert.deepEqual(turn([msg, t('assistant', 'Hello there, evening to you.', '2026-12-14T00:00:02Z', 'm1')], [], 'colibri'), ['na', 'fail'])
+  // Silence on a channel: neither applies.
+  assert.deepEqual(turn([msg, t('assistant', '', '2026-12-14T00:00:02Z', 'm1')], [call('c3', 'm1', 0, 'memory_replace', {})], 'colibri'), ['na', 'na'])
+  // Live, free, outside the 16-question cap.
+  const built = ownerGrader({ text: '', kind: 'code', code: 'ends-after-send' }, at)
+  assert.deepEqual([built.value.title, built.value.kind, built.value.code], ['Ends turn after posting', 'code', 'ends-after-send'])
+  const many = [...Array.from({ length: 20 }, (_, i) => rec(`j${i}`)), { uri: 'u', rkey: built.rkey, author: 'owner' as const, value: built.value }]
+  const qs = graderQuestions(liveGraders(many)).questions
+  assert.equal(qs.filter((q) => !q.live).length, MAX_GRADED)
+  assert.deepEqual(qs.filter((q) => q.live).map((q) => q.live), ['ends-after-send'])
 })
 
 test('code graders on a live turn and in a case: pass, fail, or not applicable when the reply claims nothing', async () => {

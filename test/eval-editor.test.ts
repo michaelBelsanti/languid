@@ -75,6 +75,7 @@ test('a grader’s page and New grader: one filled button, the line to edit, Ret
   const g = { ...ownerGrader({ text: 'Answers in grams', group: 'Units' }, now).value, version: 3 }
   const html = String(graderPage({ agent: 'scout', handle: 'scout.test', rkey: 'g1', author: 'owner', grader: g, cases: [{ name: 'Bread', href: '/agents/scout/evals/cases/c1' }] }).body)
   assert.match(html, /<h2>Answers in grams<\/h2>/)
+  assert.match(String(graderPage({ agent: 'scout', handle: 'scout.test', rkey: 'g1', author: 'owner', grader: { ...g, title: 'Grams' }, cases: [] }).body), /<h2>Grams<\/h2><p class="ee-text">Answers in grams<\/p>[^]*?name="title" maxlength="40" value="Grams"/, 'the title, the whole line under it, the title to edit')
   assert.match(html, /<form class="ee-form" method="post" action="\/agents\/scout\/evals\/graders\/g1">[^]*?name="text" required maxlength="300" value="Answers in grams"[^]*?name="group"[^]*?value="Units"/)
   assert.match(html, /Judged · You · Version 3/)
   assert.equal(html.match(/class="k-primary"/g)?.length, 1, 'one filled button')
@@ -87,8 +88,8 @@ test('a grader’s page and New grader: one filled button, the line to edit, Ret
   const fresh = String(newGraderPage({ agent: 'scout', handle: 'scout.test', kind: 'judge', group: '', items: [] }).body)
   assert.equal(fresh.match(/<input name="item"/g)?.length, 3)
   assert.match(fresh, /action="\/agents\/scout\/evals\/new"/)
-  assert.match(fresh, /<input type="radio" name="kind" value="judge" checked>Judged/)
-  assert.match(fresh, /<input type="radio" name="code" value="no-false-send" checked>/)
+  assert.match(fresh, /<input type="radio" name="kind" value="judge" checked>Judged line<\/label><label><input type="radio" name="kind" value="code">Built-in check/)
+  assert.match(fresh, /<input type="radio" name="code" value="ends-after-send" checked>/)
   assert.doesNotMatch(fresh, /value="stopped"/, 'checks that need a case aren’t offered')
 })
 

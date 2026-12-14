@@ -16,7 +16,7 @@
 //     compare-and-swap, so a single writer is what keeps block edits from
 //     overwriting each other.
 
-import { gradersOfCases } from './graders.ts'
+import { gradersOfCases, shortOf } from './graders.ts'
 import { evalRun, setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
 import { correctRoutes } from './routes/correct.ts'
@@ -2225,7 +2225,7 @@ export function createService(opts: ServeOptions) {
         if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: unknown) => log(`title backfill ${agent} failed: ${errMsg(e)}`)), 15_000).unref()
         saveAgentSummary(agent, { sleepEnabled: !!st.config.evals?.sleep })
         // Cases written before graders are split into graders once, a little after the load (graders.ts migrateRepo).
-        setTimeout(() => void migrateGraders(st as Harness), 60_000).unref()
+        setTimeout(() => void migrateGraders(st as Harness).then(() => titlesMade(st as Harness)), 60_000).unref()
         if (st.config.evals?.rubricAware) void refreshRubric(st as Harness).catch((e: unknown) => log(`graders: ${agent}'s rubric block not made: ${errMsg(e)}`))
         const origUpdateConfig = st.updateConfig.bind(st)
         st.updateConfig = async (patch) => {
@@ -3162,6 +3162,7 @@ export function createService(opts: ServeOptions) {
       gradersMigrated.add(name)
       gradeQuestionsCache.delete(name)
       invalidateWatch(name, NSID.evalCase)
+      void titlesMade(h)
       log(`graders: ${name} migrated: wrote ${total.graders} graders, ${total.cases} cases made thin, ${total.dropped} grading-only cases folded into graders; now ${now.graders.length} graders and ${now.cases.length} cases`)
       return total
     })()
@@ -3183,6 +3184,54 @@ export function createService(opts: ServeOptions) {
       })
       .finally(() => graderMigrations.delete(name))
     graderMigrations.set(name, job)
+    return job
+  }
+  /**
+   * Shorthand titles for an agent's graders that have none (Cameron, 2026-12-14: "like 'Bluesky post length'"):
+   * Languid's small house model writes them, thirty lines a call, the owner can change any. Idempotent and cheap: a
+   * grader with a title is never asked about again, so a stop anywhere is finished by the next run (after the agent
+   * loads, after graders are added, or `languid admin graders <agent> titles`). Graders still read out of old cases wait
+   * for the migration. One run per agent at a time.
+   */
+  const titling = new Map<string, Promise<number>>()
+  const titlesMade = (h: Harness): Promise<number> => {
+    const going = titling.get(h.entry.name)
+    if (going) return going
+    const job = (async () => {
+      const [gr, evals] = await Promise.all([import('./graders.ts'), import('./evals.ts')])
+      const model = h.models.getModel('languid' as never, 'inkling-2-small') ?? h.models.getModel(h.config.provider as never, h.config.model)
+      if (!model) return 0
+      const owner = await ownerActor(h.entry.owner)
+      const repos = [...evals.evalRepos({ owner, agent: h.session }, h.entry), { author: 'holdout' as const, repo: new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) }]
+      let made = 0
+      for (const { author, repo } of repos) {
+        const untitled = (await gr.storedGraders(repo, author)).filter((g) => !g.value.title?.trim())
+        for (let i = 0; i < untitled.length; i += 30) {
+          const batch = untitled.slice(i, i + 30)
+          const res = await h.models.streamSimple(model, { systemPrompt: 'You write short list titles.', messages: [{ role: 'user', content: gr.titlesPrompt(batch.map((g) => g.value.name)), timestamp: Date.now() }] } as never, { maxTokens: 1200, signal: AbortSignal.timeout(90_000) } as never).result()
+          if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`${model.provider}/${model.id}: ${res.errorMessage ?? res.stopReason}`)
+          const titles = gr.parseTitles(res.content.filter((x) => x.type === 'text').map((x) => (x as { text: string }).text).join(''), batch.length)
+          for (const [j, g] of batch.entries()) {
+            const title = titles[j]
+            if (!title) continue
+            await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...g.value, title } as unknown as Record<string, unknown>)
+            made++
+          }
+        }
+      }
+      if (made) {
+        graderIndexCache.delete(h.entry.name)
+        gradeQuestionsCache.delete(h.entry.name)
+        log(`graders: ${h.entry.name}: titles for ${made} graders`)
+      }
+      return made
+    })()
+      .catch((e: unknown) => {
+        log(`graders: ${h.entry.name}'s titles not made yet: ${errMsg(e)}`)
+        return 0
+      })
+      .finally(() => titling.delete(h.entry.name))
+    titling.set(h.entry.name, job)
     return job
   }
   /** Turn grading on or off for an agent; either answer means the owner was asked. */
@@ -3232,7 +3281,7 @@ export function createService(opts: ServeOptions) {
     const base = `${agentBase(h.entry.name)}/evals/graders/`
     const about = (x: { grader?: string }) => {
       const gr = x.grader ? index.get(x.grader) : undefined
-      return gr ? { text: gr.value.text, href: `${base}${encodeURIComponent(gr.rkey)}${gr.author === 'holdout' ? '?by=holdout' : ''}` } : {}
+      return gr ? { title: shortOf(gr.value), text: gr.value.name, href: `${base}${encodeURIComponent(gr.rkey)}${gr.author === 'holdout' ? '?by=holdout' : ''}` } : {}
     }
     const notReplay = (x: { grader?: string; title: string }) => !!x.grader || !/^(as good|fixed)$/i.test(x.title.trim())
     for (const g of grades)
@@ -3310,7 +3359,7 @@ export function createService(opts: ServeOptions) {
     if (asked.length && !judge.grade) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
     const picks = asked.length && judge.grade ? await judge.grade(asked.map((q) => q.question), turn.text) : []
     // Code graders are decided by code on the turn's calls and reply, never asked.
-    const answers = questions.map((q) => (q.live ? g.liveCode(q.live, turn.final, turn.calls) : picks[asked.indexOf(q)]))
+    const answers = questions.map((q) => (q.live ? g.liveCode(q.live, turn.final, turn.calls, { events: turn.events, ...(job.via ? { via: job.via } : {}) }) : picks[asked.indexOf(q)]))
     const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), ...(q.grader ? { grader: q.grader } : {}), ...(q.version ? { version: q.version } : {}) })
     const notApplicable = questions.filter((_, i) => answers[i] === 'na').map(of)
     const results = questions.flatMap((q, i) => (answers[i] === 'pass' || answers[i] === 'fail' ? [{ ...of(q), passed: answers[i] === 'pass' }] : []))
@@ -6224,7 +6273,7 @@ export function createService(opts: ServeOptions) {
     // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
     // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
     // Never changes the agent's grading switch.
-    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, retire, migrated: listMigrated }, caller) => {
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, retire, titles, convert, migrated: listMigrated }, caller) => {
       requireInstallOwner(caller)
       // Every agent a migration has run for, and under which rule.
       if (listMigrated === true) return { migrated: hostStore()?.allKv('graderMigration') ?? {} }
@@ -6245,6 +6294,29 @@ export function createService(opts: ServeOptions) {
         }
         return { agent: name, backup: out, at: new Date().toISOString() }
       }
+      // Judged graders that are really a built-in check, made that check: the same record (its key, its history), a new
+      // version, the owner's line kept as its name.
+      if (Array.isArray(convert) && convert.length) {
+        const { graders: all } = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
+        const done: { name: string; code: string; version: number }[] = []
+        for (const want of convert as { name?: unknown; code?: unknown }[]) {
+          const check = gr.CODE_GRADERS.find((c) => c.code === want.code && c.live)
+          const norm = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase()
+          if (!check || typeof want.name !== 'string') continue
+          for (const g of all.filter((x) => !x.virtual && x.value.kind === 'judge' && norm(x.value.name) === norm(want.name as string))) {
+            const repo = g.author === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : g.author === 'agent' ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
+            const { when: _w, ...rest } = g.value
+            const next = { ...rest, kind: 'code' as const, code: check.code, title: check.name, text: check.text, version: g.value.version + 1, updatedAt: new Date().toISOString() }
+            await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
+            done.push({ name: g.value.name, code: check.code, version: next.version })
+          }
+        }
+        invalidateWatch(name, NSID.evalGrader)
+        log(`${caller.handle ?? caller.did} made ${done.length} of ${name}'s graders built-in checks`)
+        return { agent: name, converted: done }
+      }
+      // Shorthand titles for graders without one, now.
+      if (titles === true) return { agent: name, titled: await titlesMade(h) }
       // Retire graders by their line (kept, not deleted): each one named, in whichever repo holds it.
       if (Array.isArray(retire) && retire.length) {
         const want = new Set((retire as unknown[]).filter((x): x is string => typeof x === 'string').map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase()))
@@ -14728,6 +14800,7 @@ export function createService(opts: ServeOptions) {
     invalidateWatch,
     gradingView,
     migrateGraders,
+    titlesMade,
     graderSignInUrl,
     setGrading,
     startDurableEval,

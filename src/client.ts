@@ -1275,7 +1275,7 @@ export class LanguidClient {
 
   /** Give an owner a plan with no Stripe subscription, for `days` or for good (installation owner only). */
   /** An agent's graders, from the host (ai.languid.admin.graders). */
-  adminGraders(input: { agent?: string; migrate?: boolean; add?: { text: string; group?: string }[]; enabled?: boolean; list?: boolean; resplit?: 'dry' | 'apply'; dedupe?: 'dry' | 'apply'; retire?: string[]; backup?: boolean; migrated?: boolean }) {
+  adminGraders(input: { agent?: string; migrate?: boolean; add?: { text: string; group?: string }[]; enabled?: boolean; list?: boolean; resplit?: 'dry' | 'apply'; dedupe?: 'dry' | 'apply'; retire?: string[]; convert?: { name: string; code: string }[]; titles?: boolean; backup?: boolean; migrated?: boolean }) {
     return xrpc<Record<string, unknown>>(this.url, 'ai.languid.admin.graders', { body: input, headers: this.headers, ledger: this.ledger })
   }
   givePlan(owner: string, plan: 'sandbox' | 'familiar', days?: number) {

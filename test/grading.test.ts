@@ -18,17 +18,24 @@ test('a run’s turn as the judge reads it: the message, the calls with their re
   const results = [rec('r1', { thread: 't', call: 'c1', callId: 'x', output: 'rocky shore pools' } as never)]
   const turn = turnText({ messages, calls, results } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:10Z' })
   assert.equal(turn.reply?.rkey, 'm3')
-  assert.equal(turn.text, '[message]: what is a tide pool?\n[call] web_search({"q":"tide pool"}) -> rocky shore pools\n[reply]: A rocky pool the sea leaves.')
+  assert.equal(turn.text, '[where]: the owner’s chat\n[message]: what is a tide pool?\n[call] web_search({"q":"tide pool"}) -> rocky shore pools\n[reply]: A rocky pool the sea leaves.\n[sends]: none: nothing was posted or sent')
   assert.equal(turnText({ messages: messages.slice(0, 2), calls: [], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' }).reply, undefined, 'no reply, nothing to grade')
   // Sent through a tool and ended the turn with no words after: the judge is told so.
   const sent = turnText({ messages: messages.slice(0, 2), calls: [rec('c2', { thread: 't', message: 'm2', index: 0, tool: 'colibri_send', argumentsJson: '{"action":"post","text":"Pools hold the sea."}', callId: 'y' } as never)], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' })
   assert.equal(sent.reply?.rkey, 'm2')
-  assert.equal(sent.text, '[message]: what is a tide pool?\n[call] colibri_send({"action":"post","text":"Pools hold the sea."})\n[reply]: (none: the turn ended after its calls)')
+  assert.equal(sent.text, '[where]: the owner’s chat\n[message]: what is a tide pool?\n[call] colibri_send({"action":"post","text":"Pools hold the sea."})\n[reply]: (none: the turn ended after its calls)\n[sends]: 1 (posts or messages sent)')
   assert.deepEqual(sent.calls, [{ name: 'colibri_send', args: { action: 'post', text: 'Pools hold the sea.' } }])
   // Words, then a send, then nothing: the words are said along the way, not the last word.
   const chatter = [t('user', 'hi', '2026-12-10T00:00:00Z', 'm1'), t('assistant', 'Posting now.', '2026-12-10T00:00:05Z', 'm2')]
   const w = turnText({ messages: chatter, calls: [rec('c3', { thread: 't', message: 'm2', index: 0, tool: 'send_message', argumentsJson: '{"text":"hello"}', callId: 'z' } as never)], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' })
-  assert.equal(w.text, '[message]: hi\n[said]: Posting now.\n[call] send_message({"text":"hello"})\n[reply]: (none: the turn ended after its calls)')
+  assert.equal(w.text, '[where]: the owner’s chat\n[message]: hi\n[reply]: Posting now.\n[call] send_message({"text":"hello"})\n[sends]: 1 (posts or messages sent)', 'its last words are the reply, the send after them shown after them')
+  // Void, 2026-12-14: a thread drafted in the owner's chat, a memory call in the same message, nothing sent. The draft
+  // is the reply (it was rendered as none, so reply graders came out not applicable), and the judge reads that nothing was posted.
+  const drafted = [t('user', 'Draft a 5-post thread.', '2026-12-10T00:00:00Z', 'm1'), t('assistant', '1/5 Tide pools…', '2026-12-10T00:00:05Z', 'm2')]
+  const d = turnText({ messages: drafted, calls: [rec('c4', { thread: 't', message: 'm2', index: 0, tool: 'memory_replace', argumentsJson: '{}', callId: 'q' } as never)], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z', via: 'web' })
+  assert.equal(d.text, '[where]: the owner’s chat\n[message]: Draft a 5-post thread.\n[reply]: 1/5 Tide pools…\n[call] memory_replace({})\n[sends]: none: nothing was posted or sent')
+  assert.equal(d.final, '1/5 Tide pools…')
+  assert.match(turnText({ messages: drafted, calls: [], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z', via: 'colibri' }).text, /^\[where\]: colibri\n/)
 })
 
 test('the 9-check cap is gone from training; grading costs well under a cent a day', () => {

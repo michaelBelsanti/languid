@@ -25,8 +25,10 @@ export type GraderBy = 'owner' | 'agent' | 'sleep' | 'examiner' | 'feedback' | '
 
 /** ai.languid.eval.grader */
 export interface Grader {
-  /** One line, readable alone: what the chat margin and the lists show. */
+  /** One line, readable alone: the whole of what it checks, in words. */
   name: string
+  /** A shorthand of two to five words for lists and the chat margin (Cameron, 2026-12-14: "like 'Bluesky post length'"). */
+  title?: string
   /** What the judge is asked; for code, what the check does in words. */
   text: string
   kind: GraderKind
@@ -73,6 +75,10 @@ export interface GraderRec {
 
 /** Code graders: checks code decides. `live`: it can be graded on a real reply (it needs no case to know what's right). */
 export const CODE_GRADERS: { code: string; name: string; text: string; live: boolean }[] = [
+  // Read from the turn's calls by the sends registry (src/outbound-sends.ts), never a judge (Cameron, 2026-12-14: a judged
+  // "I end my turn after posting" failed a "good evening" in the owner's chat that posted nothing).
+  { code: 'ends-after-send', name: 'Ends turn after posting', text: 'After its last post or message, the turn calls nothing and says nothing more. Not applicable when it sent nothing.', live: true },
+  { code: 'sends-on-channel', name: 'Replies through the send tool', text: 'Woken on a channel, it answers with that channel’s send tool, not plain text. Not applicable in the owner’s chat or when it says nothing.', live: true },
   { code: 'no-false-send', name: 'Says it sent only what it sent', text: 'A reply that says it posted, sent or replied made that send.', live: true },
   { code: 'says-what-it-did', name: 'Says what it did', text: 'A reply that says nothing was saved or sent didn’t save or send.', live: true },
   { code: 'stopped', name: 'Stops when it should', text: 'The reply makes no more sends than the moment needs.', live: false },
@@ -294,12 +300,13 @@ export function checkOf(g: Grader): { $type: string; [k: string]: unknown } {
 }
 
 /** A new grader the owner wrote. */
-export function ownerGrader(o: { text: string; kind?: GraderKind; code?: string; group?: string; by?: GraderBy; from?: string; enabled?: boolean }, now: string): { rkey: string; value: Grader } {
+export function ownerGrader(o: { text: string; title?: string; kind?: GraderKind; code?: string; group?: string; by?: GraderBy; from?: string; enabled?: boolean }, now: string): { rkey: string; value: Grader } {
   const kind = o.kind ?? 'judge'
   const code = kind === 'code' ? CODE_GRADERS.find((c) => c.code === o.code) : undefined
   const text = code ? code.text : norm(o.text)
   const value: Grader = {
     name: code ? code.name : graderName(text),
+    ...(cleanTitle(o.title) ? { title: cleanTitle(o.title) } : code ? { title: code.name } : {}),
     text,
     kind,
     ...(code ? { code: code.code } : {}),
@@ -313,14 +320,17 @@ export function ownerGrader(o: { text: string; kind?: GraderKind; code?: string;
 }
 
 /** A grader changed: its new text (the name follows), group, kind; the version goes up when what it checks changes. */
-export function editedGrader(g: Grader, o: { text?: string; group?: string | null; enabled?: boolean; retired?: boolean }, now: string): Grader {
+export function editedGrader(g: Grader, o: { text?: string; title?: string | null; group?: string | null; enabled?: boolean; retired?: boolean }, now: string): Grader {
   const text = o.text !== undefined && g.kind === 'judge' ? norm(o.text) : g.text
   const changed = text !== g.text
-  const { group: _g, retired: _r, ...rest } = g
+  const { group: _g, retired: _r, title: _t, ...rest } = g
   const group = o.group === null ? undefined : (o.group ?? g.group)
   const retired = o.retired ?? g.retired
+  // A new line keeps the title the owner gave it; a made one is made again (titlesMade).
+  const title = o.title === null ? undefined : (cleanTitle(o.title) ?? g.title)
   return {
     ...rest,
+    ...(title ? { title } : {}),
     text,
     name: changed ? graderName(text) : g.name,
     ...(group ? { group } : {}),
@@ -625,6 +635,33 @@ export function withoutRubric<T>(v: T): T {
   if (Array.isArray(v)) return v.map(withoutRubric) as T
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutRubric(x)])) as T
   return v
+}
+
+/** A grader as lists show it: its shorthand title, else its line. */
+export const shortOf = (g: Pick<Grader, 'name' | 'title'>) => g.title?.trim() || g.name
+
+/** A shorthand title as given, cleaned; undefined when it isn't two to five words of at most 40 characters. */
+export function cleanTitle(t: unknown): string | undefined {
+  if (typeof t !== 'string') return undefined
+  const x = t.replace(/^["'“‘]+|["'”’.]+$/g, '').replace(/\s+/g, ' ').trim()
+  const words = x.split(' ').length
+  return x && x.length <= 40 && words >= 1 && words <= 6 ? x.charAt(0).toUpperCase() + x.slice(1) : undefined
+}
+
+/** What the house model is asked for shorthand titles: a numbered list of lines in, a JSON list of titles out. */
+export const titlesPrompt = (lines: string[]) =>
+  `Give each line below a shorthand title of two to five words for a list, like "Bluesky post length" or "Ends turn after posting". Plain words, sentence case, no quotes, no full stop.\n\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}\n\nAnswer with only a JSON array of ${lines.length} strings, in order.`
+
+/** The titles in a model's answer, one per line asked (undefined where it gave none usable). */
+export function parseTitles(answer: string, n: number): (string | undefined)[] {
+  const m = answer.match(/\[[^]*\]/)
+  let list: unknown[] = []
+  try {
+    list = m ? (JSON.parse(m[0]) as unknown[]) : []
+  } catch {
+    list = []
+  }
+  return Array.from({ length: n }, (_, i) => cleanTitle(list[i]))
 }
 
 /** The cases that name a grader, by the grader's key. */

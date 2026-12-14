@@ -42,6 +42,8 @@
             "type": "string",
             "maxLength": 64,
             "knownValues": [
+              "ends-after-send",
+              "sends-on-channel",
               "no-false-send",
               "says-what-it-did",
               "stopped",
@@ -117,6 +119,12 @@
             "maxLength": 3000,
             "maxGraphemes": 600,
             "description": "The situation it is about; outside it the judge answers not applicable."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 400,
+            "maxGraphemes": 40,
+            "description": "A shorthand of two to five words for lists and the chat margin (\"Bluesky post length\"); the whole line is `name`. Written by the owner or the agent, or made by Languid for graders without one."
           }
         }
       }

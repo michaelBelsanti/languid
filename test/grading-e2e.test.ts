@@ -85,6 +85,9 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 
+  // Not migrated yet (as cameron.stream, waiting on a sign-in): the two graders are read out of their cases.
+  const hsOf = hostStore()
+  hsOf?.setKv('graderMigration', entry.name, { at: new Date().toISOString(), rule: 2 })
   // The third, a grader written by hand on the Evals page (src/eval-editor.ts): one line, no case.
   const evalsAt = (p: string, body?: Record<string, string>) =>
     fetch(`${url}/agents/${entry.agent.handle}/evals${p}`, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie: `languid_session=${web}`, accept: 'text/html', ...(body ? { origin: url, 'content-type': 'application/x-www-form-urlencoded' } : {}) }, ...(body ? { body: new URLSearchParams(body) } : {}) })
@@ -129,13 +132,28 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.match(mark.html, /<li class="pass" title="[^"]*"><span class="g-mark"[^]*?>Answers in grams<\/a><\/li>/, 'linked to its grader')
   assert.match(mark.html, /<li class="fail" title="[^"]*"><span class="g-mark"[^]*?>One word<\/a><\/li>/)
   assert.match(mark.html, />50%<\/button>/)
+  // Every grader opens from the Graders list and from the margin, read out of a case or stored (2026-12-14: they 404'd).
+  const clickThrough = async (why: string) => {
+    const list = await (await evalsAt('')).text()
+    const margin = (await grades()).marks.find((m) => !m.pending)!.html
+    const hrefs = [...new Set([...list.matchAll(/href="(\/agents\/[^"]+\/evals\/graders\/[^"]+)"/g), ...margin.matchAll(/href="(\/agents\/[^"]+\/evals\/graders\/[^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&')))]
+    assert.ok(hrefs.length >= 3, `${why}: links ${hrefs.join(' ')}`)
+    for (const h of hrefs) {
+      const r = await fetch(`${url}${h}`, { headers: { cookie: `languid_session=${web}`, accept: 'text/html' } })
+      assert.equal(r.status, 200, `${why}: ${h}`)
+      assert.match(await r.text(), /<div class="ee-head"><h2>/)
+    }
+  }
+  await clickThrough('read out of the cases')
   const after = judged
 
   // The chat page has it in the reply's row.
   const page = await fetch(`${url}/agents/${handle}?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'text/html' } }).then((r) => r.text())
   assert.match(page, /data-grading/)
-  assert.match(page, new RegExp(`<div class="feedback" data-message="${mark.message}">[^]*?<span class="g-score">50%</span>`))
+  assert.match(page, new RegExp(`<div class="grade-at" data-message="${mark.message}">[^]*?<span class="g-score">50%</span>`))
 
+  // From the next boot on, the agent's cases are split into graders for good.
+  hostStore()?.deleteKv('graderMigration', entry.name)
   // A stop with the reply still queued: the next boot grades it on its own, and it replaces the grade.
   await svc.close()
   const job = { name: entry.name, owner: entry.owner, thread: sent.thread, startedAt: '2000-01-01T00:00:00.000Z', finishedAt: new Date().toISOString() }
@@ -152,4 +170,9 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.ok(recs.some((r) => r.value.thread === sent.thread && r.value.message.endsWith(`/${mark.message}`)))
   const again = await grades()
   assert.equal(again.marks.filter((m) => m.message === mark.message).length, 1)
+  // Migrated: the same links open the stored graders.
+  await evalsAt('')
+  for (let i = 0; i < 100 && (await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length < 3; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length, 3, 'migrated')
+  await clickThrough('migrated')
 })
