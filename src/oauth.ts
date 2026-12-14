@@ -44,7 +44,7 @@ joseProto.getKeyObj = function (alg: string) {
   return got
 }
 import { withRetryAfter, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
-import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
+import { handleDid, resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { BSKY_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
@@ -408,6 +408,13 @@ export function oauthFetch(trusted: string[], lookup = guardedLookup()): typeof 
  * `resolver` is an XRPC host that resolves handles (the service's PDS); `plc` overrides the PLC
  * directory and `allowHttp` permits an http PDS, both for the dev stack.
  */
+type OAuthHandleResolver = Exclude<ConstructorParameters<typeof NodeOAuthClient>[0]['handleResolver'], string | URL | undefined>
+
+/** The OAuth client's handle resolver: handleDid against the service's PDS. */
+export function handleResolverFor(resolver: string): OAuthHandleResolver {
+  return { resolve: async (handle, o) => (await handleDid(handle, resolver, o?.signal)) as Awaited<ReturnType<OAuthHandleResolver['resolve']>> }
+}
+
 export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: string; resolver: string; plc?: string; allowHttp?: boolean; keys?: Record<string, unknown>[]; declared?: () => string[] }): OAuthProtocol {
   const keys = opts.loopback ? [] : (opts.keys ?? [])
   const metadata = clientMetadata(opts.origin, opts.loopback, keys.length > 0)
@@ -440,7 +447,8 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     ...(keys.length ? { keyset: keys.map((k) => new JoseKey({ ...k, alg: 'ES256', key_ops: ['sign'] } as never)) } : {}),
     stateStore: fileStore<NodeSavedState>(path.join(opts.dir, 'state.json'), LOGIN_TTL_MS),
     sessionStore,
-    handleResolver: opts.resolver,
+    // The service's PDS first, then the handle's own DNS and well-known file (handleDid), as resolve does.
+    handleResolver: handleResolverFor(opts.resolver),
     allowHttp: opts.allowHttp,
     ...(opts.plc ? { plcDirectoryUrl: opts.plc } : {}),
     // One service process: an in-process lock is enough to keep token refreshes from racing.
@@ -486,7 +494,8 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     // The same resolver the OAuth client uses (the service's PDS resolves any handle).
     async resolve(handle) {
       const r = await fetch(`${opts.resolver}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(5000) })
-      if (r.status === 400) return null
+      // The PDS knows only its own accounts under its domain (and asks an AppView for the rest): resolve it ourselves.
+      if (r.status === 400) return handleDid(handle, opts.resolver, AbortSignal.timeout(10_000))
       if (!r.ok) throw new Error(`resolveHandle: HTTP ${r.status}`)
       const did = ((await r.json()) as { did?: unknown }).did
       return typeof did === 'string' ? did : null

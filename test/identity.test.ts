@@ -103,3 +103,21 @@ test('did:web rejects hosts with delimiters, ports, paths, whitespace, or invali
     await assert.rejects(resolveRepo(did, local), /invalid or unsupported did:web host|malformed did:web/, did)
   }
 })
+
+test("a handle the service's PDS doesn't know resolves through its own DNS or well-known file", { skip: !online && 'plc.directory unreachable' }, async (t) => {
+  // As pds.languid.ai answers for a *.languid.ai handle hosted on another PDS (2026-12-14): HandleNotFound.
+  const stub = http.createServer((_req, res) => {
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: 'HandleNotFound', message: 'Unable to resolve handle' }))
+  })
+  await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r))
+  t.after(() => stub.close())
+  const local = `http://127.0.0.1:${(stub.address() as { port: number }).port}`
+  const { handleDid } = await import('../src/atproto/identity.ts')
+  const { handleResolverFor } = await import('../src/oauth.ts')
+  assert.equal(await handleDid('bsky.app', local), BSKY)
+  assert.equal(await handleDid('BSKY.app', local), BSKY)
+  assert.equal(await handleResolverFor(local).resolve('bsky.app'), BSKY)
+  assert.equal(await handleDid('nobody-here-7f3k.languid.ai', local), null)
+  assert.equal(await handleDid('not a handle', local), null)
+})

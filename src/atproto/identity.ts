@@ -222,6 +222,26 @@ export async function verifiedHandle(did: string, localPds: string, signal?: Abo
   }
 }
 
+/**
+ * The DID a handle names, or null when it names nobody: the local PDS first, then the handle's own DNS TXT record and
+ * https://<handle>/.well-known/atproto-did (guarded), and only when the DID's document names the handle back. A PDS
+ * looks up handles under its own domain only among its accounts, so pds.languid.ai answered HandleNotFound for
+ * cameron.pds-test.languid.ai, an account on another PDS (2026-12-14).
+ */
+export async function handleDid(handle: string, localPds: string, signal?: AbortSignal): Promise<string | null> {
+  const h = handle.trim().toLowerCase()
+  if (!HANDLE.test(h)) return null
+  const trusted = [new URL(localPds).origin, new URL(PLC_URL()).origin]
+  let did: string
+  try {
+    did = await resolveHandle(h, localPds, trusted, signal)
+  } catch (e) {
+    if (e instanceof IdentityError) return null
+    throw e
+  }
+  return (await verifiedHandle(did, localPds, signal)) === h ? did : null
+}
+
 /** The atproto signing key (publicKeyMultibase of `#atproto`) in a DID's document; undefined if it lists none. */
 export async function atprotoSigningKey(did: string, localPds: string, signal?: AbortSignal): Promise<string | undefined> {
   if (!DID.test(did)) return undefined

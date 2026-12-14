@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 522, date: '2026-12-14', title: 'Sign in with any handle', body: 'A handle on languid.ai whose account is on another server now signs in. Before, Languid said it couldn’t find the handle.', href: '/docs/quickstart#if-it-doesnt-work' },
   { n: 521, date: '2026-12-14', title: 'A simpler message box', body: 'The message box on the web now matches the desktop app: one row, with Send appearing once you type and Stop while your agent works. Press Esc to stop. The model, computer and permissions moved into the + menu, next to Add image. Languid Desktop 0.0.6 puts the model and permissions in its + menu too.', href: '/docs/agents#use-the-browser-chat' },
   { n: 520, date: '2026-12-14', title: 'Zoom in the desktop app', body: 'Languid Desktop 0.0.5 zooms: Cmd or Ctrl and + makes everything bigger, - makes it smaller, and 0 goes back to 100%. The app keeps your size for next time.', href: '/docs/desktop#zoom' },
   { n: 519, date: '2026-12-14', title: 'Clearer sign-in on new servers', body: 'If your account is on a server that doesn’t support OAuth sign-in yet, signing in to Languid now says so, instead of saying your handle wasn’t found.', href: '/docs/quickstart#if-it-doesnt-work' },
