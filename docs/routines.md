@@ -151,6 +151,15 @@ turns the routine back on. Errors show on Activity. The wait and its count are k
 (src/wakeup-backoff.ts), so a deploy doesn't start them over: until 2026-12-14 they were in memory,
 and a routine on an owner's unfunded model key failed again right after every deploy.
 
+A routine whose run fails 3 times in a row on its model's sign-in, or on the owner's own key having no
+credit, is turned off (src/routine-pause.ts; the credit case Cameron, 2026-12-14). No credit means the
+provider's HTTP status 402 leading the model error (`isModelNoCreditError`, by status only), on a model
+the owner pays for with their own key or plan (`ownerFunded`); a 402 on Languid's hosted models, and
+Languid's own BudgetExhausted, don't count. The Inbox shows one card per agent, provider and reason:
+"Reconnect <provider>" for a sign-in, "<provider> key has no credit" with Resume for credit. Resume
+turns the routines back on and ends the agent's wait. Either kind also turns back on when a run on that
+provider works or the key changes.
+
 ## Approvals
 
 A run is a run like any conversation's, in `ThreadTurn` (`src/harness.ts`, started by

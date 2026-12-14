@@ -314,7 +314,10 @@ function pairingCards(list: PairingRow[]): string {
   )
 }
 
-/** A card per agent and provider whose routines were turned off because the model's sign-in is gone: Reconnect goes to Model connections. */
+/**
+ * A card per agent, provider and reason whose routines were turned off: the model's sign-in is gone (Reconnect goes to
+ * Model connections), or the owner's key has no credit (Resume turns them back on once it has).
+ */
 function pauseCards(list: RoutinePauseCard[]): string {
   if (!list.length) return ''
   return (
@@ -323,8 +326,11 @@ function pauseCards(list: RoutinePauseCard[]): string {
       .map(
         (p) =>
           `<li><div class="approval paused"><p class="need">${ICON_INBOX}Routines</p>` +
-          `<p class="q">${esc(p.agentName)}’s routines are paused</p>` +
-          `<div class="buttons"><a class="yes k-btn" href="/settings/models">Reconnect ${esc(p.connection)}</a></div></div></li>`,
+          (p.reason === 'credit'
+            ? `<p class="q">${esc(p.agentName)}’s routines are paused · ${esc(p.connection)} key has no credit</p>` +
+              `<div class="buttons"><form method="post" action="/inbox"><input type="hidden" name="agent" value="${esc(p.agent)}"><input type="hidden" name="provider" value="${esc(p.provider)}"><button name="action" value="resume-routines" class="yes">Resume</button></form></div></div></li>`
+            : `<p class="q">${esc(p.agentName)}’s routines are paused</p>` +
+              `<div class="buttons"><a class="yes k-btn" href="/settings/models">Reconnect ${esc(p.connection)}</a></div></div></li>`),
       )
       .join('') +
     `</ul>`

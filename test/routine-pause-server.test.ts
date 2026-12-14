@@ -81,13 +81,18 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   let calls = 0
   const failWith = (message: string) => faux.setResponses(Array.from({ length: 10 }, () => () => { calls++; throw new Error(message) }))
 
-  // Other errors don't count.
+  // Other errors don't count, nor a 402 on a model the owner doesn't pay for with their own key (Languid's hosted credit).
   failWith('400 bad request')
   await svc.tickWakeups()
   await round()
   await round()
   assert.equal(calls, 3, logs.join('\n'))
   assert.equal(pauses(), undefined, 'an error that is not the sign-in is not counted')
+  calls = 0
+  failWith('402 {"error":{"message":"Insufficient credits","code":402}}')
+  for (let i = 0; i < 3; i++) await round()
+  assert.ok(calls >= 3, logs.join('\n'))
+  assert.equal(pauses(), undefined, "a 402 on a model that isn't the owner's own key is not counted")
   assert.equal(await enabled(r1.rkey), true)
 
   // The model refuses the sign-in three times in a row: that routine is turned off, with one card.
@@ -156,4 +161,20 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   assert.equal(pauses(), undefined, logs.join('\n'))
   assert.equal(await enabled(other), true)
   assert.equal(await cards(), 0)
+
+  // The owner's own key ran out of credit (as routineRunFailed records it): its card has Resume, which turns the routine back on.
+  await client.updateMachine(other, { enabled: false })
+  hostStore()!.setKv('routinePauses', entry.name, { paused: { [other]: { provider, at: new Date().toISOString(), reason: 'credit' } } })
+  const page = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
+  assert.match(page, /key has no credit/)
+  assert.match(page, /value="resume-routines"/)
+  const resume = (agent: string) =>
+    fetch(`${url}/inbox`, { method: 'POST', headers: { cookie: `languid_session=${ownerWeb}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'resume-routines', agent, provider }), redirect: 'manual' })
+  const res = await resume(entry.name)
+  assert.equal(res.status, 303, await res.text())
+  assert.match(res.headers.get('location') ?? '', /done=Resumed/)
+  assert.equal(pauses(), undefined, JSON.stringify(pauses()))
+  assert.equal(await enabled(other), true)
+  const again = await resume(entry.name)
+  assert.match(again.headers.get('location') ?? '', /error=/, 'nothing left to resume')
 })

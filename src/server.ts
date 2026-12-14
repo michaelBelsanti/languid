@@ -43,8 +43,8 @@ import { directLane } from './step.ts'
 import { flexLane, flexPrice, flexWaiting } from './flex-lane.ts'
 import { SAIL_PROVIDER } from './sail-models.ts'
 import { speedOf, WAITING_SHOWN, type Speed } from './speed.ts'
-import { describeRunError, isModelSignInError, type RunErrorView } from './run-error.ts'
-import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, type RoutinePauses, tracked } from './routine-pause.ts'
+import { describeRunError, type RunErrorView } from './run-error.ts'
+import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, pauseReason, type RoutinePauses, tracked } from './routine-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
@@ -1394,7 +1394,9 @@ export function createService(opts: ServeOptions) {
     })
   /** A routine run failed (or couldn't start): count it when the model's sign-in is why, and turn the routine off at PAUSE_AFTER. */
   async function routineRunFailed(h: Harness, rkey: string, provider: string, error: unknown) {
-    if (!isModelSignInError(error instanceof Error ? error.message : String(error))) return
+    // The model's sign-in is gone, or the owner's own key for it has no credit (a 402; never Languid's hosted credit).
+    const reason = pauseReason(error instanceof Error ? error.message : String(error), ownerFunded(h.entry.owner, { provider }))
+    if (!reason) return
     const name = h.entry.name
     let n = 0
     editPauses((st) => void (n = countFailure(st, name, rkey)))
@@ -1403,7 +1405,7 @@ export function createService(opts: ServeOptions) {
     // Turned off or deleted meanwhile: the owner's choice stands.
     if (!m || m.value.enabled !== true) return editPauses((st) => clearRoutine(st, name, rkey))
     const auth = authFingerprint(await signInOf(h, provider))
-    editPauses((st) => markPaused(st, name, rkey, { provider, at: new Date().toISOString(), ...(auth ? { auth } : {}) }))
+    editPauses((st) => markPaused(st, name, rkey, { provider, at: new Date().toISOString(), ...(auth ? { auth } : {}), ...(reason === 'credit' ? { reason } : {}) }))
     try {
       await updateMachine(h, rkey, { enabled: false }, h.entry.owner, undefined, { pausing: true })
     } catch (e) {
@@ -1411,8 +1413,9 @@ export function createService(opts: ServeOptions) {
       log(`${name}: routine ${rkey} not paused: ${e instanceof Error ? e.message : String(e)}`)
       return
     }
-    log(`${name}: routine ${rkey} paused after ${n} ${provider} sign-in failures in a row`)
-    ops.event({ level: 'info', kind: 'model-auth', message: `routine paused: ${provider} sign-in failed ${n} times in a row`, subject: name })
+    const what = reason === 'credit' ? 'no-credit (402)' : 'sign-in'
+    log(`${name}: routine ${rkey} paused after ${n} ${provider} ${what} failures in a row`)
+    ops.event({ level: 'info', kind: 'model-auth', message: `routine paused: ${provider} ${what} failed ${n} times in a row`, subject: name })
   }
   /** Turn back on the routines of `h` turned off for `provider`'s sign-in, and drop their card. */
   async function resumeRoutines(h: Harness, provider: string, why: string) {
@@ -14515,6 +14518,14 @@ export function createService(opts: ServeOptions) {
       signInAfter,
       pendingSignIns,
       routinePauses: (did) => pauseCards(reads.view(), did),
+      // Resume on a paused-routines card: turn them back on and let the agent's wakeups go at once.
+      resumeRoutines: async (agent, provider) => {
+        const n = pausedRoutines(reads.view(), agent, provider).length
+        if (!n) return 0
+        await resumeRoutines(await store(agent, null), provider, 'the owner resumed them')
+        wakeupRetry.delete(agent)
+        return n
+      },
       mcpSignIns: (did) => mcpSignInCards(did),
       pairings: (did) => [...discord.pairingRequests(did), ...telegram.pairingRequests(did)],
       answerPairing: (did, app, bot, code, approve) => (app === 'discord' ? discord.answerPairing(did, bot, code, approve) : app === 'telegram' ? telegram.answerPairing(did, bot, code, approve) : Promise.resolve(false)),

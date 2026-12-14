@@ -2,9 +2,9 @@
 // state, and the Inbox's one card per agent and provider.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isModelSignInError } from '../src/run-error.ts'
+import { isModelNoCreditError, isModelSignInError } from '../src/run-error.ts'
 import { RECONNECT_MESSAGE } from '../src/chatgpt.ts'
-import { authFingerprint, clearFailures, clearRoutine, connectionName, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, tracked } from '../src/routine-pause.ts'
+import { authFingerprint, clearFailures, clearRoutine, connectionName, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, pauseReason, tracked } from '../src/routine-pause.ts'
 import { inboxPage } from '../src/inbox-page.ts'
 import type { State } from '../src/state.ts'
 
@@ -45,8 +45,8 @@ test('counts in a row, pauses, one card per agent and provider, and clears', () 
   assert.equal(tracked(s, 'finch', 'r2'), true)
   const cards = pauseCards(s, owner)
   assert.deepEqual(cards, [
-    { agent: 'finch', agentName: 'finch', provider: 'openai-codex', connection: 'ChatGPT', routines: 2 },
-    { agent: 'kremlin', agentName: 'Kremlin', provider: 'openai-codex', connection: 'ChatGPT', routines: 1 },
+    { agent: 'finch', agentName: 'finch', provider: 'openai-codex', connection: 'ChatGPT', reason: 'signin', routines: 2 },
+    { agent: 'kremlin', agentName: 'Kremlin', provider: 'openai-codex', connection: 'ChatGPT', reason: 'signin', routines: 1 },
   ])
   const html = inboxPage({ items: [], paused: cards, now: Date.now() }).body
   assert.equal(html.match(/routines are paused/g)?.length, 2)
@@ -70,4 +70,31 @@ test('a sign-in fingerprint tells a new sign-in from the one that failed', () =>
   assert.equal(connectionName('openai-codex'), 'ChatGPT')
   assert.equal(connectionName('xai'), 'Grok')
   assert.equal(connectionName('custom-abc'), 'your model server')
+})
+
+test("the owner's key out of credit counts by its 402 status, and only on the owner's own key", () => {
+  const openrouter = 'model error: 402 {"error":{"message":"Insufficient credits. Add more using https://openrouter.ai/settings/credits","code":402}}'
+  for (const m of [openrouter, 'model error: 402: {"message":"You requested up to 32768 tokens, but can only afford 20000."}', 'model error: 402 status code (no body)']) assert.equal(isModelNoCreditError(m), true, m)
+  // Wording alone never counts: a 403 that mentions credit, Languid's own BudgetExhausted, a 402 from something other than the model.
+  for (const m of ['model error: 403 out of credits', 'model error: insufficient credits', 'BudgetExhausted: your credit is used up', '402 Payment Required', 'judge: 402 no credit', 'model error: 4020 tokens', '', undefined]) assert.equal(isModelNoCreditError(m), false, String(m))
+  assert.equal(pauseReason(openrouter, true), 'credit')
+  assert.equal(pauseReason(openrouter, false), undefined, "a 402 on Languid's hosted models is not the owner's to fix")
+  assert.equal(pauseReason('model error: 401 Unauthorized', false), 'signin')
+  assert.equal(pauseReason('model error: 503 Service Unavailable', true), undefined)
+})
+
+test('a credit pause has its own card, with Resume', () => {
+  const s = stateWith()
+  markPaused(s, 'finch', 'r1', { provider: 'openrouter', at: '2026-12-14T00:00:00Z', reason: 'credit' })
+  markPaused(s, 'finch', 'r2', { provider: 'openrouter', at: '2026-12-14T00:00:00Z', reason: 'credit' })
+  markPaused(s, 'finch', 'r3', { provider: 'openrouter', at: '2026-12-14T00:00:00Z' })
+  const cards = pauseCards(s, owner)
+  assert.deepEqual(cards, [
+    { agent: 'finch', agentName: 'finch', provider: 'openrouter', connection: 'OpenRouter', reason: 'credit', routines: 2 },
+    { agent: 'finch', agentName: 'finch', provider: 'openrouter', connection: 'OpenRouter', reason: 'signin', routines: 1 },
+  ])
+  const html = inboxPage({ items: [], paused: cards.slice(0, 1), now: Date.now() }).body
+  assert.match(html, /finch’s routines are paused · OpenRouter key has no credit/)
+  assert.match(html, /<form method="post" action="\/inbox"><input type="hidden" name="agent" value="finch"><input type="hidden" name="provider" value="openrouter"><button name="action" value="resume-routines" class="yes">Resume<\/button><\/form>/)
+  assert.doesNotMatch(html, /Reconnect/)
 })

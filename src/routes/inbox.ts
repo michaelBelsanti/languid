@@ -28,6 +28,8 @@ export interface InboxDeps {
   mcpSignIns?: (did: string) => McpSignInCardView[]
   /** Agents whose routines were turned off because a model's sign-in is gone: one card per agent and provider (src/routine-pause.ts). */
   routinePauses?: (did: string) => RoutinePauseCard[]
+  /** Resume on one of those cards: turn the agent's routines paused for `provider` back on. Returns how many. */
+  resumeRoutines?: (agent: string, provider: string) => Promise<number>
   /** Each agent's replies waiting on the owner's 👍/👎 in Training (the Inbox means you). */
   toReview?: (did: string) => Promise<{ agent: string; label: string; count: number }[]>
   /** Pairing requests waiting on the owner's Discord and Telegram bots (src/inbound/pairing.ts). */
@@ -38,7 +40,7 @@ export interface InboxDeps {
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, routinePauses, mcpSignIns, pairings, answerPairing, toReview } = deps
+  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, routinePauses, resumeRoutines, mcpSignIns, pairings, answerPairing, toReview } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -71,6 +73,15 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
       if (action === 'accept' || action === 'decline' || action === 'cancel') return answerQuestion(form, agent, action, back)
+      if (action === 'resume-routines' && resumeRoutines) {
+        try {
+          const n = await resumeRoutines(agent, form.get('provider') ?? '')
+          if (n) log(`inbox: ${who.handle} resumed ${n} paused routine(s) of ${agent}`)
+          return back(n ? { text: 'Resumed.' } : { text: 'Those routines are no longer paused.', error: true })
+        } catch (e) {
+          return back({ text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+        }
+      }
       if (action === 'undo-instructions') {
         try {
           await undoInstructions(await store(agent, who.did), who.did)

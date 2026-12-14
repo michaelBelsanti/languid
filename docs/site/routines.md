@@ -110,6 +110,8 @@ A routine can lose the sign-in for the model it uses, for example when you disco
 
 Languid turns those routines back on once you reconnect, or once any run on that model works again. You can also turn one back on yourself. A routine you turned off yourself stays off.
 
+The same happens when your own key for a model, such as an OpenRouter key, runs out of credit. The card says the key has no credit. Add credit with the provider, then press Resume on the card.
+
 ## What a routine costs
 
 A routine uses your agent's model unless you pick another. [Credit](/settings/credits) covers [Inkling 2 Small](models.md#models-languid-hosts). Other models need [your own account](models.md#bring-your-own-account).

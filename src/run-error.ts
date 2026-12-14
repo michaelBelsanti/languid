@@ -67,3 +67,12 @@ export function isModelSignInError(message: string | undefined | null): boolean 
   // A provider's 403 for spent credit is about money, not the sign-in.
   return describeRunError(m).kind === 'signin' && /^model error:|sign-in has expired/i.test(m) && !/credits?\b|quota|billing|balance|payment/i.test(m)
 }
+
+/**
+ * Whether a run failed because the model's provider refused it for want of credit: the provider's HTTP status, 402
+ * Payment Required, leads its error ("model error: 402 {…}", as the SDKs put status then body). By status only, never
+ * the wording: a 403 that mentions credit, or Languid's own BudgetExhausted, is not this.
+ */
+export function isModelNoCreditError(message: string | undefined | null): boolean {
+  return /^model error:\s*402\b/.test(String(message ?? '').trim())
+}

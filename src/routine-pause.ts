@@ -3,11 +3,13 @@
 // sign-in PAUSE_AFTER times in a row is turned off (its record's `enabled`), and the owner's Inbox shows one card
 // per agent and provider until it works again: the owner reconnects (the sign-in changes), a run on that provider
 // succeeds, or the owner turns the routine back on. Only routines turned off here are turned back on.
+// The same goes for the owner's own key running out of credit (a 402; Cameron, 2026-12-14), whose card has Resume.
 // The counts and the list live in the host's state (State.routinePauses), so a restart keeps them.
 
 import { createHash } from 'node:crypto'
 import { displayNameOf, type State } from './state.ts'
 import { hostStore } from './host-store.ts'
+import { isModelNoCreditError, isModelSignInError } from './run-error.ts'
 
 /** Model sign-in failures in a row before a routine is turned off. */
 export const PAUSE_AFTER = 3
@@ -17,6 +19,20 @@ export interface PausedRoutine {
   provider: string
   at: string
   auth?: string
+  /** Why: 'credit' when the owner's own key for the provider has no credit (a 402); absent: the sign-in is gone. */
+  reason?: 'credit'
+}
+
+export type PauseReason = 'signin' | 'credit'
+
+/**
+ * Why a routine's failed run counts toward pausing it, if it does: the model's sign-in is gone, or the owner's own key
+ * (`ownerFunded`) has no credit. A 402 on Languid's hosted models is Languid's to handle, not the owner's: not counted.
+ */
+export function pauseReason(message: string, ownerFunded: boolean): PauseReason | undefined {
+  if (isModelSignInError(message)) return 'signin'
+  if (ownerFunded && isModelNoCreditError(message)) return 'credit'
+  return undefined
 }
 
 /** One agent's routines failing on, or turned off for, a model sign-in. */
@@ -34,6 +50,7 @@ export interface RoutinePauseCard {
   provider: string
   /** The connection the owner reconnects, as Model connections names it. */
   connection: string
+  reason: PauseReason
   routines: number
 }
 
@@ -136,15 +153,21 @@ export function tracked(s: Pick<State, 'routinePauses'>, agent: string, rkey: st
   return !!(p?.failures?.[rkey] || p?.paused?.[rkey])
 }
 
-/** The owner's Inbox cards: one per agent and provider with routines turned off here. */
+/** The owner's Inbox cards: one per agent, provider and reason with routines turned off here. */
 export function pauseCards(s: Pick<State, 'routinePauses'> & { agents: { readonly [name: string]: Parameters<typeof displayNameOf>[0] & { owner: string } } }, owner: string): RoutinePauseCard[] {
   const out: RoutinePauseCard[] = []
   for (const [agent, p] of Object.entries(allPauses(s))) {
     const entry = Object.hasOwn(s.agents, agent) ? s.agents[agent] : undefined
     if (!entry || entry.owner !== owner) continue
-    const by = new Map<string, number>()
-    for (const r of Object.values(p.paused ?? {})) by.set(r.provider, (by.get(r.provider) ?? 0) + 1)
-    for (const [provider, routines] of by) out.push({ agent, agentName: displayNameOf(entry), provider, connection: connectionName(provider), routines })
+    const by = new Map<string, { provider: string; reason: PauseReason; routines: number }>()
+    for (const r of Object.values(p.paused ?? {})) {
+      const reason: PauseReason = r.reason === 'credit' ? 'credit' : 'signin'
+      const key = `${r.provider}\n${reason}`
+      const g = by.get(key) ?? { provider: r.provider, reason, routines: 0 }
+      g.routines++
+      by.set(key, g)
+    }
+    for (const g of by.values()) out.push({ agent, agentName: displayNameOf(entry), provider: g.provider, connection: connectionName(g.provider), reason: g.reason, routines: g.routines })
   }
   return out
 }

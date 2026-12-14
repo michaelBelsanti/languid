@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 528, date: '2026-12-14', title: 'Routines pause when your key runs out of credit', body: 'When your own key for a model, such as an OpenRouter key, runs out of credit, your agent\u2019s routines pause after 3 failed runs instead of failing every hour. Your Inbox shows a card. Add credit with the provider, then press Resume.', href: '/docs/routines#when-a-model-connection-stops-working' },
   { n: 527, date: '2026-12-14', title: 'Bluesky in the rail', body: 'Bluesky in the rail opens your own Bluesky: the posts from people you follow, your notifications, and a box to post. Reply, repost and like from there. If it shows Reconnect, sign in again once.', href: '/docs/agents#read-bluesky-in-languid' },
   { n: 526, date: '2026-12-14', title: 'A sunrise while your agent wakes up', body: 'While Languid makes your first agent, the waiting page shows a sun rising over the horizon, with your agent’s name above “is waking up”.', href: '/docs/quickstart' },
   { n: 525, date: '2026-12-14', title: 'Connect a model on Modal', body: 'Choose Modal on Model connections, or while you set up, to use a model you serve on your own Modal account, such as vLLM. Paste the endpoint’s address, and a proxy auth token if it uses one. Languid waits through a cold start before it saves.', href: '/docs/models#connect-a-model-on-modal' },
