@@ -16,7 +16,7 @@
 
 import { SpaceRepo, type Actor } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { XrpcError } from './atproto/xrpc.ts'
+import { refusesPasswordSessions, XrpcError } from './atproto/xrpc.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { redactSecrets } from './redact.ts'
 import { formatSpaceUri } from './space-uri.ts'
@@ -75,17 +75,37 @@ export interface OpsSpaceOptions {
   log?: (line: string) => void
 }
 
+/**
+ * The ops space can't be used for the life of this process: the PDS refuses the ops account's password session on
+ * Spaces (a PDS whose Spaces take only OAuth, such as vlpds). Callers that write in the background skip logging it:
+ * OpsSpace logs it once.
+ */
+export class OpsSpaceOff extends Error {
+  /** Read by stores that don't import this module (src/analytics/client.ts): a store that's off for good. */
+  readonly permanent = true
+}
+
+/** Whether an error is the ops space being off for good (OpsSpaceOff): nothing to log again or retry. */
+export const opsSpaceOff = (e: unknown): e is OpsSpaceOff => e instanceof OpsSpaceOff
+
 /** The ops space, opened (and made, and filled from the old one) once per process. */
 export class OpsSpace {
   private repo?: Promise<SpaceRepo>
+  private off?: OpsSpaceOff
   private opts: OpsSpaceOptions
   constructor(opts: OpsSpaceOptions) {
     this.opts = opts
   }
 
   open(): Promise<SpaceRepo> {
+    if (this.off) return Promise.reject(this.off)
     this.repo ??= this.make().catch((e) => {
       this.repo = undefined
+      if (refusesPasswordSessions(e)) {
+        this.off = new OpsSpaceOff(`the ops space is off: the PDS refuses the ops account's password sign-in for Spaces (${e instanceof Error ? e.message : e}). Ops events stay in memory for /admin/logs until a restart, and site traffic isn't kept.`)
+        this.opts.log?.(`ops: ${this.off.message}`)
+        throw this.off
+      }
       throw e
     })
     return this.repo
@@ -297,7 +317,7 @@ export class OpsLog {
       try {
         repo = await this.space()
       } catch (e: any) {
-        if (batch.length) this.log(`ops: ${batch.length} event(s) not written, space unavailable: ${e?.message ?? e}`)
+        if (batch.length && !opsSpaceOff(e)) this.log(`ops: ${batch.length} event(s) not written, space unavailable: ${e?.message ?? e}`)
         return
       }
       for (const ev of batch) {

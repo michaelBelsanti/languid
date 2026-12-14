@@ -54,7 +54,12 @@ export class SystemNote {
           .sort((a, b) => (a.rkey < b.rkey ? 1 : a.rkey > b.rkey ? -1 : 0))
         this.loaded = true
       } catch (e) {
-        // Agents load with the built-in text; a later load (next agent, next save) tries again.
+        // Agents load with the built-in text; a later load (next agent, next save) tries again. An ops space that's
+        // off for good (OpsSpaceOff) was logged once: the built-in text is all there is.
+        if ((e as { permanent?: boolean } | undefined)?.permanent) {
+          this.loaded = true
+          return
+        }
         this.log(`system note: couldn't read: ${e instanceof Error ? e.message : e}`)
       } finally {
         this.loading = undefined

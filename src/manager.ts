@@ -14,7 +14,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { refusesPasswordSessions, Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { handleDid } from './atproto/identity.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, personaMemory, type AgentConfig, type Block } from './records.ts'
@@ -307,14 +307,7 @@ export async function adoptOwner(state: State, handle: string, password: string)
   return owner
 }
 
-/**
- * Whether a PDS refused a password session on a space method because its Spaces take only OAuth: vlpds answers
- * 403 InsufficientScope (its Spaces docs: "Password session (createSession): 403 InsufficientScope"), and a
- * PDS with an OAuth-only account switch 401 OAuthRequired.
- */
-export function refusesPasswordSessions(e: unknown): boolean {
-  return e instanceof XrpcError && ((e.status === 403 && e.error === 'InsufficientScope') || (e.status === 401 && e.error === 'OAuthRequired'))
-}
+export { refusesPasswordSessions } from './atproto/xrpc.ts'
 
 /** What to tell a self-hoster whose PDS refuses the password sessions of agent accounts Languid makes on it, with the PDS's own error. */
 export function oauthOnlyAgentPds(pds: string, e: XrpcError): string {

@@ -247,7 +247,8 @@ export class Analytics {
     } catch (e: unknown) {
       // Kept for the next try, up to the cap.
       this.pending.unshift(...events.slice(-MAX_PENDING))
-      this.log(`analytics: ${events.length} event(s) waiting, space unavailable: ${errText(e)}`)
+      // A store that's off for good (OpsSpaceOff, which logged it once) isn't logged again on every try.
+      if (!(e as { permanent?: boolean } | undefined)?.permanent) this.log(`analytics: ${events.length} event(s) waiting, space unavailable: ${errText(e)}`)
       return
     }
     const byDay = new Map<string, StoredEvent[]>()

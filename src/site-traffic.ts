@@ -14,6 +14,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { AnalyticsStore, Rollup } from './analytics/index.ts'
 import { errText } from './analytics/index.ts'
+import { opsSpaceOff } from './ops.ts'
 
 export const SITE_DAY_COLLECTION = 'ai.languid.analytics.siteDay'
 
@@ -222,6 +223,8 @@ export class SiteVisitors {
         store = await this.o.store()
         if (!this.loaded) await this.load(store)
       } catch (e: unknown) {
+        // Off for good (a PDS whose Spaces take only OAuth): OpsSpace said so once.
+        if (opsSpaceOff(e)) return
         return this.o.log(`site traffic: ops space unavailable: ${errText(e)}`)
       }
       // A day that ended while this process ran: written once more, without its salt and hashes.

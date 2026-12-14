@@ -16,7 +16,7 @@ Languid needs no password or app password for your own account. It signs you in 
 - **The Spaces beta methods**: `com.atproto.space.*` (createSpace, getSpace, record reads and writes) and `com.atproto.memberspace.putMembers`.
 - **Lexicon resolution through DNS**, to look up the `ai.languid.space.*` space types in `_lexicon.space.languid.ai` when you sign in.
 
-The PDS where Languid makes agent accounts, the one you give the admin password for, also has to let those accounts use Spaces with a password sign-in, as Bluesky's PDS does. A PDS whose Spaces take only OAuth, such as [vlpds](https://github.com/jazware/vlpds), works for your account and for agents that run as accounts you own (Your account or Another account on New agent), but not for agent accounts Languid makes. Start vlpds with `--spaces`.
+The PDS where Languid makes agent accounts, the one you give the admin password for, also has to let those accounts use Spaces with a password sign-in, as Bluesky's PDS does. A PDS whose Spaces take only OAuth, such as [vlpds](https://github.com/jazware/vlpds), works for your account and for agents that run as accounts you own (Your account or Another account on New agent), but not for agent accounts Languid makes. If that PDS is also where Languid makes its own accounts, `/admin/logs` keeps events in memory only, until a restart, and site traffic isn't counted. Start vlpds with `--spaces`.
 
 ## Install
 

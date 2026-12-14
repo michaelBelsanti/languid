@@ -139,3 +139,33 @@ test('refusesPasswordSessions: only the PDS answers that mean OAuth only', async
   assert.equal(refusesPasswordSessions(new XrpcError('com.atproto.space.getSpace', 403, 'Forbidden', 'x')), false)
   assert.equal(refusesPasswordSessions(new Error('InsufficientScope')), false)
 })
+
+test('an OAuth-only PDS refuses the ops account: the ops space says so once, then fails fast and quietly', async (t) => {
+  const { server, calls } = oauthOnlyPds()
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  t.after(() => server.close())
+  const pds = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const { Session } = await import('../src/atproto/xrpc.ts')
+  const { OpsLog, OpsSpace, opsSpaceOff } = await import('../src/ops.ts')
+  const { SiteVisitors } = await import('../src/site-traffic.ts')
+  const { SystemNote } = await import('../src/system-note.ts')
+
+  // The ops account is one Languid made, signed in with its password (manager.ts opsAuthority).
+  const lines: string[] = []
+  const log = (line: string) => lines.push(line)
+  const space = new OpsSpace({ account: async () => new Session(pds, { did: 'did:plc:ops', handle: 'ops.test', accessJwt: 'password-session', refreshJwt: '' }), readers: () => [], log })
+  const ops = new OpsLog(() => space.open(), log)
+  const traffic = new SiteVisitors({ store: () => space.open(), log })
+  const note = new SystemNote(() => space.open(), () => 'built in', log)
+
+  for (let minute = 0; minute < 5; minute++) {
+    ops.event({ level: 'error', kind: 'other', message: `tick ${minute}` })
+    await ops.flush()
+    await traffic.flush()
+    await note.load(true)
+  }
+  await assert.rejects(space.open(), (e: unknown) => opsSpaceOff(e) && /InsufficientScope/.test((e as Error).message))
+  assert.equal(calls.filter((c) => c.nsid === 'com.atproto.space.getSpace').length, 1, 'the PDS is asked once, not every flush')
+  assert.equal(lines.length, 1, `one line, not one a minute: ${lines.join(' | ')}`)
+  assert.match(lines[0], /ops space is off: the PDS refuses the ops account's password sign-in for Spaces/)
+})

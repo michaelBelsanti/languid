@@ -128,6 +128,15 @@ export function plainMessage(text: string): string {
 }
 
 /**
+ * Whether a PDS refused a password session on a space method because its Spaces take only OAuth: vlpds answers
+ * 403 InsufficientScope (its Spaces docs: "Password session (createSession): 403 InsufficientScope"), and a
+ * PDS with an OAuth-only account switch 401 OAuthRequired.
+ */
+export function refusesPasswordSessions(e: unknown): boolean {
+  return e instanceof XrpcError && ((e.status === 403 && e.error === 'InsufficientScope') || (e.status === 401 && e.error === 'OAuthRequired'))
+}
+
+/**
  * How the service acts as an agent on its PDS: a password session (an agent account this installation
  * made), or the OAuth session of an account that runs itself as an agent (src/oauth.ts). The store,
  * harness and telemetry take either.
