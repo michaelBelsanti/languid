@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { channelRef, COLIBRI, colibriInviteNote, configureColibriReport, MAX_MESSAGE_BYTES, mentionFacets, offerColibri, parseInvite, repeatOf, runColibri, sentUris, splitMessage, type AppViewCall, type SentPost, type UnconfirmedPost } from '../src/colibri.ts'
+import { channelRef, COLIBRI, colibriInviteNote, configureColibriReport, MAX_MESSAGE_BYTES, mentionFacets, messageFacets, offerColibri, parseInvite, repeatOf, runColibri, sentUris, splitMessage, type AppViewCall, type SentPost, type UnconfirmedPost } from '../src/colibri.ts'
 import { AgentStore, needsApproval } from '../src/store.ts'
 import { Harness } from '../src/harness.ts'
 import type { AgentSession } from '../src/atproto/xrpc.ts'
@@ -41,6 +41,18 @@ test('mention facets: UTF-8 byte ranges, unresolved handles left alone', async (
   assert.equal(bytes.subarray(facets[0].index.byteStart, facets[0].index.byteEnd).toString(), '@alice.test')
   assert.equal(facets[0].features[0].did, 'did:plc:alice')
   assert.equal(bytes.subarray(facets[1].index.byteStart, facets[1].index.byteEnd).toString(), '@bob.example.com')
+})
+
+test('a message gets a link facet for each URL beside its mentions', async () => {
+  const text = 'é see https://languid.ai/docs/agents, and @alice.test\nhttps://example.com/a(b)'
+  const facets = (await messageFacets(text, async () => 'did:plc:alice')) as { index: { byteStart: number; byteEnd: number }; features: { $type: string; uri?: string }[] }[]
+  const bytes = Buffer.from(text)
+  assert.deepEqual(facets.map((f) => [f.features[0].$type, bytes.subarray(f.index.byteStart, f.index.byteEnd).toString()]), [
+    [COLIBRI.link, 'https://languid.ai/docs/agents'],
+    [COLIBRI.mention, '@alice.test'],
+    [COLIBRI.link, 'https://example.com/a(b)'],
+  ])
+  assert.equal(facets[0].features[0].uri, 'https://languid.ai/docs/agents')
 })
 
 test('neither Colibri tool asks: settings decide (colibriCheck)', () => {

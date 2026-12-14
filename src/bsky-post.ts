@@ -61,14 +61,21 @@ export async function facetsOf(text: string, resolve: (handle: string) => Promis
     if (!did) continue
     out.push({ index: { byteStart: bytes(text.slice(0, start)), byteEnd: bytes(text.slice(0, start + 1 + handle.length)) }, features: [{ $type: 'app.bsky.richtext.facet#mention', did }] })
   }
+  for (const { uri, index } of linkSpans(text)) out.push({ index, features: [{ $type: 'app.bsky.richtext.facet#link', uri }] })
+  return out.sort((a, b) => a.index.byteStart - b.index.byteStart)
+}
+
+/** The http(s) links in `text`, each with its UTF-8 byte range (for a link facet, on Bluesky or Colibri). */
+export function linkSpans(text: string): { uri: string; index: { byteStart: number; byteEnd: number } }[] {
+  const out: { uri: string; index: { byteStart: number; byteEnd: number } }[] = []
   for (const m of text.matchAll(LINK_RE)) {
     // Trailing punctuation ends a sentence, not the link (a closing paren only when unbalanced).
     let uri = m[2].replace(/[.,;:!?'"]+$/, '')
     if (uri.endsWith(')') && !uri.includes('(')) uri = uri.slice(0, -1)
     const start = (m.index ?? 0) + m[1].length
-    out.push({ index: { byteStart: bytes(text.slice(0, start)), byteEnd: bytes(text.slice(0, start + uri.length)) }, features: [{ $type: 'app.bsky.richtext.facet#link', uri }] })
+    out.push({ uri, index: { byteStart: bytes(text.slice(0, start)), byteEnd: bytes(text.slice(0, start + uri.length)) } })
   }
-  return out.sort((a, b) => a.index.byteStart - b.index.byteStart)
+  return out
 }
 
 /** A handle's DID, from Bluesky's public AppView (nothing about the agent goes with it). */

@@ -20,6 +20,7 @@ import { resolveRepo } from './atproto/identity.ts'
 import { callAuthenticatedXrpc, parseServiceTarget } from './atproto/service-proxy.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
 import { formatSpaceUri, parseSpaceUri } from './space-uri.ts'
+import { linkSpans } from './bsky-post.ts'
 import { DEFAULT_QUIET, readQuiet } from './inbound/debounce.ts'
 import type { ColibriLevel, ColibriSettings, ColibriSpaceSettings } from './records.ts'
 
@@ -35,6 +36,7 @@ export const COLIBRI = {
   message: 'social.colibri.beta.message',
   textChannel: 'social.colibri.beta.channel.text',
   mention: 'social.colibri.beta.richtext.facet#mention',
+  link: 'social.colibri.beta.richtext.facet#link',
   reaction: 'social.colibri.beta.reaction',
   createThread: 'social.colibri.beta.thread.create',
 } as const
@@ -169,6 +171,16 @@ export async function mentionFacets(text: string, resolve: (handle: string) => P
     facets.push({ index: { byteStart: start, byteEnd: start + Buffer.byteLength(`@${handle}`) }, features: [{ $type: COLIBRI.mention, did }] })
   }
   return facets
+}
+
+/**
+ * Mention facets, and a link facet for each http(s) URL: Colibri draws a URL as a link only through a facet, so
+ * an agent's links were plain text (xohly, 2026-12-14).
+ */
+export async function messageFacets(text: string, resolve: (handle: string) => Promise<string | undefined>): Promise<unknown[]> {
+  const links = linkSpans(text).map(({ uri, index }) => ({ index, features: [{ $type: COLIBRI.link, uri }] }))
+  const start = (f: unknown) => (f as { index: { byteStart: number } }).index.byteStart
+  return [...(await mentionFacets(text, resolve)), ...links].sort((a, b) => start(a) - start(b))
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -746,7 +758,7 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
         record.parentUri = replyTo
       }
       try {
-        const facets = await mentionFacets(part, async (h) => (await resolveRepo(h, agent.pds, opts.signal)).did)
+        const facets = await messageFacets(part, async (h) => (await resolveRepo(h, agent.pds, opts.signal)).did)
         if (facets.length) record.facets = facets
         const w = await write(ref, COLIBRI.message, record)
         if (w.uri) {
