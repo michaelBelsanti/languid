@@ -1,9 +1,10 @@
 //! Quick Ask keeps its own composer per agent. Closing the panel drops only the
 //! native window: a retry (even after Escape during a send) keeps the same ID.
 use super::{Languid, api, display, input::{self, TextInput}, primary, theme::*};
+use crate::zoom::px;
 use gpui::{
     AnyWindowHandle, App, Context, Entity, Focusable, Global, KeyBinding, Task, WeakEntity, Window,
-    WindowBounds, WindowControlArea, WindowKind, WindowOptions, div, prelude::*, px, size, svg,
+    WindowBounds, WindowControlArea, WindowKind, WindowOptions, div, prelude::*, size, svg,
 };
 use std::collections::HashMap;
 
@@ -141,7 +142,7 @@ impl QuickAsk {
             focus: !cfg!(feature = "mock-smoke"),
             show: !cfg!(feature = "mock-smoke"),
             kind: if cfg!(target_os = "macos") { WindowKind::PopUp } else { WindowKind::Floating },
-            window_bounds: Some(WindowBounds::centered(display_id, size(px(560.), px(118.)), cx)),
+            window_bounds: Some(WindowBounds::centered(display_id, size(gpui::px(560.), gpui::px(118.)), cx)),
             display_id,
             titlebar: None,
             is_resizable: false,
@@ -214,7 +215,8 @@ impl QuickAsk {
 }
 
 impl Render for QuickAsk {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_rem_size(crate::zoom::rem());
         let t = theme(cx);
         let text = self.input.read(cx).text();
         let (action, error) = match &self.delivery {

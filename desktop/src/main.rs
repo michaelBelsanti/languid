@@ -19,6 +19,7 @@ mod conversation;
 mod work;
 mod find;
 mod voice;
+mod zoom;
 use workspace::{Address, Delivery, Draft, Workspace, following};
 
 use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
@@ -26,15 +27,16 @@ use gpui::{
     Animation, AnimationExt, App, AssetSource, Bounds, Context, Entity, FocusHandle, Focusable,
     FontWeight, KeyBinding, QuitMode, ScrollHandle, SharedString, Task,
     Transformation, Window, WindowBounds, WindowOptions, actions, anchored, deferred, div,
-    percentage, prelude::*, px, size, svg,
+    percentage, prelude::*, size, svg,
 };
+use zoom::px;
 use gpui_platform::application;
 use input::TextInput;
 use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, ToggleSplit, FocusPeer, FindInThread, FindNext, FindPrevious, Escape, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
+actions!(languid, [Quit, NewThread, ToggleSplit, FocusPeer, FindInThread, FindNext, FindPrevious, Escape, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9, ZoomIn, ZoomOut, ResetZoom]);
 
 /// Something the palette can do.
 #[derive(Clone)]
@@ -2573,6 +2575,10 @@ fn menus() -> Vec<gpui::Menu> {
             MenuItem::action("Threads", GoThreads),
             MenuItem::action("Memory", GoMemory),
             MenuItem::action("Routines", GoRoutines),
+            MenuItem::separator(),
+            MenuItem::action("Zoom In", ZoomIn),
+            MenuItem::action("Zoom Out", ZoomOut),
+            MenuItem::action("Actual Size", ResetZoom),
         ]),
         Menu::new("Agent").items([MenuItem::action("Stop", Stop)]),
     ]
@@ -2694,6 +2700,7 @@ fn relative_85() -> gpui::DefiniteLength {
 
 impl Render for Languid {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_rem_size(zoom::rem());
         let t = theme(cx);
         let root = div()
             .key_context("Languid")
@@ -2831,21 +2838,30 @@ fn main() {
                 KeyBinding::new(crate::primary_key!("9"), Agent9, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());
+            zoom::load();
+            cx.bind_keys(zoom::KEYS.iter().map(|&(k, by)| match by {
+                1 => KeyBinding::new(k, ZoomIn, None),
+                -1 => KeyBinding::new(k, ZoomOut, None),
+                _ => KeyBinding::new(k, ResetZoom, None),
+            }));
+            cx.on_action(|_: &ZoomIn, cx| zoom::change(1, cx));
+            cx.on_action(|_: &ZoomOut, cx| zoom::change(-1, cx));
+            cx.on_action(|_: &ResetZoom, cx| zoom::change(0, cx));
             cx.set_menus(menus());
             cx.set_global(pick(cx.window_appearance()));
-            let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
+            let bounds = Bounds::centered(None, size(gpui::px(1100.), gpui::px(760.)), cx);
             let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     focus: !cfg!(feature = "mock-smoke"),
                     show: !cfg!(feature = "mock-smoke"),
-                    window_min_size: Some(size(px(580.), px(480.))),
+                    window_min_size: Some(size(gpui::px(580.), gpui::px(480.))),
                     app_id: Some("ai.languid.desktop".into()),
                     // The paper runs to the top of the window; the Mac's buttons sit in the 64px header row.
                     titlebar: Some(gpui::TitlebarOptions {
                         title: Some("Languid".into()),
                         appears_transparent: cfg!(target_os = "macos"),
-                        traffic_light_position: Some(gpui::point(px(9.), px(16.))),
+                        traffic_light_position: Some(gpui::point(gpui::px(9.), gpui::px(16.))),
                     }),
                     ..Default::default()
                 },

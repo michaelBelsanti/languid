@@ -2,10 +2,10 @@
 //! apart, headings in Comfortaa, code in a Block, quotes behind a hairline, links you can click.
 
 use crate::theme::*;
+use crate::zoom::px;
 use gpui::{
     App, ElementId, FontStyle, FontWeight, IntoElement, ParentElement, RenderOnce, ScrollHandle,
-    StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, Window, div, font, px,
-};
+    StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, Window, div, font, };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 

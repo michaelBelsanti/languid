@@ -28,6 +28,10 @@ Then choose **Sign in**. Your browser opens with a code. Approve it there.
 
 The line beside the spinning shell shows what your agent is doing. Between steps and after the reply, it shows the last step. Click the line to see all the steps, then click a step to see the command and output.
 
+## Zoom
+
+Press Cmd and + on a Mac, or Ctrl and + on Windows and Linux, to make everything bigger. Cmd or Ctrl and - makes it smaller, and Cmd or Ctrl and 0 goes back to 100%. The size stays when you quit and open the app again. The View menu on a Mac has the same choices.
+
 ## Updates
 
 When a newer version is out, a dot appears on the account button at the bottom left. Click the button and choose **Update to** the new version to download it. Install it the same way. Your sign-in stays.
