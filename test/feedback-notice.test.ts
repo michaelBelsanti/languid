@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { feedbackNotice, feedbackNoticeKey, feedbackSummary } from '../src/feedback-notice.ts'
+import { feedbackNotice, feedbackNoticeKey, feedbackSummary, maintainerAccountDids } from '../src/feedback-notice.ts'
 
 const INTERNALS = /\brecords?\b|\bspaces?\b|rkey|\bit\b/i
 
@@ -50,4 +50,9 @@ test('feedback notice key: the same for one reply, different for another', () =>
   assert.equal(k, feedbackNoticeKey('did:plc:a', '3abc', '3def'))
   assert.notEqual(k, feedbackNoticeKey('did:plc:a', '3abc', '3deg'))
   assert.match(k, /^fbr-[0-9a-f]{32}$/)
+})
+
+test('maintainer accounts: a list of DIDs, nothing else', () => {
+  assert.deepEqual(maintainerAccountDids('did:plc:a, did:plc:b  did:plc:a\nnope'), ['did:plc:a', 'did:plc:b'])
+  assert.deepEqual(maintainerAccountDids(undefined), [])
 })

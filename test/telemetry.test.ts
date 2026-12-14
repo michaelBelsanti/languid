@@ -396,6 +396,16 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
   const dry = await owner.notifyFeedbackOwner({ agent: theirs.name, rkey: theirKey, dryRun: true })
   assert.deepEqual([dry.owner.notified, dry.owner.title], [false, notice.title])
   await assert.rejects(stranger.notifyFeedbackOwner({ agent: theirs.name, rkey: theirKey }), /Forbidden|installation owner/)
+  // The maintainer's own other accounts (LANGUID_MAINTAINER_DIDS) get no notice either.
+  const maintainers = process.env.LANGUID_MAINTAINER_DIDS
+  process.env.LANGUID_MAINTAINER_DIDS = `did:plc:someoneelse ${other.did}`
+  try {
+    const mine = await owner.replyFeedback({ agent: theirs.name, rkey: theirKey, status: 'noted', text: 'One more.' })
+    assert.deepEqual([mine.owner?.notified, mine.owner?.reason], [false, 'own'])
+  } finally {
+    if (maintainers === undefined) delete process.env.LANGUID_MAINTAINER_DIDS
+    else process.env.LANGUID_MAINTAINER_DIDS = maintainers
+  }
   await assert.rejects(owner.notifyFeedbackOwner({ agent: entry.name, rkey: '3zzzzzzzzzzzz' }), /NoReply|no reply/)
   // The owner's Inbox has it, once.
   const inbox = await svc.inboxMessages(other.did)

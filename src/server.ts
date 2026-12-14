@@ -113,7 +113,7 @@ import { smoke } from './smoke.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
-import { feedbackNotice, feedbackNoticeKey, type FeedbackOwnerNotice } from './feedback-notice.ts'
+import { feedbackNotice, feedbackNoticeKey, maintainerAccountDids, type FeedbackOwnerNotice } from './feedback-notice.ts'
 import { SystemNote } from './system-note.ts'
 import { groupApprovals, type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
@@ -1164,7 +1164,7 @@ export function createService(opts: ServeOptions) {
     const did = entry?.owner ?? reads.installOwner()
     const handle = did ? state.owners?.[did]?.handle ?? (did === state.owner?.did ? state.owner.handle : undefined) : undefined
     const who = { ...(did ? { did } : {}), ...(handle ? { handle } : {}) }
-    if (!entry || !did || did === reads.installOwner()) return { ...who, notified: false, reason: 'own' }
+    if (!entry || !did || isAdmin(did, reads.installOwner()) || maintainerAccountDids().includes(did)) return { ...who, notified: false, reason: 'own' }
     if (!reads.ops()) return { ...who, notified: false, reason: 'no-ops' }
     try {
       const feedback = await t.feedback(feedbackRkey)

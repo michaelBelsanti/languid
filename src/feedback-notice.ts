@@ -6,6 +6,15 @@
 import { createHash } from 'node:crypto'
 import type { Feedback, FeedbackReply } from './telemetry.ts'
 
+/**
+ * The maintainer's own accounts besides the installation owner (LANGUID_MAINTAINER_DIDS, comma- or
+ * space-separated): their agents' feedback gets no Inbox notice, since the maintainer wrote the reply.
+ * Grants nothing else.
+ */
+export function maintainerAccountDids(env: string | undefined = process.env.LANGUID_MAINTAINER_DIDS): string[] {
+  return [...new Set((env ?? '').split(/[\s,]+/).filter((d) => d.startsWith('did:')))]
+}
+
 /** A short line of the feedback for the title: its first line, cut at a word near 60 characters. */
 export function feedbackSummary(text: string, max = 60): string {
   const line = (text.split('\n').find((l) => l.trim()) ?? '').replace(/\s+/g, ' ').trim()

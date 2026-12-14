@@ -23,6 +23,9 @@ kill_timeout = "45s"
   # /admin/logs?kind=stall shows "memory:" when the heap nears it.
   NODE_OPTIONS = "--max-old-space-size=1536"
   LANGUID_HOME = "/data/nimbus"
+  # Cameron's own accounts besides the installation owner (cameron.stream, void.comind.network): replies to their
+  # agents' feedback send no Inbox notice (src/feedback-notice.ts). Grants nothing else.
+  LANGUID_MAINTAINER_DIDS = "did:plc:gfrmhdmjvxn2sjedzboeudef did:plc:mxzuau6m53jtdsbqe6f4laov"
   # Persisted, so the node keeps its tailnet name (nimbus-host) across restarts.
   TS_STATE_DIR = "/data/tailscale"
   TS_HOSTNAME = "nimbus-host"
