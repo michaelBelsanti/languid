@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bskyTurn, parentsOf, parseNotification } from '../src/bsky-listen.ts'
-import { channelPost } from '../src/channel-post.ts'
+import { type ChannelPost, channelPost } from '../src/channel-post.ts'
 import { channelMessage } from '../src/inbound/render.ts'
 import { channelPostHtml } from '../src/web.ts'
 
@@ -48,4 +48,17 @@ test('a Discord turn: the last wrapper that starts a line, earlier ones before i
 test("the owner's plain message and turns from the web stay plain", () => {
   assert.equal(channelPost('just text', 'discord'), undefined)
   assert.equal(channelPost(channelMessage('discord', { from: 'x', relation: 'guest', at: 0, text: 'y' }), 'web'), undefined)
+})
+
+test("each app's post carries that app's own mark, solid in the text colour; an unknown app keeps the arrow", () => {
+  const post = (app: string) => channelPostHtml({ app, author: { name: 'Cameron' }, text: 'hi', earlier: [] } as ChannelPost)
+  const icon = (app: string) => /<p class="sent-to">(<svg[\s\S]*?<\/svg>)/.exec(post(app))![1]
+  const marks = ['colibri', 'discord', 'telegram', 'bluesky', 'tangled'].map(icon)
+  assert.equal(new Set(marks).size, marks.length)
+  for (const m of marks) {
+    assert.ok(m.includes('fill="currentColor"'), m)
+    assert.ok(!/opacity|url\(#/.test(m), m)
+  }
+  assert.ok(icon('colibri').includes('viewBox="0 0 31.0143 44.1811"'))
+  assert.ok(icon('email').includes('stroke="currentColor"'))
 })

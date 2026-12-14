@@ -30,7 +30,6 @@ import {
   ICON_MODEL,
   ICON_PANEL,
   ICON_PLUS,
-  ICON_RECEIVED,
   ICON_RENAME,
   ICON_RUN_END,
   ICON_SEARCH,
@@ -55,6 +54,7 @@ import {
   GRADE_FAIL,
   GRADE_PASS,
 } from './web-assets.ts'
+import { channelIcon } from './channel-icons.ts'
 import { CHAT_JS_HREF, } from './web-scripts.ts'
 import { page } from './web.ts'
 
@@ -747,7 +747,7 @@ export function channelPostHtml(p: ChannelPost): string {
   const handle = p.author.handle && p.author.handle !== p.author.name ? `<span class="ch-handle">@${esc(p.author.handle)}</span>` : ''
   const time = p.at ? (p.url ? `<a class="ch-time" href="${esc(p.url)}" target="_blank" rel="noopener">${postTime(p.at)}</a>` : `<span class="ch-time">${postTime(p.at)}</span>`) : ''
   return (
-    `<div class="ch-post"><p class="sent-to">${ICON_RECEIVED}<span>${esc(CHANNEL_APPS[p.app] ?? p.app)}</span></p>` +
+    `<div class="ch-post"><p class="sent-to">${channelIcon(p.app)}<span>${esc(CHANNEL_APPS[p.app] ?? p.app)}</span></p>` +
     `<div class="ch-card">${earlier}<p class="ch-by">${name(p.author)}${handle}${time}</p><p class="ch-text">${esc(p.text)}</p></div></div>`
   )
 }
