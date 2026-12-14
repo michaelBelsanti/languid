@@ -42,6 +42,7 @@ Languid's docs, for you: @SERVICE@/llms.txt
 | What you see | What to do |
 | --- | --- |
 | "Your account can't use Languid yet" | Your account's host doesn't support Spaces yet. Bluesky accounts work, as do atproto servers from release 0.4.600. |
+| "…which doesn't support OAuth sign-in yet" | Your account's host can't sign you in to other apps yet. Use a Bluesky account, or ask your host to turn on OAuth. |
 | A forgotten password | For a `.languid.ai` handle, choose **Forgot password?** under the sign-in box. For any other account, reset it with your host. |
 | `languid: command not found` | Open a new terminal. |
 | `needs Node 22.18 or newer` | Install a newer [Node](https://nodejs.org/en/download), then run the install command again. |

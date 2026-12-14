@@ -44,7 +44,7 @@ joseProto.getKeyObj = function (alg: string) {
   return got
 }
 import { withRetryAfter, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
-import { verifiedHandle } from './atproto/identity.ts'
+import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { BSKY_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
@@ -197,6 +197,8 @@ export interface OAuthProtocol {
   resolve?(handle: string): Promise<string | null>
   /** The PLC directory's host when it has no record of this did:plc (a DID made on a private PLC); undefined otherwise. */
   missingDid?(did: string): Promise<string | undefined>
+  /** The PDS's host when the DID's PDS has no OAuth (no protected-resource metadata: 404 or 501); undefined otherwise. */
+  noOAuth?(did: string): Promise<string | undefined>
   /** Who signed in. `scope` is what their PDS granted, and `pds` its URL, when the protocol knows them (a fake may not). */
   callback(params: URLSearchParams): Promise<{ did: string; state: string | null; scope?: string; pds?: string; handle?: string }>
   /** Make calls as a signed-in owner on their PDS, within the scope they granted. Fails with LoginError 401 when their sign-in has lapsed. */
@@ -235,6 +237,9 @@ export interface SpaceGrant {
 
 /** What a sign-in form shows for a handle that names no account. */
 export const handleNotFound = (handle: string) => `We couldn't find ${handle}. Check the spelling, including the part after the dot.`
+
+/** What a sign-in form shows when the account's PDS has no OAuth sign-in. */
+export const noOAuthSignIn = (handle: string, pdsHost: string) => `${handle} is on ${pdsHost}, which doesn't support OAuth sign-in yet, so Languid can't sign you in with it.`
 
 /** What a sign-in form shows for a handle whose DID the PLC directory doesn't know: a PDS on a private PLC (Andy's self-host trial, 2026-12-03). */
 export const didNotFound = (handle: string, did: string, plcHost: string) =>
@@ -491,6 +496,12 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       const plc = opts.plc ?? 'https://plc.directory'
       const r = await fetch(`${plc}/${did}`, { signal: AbortSignal.timeout(5000) })
       return r.status === 404 ? new URL(plc).host : undefined
+    },
+    async noOAuth(did) {
+      const { pds } = await resolveRepo(did, opts.resolver, AbortSignal.timeout(5000))
+      const get = opts.allowHttp ? fetch : oauthFetch([opts.resolver, opts.plc ?? 'https://plc.directory'])
+      const r = await get(`${pds}/.well-known/oauth-protected-resource`, { signal: AbortSignal.timeout(5000) })
+      return r.status === 404 || r.status === 501 ? new URL(pds).host : undefined
     },
     async callback(params) {
       const { session, state } = await client.callback(params)
@@ -970,6 +981,13 @@ export class Logins {
             return undefined
           }) : undefined
       if (plcHost) throw new LoginError(400, didNotFound(h, resolved!, plcHost), 'not-found')
+      // The handle and DID resolved, but the PDS has no OAuth yet (a test PDS, 2026-12-14: cameron.pds-test.languid.ai
+      // answered 501 and sign-in said "We couldn't find" it).
+      const pdsHost = resolved ? await this.protocol.noOAuth?.(resolved).catch((x: unknown) => {
+            console.warn(`sign-in: OAuth check for ${resolved} failed: ${x instanceof Error ? x.message : x}`)
+            return undefined
+          }) : undefined
+      if (pdsHost) throw new LoginError(400, noOAuthSignIn(h, pdsHost))
       if (/resolve/i.test(String(e?.message ?? e))) throw new LoginError(400, handleNotFound(h), 'not-found')
       throw new LoginError(400, `We couldn't open the sign-in page for ${h}. Try again in a minute.`)
     }
