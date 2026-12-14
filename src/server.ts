@@ -148,6 +148,7 @@ import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, 
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { MAX_AUTO_RESUMES, nextResumes, OPEN_RUNS_NS, pickUpDecision, type OpenRun } from './open-runs.ts'
+import { WakeupBackoff } from './wakeup-backoff.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
 import { GroupIndex, groupsEnabled } from './groups.ts'
@@ -1375,14 +1376,10 @@ export function createService(opts: ServeOptions) {
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
   let approvalTimer: ReturnType<typeof setInterval> | undefined
   let ticking: Promise<void> | undefined
-  const wakeupRetry = new Map<string, { after: number; failures: number }>()
+  // Kept in host.sqlite (src/wakeup-backoff.ts): a deploy doesn't start a failing routine's count over.
+  const wakeupRetry = new WakeupBackoff(() => hostStore())
   /** Hold the agent's wakeups back after a failure: 1, 2, 4… minutes, at most an hour. Returns the failure count. */
-  const backOffWakeups = (name: string) => {
-    const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
-    const base = opts.wakeupBackoffMs ?? 30_000
-    wakeupRetry.set(name, { failures, after: base <= 0 ? 0 : Date.now() + Math.min(3600000, base * 2 ** Math.min(failures, 7)) })
-    return failures
-  }
+  const backOffWakeups = (name: string) => wakeupRetry.fail(name, opts.wakeupBackoffMs ?? 30_000)
   // Routines whose model's sign-in is gone (src/routine-pause.ts): turned off after PAUSE_AFTER failures in a row, with
   // one Inbox card per agent and provider, and turned back on once the sign-in changes or a run on that provider works.
   const editPauses = (fn: (st: State) => void) => (hostStore() ? fn({} as State) : editState(fn))
@@ -1521,7 +1518,7 @@ export function createService(opts: ServeOptions) {
         if (!stores.has(name)) {
           if (!(await unloadedSweepDue(name))) continue
         } else await idleCompaction(name)
-        if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
+        if (wakeupRetry.holding(name)) continue
         try {
           // Reading the space is slow; do it before taking the lock chat turns wait on.
           const before = await store(name, null)
@@ -12806,6 +12803,8 @@ export function createService(opts: ServeOptions) {
       syncHook(h.entry.name, rkey, value.trigger)
       // Turned on or off (by its owner, or on by resumeRoutines): a pause for its model's sign-in, and its count, are over.
       if (typeof input?.enabled === 'boolean' && !o.pausing && tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
+      // Turned on by its owner: its waiting runs go on the next tick, not after the failures' hold (which outlives restarts).
+      if (input?.enabled === true && !o.pausing) wakeupRetry.delete(h.entry.name)
       return { machine: record }
     })
   }

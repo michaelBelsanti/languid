@@ -146,8 +146,10 @@ maps validation's field names, such as `dailyRuns`).
 ## Failures
 
 A failing routine waits 1 minute before its next try; each failure in a row doubles the wait, up to
-1 hour. The wait ends when a run finishes or when the owner answers in the Inbox. Errors show on
-Activity. The retry backoff is in memory.
+1 hour. The wait ends when a run finishes, when the owner answers in the Inbox or when the owner
+turns the routine back on. Errors show on Activity. The wait and its count are kept in host.sqlite
+(src/wakeup-backoff.ts), so a deploy doesn't start them over: until 2026-12-14 they were in memory,
+and a routine on an owner's unfunded model key failed again right after every deploy.
 
 ## Approvals
 
@@ -273,7 +275,7 @@ The service reconciles at startup and every 30 seconds, processing at most one i
 per agent per sweep. It uses the agent's configured model and existing owner billing,
 budget, rate and concurrent-stream limits. Each item allows one model response,
 1024 maximum output tokens, no tools, and a 60-second inference deadline. Failures
-remain pending with in-memory exponential retry backoff, capped at an hour.
+remain pending with the same exponential retry backoff (kept across restarts), capped at an hour.
 
 This worker can review pinned blocks and the event payload. It cannot read
 unpinned blocks, update blocks, run a command, or launch a tool loop. Those are

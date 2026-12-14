@@ -130,8 +130,8 @@ test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', 
   assert.equal(failing, 1, 'a failed Machine run is not started again on the next tick')
   assert.equal(logs.filter((l) => l.includes('403 out of credits') && l.startsWith('error report')).length <= 1, true)
 
-  // Turned off, its waiting run isn't started again, even with the backoff gone (a restart); turned
-  // back on, it is.
+  // The hold outlives a restart (src/wakeup-backoff.ts). Turned off, its waiting run isn't started again;
+  // turned back on by its owner, the hold is over and it is.
   const waitingOn = (await client.listWakeups()).pending[0]
   const source = (await client.listWakeups()).wakeups.find((x) => x.uri === waitingOn.uri)!.value.source.uri
   const machineKey = source.slice(source.lastIndexOf('/') + 1)
@@ -141,6 +141,9 @@ test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', 
   client = new LanguidClient(await urlOf(), token, entry.name)
   await svc.tickWakeups()
   assert.equal(failing, 1, 'an off Machine starts none of its waiting runs')
+  const { hostStore } = await import('../src/host-store.ts')
+  const { WAKEUP_BACKOFF_NS } = await import('../src/wakeup-backoff.ts')
+  assert.equal(hostStore()?.getKv<{ failures: number }>(WAKEUP_BACKOFF_NS, entry.name)?.failures, 1, 'the failure hold outlives the restart')
   await client.updateMachine(machineKey, { enabled: true })
   await svc.tickWakeups()
   assert.equal(failing, 2, 'turned back on, its waiting run goes again')

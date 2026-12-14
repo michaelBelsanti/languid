@@ -106,7 +106,7 @@ export interface AgentSettingsDeps {
   storeSpaces: Map<string, string>
   storeLastUsed: Map<string, number>
   telemetries: Map<string, Promise<AgentTelemetry>>
-  wakeupRetry: Map<string, { after: number; failures: number }>
+  wakeupRetry: Pick<import('../wakeup-backoff.ts').WakeupBackoff, 'delete'>
 }
 
 export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
