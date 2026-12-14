@@ -194,13 +194,20 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     }).unwrap();
     for _ in 0..60 {
         cx.background_executor().timer(Duration::from_millis(50)).await;
-        if handle.update(cx, |v, _, cx| v.side.as_ref().unwrap().read(cx).live.is_some()).unwrap() { break; }
+        if handle.update(cx, |v, _, cx| v.side.as_ref().unwrap().read(cx).live.as_ref()
+            .is_some_and(|l| !l.calls.is_empty())).unwrap() { break; }
     }
     draw(handle, cx);
     handle.update(cx, |view, _, cx| {
         let side = view.side.as_ref().unwrap().read(cx);
         assert_eq!(side.agent.as_deref(), Some("void"));
-        assert!(side.live.is_some() && view.live.is_some());
+        let side_calls = &side.live.as_ref().unwrap().calls;
+        assert_eq!(side_calls.last().unwrap().what, "Read the project notes");
+        assert_eq!(side_calls.last().unwrap().output.as_deref(), Some("Project notes"));
+        let main_calls = &view.live.as_ref().unwrap().calls;
+        assert_eq!(main_calls.len(), 1);
+        assert_eq!(main_calls[0].status, "awaiting");
+        assert_eq!(main_calls[0].what, "Check the calendar for next week");
         assert_eq!(view.thread.as_deref(), Some("3mweek"));
         assert_eq!(view.turns.iter().filter(|t| matches!(t, Turn::You { text, .. } if text == "one delivery")).count(), 1);
     }).unwrap();

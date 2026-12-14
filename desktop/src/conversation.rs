@@ -210,7 +210,7 @@ impl Languid {
         if self.live.as_ref().is_some_and(|l| l.run == run) { return; }
         let Some(client) = self.client.clone() else { return };
         self.reconnecting = false;
-        self.live = Some(Live { run: run.clone(), since, partial: String::new(), steps: 0, waiting: None });
+        self.live = Some(Live { run: run.clone(), since, partial: String::new(), calls: Vec::new() });
         self.poller = Some(cx.spawn(async move |this, cx| {
             loop {
                 let poll = cx.background_executor().spawn({
@@ -247,24 +247,9 @@ impl Languid {
                         this.offline = false;
                         since = status.next;
                         let Some(live) = this.live.as_mut() else { return true };
-                        let mut refresh = false;
-                        // Something new said: read the thread again as the service lays it out.
+                        let refresh = status.events.iter().any(|e| e.kind == "approval");
                         let said = status.events.iter().any(|e| e.kind == "text");
-                        for ev in status.events {
-                            match ev.kind.as_str() {
-                                "text" => {
-                                    live.steps = 0;
-                                    live.partial.clear();
-                                }
-                                "tool_call" => live.steps += 1,
-                                "approval" => {
-                                    live.waiting = ev.tool.or(Some("an action".into()));
-                                    refresh = true;
-                                }
-                                "tool_result" => live.waiting = None,
-                                _ => {}
-                            }
-                        }
+                        for ev in status.events { live.apply(ev); }
                         live.partial = status.partial.unwrap_or_default();
                         live.since = since;
                         if refresh {

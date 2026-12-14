@@ -16,6 +16,7 @@ mod quick;
 #[cfg(feature = "mock-smoke")]
 mod smoke;
 mod conversation;
+mod work;
 mod find;
 mod voice;
 use workspace::{Address, Delivery, Draft, Workspace, following};
@@ -111,9 +112,7 @@ struct Live {
     run: String,
     since: u64,
     partial: String,
-    steps: usize,
-    /// An action waiting for the owner's OK (answer it in Languid's Inbox for now).
-    waiting: Option<String>,
+    calls: Vec<api::Step>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -777,9 +776,7 @@ impl Languid {
                 match r {
                     Ok(()) => {
                         this.approvals.retain(|x| x.uri != a.uri);
-                        if this.agent.as_ref() == Some(&a.agent) && this.thread == a.thread {
-                            if let Some(live) = this.live.as_mut() { live.waiting = None; }
-                        }
+                        // The decision event settles just the matching step, including in the other pane.
                     }
                     // Answered elsewhere already (409 NotWaiting): it's gone either way.
                     Err(e) if format!("{e:#}").contains("NotWaiting") => this.approvals.retain(|x| x.uri != a.uri),
@@ -2298,7 +2295,9 @@ impl Languid {
         // Keyed by when the thread was opened, so a new thread getting its key doesn't replay them.
         let thread_key = format!("{:?}.{}", cx.entity_id(), self.fresh_gen);
         let fresh_from = self.fresh_from;
+        let live_slot = self.live.as_ref().map(|l| l.fold_index(&self.turns));
         for (n, turn) in self.turns.iter().enumerate() {
+            if live_slot == Some(n) { break; }
             let fresh = n >= fresh_from;
             let mut row = line().when(selected == Some(n), |d| d.border_l_2().border_color(t.fg).pl(px(S3)));
             match turn {
@@ -2390,79 +2389,7 @@ impl Languid {
                 Turn::Reply { text, steps, calls, error, error_tone } => {
                     let mut reply = div().flex().flex_col().gap(px(S2)).when(last_user, |d| d.mt(px(S2)));
                     if *steps > 0 {
-                        // A fold can precede progress, a live call or an error. It counts steps, not outcomes.
-                        let open = self.opened_steps.contains(&n);
-                        reply = reply.child(
-                            div()
-                                .id(SharedString::from(format!("fold-{n}")))
-                                .flex()
-                                .items_center()
-                                .gap(px(S2))
-                                .text_size(px(T_SM))
-                                .text_color(t.muted)
-                                .when(!calls.is_empty(), |d| d.cursor_pointer().hover(move |s| s.text_color(t.fg)))
-                                .child(api::step_count(*steps, calls))
-                                .when(!calls.is_empty(), |d| d.child(div().text_color(t.faint).child(if open { "▴" } else { "▾" })))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if !this.opened_steps.remove(&n) {
-                                        this.opened_steps.insert(n);
-                                    }
-                                    cx.notify();
-                                })),
-                        );
-                        if open {
-                            let mut list = div().ml(px(5.)).pl(px(S4)).border_l_1().border_color(t.hair).flex().flex_col().gap(px(S2));
-                            for (k, c) in calls.iter().enumerate() {
-                                let key = (n, k);
-                                let out_open = self.opened_output.contains(&key);
-                                let glyph = match c.status.as_str() {
-                                    "failed" => svg().path("x.svg").size(px(10.)).flex_none().text_color(t.muted).into_any_element(),
-                                    "running" => running(t).into_any_element(),
-                                    _ => div().text_color(t.muted).child("✓").into_any_element(),
-                                };
-                                list = list.child(
-                                    div()
-                                        .id(SharedString::from(format!("step-{n}-{k}")))
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .when(c.output.is_some(), |d| d.cursor_pointer())
-                                        .child(div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.ink2).child(glyph).child(c.what.clone()))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .gap(px(S2))
-                                                .pl(px(S5))
-                                                .text_size(px(T_XS))
-                                                .text_color(t.muted)
-                                                .when(c.call != c.what, |d| d.child(div().font_family(MONO).overflow_hidden().whitespace_nowrap().text_ellipsis().max_w(px(380.)).child(c.call.clone())))
-                                                .child(c.r#where.clone()),
-                                        )
-                                        .when(out_open, |d| {
-                                            d.child(
-                                                div()
-                                                    .ml(px(S5))
-                                                    .mt(px(S1))
-                                                    .bg(t.code)
-                                                    .rounded(px(R_BLOCK))
-                                                    .px(px(S3))
-                                                    .py(px(S2))
-                                                    .font_family(MONO)
-                                                    .text_size(px(T_XS))
-                                                    .text_color(t.fg)
-                                                    .child(c.output.clone().unwrap_or_default()),
-                                            )
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.opened_output.remove(&key) {
-                                                this.opened_output.insert(key);
-                                            }
-                                            cx.notify();
-                                        })),
-                                );
-                            }
-                            reply = reply.child(list);
-                        }
+                        reply = reply.child(self.work_fold(n, *steps, calls, false, t, cx));
                     }
                     // The reply: full ink, and the only thing with Copy.
                     if !text.is_empty() {
@@ -2483,24 +2410,13 @@ impl Languid {
             log = log.child(row);
         }
         if let Some(live) = &self.live {
-            let doing = match (&live.waiting, live.steps) {
-                (Some(_), _) => "Waiting for you".into(),
-                (None, 0) if live.partial.is_empty() => "Thinking".into(),
-                (None, 0) => "Writing".into(),
-                (None, n) => format!("Working · {n} step{}", if n == 1 { "" } else { "s" }),
-            };
-            let mut block = div().flex().flex_col().gap(px(S2)).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .text_size(px(T_SM))
-                    .text_color(t.muted)
-                    // The Inbox means you: its icon while an action waits, else the turning shell.
-                    .when(live.waiting.is_some(), |d| d.text_color(t.fg).child(svg().path("inbox.svg").size(px(18.)).text_color(t.fg)))
-                    .when(live.waiting.is_none(), |d| d.child(running(t)))
-                    .child(doing),
-            );
+            let mut block = div().flex().flex_col().gap(px(S2));
+            if live.calls.is_empty() {
+                block = block.child(div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted)
+                    .child(running(t)).child(if live.partial.is_empty() { "Thinking" } else { "Writing" }));
+            } else {
+                block = block.child(self.work_fold(live_slot.unwrap(), live.calls.len(), &live.calls, true, t, cx));
+            }
             if !live.partial.is_empty() {
                 block = block.child(markdown::render(&markdown::parse(&live.partial), t, &format!("{thread_key}.live"), &copier).text_color(t.fg));
             }

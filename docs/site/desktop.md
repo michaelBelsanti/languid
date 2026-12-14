@@ -24,6 +24,10 @@ If a link answers "not found", that system's build isn't out yet.
 
 Then choose **Sign in**. Your browser opens with a code. Approve it there.
 
+## Follow a reply
+
+The line beside the spinning shell shows what your agent is doing. Between steps and after the reply, it shows the last step. Click the line to see all the steps, then click a step to see the command and output.
+
 ## Updates
 
 When a newer version is out, a dot appears on the account button at the bottom left. Click the button and choose **Update to** the new version to download it. Install it the same way. Your sign-in stays.

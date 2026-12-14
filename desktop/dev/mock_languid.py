@@ -234,12 +234,15 @@ class Service:
                 r["ask"] = card
                 r["step"] = {"what": card["intention"], "where": card["sub"], "call": "gcal list --week next", "status": "running"}
                 call = {"id": r["id"], "tool": "bash", "computer": "cumulus", "arguments": card["arguments"]}
+                # No step field here: simulate an older host for the reattachment smoke.
                 self.event(r, "tool_call", **call)
                 self.event(r, "approval", **call, request=card["uri"])
                 return
-            self.event(r, "tool_call", id=r["id"], tool="read", arguments='{"path":"notes.md"}')
+            step = {"what": "Read the project notes", "where": "read", "call": "notes.md", "status": "running"}
+            self.event(r, "tool_call", id=r["id"], tool="read", step=step,
+                       arguments=json.dumps({"path": "notes.md", "call_intention": step["what"]}))
             self.event(r, "tool_result", id=r["id"], tool="read", output="Project notes", isError=False)
-            r["step"] = {"what": "Read the project notes", "where": "read", "call": "notes.md", "status": "done", "output": "Project notes"}
+            r["step"] = {**step, "status": "done", "output": "Project notes"}
         end = r["stream"] + self.reply_seconds
         if now >= end:
             self.finish(r, end)

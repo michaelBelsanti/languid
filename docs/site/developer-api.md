@@ -133,7 +133,7 @@ curl --get @SERVICE@/xrpc/ai.languid.agent.getRun \
 }
 ```
 
-- **`events`** lists what happened, in order. `text` is your agent's reply. `tool_call` and `tool_result` are actions your agent took and what came back. `approval` means an action is waiting for your OK.
+- **`events`** lists what happened, in order. `text` is your agent's reply. `tool_call` and `tool_result` are actions your agent took and what came back. A `tool_call` includes `step.what` (what your agent is doing), `step.call` (a short command or summary) and `step.where` (the tool and computer). Match the result by `id`. `approval` means an action is waiting for your OK.
 - **`next`** is where to pick up. Send it as `since` on your next request, so you get only the new events.
 - **`status`** is `running`, `done` or `error`. When it's `error`, `error` says what went wrong.
 - **`partial`**, while it's there, is the reply your agent is writing right now, before it becomes a `text` event. Show it if you want the reply to appear word by word.

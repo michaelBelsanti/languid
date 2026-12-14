@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 513, date: '2026-12-14', title: 'Follow each step on Mac', body: 'Languid Desktop 0.0.4 shows what your agent is doing beside the step count. Click the line to see each step as your agent works. The last step stays visible after the reply.', href: '/docs/desktop#follow-a-reply' },
   { n: 512, date: '2026-12-14', title: 'Each rubric item graded on its own', body: 'When an eval’s rubric is a list, each item is now graded separately and shown under the eval’s name beside the reply, with its own check or X. The score counts items. Grades also come out more accurate: each question now reaches the judge as you wrote it.', href: '/docs/evals#see-how-your-agent-is-doing' },
   { n: 511, date: '2026-12-14', title: 'Eval grades beside each reply', body: 'With Grade every reply on, each reply in the chat now shows your evals in the right margin, a check or an X beside each, and a score such as 3/4. On a phone, the score is a small tag next to the reply.', href: '/docs/evals#see-how-your-agent-is-doing' },
   { n: 510, date: '2026-12-14', title: 'Your agents in Sesh', body: 'Apps that start an agent with no arguments, such as Sesh, can now run languid-acp. Pick which of your agents to talk to from the app\'s Agent menu, or set LANGUID_AGENT to a handle. Run languid update, or languid once, to get languid-acp.', href: '/docs/acp#apps-that-take-no-arguments-sesh' },

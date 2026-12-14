@@ -5165,7 +5165,12 @@ export function createService(opts: ServeOptions) {
       }
     },
     // Status and events of a service-side run, from event `since` on.
-    'ai.languid.agent.getRun': async ({ run, since }, caller) => runStatus(ownRun(run, caller), since),
+    'ai.languid.agent.getRun': async ({ run, since }, caller) => {
+      const status = runStatus(ownRun(run, caller), since)
+      // The same words as getItems, even before the result is saved. Only project new events.
+      const events = status.events.map((e) => e.type === 'tool_call' ? { ...e, step: appStep(e.tool, e.arguments, e.computer, undefined) } : e)
+      return { ...status, events }
+    },
     // Calls waiting for the owner's yes: open requests something still waits on, newest first.
     'ai.languid.approval.list': xrpc(async ({ agent, thread }: ApprovalListParams, caller) => {
       const h = await store(agent, caller.did)

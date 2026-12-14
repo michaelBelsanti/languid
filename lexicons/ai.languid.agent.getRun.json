@@ -182,6 +182,11 @@
         },
         "computer": {
           "type": "string"
+        },
+        "step": {
+          "type": "ref",
+          "ref": "ai.languid.thread.getItems#step",
+          "description": "As shown when the action starts. Match the result by id."
         }
       },
       "description": "An action the agent took, such as a command."

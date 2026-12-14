@@ -1,6 +1,6 @@
 [package]
 name = "languid-desktop"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 description = "Experimental native desktop client for Languid, built on GPUI"
 license = "MIT"

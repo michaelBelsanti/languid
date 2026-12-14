@@ -369,6 +369,9 @@ pub enum Turn {
 /// One step of a turn, as the chat's fold says it (the service's words).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Step {
+    /// Results and approvals refer to a live call by ID, not position.
+    #[serde(skip)]
+    pub id: String,
     #[serde(default)]
     pub what: String,
     #[serde(default)]
@@ -524,7 +527,14 @@ pub struct RunEvent {
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(default)]
+    pub id: String,
+    pub step: Option<Step>,
     pub tool: Option<String>,
+    pub arguments: Option<String>,
+    pub computer: Option<String>,
+    pub output: Option<String>,
+    #[serde(default, rename = "isError")]
+    pub is_error: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
