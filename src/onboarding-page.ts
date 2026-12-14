@@ -591,7 +591,7 @@ const WELCOME_STYLE = [
   '.wl-conn{display:flex;align-items:center;gap:.9rem}.wl-conn svg{flex:none;width:2rem;height:2rem}',
   `.wl-code{margin:1.75rem 0 0}.wl-code dt{color:var(--muted);font-size:var(--t-sm)}.wl-code dd{margin:.3rem 0 0}.wl-code code{font-family:${MONO};font-size:2rem;letter-spacing:.08em;user-select:all;background:none;padding:0;border:0}`,
   '.wl-wait{margin:1rem 0 0;color:var(--muted);font-size:var(--t-sm)}.wl-wait::after{content:"…"}',
-  '.wl-key{display:grid;gap:.5rem;margin:1.75rem 0 0}.wl-key label{font-size:var(--t-sm);color:var(--muted)}body .wl-key input:not([data-control]){width:100%;height:2.75rem;padding:0 1rem;font-size:var(--t-md)}.wl-key a{justify-self:start;font-size:var(--t-sm);color:var(--muted)}.wl-key a:hover{color:var(--fg)}',
+  '.wl-key{display:grid;gap:.5rem;margin:1.75rem 0 0}.wl-key input+label{margin-top:.5rem}.wl-key label{font-size:var(--t-sm);color:var(--muted)}body .wl-key input:not([data-control]){width:100%;height:2.75rem;padding:0 1rem;font-size:var(--t-md)}.wl-key a{justify-self:start;font-size:var(--t-sm);color:var(--muted)}.wl-key a:hover{color:var(--fg)}',
   'body .wl-foot form{margin:0}body .wl-foot form button.wl-btn:not([data-control]){background:none;color:var(--fg);border:1px solid var(--muted)}body .wl-foot form button.wl-btn:hover{border-color:var(--fg);opacity:1}',
   '.wl-prov svg{flex:none;width:1.4rem;height:1.4rem}.wl-prov span{display:flex;flex-direction:column;min-width:0}.wl-prov b{font-weight:500;line-height:1.3}.wl-prov small{color:var(--muted);font-size:var(--t-sm);line-height:1.3}',
   ACCOUNT_CHOICE_STYLE,
@@ -684,11 +684,15 @@ const MARK_OPENAI = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="t
 const MARK_CLAUDE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>'
 const MARK_OPENROUTER = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z"/></svg>'
 const MARK_GROK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg>'
+/** A plain glyph for Modal (two slanted blocks), not its logo. */
+const MARK_MODAL = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.5 6h5.2l5 12H7.5zM11.3 6h5.2l5 12h-5.2z"/></svg>'
 
 /** A connection the Credit step is part way through, in the card itself (Cameron, 2026-12-08: "if I'm in the sign-in page, we should be in the sign-in page"). */
 export type CreditConnecting =
   | { provider: 'chatgpt' | 'grok'; status: 'disconnected' | 'pending' | 'connected' | 'expired' | 'error'; code?: string; url?: string }
   | { provider: 'claude' | 'openrouter' }
+  /** Modal's form, its background check (waiting), or how the check failed with what the owner typed (no secrets). */
+  | { provider: 'modal'; waiting?: boolean; error?: string; values?: { baseUrl?: string; proxyKey?: string; models?: string } }
 
 /**
  * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
@@ -712,7 +716,7 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
   const page = (body: string, status = 200): Page => ({ status, headers: headers("'self' https:", 'only'), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main><script src="${WELCOME_JS_HREF}" defer></script></html>` })
   const c = o.connecting
   if (c) {
-    const names = { chatgpt: ['ChatGPT', MARK_OPENAI], grok: ['Grok', MARK_GROK], claude: ['Claude', MARK_CLAUDE], openrouter: ['OpenRouter', MARK_OPENROUTER] } as const
+    const names = { chatgpt: ['ChatGPT', MARK_OPENAI], grok: ['Grok', MARK_GROK], claude: ['Claude', MARK_CLAUDE], openrouter: ['OpenRouter', MARK_OPENROUTER], modal: ['Modal', MARK_MODAL] } as const
     const [name, mark] = names[c.provider]
     const head = `<div class="wl-conn">${mark}<h1>Connecting ${name}</h1></div>`
     const back = `<a class="wl-btn" href="/">Back</a>`
@@ -723,6 +727,26 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
           `<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key</a></div>${alert}</div>` +
           `<div class="wl-foot">${back}<button>Connect</button></div></form>`,
         error ? 400 : 200,
+      )
+    }
+    if (c.provider === 'modal') {
+      // The check runs in the background (a cold start can take minutes): this page looks again every 3 seconds.
+      if (c.waiting) {
+        const p = page(`<div class="wl-body"><div class="wl-q">${head}<p class="wl-wait" role="status">Waiting for Modal</p></div><div class="wl-foot">${back}</div></div>`)
+        p.headers = { ...p.headers, refresh: '3; url=/?connect=modal' }
+        return p
+      }
+      const v = c.values ?? {}
+      const failed = c.error ? `<p class="error" role="alert">${esc(c.error)}</p>` : alert
+      return page(
+        `<form method="post" action="/settings/models" class="wl-body">${hidden('modal-save')}<div class="wl-q">${head}` +
+          `<div class="wl-key"><label for="modal-url">Endpoint URL</label><input id="modal-url" name="baseUrl" type="url" inputmode="url" spellcheck="false" placeholder="https://workspace--app.modal.run" value="${esc(v.baseUrl ?? '')}" required autofocus>` +
+          `<label for="modal-key">API key</label><input id="modal-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="Optional">` +
+          `<label for="modal-token">Proxy token ID</label><input id="modal-token" name="proxyKey" autocomplete="off" spellcheck="false" placeholder="wk-… (optional)" value="${esc(v.proxyKey ?? '')}">` +
+          `<label for="modal-secret">Proxy token secret</label><input id="modal-secret" type="password" name="proxySecret" autocomplete="off" spellcheck="false" placeholder="ws-… (optional)">` +
+          `<label for="modal-models">Model IDs</label><input id="modal-models" name="models" spellcheck="false" placeholder="Every model at /v1/models" value="${esc(v.models ?? '')}"></div>${failed}</div>` +
+          `<div class="wl-foot">${back}<button>Connect</button></div></form>`,
+        c.error ? 400 : 200,
       )
     }
     if (c.provider === 'openrouter') {
@@ -761,6 +785,8 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
     link('/?connect=claude', MARK_CLAUDE, 'Claude', 'API key') +
     post('grok-connect', MARK_GROK, 'Grok', 'Your plan') +
     (o.openrouter ? link('/?connect=openrouter', MARK_OPENROUTER, 'OpenRouter', 'Your account') : '') +
+    // Full width when it would be alone on its row (after OpenRouter's), so no tile sits beside a gap.
+    link('/?connect=modal', MARK_MODAL, 'Modal', 'Your endpoint', o.openrouter ? 'wide' : '') +
     // Languid's credit covers few models (Cameron, 2026-12-08): said in an info bubble, a <details> so a tap opens it on phones too.
     `<li class="wide"><a class="wl-prov" href="/billing?next=/">${face(LOGO, 'Languid credit', 'Buy credit')}</a>` +
     `<details class="wl-info"><summary aria-label="About Languid credit">${ICON_INFO}</summary><p role="note">Languid credit covers a small set of models to keep it affordable. For other models, connect a provider.</p></details></li>` +

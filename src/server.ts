@@ -1022,6 +1022,13 @@ export function createService(opts: ServeOptions) {
    * An owner from open sign-in with no credit left and no model connection of their own (ChatGPT or Grok plan, an API
    * key, their own server): nothing their agents run on would be paid for, so the welcome page asks for one first.
    */
+  /** The welcome card's Modal step: waiting on its background check, or how the check failed (shown once). */
+  const modalConnecting = (did: string): CreditConnecting => {
+    const check = customEndpoints.check(did)
+    if (check?.state === 'checking') return { provider: 'modal', waiting: true }
+    if (check) customEndpoints.clearCheck(did)
+    return check?.state === 'failed' ? { provider: 'modal', error: check.error, values: { baseUrl: check.input.baseUrl, proxyKey: check.input.proxyKey, models: check.input.models } } : { provider: 'modal' }
+  }
   const needsCreditOrModel = async (did: string, state: StateView = reads.view()) => {
     if (!state.owners?.[did]?.open || (budgetLeft(state, did) ?? Infinity) > 0) return false
     // A plan sign-in is known only once their runtime has loaded.
@@ -11490,6 +11497,7 @@ export function createService(opts: ServeOptions) {
           const connecting: CreditConnecting | undefined =
             asked === 'chatgpt' || asked === 'grok' ? { provider: asked, ...(await chatgpt.status(who.did, asked === 'grok' ? XAI : CODEX)) }
             : asked === 'claude' || (asked === 'openrouter' && openrouterOn) ? { provider: asked }
+            : asked === 'modal' ? modalConnecting(who.did)
             : undefined
           return writePage(req, res, welcomePage({ name: '', creditStep: true, openrouter: openrouterOn, ...(connecting ? { connecting } : {}), ...(failed ? { error: failed } : {}) }))
         }

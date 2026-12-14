@@ -21,6 +21,12 @@
 //     format) is sent once more without it,
 //   - calls run on the host, never on remote step workers (which would skip all of the above).
 //
+// Modal (preset `modal`) is an OpenAI-format server the owner runs on their own Modal account (vLLM's
+// OpenAI-compatible server behind @modal.web_server, at https://<workspace>--<app>.modal.run). It may also
+// take a Modal proxy auth token, sent as Modal-Key / Modal-Secret on every request (withHeaders), and its
+// first call can wait minutes for a cold start: the check before saving runs in the background (begin),
+// with MODAL_WAIT_MS to answer.
+//
 // Keys are sealed with LANGUID_SECRET_KEY (secrets.ts) like the other model keys, and handed to the
 // owner's runtime as a literal runtime key. Never pass a user's key as a provider config `apiKey` or
 // header: pi resolves those as templates ($ENV reads the host's environment, !cmd runs a command).
@@ -108,10 +114,16 @@ interface Stored {
   addedAt: string
   /** Set when the owner edits the server. */
   updatedAt?: string
+  /** Added through Modal's own form. */
+  preset?: 'modal'
+  /** Modal proxy auth token id, sent as Modal-Key. */
+  proxyKey?: string
+  /** Sealed Modal proxy auth token secret, sent as Modal-Secret. */
+  proxySecret?: string
 }
 
 /** What pages show about a server: never the key, only its last four characters. */
-export type EndpointView = Omit<Stored, 'key'> & { provider: string }
+export type EndpointView = Omit<Stored, 'key' | 'proxySecret'> & { provider: string; proxy?: boolean }
 
 /** A user-facing reason a server can't be saved; never contains the key. */
 export class EndpointError extends Error {}
@@ -127,6 +139,46 @@ export interface EndpointInput {
   maxTokens?: string | number
   reasoning?: boolean
   images?: boolean
+  preset?: string
+  /** Modal proxy auth token id and secret; an empty secret keeps the saved one. */
+  proxyKey?: string
+  proxySecret?: string
+}
+
+/** How long a Modal server may take to answer the check before saving: a cold start loads the model first. */
+export const MODAL_WAIT_MS = 300_000
+
+/** Whether a server is one of the owner's Modal endpoints: the preset, or a *.modal.run address. */
+export const isModal = (e: { preset?: string; baseUrl: string }) => e.preset === 'modal' || /\.modal\.run$/i.test(hostOf(e.baseUrl))
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
+}
+
+/** Modal's proxy auth headers, when both halves of the token are set. */
+export function proxyHeaders(id: string | undefined, secret: string | undefined): Record<string, string> {
+  return id && secret ? { 'Modal-Key': id, 'Modal-Secret': secret } : {}
+}
+
+/** `f` with `extra` headers on every request: literal values, never through pi's provider config. */
+export function withHeaders(f: FetchLike, extra: Record<string, string>): FetchLike {
+  if (!Object.keys(extra).length) return f
+  return (input, init) => {
+    const h = new Headers(input instanceof Request ? input.headers : undefined)
+    new Headers(init?.headers).forEach((v, k) => h.set(k, v))
+    for (const [k, v] of Object.entries(extra)) h.set(k, v)
+    return f(input, { ...init, headers: h })
+  }
+}
+
+/** A Modal address's app, as a server name: https://ws--my-app-serve.modal.run → my-app-serve. */
+export function modalName(url: string): string {
+  const app = hostOf(url).replace(/\.modal\.run$/i, '').split('--')[1] ?? ''
+  return app ? `Modal ${app}`.slice(0, 60) : 'Modal'
 }
 
 /** Whether this install lets owners add http:// and private-network servers (self-hosting only). */
@@ -372,9 +424,9 @@ async function readCapped(res: Response, max = 1_000_000): Promise<string> {
  * The models a server lists at GET /v1/models (Anthropic's shape: data[].id and display_name), or
  * undefined when it lists none or the call fails.
  */
-export async function discoverModels(root: string, style: AuthStyle, key: string, f: FetchLike, format: ApiFormat = 'anthropic'): Promise<EndpointModel[] | undefined> {
+export async function discoverModels(root: string, style: AuthStyle, key: string, f: FetchLike, format: ApiFormat = 'anthropic', timeoutMs = 10_000): Promise<EndpointModel[] | undefined> {
   try {
-    const res = await f(`${root}/v1/models${format === 'anthropic' ? `?limit=${MAX_MODELS}` : ''}`, { method: 'GET', headers: headersFor(format, style, key), signal: AbortSignal.timeout(10_000) })
+    const res = await f(`${root}/v1/models${format === 'anthropic' ? `?limit=${MAX_MODELS}` : ''}`, { method: 'GET', headers: headersFor(format, style, key), signal: AbortSignal.timeout(timeoutMs) })
     if (!res.ok) {
       await res.body?.cancel().catch((e) => console.warn(`custom endpoint body cancel failed: ${e instanceof Error ? e.message : e}`))
       return undefined
@@ -395,9 +447,9 @@ export async function discoverModels(root: string, style: AuthStyle, key: string
 }
 
 /** The models a server lists; Tinker lists its own (with each checkpoint's base model) on its OpenAI path only. */
-export async function listModels(root: string, style: AuthStyle, key: string, f: FetchLike, format: ApiFormat = 'anthropic'): Promise<EndpointModel[] | undefined> {
+export async function listModels(root: string, style: AuthStyle, key: string, f: FetchLike, format: ApiFormat = 'anthropic', timeoutMs?: number): Promise<EndpointModel[] | undefined> {
   const tinker = /\/anthropic\/api$/.test(root) ? await discoverModels(root.replace(/\/anthropic\/api$/, '/oai/api'), 'bearer', key, f) : undefined
-  return tinker ?? (await discoverModels(root, style, key, f, format))
+  return tinker ?? (await discoverModels(root, style, key, f, format, timeoutMs))
 }
 
 /** How long the test message may take: a fine-tuned checkpoint (Tinker's tinker://… sampler paths) loads on its first call, which takes longer than 30 seconds. */
@@ -409,7 +461,7 @@ const TEST_TOOL = { type: 'function', function: { name: 'ping', description: 'Do
 const TOOLS_REFUSED = /tool/i
 
 /** One tiny request to check the key and model: undefined when it works, else what went wrong. */
-export async function testCall(root: string, style: AuthStyle, key: string, model: string, f: FetchLike, format: ApiFormat = 'anthropic'): Promise<string | undefined> {
+export async function testCall(root: string, style: AuthStyle, key: string, model: string, f: FetchLike, format: ApiFormat = 'anthropic', timeoutMs = TEST_TIMEOUT_MS): Promise<string | undefined> {
   const openai = format === 'openai'
   let res: Response
   try {
@@ -421,13 +473,13 @@ export async function testCall(root: string, style: AuthStyle, key: string, mode
           ? { model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }], tools: [TEST_TOOL], tool_choice: 'auto' }
           : { model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }] },
       ),
-      signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (caught) {
     const e = caught as { name?: string; code?: string; message?: string; cause?: { name?: string; code?: string } } | undefined
     // The guarded fetch wraps the abort: its cause is the TimeoutError (a DOMException whose code is the number 23).
     const timedOut = e?.name === 'TimeoutError' || e?.cause?.name === 'TimeoutError'
-    const why = caught instanceof UnsafeUrl ? caught.message : timedOut ? `no answer in ${TEST_TIMEOUT_MS / 1000} seconds` : (e?.cause?.code ?? e?.code ?? e?.message ?? 'no connection')
+    const why = caught instanceof UnsafeUrl ? caught.message : timedOut ? `no answer in ${timeoutMs > TEST_TIMEOUT_MS ? `${timeoutMs / 60_000} minutes` : `${timeoutMs / 1000} seconds`}` : (e?.cause?.code ?? e?.code ?? e?.message ?? 'no connection')
     return `couldn’t reach the server (${String(why).slice(0, 200)})`
   }
   let body = ''
@@ -711,6 +763,12 @@ export function localCustomCalls<T extends object>(models: T): T {
   })
 }
 
+/** A save running in the background (CustomEndpoints.begin), or how it ended. What the owner typed comes back on a failure, without the secrets. */
+export type EndpointCheck =
+  | { state: 'checking'; started: number; id?: string }
+  | { state: 'done'; server: EndpointView }
+  | { state: 'failed'; error: string; id?: string; input: Omit<EndpointInput, 'key' | 'proxySecret'> }
+
 export interface CustomEndpointsOptions {
   dir?: (did: string) => string
   /** The fetch for calls and checks; defaults to endpointFetch with the guard. */
@@ -732,6 +790,8 @@ export class CustomEndpoints {
   readonly allowLocal: boolean
   private selfOrigins: () => string[]
   private fetcher?: FetchLike
+  /** Each owner's background save (begin). In memory only: after a restart the form simply shows again. */
+  private checks = new Map<string, EndpointCheck>()
   constructor(o: CustomEndpointsOptions = {}) {
     this.dir = o.dir ?? ((did) => path.join(home(), 'model-auth', crypto.createHash('sha256').update(did).digest('hex')))
     this.allowLocal = o.allowLocal ?? allowLocalUrls()
@@ -805,7 +865,12 @@ export class CustomEndpoints {
 
   /** The owner's servers, for pages: no keys. */
   list(did: string): EndpointView[] {
-    return this.read(did).map(({ key: _, ...e }) => ({ ...e, provider: CUSTOM_PREFIX + e.id }))
+    return this.read(did).map(({ key: _, proxySecret, ...e }) => ({ ...e, provider: CUSTOM_PREFIX + e.id, ...(proxySecret ? { proxy: true } : {}) }))
+  }
+
+  /** The fetch for one server: the guarded fetch, with Modal's proxy auth headers when it has a token. */
+  private fFor(e: Pick<Stored, 'proxyKey' | 'proxySecret'>): FetchLike {
+    return withHeaders(this.f, proxyHeaders(e.proxyKey, e.proxySecret ? unseal(e.proxySecret) : ''))
   }
 
   /** pi provider ids of the owner's servers: their calls go on the owner's own key. */
@@ -827,7 +892,7 @@ export class CustomEndpoints {
       baseUrl: openai ? openaiBase(e.baseUrl) : e.baseUrl,
       api: (openai ? 'openai-completions' : 'anthropic-messages') as Api,
       models: e.models.map((m) => modelConfig(e, m)),
-      streamSimple: endpointStream(e.auth, () => key, this.f),
+      streamSimple: endpointStream(e.auth, () => key, this.fFor(e)),
     })
   }
 
@@ -862,7 +927,7 @@ export class CustomEndpoints {
     try {
       const e = this.read(did).find((x) => x.id === id)
       if (!e) return
-      const found = await listModels(e.baseUrl, e.auth, unseal(e.key), this.f, formatOf(e))
+      const found = await listModels(e.baseUrl, e.auth, unseal(e.key), this.fFor(e), formatOf(e))
       if (!found) return
       let changed = false
       const models = e.models.map((m) => {
@@ -905,17 +970,30 @@ export class CustomEndpoints {
     const existing = id === undefined ? undefined : list.find((e) => e.id === id)
     if (id !== undefined && !existing) throw new EndpointError('That server isn’t saved any more. Add it again.')
     if (!existing && list.length >= MAX_ENDPOINTS) throw new EndpointError(`You can add up to ${MAX_ENDPOINTS} servers. Remove one first.`)
-    const name = (input.name ?? '').replace(/\s+/g, ' ').trim()
+    const modal = input.preset === 'modal' || existing?.preset === 'modal'
+    const baseUrl = normalizeBaseUrl(input.baseUrl, { allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() })
+    // A Modal endpoint's name is its app's unless the owner gave one.
+    const name = (input.name ?? '').replace(/\s+/g, ' ').trim() || (modal ? (existing?.name ?? modalName(baseUrl)) : '')
     if (!name) throw new EndpointError('Give the server a name, such as Home GPU.')
     if (name.length > 60) throw new EndpointError('Keep the name under 60 characters.')
-    const baseUrl = normalizeBaseUrl(input.baseUrl, { allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() })
-    // The owner's pick, else what the pasted address names (…/chat/completions), else the saved one, else Anthropic's.
-    const format: ApiFormat = parseFormat(input.format) ?? formatFromUrl(input.baseUrl) ?? (existing ? formatOf(existing) : 'anthropic')
+    // The owner's pick, else what the pasted address names (…/chat/completions), else the saved one, else Anthropic's. Modal serves OpenAI's.
+    const format: ApiFormat = modal ? 'openai' : (parseFormat(input.format) ?? formatFromUrl(input.baseUrl) ?? (existing ? formatOf(existing) : 'anthropic'))
     const typedKey = (input.key ?? '').trim()
     const savedKey = existing ? unseal(existing.key) : ''
     // The saved key goes only to the address it was saved for: a new address needs the key typed again.
     if (existing && savedKey && !typedKey && new URL(baseUrl).origin !== new URL(existing.baseUrl).origin) throw new EndpointError('Paste the key again when you change the server’s address.')
     const key = typedKey || savedKey
+    // Modal's proxy auth token: both halves, or neither. An empty secret keeps the saved one, for the same address only.
+    const proxyKey = (input.proxyKey ?? existing?.proxyKey ?? '').trim()
+    const typedSecret = (input.proxySecret ?? '').trim()
+    const savedSecret = existing?.proxySecret ? unseal(existing.proxySecret) : ''
+    if (existing && savedSecret && !typedSecret && proxyKey && new URL(baseUrl).origin !== new URL(existing.baseUrl).origin) throw new EndpointError('Paste the Modal-Secret again when you change the address.')
+    const proxySecret = proxyKey ? typedSecret || savedSecret : ''
+    if (proxyKey && !proxySecret) throw new EndpointError('Paste the token secret too, or leave both token fields empty.')
+    if (!proxyKey && typedSecret) throw new EndpointError('Paste the token id too, or leave both token fields empty.')
+    for (const v of [proxyKey, proxySecret]) if (v.length > 200 || /[\s\x00-\x1f\x7f]/.test(v)) throw new EndpointError('That token has spaces or line breaks in it. Paste only the token.')
+    const f = withHeaders(this.f, proxyHeaders(proxyKey, proxySecret))
+    const wait = modal || isModal({ baseUrl }) ? MODAL_WAIT_MS : undefined
     // An OpenAI-format server may have no key (Ollama, LM Studio); Anthropic's format always sends one.
     if (!key && format === 'anthropic') throw new EndpointError('Paste the server’s API key.')
     if (key.length > 2000 || /[\s\x00-\x1f\x7f]/.test(key)) throw new EndpointError('That key has spaces or line breaks in it. Paste only the key.')
@@ -925,15 +1003,27 @@ export class CustomEndpoints {
     const contextWindow = positiveInt(input.contextWindow, DEFAULT_CONTEXT, 'Context window', 10_000_000)
     const maxTokens = positiveInt(input.maxTokens, DEFAULT_MAX_TOKENS, 'Max output tokens', 1_000_000)
     if (!canSeal()) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
-    const found = await listModels(baseUrl, auth, key, this.f, format)
+    const found = await listModels(baseUrl, auth, key, f, format, wait)
     const models: EndpointModel[] = typed.length
       ? typed.map((id) => {
           const f = found?.find((m) => m.id === id)
           return { id, name: f?.name ?? id, ...(f?.contextWindow ? { contextWindow: f.contextWindow } : {}) }
         })
       : (found ?? [])
-    if (!models.length) throw new EndpointError('The server doesn’t list its models at /v1/models. Type the model ids in Models.')
-    const problem = await testCall(baseUrl, auth, key, models[0].id, this.f, format)
+    if (!models.length) {
+      // A refused listing (a wrong key or Modal token) says so, rather than asking for model ids.
+      let refused: string | undefined
+      try {
+        const res = await f(`${baseUrl}/v1/models`, { method: 'GET', headers: headersFor(format, auth, key), signal: AbortSignal.timeout(wait ?? 10_000) })
+        if (res.status === 401 || res.status === 403) refused = errorText(res.status, await readCapped(res), key)
+        else await res.body?.cancel()
+      } catch (e) {
+        console.warn(`custom endpoint: listing models again failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      if (refused) throw new EndpointError(`The server refused the key: ${refused.split(proxySecret || '\0').join('…')}`)
+      throw new EndpointError('The server doesn’t list its models at /v1/models. Type the model ids in Models.')
+    }
+    const problem = await testCall(baseUrl, auth, key, models[0].id, f, format, wait)
     if (problem) throw new EndpointError(`A test message to ${models[0].id} failed: ${problem}`)
     const stored: Stored = {
       id: existing?.id ?? crypto.randomBytes(3).toString('hex'),
@@ -950,11 +1040,41 @@ export class CustomEndpoints {
       images: !!input.images,
       addedAt: existing?.addedAt ?? new Date().toISOString(),
       ...(existing ? { updatedAt: new Date().toISOString() } : {}),
+      ...(modal ? { preset: 'modal' as const } : {}),
+      ...(proxyKey ? { proxyKey, proxySecret: seal(proxySecret) } : {}),
     }
-    if (key && !isSealed(stored.key)) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
+    if ((key && !isSealed(stored.key)) || (stored.proxySecret && !isSealed(stored.proxySecret))) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
     this.write(did, existing ? list.map((e) => (e.id === existing.id ? stored : e)) : [...list, stored])
     await this.apply(did, runtime)
     return this.list(did).find((e) => e.id === stored.id)!
+  }
+
+  /**
+   * Save in the background, for a server whose check may outlast a web request (a Modal cold start; Cloudflare
+   * ends a request at 100 seconds): the page polls check(). False when one is already running for this owner.
+   */
+  begin(did: string, input: EndpointInput, runtime: ModelRuntime, id?: string): boolean {
+    if (this.checks.get(did)?.state === 'checking') return false
+    this.checks.set(did, { state: 'checking', started: Date.now(), ...(id ? { id } : {}) })
+    const { key: _k, proxySecret: _s, ...kept } = input
+    void this.save(did, input, runtime, id).then(
+      (server) => this.checks.set(did, { state: 'done', server }),
+      (e: unknown) => {
+        if (!(e instanceof EndpointError)) console.error(`custom endpoint check for ${did} failed: ${e instanceof Error ? e.message : String(e)}`)
+        this.checks.set(did, { state: 'failed', error: e instanceof EndpointError ? e.message : 'Something went wrong saving that. Try again.', ...(id ? { id } : {}), input: kept })
+      },
+    )
+    return true
+  }
+
+  /** The owner's background save, if any. */
+  check(did: string): EndpointCheck | undefined {
+    return this.checks.get(did)
+  }
+
+  /** Forget a finished background save, once its page has shown how it ended. */
+  clearCheck(did: string) {
+    if (this.checks.get(did)?.state !== 'checking') this.checks.delete(did)
   }
 
   /** Forget one server: off disk, and out of the owner's runtime. */

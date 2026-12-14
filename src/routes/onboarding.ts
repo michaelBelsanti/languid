@@ -12,7 +12,7 @@ import type { SailConnections } from '../sail.ts'
 import { KeyError, OpenRouterConnections } from '../model-keys.ts'
 import { CustomEndpoints, EndpointError, } from '../custom-endpoints.ts'
 import { KEY_CONNECTIONS, type KeyConnection, type KeyStatus, keyPage, modelsPage } from '../models-page.ts'
-import { addServerPage, editServerPage } from '../own-server-section.ts'
+import { addServerPage, editServerPage, MODAL_PATH, modalPage, modalTyped, modalWaitingPage } from '../own-server-section.ts'
 import { ChatGPTConnections, XAI, } from '../chatgpt.ts'
 import { aboutAnswers, ABOUT_LIMITS, type OwnerProfile, } from '../records.ts'
 import { displayNameOf, saveState, } from '../state.ts'
@@ -285,13 +285,24 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
     // (Cameron, 2026-12-10: "This should not open an accordion, it should be a separate page. Progressive disclosure!").
     const rest = url.pathname.slice('/settings/models'.length)
     const keyId = Object.hasOwn(KEY_CONNECTIONS, rest.slice(1)) ? (rest.slice(1) as KeyConnection) : undefined
-    const serverId = rest.startsWith('/own-server/') ? decodeURIComponent(rest.slice('/own-server/'.length)) : undefined
+    const modalForm = rest === '/modal' || rest.startsWith('/modal/')
+    const serverId = rest.startsWith('/own-server/') ? decodeURIComponent(rest.slice('/own-server/'.length)) : rest.startsWith('/modal/') ? decodeURIComponent(rest.slice('/modal/'.length)) : undefined
     const editing = serverId === undefined ? undefined : customEndpoints.list(who.did).find((e) => e.id === serverId)
     const subpage = (status: number, title: string, main: string) => writePage(req, res, page(status, `${title} · Languid`, main, { app: true, settings: true }))
     const keyView = (id: KeyConnection, status = 200, error?: string) => subpage(status, KEY_CONNECTIONS[id].name, keyPage(id, error))
     const serverView = (status = 200, own?: { error: string; input: URLSearchParams }) =>
       editing ? subpage(status, editing.name, editServerPage(editing, own ?? {})) : subpage(status, 'Your own server', addServerPage(own ?? {}))
-    const known = rest === '' || keyId !== undefined || rest === '/own-server' || editing !== undefined
+    /** Modal's page: waiting while its background check runs, then how it ended, else its form. */
+    const modalView = (status = 200, own?: { error: string; input: URLSearchParams }) => {
+      if (own) return subpage(status, editing?.name ?? 'Modal', modalPage({ server: editing, error: own.error, values: modalTyped(own.input) }))
+      const check = customEndpoints.check(who.did)
+      if (check?.state === 'checking') return writePage(req, res, page(200, 'Modal · Languid', modalWaitingPage(editing?.name), { app: true, settings: true, headers: { refresh: `3; url=${MODAL_PATH}${editing ? `/${encodeURIComponent(editing.id)}` : ''}` } }))
+      if (check) customEndpoints.clearCheck(who.did)
+      if (check?.state === 'done') return seeOther(res, '/settings/models')
+      const failed = check?.state === 'failed' && (check.id ?? '') === (editing?.id ?? '') ? check : undefined
+      return subpage(failed ? 400 : status, editing?.name ?? 'Modal', modalPage({ server: editing, ...(failed ? { error: failed.error, values: modalTyped(failed.input) } : {}) }))
+    }
+    const known = rest === '' || keyId !== undefined || rest === '/own-server' || rest === '/modal' || editing !== undefined
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {
       const back = (notice: { text: string; error?: boolean }) => {
@@ -440,6 +451,25 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
             throw e
           }
           return seeOther(res, '/settings/models')
+        } else if (action === 'modal-save' || action === 'modal-edit') {
+          // Modal's check can wait minutes on a cold start: it runs in the background, and the page (or the welcome card) waits.
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          const id = action === 'modal-edit' ? (form.get('id') ?? '') : undefined
+          if (id !== undefined && !customEndpoints.list(who.did).some((e) => e.id === id)) return modalView(400, { error: 'That endpoint isn’t saved any more. Add it again.', input: form })
+          customEndpoints.begin(who.did, {
+            preset: 'modal',
+            name: form.get('name') ?? '',
+            baseUrl: form.get('baseUrl') ?? '',
+            key: form.get('key') ?? '',
+            proxyKey: form.get('proxyKey') ?? '',
+            proxySecret: form.get('proxySecret') ?? '',
+            models: form.get('models') ?? '',
+            reasoning: form.get('reasoning') === 'on',
+            images: form.get('images') === 'on',
+          }, await chatgpt.runtime(who.did), id)
+          log(`${who.handle} is connecting a Modal endpoint`)
+          return seeOther(res, welcome ? '/?connect=modal' : `${MODAL_PATH}${id ? `/${encodeURIComponent(id)}` : ''}`)
         } else if (action === 'custom-remove') {
           if (await customEndpoints.remove(who.did, form.get('id') ?? '', await chatgpt.runtime(who.did))) log(`${who.handle} removed one of their own model servers`)
           return seeOther(res, '/settings/models')
@@ -470,6 +500,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
       if (rest === '' && url.searchParams.get('open') === 'claude') return seeOther(res, '/settings/models/claude')
       // A key that's already connected has nothing to set up: its row has Remove.
       if (keyId) return keyById[keyId].status(who.did).status === 'connected' ? seeOther(res, '/settings/models') : keyView(keyId)
+      if (modalForm) return modalView()
       if (rest !== '') return serverView()
       const back = await creditReturn(req, url, who.did)
       if (followCreditReturn(res, back)) return

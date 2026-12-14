@@ -237,6 +237,20 @@ Some addresses for the OpenAI format:
 
 On languid.ai, the address must start with `https://` and reach a public internet address. A self-hosted Languid can allow `http://` and addresses on your own network with `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`.
 
+### Connect a model on Modal
+
+Use this for a model you serve on your own [Modal](https://modal.com) account with an OpenAI-compatible server, such as vLLM in Modal's [vLLM example](https://modal.com/docs/examples/vllm_inference). Modal bills you for the GPU. It spends no Languid credit.
+
+1. On [Model connections](/settings/models#modal), choose **Add** on the **Modal** row. While you set up, you can also choose **Modal** on the welcome page.
+2. Fill in:
+   - **Endpoint URL:** your app's address, such as `https://your-workspace--vllm-inference-serve.modal.run`, with or without `/v1`.
+   - **API key:** the key your server checks, such as vLLM's `--api-key`. Leave it empty if there is none.
+   - **Proxy token ID** and **Proxy token secret:** only if your endpoint uses `requires_proxy_auth`. Make a proxy auth token in Modal's settings. Languid sends them as `Modal-Key` and `Modal-Secret`.
+   - **Model IDs:** leave empty to use every model at `GET /v1/models`.
+3. Choose **Connect**. Languid sends a test message, as it does for your own server. A cold start can take a few minutes, and the page waits for it.
+
+The endpoint shows on Model connections with your other servers. Choose **Edit** to change it. Leave a key or the token secret empty to keep the saved one.
+
 ### Run a fine-tuned model from Tinker
 
 [Tinker](https://tinker-docs.thinkingmachines.ai/) serves its base models and your fine-tuned checkpoints in the format of Anthropic's Messages API. So a checkpoint works as your own server. Tinker bills you, and no Languid credit is spent.
