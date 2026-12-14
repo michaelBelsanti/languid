@@ -299,3 +299,17 @@ export function piExtensionArgs(pkg: string, piArgs: readonly string[], options?
   const missing = bundled.filter((t) => !existing.has(t.name))
   return ['-e', entry, ...missing.flatMap((t) => ['--theme', t.file])]
 }
+
+/**
+ * How to start pi from `<pkg>`: node on pi's own entry script (its package.json `bin`), so it starts the same on
+ * Windows, where `node_modules/.bin/pi` is a shell script spawn() can't run (spawn pi ENOENT, client 1.30.0), as
+ * elsewhere. Elsewhere it falls back to the `.bin` shim when the entry can't be found.
+ */
+export function piCommand(pkg: string, platform: NodeJS.Platform = process.platform, node = process.execPath): { command: string; args: string[] } | undefined {
+  const dir = path.join(pkg, 'node_modules', '@earendil-works', 'pi-coding-agent')
+  const meta = readJson(path.join(dir, 'package.json')) as { bin?: string | Record<string, string> } | undefined
+  const rel = typeof meta?.bin === 'string' ? meta.bin : meta?.bin?.pi
+  if (rel && fs.existsSync(path.join(dir, rel))) return { command: node, args: [path.join(dir, rel)] }
+  const shim = path.join(pkg, 'node_modules', '.bin', 'pi')
+  return platform !== 'win32' && fs.existsSync(shim) ? { command: shim, args: [] } : undefined
+}

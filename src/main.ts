@@ -40,7 +40,7 @@ import { detectSpaceUriForm } from './space-uri.ts'
 import { agentLabel, allAgents, matchAgents, type AccountAgent } from './agent-directory.ts'
 import { billsFrom, costReport, estimateCosts } from './meter.ts'
 import { openReadOnlyMeters } from './host-store.ts'
-import { piExtensionArgs } from './pi-themes.ts'
+import { piCommand, piExtensionArgs } from './pi-themes.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -841,8 +841,8 @@ async function chatCommand(args: string[]) {
     else if (!here) console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
   }
   const pkg = path.join(ROOT, 'packages/pi-languid')
-  const pi = path.join(pkg, 'node_modules/.bin/pi')
-  if (!fs.existsSync(pi)) throw new Error(`pi is not installed in ${pkg}; run pnpm install in ${ROOT}`)
+  const pi = piCommand(pkg)
+  if (!pi) throw new Error(`pi is not installed in ${pkg}; run pnpm install in ${ROOT}`)
   const childEnv: NodeJS.ProcessEnv = { ...process.env }
   // Languid pins pi and has its own client update notice; pi's "run pi update" banner would point at the wrong updater.
   childEnv.PI_SKIP_VERSION_CHECK ??= '1'
@@ -858,7 +858,7 @@ async function chatCommand(args: string[]) {
   // pi's /agent writes the agent to switch to here and quits; this then opens that agent.
   const switchFile = path.join(os.tmpdir(), `languid-switch-${process.pid}-${crypto.randomUUID()}`)
   childEnv.LANGUID_SWITCH_FILE = switchFile
-  const child = spawn(pi, [...piExtensionArgs(pkg, piArgs, { env: childEnv }), '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
+  const child = spawn(pi.command, [...pi.args, ...piExtensionArgs(pkg, piArgs, { env: childEnv }), '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
   if (!switched) for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
   const code: number = await new Promise((resolve, reject) => {
     child.on('error', reject)

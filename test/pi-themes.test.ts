@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import { DefaultResourceLoader } from '@earendil-works/pi-coding-agent'
-import { piExtensionArgs } from '../src/pi-themes.ts'
+import { piCommand, piExtensionArgs } from '../src/pi-themes.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const pkg = path.join(root, 'packages/pi-languid')
@@ -179,4 +179,16 @@ test('DefaultResourceLoader loads both bundled themes without conflicts when pi 
   assert.deepEqual(diagnostics, [])
   assert.ok(themes.some((t) => t.name === 'languid-dark'))
   assert.ok(themes.some((t) => t.name === 'languid-light'))
+})
+
+test('piCommand runs pi through node on its entry script, the same on Windows (spawn pi ENOENT)', () => {
+  for (const platform of ['linux', 'win32'] as const) {
+    const cmd = piCommand(pkg, platform, '/usr/bin/node')
+    assert.ok(cmd)
+    assert.equal(cmd.command, '/usr/bin/node')
+    assert.match(cmd.args[0], /pi-coding-agent[\\/].+\.js$/)
+    assert.ok(fs.existsSync(cmd.args[0]))
+  }
+  const empty = makeTempDir('pi-cmd-')
+  assert.equal(piCommand(empty, 'win32'), undefined)
 })
