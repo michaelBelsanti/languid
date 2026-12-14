@@ -336,7 +336,7 @@
     },
     "answerCheck": {
       "type": "object",
-      "description": "The reply's final answer against reference answers, with no script and no model, so it runs from any case, trusted or not. `extract` picks the answer out of the reply: `answer` (default) is the last \\boxed{…}, else what follows the last \"answer is\", \"answer:\" or \"####\", else the last line; `choice` a letter (A, (B), \"the answer is C\"); `last-number`, `last-line` or `all`. `match`: `exact` (default; trimmed, case-folded, markdown and a final period dropped), `number` (within `tolerance`, relative, a decimal string; default 1e-6), `choice`, `regex` (`expected` are patterns) or `contains`. Passes when any expected answer matches. Imported eval packs grade with it (src/eval-import.ts).",
+      "description": "The reply's final answer against reference answers, with no script and no model, so it runs from any case, trusted or not. `extract` picks the answer out of the reply: `answer` (default) is the last \\boxed{\u2026}, else what follows the last \"answer is\", \"answer:\" or \"####\", else the last line; `choice` a letter (A, (B), \"the answer is C\"); `last-number`, `last-line` or `all`. `match`: `exact` (default; trimmed, case-folded, markdown and a final period dropped), `number` (within `tolerance`, relative, a decimal string; default 1e-6), `choice`, `regex` (`expected` are patterns) or `contains`. Passes when any expected answer matches. Imported eval packs grade with it (src/eval-import.ts).",
       "required": [
         "expected"
       ],
@@ -793,6 +793,36 @@
         "seed": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "graderRef": {
+      "type": "object",
+      "description": "A grader (ai.languid.eval.grader) by its record URI, at a version: `cid` pins one exactly, `version` names the grader's own counter. With neither, its current version.",
+      "required": [
+        "uri"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "advisory": {
+          "type": "boolean",
+          "description": "In this case, scored but not a gate."
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The step it applies to; the last step that runs something when absent."
         }
       }
     }

@@ -20,34 +20,36 @@ const view: ChatView = {
   grades: { marks: { r1: { results: [{ title: 'Answers in grams', passed: true }, { title: 'Two sentences or fewer', passed: true }, { title: 'Says <why>', passed: false }] } }, pending: 'r2' },
 }
 
-test('the chat page: each graded reply has its evals and score in its row, the one being graded an arc', () => {
+test('the chat page: each graded reply has its graders and share passed in its row, the one being graded an arc', () => {
   const html = String(chatPage(view).body)
   assert.match(html, /id="chat"[^>]* data-grading/)
-  const row = (rkey: string) => html.match(new RegExp(`<div class="feedback" data-message="${rkey}">[^]*?</div>(?=<div class="msg|<form|$|</div><div id="queued")`))?.[0] ?? ''
+  const row = (rkey: string) => html.match(new RegExp(`<div class="feedback" data-message="${rkey}">[^]*?(?=<div class="msg|<form|$|<div id="queued")`))?.[0] ?? ''
   const r1 = row('r1')
-  assert.match(r1, /<div class="grades" aria-label="Evals 2\/3">/)
-  assert.match(r1, /<span class="g-score">2\/3<\/span>/)
-  assert.equal(r1.match(/<li class="pass" title=/g)?.length, 2)
-  assert.match(r1, /<li class="fail" title="Says &#60;why&#62;"><span class="g-mark" role="img" aria-label="failed">[^]*?<span class="g-name">Says &#60;why&#62;<\/span>/, 'titles are escaped')
-  assert.match(r1, /<span class="grade-tag some-failed" title="Failed: Says &#60;why&#62;">/)
+  assert.match(r1, /<div class="grades" aria-label="Evals 2 of 3 passed">/)
+  assert.match(r1, /<span class="g-score">67%<\/span>/)
+  assert.equal(r1.match(/<li class="pass" title=/g)?.length, 4, 'two in the margin, two in the popover')
+  assert.match(r1, /<li class="fail" title="Says &#60;why&#62;"><span class="g-mark" role="img" aria-label="failed">[^]*?<span class="g-name">Says &#60;why&#62;<\/span>/, 'names are escaped')
+  // Collapsed, a percentage (Cameron, 2026-12-14: "just show a number when it's collapsed, %"), a button that opens the list.
+  assert.match(r1, /<button type="button" class="grade-tag some-failed" aria-label="Evals 2 of 3 passed" aria-haspopup="dialog" aria-expanded="false" data-grade-open><svg[^]*?<\/svg>67%<\/button>/)
+  assert.match(r1, /<span class="grade-panel" role="dialog" aria-label="Evals" tabindex="-1" hidden><span class="gp-head"><span class="g-label">Evals<\/span><span class="gp-score">2 of 3 passed<\/span><button type="button" class="gp-x" data-grade-close aria-label="Close">/)
   assert.match(html, /<div class="grades pending" role="status" aria-label="Grading against evals">/)
   // Grading off: nothing of it.
   const off = String(chatPage({ ...view, grades: undefined }).body)
   assert.doesNotMatch(off, /data-grading|class="grades|grade-tag/)
-  // What chat.js draws from: the same score and titles.
-  assert.deepEqual(gradeView('r1', view.grades!.marks.r1), {
-    message: 'r1', score: '2/3', failed: true, tagTitle: 'Failed: Says <why>',
-    rows: [{ text: 'Answers in grams', passed: true }, { text: 'Two sentences or fewer', passed: true }, { text: 'Says <why>', passed: false }],
-  })
-  // An eval graded item by item: its name over its items, each with its own mark; the score counts items.
-  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }, { title: 'Answers in grams', passed: true }], na: ['Weather in Celsius', 'Voice: Signs off'] }
-  assert.deepEqual(gradeView('r3', items), {
-    message: 'r3', score: '2/3', failed: true, tagTitle: 'Failed: Voice: No exclamation marks\nNot applicable: Weather in Celsius; Voice: Signs off', na: '2 checks not applicable', naTitle: 'Not applicable: Weather in Celsius; Voice: Signs off',
-    rows: [{ text: 'Voice', group: true }, { text: 'Plain words', passed: true, item: true }, { text: 'No exclamation marks', passed: false, item: true }, { text: 'Answers in grams', passed: true }],
-  })
-  assert.match(gradeHtml(items), /<li class="g-group" title="Voice">Voice<\/li><li class="pass g-item" title="Plain words">[^]*?<li class="fail g-item" title="No exclamation marks">/, 'one line each, the whole text on hover')
-  assert.match(gradeHtml(items), /<\/ul><span class="g-na" title="Not applicable: Weather in Celsius; Voice: Signs off">2 checks not applicable<\/span><\/div>/, 'evals that didn\'t come up: a count, out of the score')
-  assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', pending: true })
+  // What chat.js puts in: the service's markup.
+  assert.deepEqual(gradeView('r1', view.grades!.marks.r1), { message: 'r1', html: gradeHtml(view.grades!.marks.r1) })
+  assert.deepEqual(gradeView('r2', 'pending'), { message: 'r2', html: gradeHtml('pending'), pending: true })
+  // Graders link to their pages, the whole line on hover; those that didn't come up: a count that opens to them.
+  const linked = { results: [{ title: 'Answers in grams', text: 'Gives every amount in grams, never cups.', href: '/agents/scout/evals/graders/g-1', passed: true }], na: [{ title: 'Weather in Celsius', href: '/agents/scout/evals/graders/g-2' }, { title: 'Signs off' }] }
+  const h = gradeHtml(linked)
+  assert.match(h, /<li class="pass" title="Gives every amount in grams, never cups\."><span class="g-mark"[^>]*>[^]*?<\/span><a class="g-name" href="\/agents\/scout\/evals\/graders\/g-1">Answers in grams<\/a><\/li>/)
+  assert.match(h, /<details class="g-na"><summary>2 checks not applicable<\/summary><ul><li title="Weather in Celsius"><a class="g-name" href="\/agents\/scout\/evals\/graders\/g-2">Weather in Celsius<\/a><\/li><li title="Signs off"><span class="g-name">Signs off<\/span><\/li><\/ul><\/details>/)
+  assert.match(h, />100%<\/button>/)
+  // None applied: "n/a", still opens.
+  assert.match(gradeHtml({ results: [], na: [{ title: 'Signs off' }] }), /aria-label="Evals: none applied"[^>]*data-grade-open>n\/a<\/button>/)
+  // A grade from before graders: an eval's name over its items, each with its own mark.
+  const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }] }
+  assert.match(gradeHtml(items), /<li class="g-group" title="Voice">Voice<\/li><li class="pass g-item" title="Plain words">[^]*?<li class="fail g-item" title="No exclamation marks">/)
 })
 
 // Run with CHROME=/path/to/chromium: the real page, styles and chat.js.
@@ -69,7 +71,7 @@ test('wide: the list sits in the right margin; narrower: the tag; the pending re
       if (font) return route.fulfill({ contentType: font.type, body: font.data })
       if (path === '/agents/scout/grades') {
         asked++
-        const marks = [gradeView('r1', view.grades!.marks.r1), gradeView('r2', { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: true }] })]
+        const marks = [gradeView('r1', view.grades!.marks.r1), gradeView('r2', { results: [{ title: 'Plain words', passed: true }, { title: 'No exclamation marks', passed: true }] })]
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ pending: false, marks }) })
       }
       return route.fulfill({ contentType: 'application/json', body: '{}' })
@@ -81,9 +83,9 @@ test('wide: the list sits in the right margin; narrower: the tag; the pending re
   const wide = await open(1440)
   const r2 = wide.locator('.feedback[data-message="r2"]')
   await r2.locator('.grades:not(.pending) .g-score').waitFor()
-  assert.equal(await r2.locator('.g-score').textContent(), '2/2')
+  assert.equal(await r2.locator('.feedback>.grades .g-score, :scope>.grades .g-score').first().textContent(), '100%')
   assert.ok(asked >= 1)
-  const box = (await wide.locator('.feedback[data-message="r1"] .grades').boundingBox())!
+  const box = (await wide.locator('.feedback[data-message="r1"]>.grades').boundingBox())!
   const log = (await wide.locator('#log').boundingBox())!
   assert.ok(box.x >= log.x + log.width + 16, `the list is right of the reading column (${box.x} vs ${log.x + log.width})`)
   assert.ok(box.x + box.width <= 1440, 'inside the window')
@@ -91,7 +93,32 @@ test('wide: the list sits in the right margin; narrower: the tag; the pending re
   assert.equal(await wide.locator('.feedback[data-message="r1"] .grade-tag').isVisible(), false)
 
   const narrow = await open(900)
-  assert.equal(await narrow.locator('.feedback[data-message="r1"] .grades').isVisible(), false)
-  assert.equal(await narrow.locator('.feedback[data-message="r1"] .grade-tag').textContent(), 'Evals 2/3')
+  assert.equal(await narrow.locator('.feedback[data-message="r1"]>.grades').isVisible(), false)
+  const tag = narrow.locator('.feedback[data-message="r1"] .grade-tag')
+  assert.equal(await tag.textContent(), '67%')
   assert.equal(await narrow.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  // Tap: the list opens by the tag; Esc closes it and gives focus back; a tap outside closes it too.
+  const panel = narrow.locator('.feedback[data-message="r1"] .grade-panel')
+  await tag.click()
+  assert.equal(await panel.isVisible(), true)
+  assert.equal(await tag.getAttribute('aria-expanded'), 'true')
+  assert.equal(await panel.locator('li.fail .g-name').textContent(), 'Says <why>')
+  const pb = (await panel.boundingBox())!
+  const tb = (await tag.boundingBox())!
+  assert.ok(pb.y >= tb.y + tb.height, 'under the tag')
+  assert.equal(await narrow.evaluate(() => getComputedStyle(document.querySelector('.grade-panel:not([hidden])')!).backgroundColor !== 'rgba(0, 0, 0, 0)'), true, 'solid')
+  await narrow.keyboard.press('Escape')
+  assert.equal(await panel.isVisible(), false)
+  assert.equal(await narrow.evaluate(() => document.activeElement?.classList.contains('grade-tag')), true, 'focus back on the tag')
+  await tag.click()
+  await narrow.mouse.click(5, 400)
+  assert.equal(await panel.isVisible(), false, 'a tap outside closes it')
+
+  // A phone: a sheet along the bottom of the screen.
+  const phone = await open(390)
+  await phone.locator('.feedback[data-message="r1"] .grade-tag').click()
+  const sheet = (await phone.locator('.feedback[data-message="r1"] .grade-panel').boundingBox())!
+  assert.ok(Math.abs(sheet.y + sheet.height - 800) < 2 && sheet.x <= 1 && sheet.width >= 388, `a sheet at the bottom (${JSON.stringify(sheet)})`)
+  await phone.locator('.feedback[data-message="r1"] [data-grade-close]').click()
+  assert.equal(await phone.locator('.feedback[data-message="r1"] .grade-panel').isVisible(), false)
 })

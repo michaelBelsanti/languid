@@ -25,9 +25,6 @@ import {
   WORK_CHEVRON,
   WORK_ICON,
   shellGlyph,
-  GRADE_ARC,
-  GRADE_FAIL,
-  GRADE_PASS,
 } from './web-assets.ts'
 
 /**
@@ -849,7 +846,7 @@ export const FORMS_JS = String.raw`(() => {
       } else at.value = day + 'T' + p(d.getHours()) + ':00'
     }
   }
-  // An eval's items (eval-editor.ts): Enter goes to the next line or adds one, Add item adds one, x removes one; a line
+  // A new grader's lines (eval-editor.ts): Enter goes to the next line or adds one, Add line adds one, x removes one; a line
   // past its soft length shows how long it is. Without a script, the page has an empty line to fill and blanks are dropped.
   for (const list of document.querySelectorAll('ul[data-items]')) {
     const max = Number(list.dataset.max) || 16
@@ -861,8 +858,8 @@ export const FORMS_JS = String.raw`(() => {
     input0.value = ''
     blank.querySelector('.ee-count').hidden = true
     const renumber = () => [...list.children].forEach((li, i) => {
-      li.querySelector('input').setAttribute('aria-label', 'Item ' + (i + 1))
-      li.querySelector('[data-item-remove]').setAttribute('aria-label', 'Remove item ' + (i + 1))
+      li.querySelector('input').setAttribute('aria-label', 'Line ' + (i + 1))
+      li.querySelector('[data-item-remove]').setAttribute('aria-label', 'Remove line ' + (i + 1))
     })
     const add = (after) => {
       if (list.children.length >= max) return
@@ -2096,9 +2093,6 @@ ${ATTACHMENTS_JS}
   // 👍/👎 under a reply: say what good looks like, and the moment is saved as an eval case.
   const UP = ${JSON.stringify(THUMB_UP)}
   const DOWN = ${JSON.stringify(THUMB_DOWN)}
-  const GRADE_PASS = ${JSON.stringify(GRADE_PASS)}
-  const GRADE_FAIL = ${JSON.stringify(GRADE_FAIL)}
-  const GRADE_ARC = ${JSON.stringify(GRADE_ARC)}
   // ICON_COPY and ICON_COPIED as path data, built as elements: the script never writes HTML.
   const COPY = ['M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', 'M15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3']
   const COPIED = ['M4.5 12.5l5 5L19.5 7']
@@ -2897,42 +2891,34 @@ ${ATTACHMENTS_JS}
   // With grading on, a finished reply is graded in the background (src/grading.ts): ask the service for this
   // thread's grades until none is waiting, and put each one's markup (the service's) in its reply's row.
   let gradeWatch = 0
-  // The margin list and the row's tag, as chat-page.ts gradeHtml draws them, from the service's gradeView.
-  function gradeNodes(m) {
-    const glyph = (svg) => { const s = el('span', 'g-glyph'); s.insertAdjacentHTML('afterbegin', svg); return s.firstElementChild }
-    const box = el('div', 'grades' + (m.pending ? ' pending' : ''))
-    const head = box.appendChild(el('div', 'g-head'))
-    head.appendChild(el('span', 'g-label', 'Evals'))
-    const tag = el('span', 'grade-tag' + (m.pending ? ' pending' : m.failed ? ' some-failed' : ''))
-    if (m.pending) {
-      box.setAttribute('role', 'status')
-      box.setAttribute('aria-label', 'Grading against evals')
-      head.appendChild(glyph(GRADE_ARC))
-      tag.setAttribute('aria-hidden', 'true')
-      tag.append(glyph(GRADE_ARC), 'Evals')
-      return [box, tag]
-    }
-    box.setAttribute('aria-label', 'Evals ' + m.score)
-    head.appendChild(el('span', 'g-score', m.score))
-    const list = box.appendChild(el('ul'))
-    for (const r of m.rows) {
-      if (r.group) {
-        list.appendChild(el('li', 'g-group', r.text)).title = r.text
-        continue
-      }
-      const li = list.appendChild(el('li', (r.passed ? 'pass' : 'fail') + (r.item ? ' g-item' : '')))
-      li.title = r.text
-      const mark = li.appendChild(el('span', 'g-mark'))
-      mark.setAttribute('role', 'img')
-      mark.setAttribute('aria-label', r.passed ? 'passed' : 'failed')
-      mark.appendChild(glyph(r.passed ? GRADE_PASS : GRADE_FAIL))
-      li.appendChild(el('span', 'g-name', r.text))
-    }
-    if (m.na) box.appendChild(el('span', 'g-na', m.na)).title = m.naTitle || ''
-    tag.title = m.tagTitle
-    tag.append(glyph(m.failed ? GRADE_FAIL : GRADE_PASS), 'Evals ' + m.score)
-    return [box, tag]
+  // A grade's markup is the service's (chat-page.ts gradeHtml, sent by gradeView): put in as it comes.
+  // The tag opens its list: a popover by the tag, a sheet on a phone (CSS); Esc or a tap outside closes it.
+  function closeGrade(pop, focus) {
+    const b = pop && pop.querySelector('[data-grade-open]')
+    const panel = pop && pop.querySelector('.grade-panel')
+    if (!b || !panel || panel.hidden) return
+    panel.hidden = true
+    b.setAttribute('aria-expanded', 'false')
+    if (focus) b.focus()
   }
+  document.addEventListener('click', (e) => {
+    const t = e.target instanceof Element ? e.target : null
+    const open = t && t.closest('[data-grade-open]')
+    const shut = t && t.closest('[data-grade-close]')
+    for (const pop of document.querySelectorAll('.grade-pop')) if (!pop.contains(t) || shut) closeGrade(pop, !!shut && pop.contains(t))
+    if (!open) return
+    const pop = open.closest('.grade-pop')
+    const panel = pop && pop.querySelector('.grade-panel')
+    if (!panel) return
+    if (!panel.hidden) return closeGrade(pop, true)
+    panel.hidden = false
+    open.setAttribute('aria-expanded', 'true')
+    panel.focus()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    for (const pop of document.querySelectorAll('.grade-pop')) if (!pop.querySelector('.grade-panel[hidden]')) closeGrade(pop, true)
+  })
   async function watchGrades() {
     if (!root.hasAttribute('data-grading') || !thread) return
     const mine = ++gradeWatch
@@ -2949,8 +2935,8 @@ ${ATTACHMENTS_JS}
       for (const m of st.marks || []) {
         const row = [...log.querySelectorAll('.feedback')].find((f) => f.dataset.message === m.message)
         if (!row) continue
-        for (const old of row.querySelectorAll('.grades,.grade-tag')) old.remove()
-        row.append(...gradeNodes(m))
+        for (const old of row.querySelectorAll(':scope>.grades,:scope>.grade-pop')) old.remove()
+        row.insertAdjacentHTML('beforeend', m.html)
       }
       if (!st.pending && tries >= 1) return
     }

@@ -1,0 +1,97 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.admin.graders",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "An agent's graders, from the host: split its cases into graders and thin cases now, add graders as its owner's, and report how many graders and cases it has, how many grade live replies, and whether its grading is on (never changed here). Installation owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "migrate": {
+              "type": "boolean",
+              "description": "Split its cases into graders now (idempotent)."
+            },
+            "add": {
+              "type": "array",
+              "maxLength": 50,
+              "items": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "group": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                }
+              }
+            },
+            "enabled": {
+              "type": "boolean",
+              "description": "Added graders grade live replies."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "grading",
+            "graders",
+            "enabled",
+            "cases",
+            "added"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "grading": {
+              "type": "boolean"
+            },
+            "graders": {
+              "type": "integer"
+            },
+            "enabled": {
+              "type": "integer"
+            },
+            "virtual": {
+              "type": "integer",
+              "description": "Graders still read out of unmigrated cases."
+            },
+            "cases": {
+              "type": "integer"
+            },
+            "added": {
+              "type": "integer"
+            },
+            "migrated": {
+              "type": "unknown"
+            },
+            "migration": {
+              "type": "unknown"
+            }
+          }
+        }
+      }
+    }
+  }
+}

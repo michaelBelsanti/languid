@@ -1212,7 +1212,7 @@ const dollars = (v: string, flag: string) => {
 }
 
 /** `languid admin invite-owner | owners | signups | budget`: through the service, as the installation owner. */
-async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; unlimited?: boolean; model?: string; days?: string; uses?: string; json?: boolean }) {
+async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; unlimited?: boolean; model?: string; days?: string; uses?: string; json?: boolean; migrate?: boolean; add?: string; enabled?: boolean }) {
   const client = clientFromState(state, '')
   if (rest[0] === 'invite-owner') {
     const slash = values.model?.indexOf('/') ?? -1
@@ -1257,6 +1257,20 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
       console.log(`${o.handle.padEnd(28)} ${budget.padEnd(22)} ${(o.agents ?? []).join(', ') || c.dim('no agents')}  ${c.dim(o.did)}`)
     }
     if (openInvites) console.log(c.dim(`${openInvites} unused invite(s)`))
+    return
+  }
+  if (rest[0] === 'graders') {
+    // languid admin graders <agent> [--migrate] [--add <file.json, or base64 of it>] [--enabled]: [{ "text", "group" }].
+    const [, who] = rest
+    if (!who) throw new UsageError('languid admin graders <agent> [--migrate] [--add <file.json | base64>] [--enabled]', 'admin')
+    let add: { text: string; group?: string }[] | undefined
+    if (values.add) {
+      const raw = fs.existsSync(values.add) ? fs.readFileSync(values.add, 'utf8') : Buffer.from(values.add, 'base64').toString('utf8')
+      add = JSON.parse(raw)
+      if (!Array.isArray(add)) throw new UsageError('--add is a JSON list of { "text", "group" }', 'admin')
+    }
+    const r = await client.adminGraders({ agent: who, ...(values.migrate ? { migrate: true } : {}), ...(add ? { add } : {}), ...(values.enabled ? { enabled: true } : {}) })
+    console.log(JSON.stringify(r, null, 2))
     return
   }
   if (rest[0] === 'give') {
@@ -1831,6 +1845,9 @@ const CLI_OPTIONS = {
   label: { type: 'string', multiple: true },
   foreground: { type: 'boolean', default: false },
   days: { type: 'string' },
+  migrate: { type: 'boolean' },
+  add: { type: 'string' },
+  enabled: { type: 'boolean' },
   at: { type: 'string' },
   every: { type: 'string' },
   budget: { type: 'string' },
@@ -2411,7 +2428,7 @@ async function main() {
     }
 
     case 'admin': {
-      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget' || rest[0] === 'give' || rest[0] === 'add-credit') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget' || rest[0] === 'give' || rest[0] === 'add-credit' || rest[0] === 'graders') return ownerAdmin(state, rest, values)
       if (rest[0] === 'sign-in-link') {
         // A self-hosted install: a one-time link that signs the owner (or an admin, by handle) in on a browser, no atproto sign-in.
         const r = await clientFromState(state, '').signInLink(rest[1])

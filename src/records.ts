@@ -51,6 +51,8 @@ export const NSID = {
   evalRun: 'ai.languid.eval.run',
   evalResult: 'ai.languid.eval.result',
   evalGrade: 'ai.languid.eval.grade',
+  /** A reusable definition of good behavior a case names and a grade applies (src/graders.ts). */
+  evalGrader: 'ai.languid.eval.grader',
   spaceAgent: 'ai.languid.space.agent',
   /** An owner's own private space (skey `self`), holding what's about them rather than one agent: the owner profile. */
   spaceOwner: 'ai.languid.space.owner',

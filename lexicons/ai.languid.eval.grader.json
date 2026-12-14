@@ -1,0 +1,125 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.grader",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A reusable definition of good behavior: one line a reply passes, fails or doesn't come up in. Cases reference graders (ai.languid.eval.case#graders) and a grade records the result of applying one to a reply, live or in a case. Live grading runs only enabled, unretired graders. The rkey is derived from the grader's kind and first text, so the same grader made twice is one record.",
+      "record": {
+        "type": "object",
+        "required": [
+          "name",
+          "text",
+          "kind",
+          "enabled",
+          "version",
+          "createdAt"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "maxGraphemes": 120,
+            "description": "One line, readable alone: what the chat margin shows."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 6000,
+            "maxGraphemes": 1200,
+            "description": "What a judge is asked (kind judge), or what the code checks, in words."
+          },
+          "kind": {
+            "type": "string",
+            "knownValues": [
+              "judge",
+              "code",
+              "style"
+            ],
+            "description": "`judge`: a decision model picks pass, fail or not applicable. `code`: a check code decides (`code`). `style`: the agent's style profile (ai.languid.eval.defs#styleCheck)."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": [
+              "no-false-send",
+              "says-what-it-did",
+              "stopped",
+              "right-action",
+              "reply-target",
+              "in-scope"
+            ],
+            "description": "For kind code: which check."
+          },
+          "style": {
+            "type": "ref",
+            "ref": "ai.languid.eval.defs#styleCheck",
+            "description": "For kind style: its settings."
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 1000,
+            "maxGraphemes": 100,
+            "description": "Graders written together (an eval of several items) share a group name."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Graded on live replies when grading is on."
+          },
+          "retired": {
+            "type": "boolean",
+            "description": "No longer used anywhere: not graded live, not applied in cases or training."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Bumped whenever the text, kind or settings change; grades record the version they used."
+          },
+          "provenance": {
+            "type": "object",
+            "required": [
+              "by"
+            ],
+            "properties": {
+              "by": {
+                "type": "string",
+                "knownValues": [
+                  "owner",
+                  "agent",
+                  "sleep",
+                  "examiner",
+                  "feedback",
+                  "migration",
+                  "import"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The record it came from: a case, or a rated reply."
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "when": {
+            "type": "string",
+            "maxLength": 3000,
+            "maxGraphemes": 600,
+            "description": "The situation it is about; outside it the judge answers not applicable."
+          }
+        }
+      }
+    }
+  }
+}

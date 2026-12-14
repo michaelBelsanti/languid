@@ -20,7 +20,29 @@ export interface EvalCaseRow {
   createdAt?: string
   /** Its trials in the latest run that had it. */
   last?: { passed: number; trials: number; when: string }
+  /** The graders it applies, by name (src/graders.ts). */
+  graders?: string[]
 }
+
+/** A grader as the Graders tab lists it (src/graders.ts). */
+export interface GraderRow {
+  rkey: string
+  name: string
+  text: string
+  kind: 'judge' | 'code' | 'style'
+  group?: string
+  enabled: boolean
+  retired?: boolean
+  author: 'owner' | 'agent' | 'holdout'
+  /** Who made it: the owner, or proposed by the sleep pass or the examiner. */
+  by?: string
+  /** How many cases name it. */
+  cases: number
+}
+
+/** The Evals page's tabs (Cameron, 2026-12-14): graders, what good is; cases, situations to try it in. */
+export type EvalsTab = 'graders' | 'cases'
+
 
 export interface EvalSummary {
   cases: number
@@ -65,6 +87,8 @@ export interface EvalsView {
   displayName?: string
   handle: string
   cases: EvalCaseRow[]
+  graders: GraderRow[]
+  tab: EvalsTab
   runs: EvalRunRow[]
   /** The run picked with ?run=, trial by trial. */
   run?: EvalRunRow & { results: EvalTrialRow[] }
@@ -193,6 +217,11 @@ const GRADE_CSS =
 
 const SP_CSS =
   '<style>' +
+  '.sp-tabs{margin:0 0 var(--s-6)}' +
+  '.sp-group{margin:var(--s-5) 0 var(--s-1);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.k-row.sp-gr{min-height:3.5rem}.sp-gr .k-title a{color:inherit;text-decoration:none}.sp-gr .k-title a:hover{text-decoration:underline;text-underline-offset:.2em}' +
+  '.sp-gr.off .k-title{color:var(--muted)}' +
+  '.sp-uses{display:block;font-size:var(--t-sm);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
   '.sp-top{max-width:46rem;margin:0 0 var(--s-6)}' +
   '.sp-top .cc-head{font-size:var(--d-sm);line-height:1.25}' +
   '.sp-sub{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
@@ -227,10 +256,9 @@ export function evalsPage(v: EvalsView): Page {
   const mine = runnable.filter((c) => c.author !== 'agent').length
   let top: string
   if (!v.cases.length) {
-    top = emptyState({ icon: THUMB, title: 'No evals yet', line: 'Write one, or rate any reply thumbs up or thumbs down', action: { href: `${action}/new`, label: 'New eval' } })
+    top = emptyState({ icon: THUMB, title: 'No cases yet', line: 'Rate any reply thumbs up or thumbs down to make one' })
   } else if (!runnable.length) {
-    // Only hand-written evals: they grade replies, there's nothing to check.
-    top = ''
+    top = emptyState({ icon: THUMB, title: 'No cases yet', line: 'Rate any reply thumbs up or thumbs down to make one' })
   } else {
     const score = latest && runScore(latest)
     const pct = (n: number) => `width:${score && score.of ? Math.round((100 * n) / score.of) : 0}%`
@@ -251,19 +279,18 @@ export function evalsPage(v: EvalsView): Page {
   const caseHref = (c: EvalCaseRow) => (c.grading ? `${action}/${encodeURIComponent(c.rkey)}/edit` : `${action}/cases/${encodeURIComponent(c.rkey)}${c.author === 'owner' ? '' : `?by=${c.author}`}`)
   const marks = (l: NonNullable<EvalCaseRow['last']>) =>
     `<span class="sp-marks" title="${l.passed} of ${l.trials} passed">${'✓'.repeat(l.passed)}${l.trials > l.passed ? `<span class="no">${'✗'.repeat(l.trials - l.passed)}</span>` : ''}</span>`
-  const sorted = [...v.cases].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || caseTitle(a.name).localeCompare(caseTitle(b.name)))
+  const sorted = [...runnable].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || caseTitle(a.name).localeCompare(caseTitle(b.name)))
   const caseRow = (c: EvalCaseRow) => {
     const sub = c.author === 'agent' ? `By ${esc(who)}` : c.createdAt ? esc(day(c.createdAt)) : ''
     const right = (c.grading ? '<span class="k-tag">Grading</span>' : '') + (c.author === 'holdout' ? `<span class="k-tag sp-priv" title="${esc(who)} can’t read this one">${EYE_OFF}Private</span>` : '') + (c.last ? marks(c.last) : '')
     return (
       `<li><a class="k-row" href="${caseHref(c)}"><span class="sp-glyph" aria-hidden="true">${caseGlyph(c)}</span>` +
-      `<span class="k-main"><span class="k-title">${esc(caseTitle(c.name))}</span>${sub ? `<span class="k-sub">${sub}</span>` : ''}</span>` +
+      `<span class="k-main"><span class="k-title">${esc(caseTitle(c.name))}</span>${sub ? `<span class="k-sub">${sub}</span>` : ''}${c.graders?.length ? `<span class="sp-uses" title="${esc(c.graders.join('\n'))}">${esc(c.graders.join(' · '))}</span>` : ''}</span>` +
       (right ? `<span class="sp-right">${right}</span>` : '') +
       `${CHEVRON}</a></li>`
     )
   }
-  const newEval = `<p class="sp-new"><a class="k-btn" href="${action}/new">New eval</a></p>`
-  const testsSec = v.cases.length ? section('Evals', `<ul class="k-list">${sorted.map(caseRow).join('')}</ul>${newEval}`, `<span>${v.cases.length}</span>`) : ''
+  const testsSec = runnable.length ? section('Cases', `<ul class="k-list">${sorted.map(caseRow).join('')}</ul>`, `<span>${runnable.length}</span>`) : ''
 
   // ---- past checks, folded.
   const pastRow = (r: EvalRunRow) => {
@@ -377,6 +404,17 @@ export function evalsPage(v: EvalsView): Page {
     `<div class="cmd"><pre><code>${esc(cli)}</code></pre><button type="button" class="copy" data-copy-text="${esc(cli)}" aria-label="Copy command">Copy</button></div>` +
     `</details>`
 
+  // ---- the tabs: graders (what good is) and cases (situations to try it in).
+  const tabs =
+    `<nav class="k-seg sp-tabs" aria-label="Evals">` +
+    `<a href="${action}"${v.tab === 'graders' ? ' aria-current="page"' : ''}>Graders <span>${v.graders.filter((g) => !g.retired).length}</span></a>` +
+    `<a href="${action}?tab=cases"${v.tab === 'cases' ? ' aria-current="page"' : ''}>Cases <span>${runnable.length}</span></a>` +
+    `</nav>`
+  const body =
+    v.tab === 'graders'
+      ? gradeAsk + gradersSection(v, form, who) + gradeSec + learnSec
+      : top + runCard + testsSec + past + dev
+
   return page(
     200,
     `Evals · Languid`,
@@ -387,16 +425,44 @@ export function evalsPage(v: EvalsView): Page {
       GRADE_CSS +
       AGENT_HEAD('evals') +
       toast(v.notice) +
-      gradeAsk +
-      top +
-      runCard +
-      gradeSec +
-      learnSec +
-      testsSec +
-      past +
-      dev,
+      tabs +
+      body,
     { path: `${base}/evals`, app: true },
   )
+}
+
+const GRADER_KIND: Record<GraderRow['kind'], string> = { judge: 'Judged', code: 'Code', style: 'Style' }
+const BY: Record<string, string> = { sleep: 'Proposed from your ratings', examiner: 'Proposed by the examiner', agent: 'Written by the agent', feedback: 'From a 👎' }
+
+/** The Graders tab: each grader with its switch, grouped as written; retired ones folded away; New grader. */
+function gradersSection(v: EvalsView, form: (act: string, body: string, attrs?: string) => string, who: string): string {
+  const action = `${agentBase(v.agent)}/evals`
+  const href = (g: GraderRow) => `${action}/graders/${encodeURIComponent(g.rkey)}${g.author === 'owner' ? '' : `?by=${g.author}`}`
+  const live = v.graders.filter((g) => !g.retired)
+  const retired = v.graders.filter((g) => g.retired)
+  const sw = (g: GraderRow) =>
+    form(
+      'grader-enable',
+      hidden('grader', g.rkey) + hidden('by', g.author) + hidden('value', g.enabled ? 'off' : 'on') +
+        `<button type="submit" class="k-sw" role="switch" aria-checked="${g.enabled}" aria-label="Grade live replies on “${esc(g.name)}”"><span class="lbl">${g.enabled ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
+    )
+  const sub = (g: GraderRow) =>
+    [g.kind !== 'judge' ? GRADER_KIND[g.kind] : '', g.by && BY[g.by] ? BY[g.by] : '', g.author === 'holdout' ? 'Private' : '', g.cases ? `${g.cases === 1 ? 'One case' : `${g.cases} cases`}` : ''].filter(Boolean).join(' · ')
+  const row = (g: GraderRow) =>
+    `<li><div class="k-row sp-gr${g.enabled ? '' : ' off'}"><span class="k-main"><span class="k-title" title="${esc(g.text)}"><a href="${href(g)}">${esc(g.name)}</a></span>${sub(g) ? `<span class="k-sub">${esc(sub(g))}</span>` : ''}</span>` +
+    `<span class="k-do">${g.kind === 'style' ? '<span class="k-meta">Cases only</span>' : sw(g)}</span></div></li>`
+  // Grouped as written (an eval of several items), the ungrouped first.
+  const groups = new Map<string, GraderRow[]>()
+  for (const g of [...live].sort((a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.name.localeCompare(b.name))) groups.set(g.group ?? '', [...(groups.get(g.group ?? '') ?? []), g])
+  const list = [...groups].map(([group, gs]) => (group ? `<p class="sp-group">${esc(group)}</p>` : '') + `<ul class="k-list">${gs.map(row).join('')}</ul>`).join('')
+  const on = live.filter((g) => g.enabled).length
+  const newGrader = `<p class="sp-new"><a class="k-btn" href="${action}/new">New grader</a></p>`
+  const restore = (g: GraderRow) =>
+    `<li><div class="k-row sp-gr off"><span class="k-main"><span class="k-title" title="${esc(g.text)}"><a href="${href(g)}">${esc(g.name)}</a></span></span>` +
+    `<span class="k-do">${form('grader-retire', hidden('grader', g.rkey) + hidden('by', g.author) + hidden('value', 'off') + '<button class="small">Restore</button>')}</span></div></li>`
+  const retiredFold = retired.length ? `<details class="cc-more sp-past"><summary>Retired ${retired.length}</summary><ul class="k-list">${retired.map(restore).join('')}</ul></details>` : ''
+  if (!v.graders.length) return emptyState({ icon: THUMB, title: 'No graders yet', line: `Write what a good reply from ${who} does, one line at a time`, action: { href: `${action}/new`, label: 'New grader' } })
+  return section('Graders', list + newGrader + retiredFold, `<span>${on} of ${live.length} grade live replies</span>`)
 }
 
 /** A line of daily pass rates over 30 days, small; days with no graded reply leave a gap. */

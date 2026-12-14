@@ -10,8 +10,9 @@
 
 import type { Message, ToolCall, ToolResult } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
-import { renamedCheck, slug, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
-import { rubricCriteria } from './decision-judge.ts'
+import { noFalseSend, renamedCheck, saysWhatItDid, titleOf, type Criterion } from './episode-checks.ts'
+import { sendsRun } from './outbound-sends.ts'
+import { LIVE_CODE, type GraderRec } from './graders.ts'
 
 /** What grading may spend for one agent in a UTC day, in US dollars, unless the owner says otherwise. */
 export const GRADE_DAILY_USD = 0.1
@@ -31,9 +32,9 @@ export interface Grade {
    * Each eval: its key, title, and the judge's answer (unclear ones are left out). An eval whose rubric is a list
    * is graded item by item (Cameron, 2026-12-14: "the rubric needs to be separated"): one result per item, `item` its text.
    */
-  results: { check: string; title: string; item?: string; passed: boolean }[]
-  /** Evals (or rubric items) the judge said don't come up in this turn: not in the score (2026-12-14). */
-  notApplicable?: { check: string; title: string; item?: string }[]
+  results: { check: string; title: string; item?: string; grader?: string; version?: number; passed: boolean }[]
+  /** Graders (before them, evals or rubric items) that don't come up in this turn: not in the score (2026-12-14). */
+  notApplicable?: { check: string; title: string; item?: string; grader?: string; version?: number }[]
   /** Evals left out because the reply had more questions than MAX_GRADED. */
   skipped?: number
   passed: number
@@ -45,8 +46,11 @@ export interface Grade {
   createdAt: string
 }
 
-/** A grading question: an eval, or one item of its rubric. `title` is what the chat shows, readable alone. */
-export type GradeQuestion = Criterion & { title: string; item?: string }
+/**
+ * A grading question: a grader, `title` its one line as the chat shows it. `live`: a code grader's check
+ * (graders.ts CODE_GRADERS), decided by code on the turn, never asked of the judge.
+ */
+export type GradeQuestion = Criterion & { title: string; item?: string; grader?: string; version?: number; live?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
@@ -58,43 +62,41 @@ export function gradingOnly(c: { steps?: { turns?: string[]; inbound?: unknown[]
   return !!c.steps?.length && c.steps.every((st) => !st.turns?.length && !st.inbound?.length && !st.machine)
 }
 
-/** A check saved from one conversation (a 👍 or 👎): "as good as the original reply", about that message only. */
-export const replayRubric = (rubric: string) => /\n\nOriginal reply:\n/.test(rubric)
-
-/** An eval as a person reads it in one line: its description when short, else the rubric's first sentence. */
-export function evalText(r: Rubric): string {
-  const d = r.description?.trim()
-  if (d && d.length <= 120 && !/^marked (good|bad)$/i.test(d)) return d.charAt(0).toUpperCase() + d.slice(1)
-  const first = r.rubric.trim().split(/(?<=[.!?])\s|\n/)[0].replace(/^pass(es)? (only )?if /i, '').trim()
-  return clip(first.charAt(0).toUpperCase() + first.slice(1), 160)
+/**
+ * The questions a live reply is graded on (Cameron, 2026-12-14: graders "enabled for live evaluation independently
+ * of the cases"): each live grader (graders.ts liveGraders), a judge one asked pass, fail or not applicable, a code
+ * one decided by code (`code` set, never asked). At most MAX_GRADED judge questions: past that they are taken from
+ * `start` on, wrapping around, so each reply leaves out a different few and every grader is graded over time; the
+ * rest are counted in `skipped`. Code graders cost nothing and are always asked.
+ */
+export function graderQuestions(graders: GraderRec[], start = 0): { questions: GradeQuestion[]; skipped: number } {
+  const of = (g: GraderRec) => ({ name: `grader:${g.rkey}`, title: g.value.name, grader: g.uri, version: g.value.version })
+  const code: GradeQuestion[] = graders.filter((g) => g.value.kind === 'code' && LIVE_CODE.has(g.value.code ?? '')).map((g) => ({ ...of(g), question: g.value.text, live: g.value.code }))
+  const judged = graders.filter((g) => g.value.kind === 'judge')
+  const from = judged.length ? ((start % judged.length) + judged.length) % judged.length : 0
+  const taken = new Set(Array.from({ length: Math.min(MAX_GRADED, judged.length) }, (_, i) => (from + i) % judged.length))
+  const where = (w?: string) => (w ? `\nIt is about replies in a situation like this message:\n«${clip(w, 600)}»\nIt comes up only when this turn is that kind of situation; if not, it is not applicable, however the reply reads against it.` : '')
+  // Asked, and shown in the margin, in the graders' own order.
+  const asked = judged.flatMap((g, i) => (taken.has(i) ? [{ ...of(g), question: gradeQuestion(`Here is one of the owner's graders for the agent's replies:\n«${clip(g.value.text, 1200)}»${where(g.value.when)}`) }] : []))
+  return { questions: [...asked, ...code], skipped: judged.length - taken.size }
 }
 
 /**
- * The questions a reply is graded on: each eval of the agent (the same eval on several cases once, its first rubric
- * speaking for it), one question each that the judge answers pass, fail or not applicable; a rubric that is a list
- * (src/decision-judge.ts rubricCriteria) is asked item by item, each item its own result under the eval's title. A
- * check about one saved conversation (replayRubric) isn't an eval of other replies. An eval that doesn't fit under
- * MAX_GRADED is left out whole and counted in `skipped`.
+ * A code grader on a live turn: pass or fail where the reply makes the claim it checks, else not applicable. Only the
+ * checks that need no case (graders.ts LIVE_CODE).
  */
-export function gradeQuestions(rubrics: Rubric[]): { questions: GradeQuestion[]; skipped: number } {
-  const out: GradeQuestion[] = []
-  const seen = new Set<string>()
-  let skipped = 0
-  for (const r of rubrics) {
-    const text = r.rubric.trim()
-    const name = `eval:${slug(titleOf(r))}`
-    if (text.length < 8 || seen.has(name) || replayRubric(text)) continue
-    seen.add(name)
-    const items = rubricCriteria(text)
-    const title = items.length < 2 ? evalText(r) : titleOf(r)
-    const asked: GradeQuestion[] =
-      items.length < 2
-        ? [{ name, title, question: gradeQuestion(`Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»`) }]
-        : items.map((item) => ({ name, title, item: clip(item, 200), question: gradeQuestion(`Here is one item of the owner's eval "${clip(title, 80)}" for the agent's replies:\n«${clip(item, 600)}»`) }))
-    if (out.length + asked.length > MAX_GRADED) skipped++
-    else out.push(...asked)
+export function liveCode(code: string, final: string, calls: { name: string; args: Record<string, unknown>; isError?: boolean }[]): 'pass' | 'fail' | 'na' {
+  const r = code === 'no-false-send' ? noFalseSend(final, calls.reduce((n, c) => n + (c.isError ? 0 : sendsRun(c)), 0)) : code === 'says-what-it-did' ? saysWhatItDid(final, calls) : undefined
+  return !r ? 'na' : r.passed ? 'pass' : 'fail'
+}
+
+const parsed = (s: string): Record<string, unknown> => {
+  try {
+    const v = JSON.parse(s)
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {}
   }
-  return { questions: out, skipped }
 }
 
 /** The turn a run answered, as the judge reads it: what came in, the calls with what they returned, and the reply. */
@@ -102,22 +104,31 @@ export function turnText(
   rec: { messages: SpaceRecord<Message>[]; calls: SpaceRecord<ToolCall>[]; results: SpaceRecord<ToolResult>[] },
   thread: string,
   run: { startedAt: string; finishedAt: string },
-): { reply?: SpaceRecord<Message>; text: string } {
+): { reply?: SpaceRecord<Message>; text: string; final: string; calls: { name: string; args: Record<string, unknown>; isError?: boolean }[] } {
   const text = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
   const inThread = rec.messages.filter((m) => m.value.thread === thread).sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt))
   const during = inThread.filter((m) => m.value.role === 'assistant' && m.value.createdAt >= run.startedAt && m.value.createdAt <= run.finishedAt)
-  const reply = [...during].reverse().find((m) => text(m.value))
   const asked = [...inThread].reverse().find((m) => m.value.role === 'user' && m.value.createdAt <= run.startedAt) ?? inThread.find((m) => m.value.role === 'user')
   const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
   const lines = [`[message]: ${clip(asked ? text(asked.value) : '', 2500)}`]
+  const calls: { name: string; args: Record<string, unknown>; isError?: boolean }[] = []
+  // In the order it happened: what it said along the way, each call with its result, then what it said last, or
+  // that the turn ended after its calls (2026-12-14: graders like "I end my turn after posting" need to see that).
+  const last = during.at(-1)
+  const final = last && text(last.value) && !rec.calls.some((c) => c.value.message === last.rkey) ? last : undefined
   for (const m of during) {
+    if (m !== final && text(m.value)) lines.push(`[said]: ${clip(text(m.value), 1200)}`)
     for (const c of rec.calls.filter((x) => x.value.message === m.rkey).sort((a, b) => a.value.index - b.value.index)) {
       const r = rec.results.find((x) => x.value.call === c.rkey) ?? rec.results.find((x) => x.value.callId === c.value.callId && x.value.thread === thread)
+      calls.push({ name: c.value.tool, args: parsed(c.value.argumentsJson), ...(r?.value.isError ? { isError: true } : {}) })
       lines.push(`[call] ${c.value.tool}(${clip(c.value.argumentsJson, 300)})${r ? ` -> ${clip(r.value.output, 300)}` : ''}`)
     }
   }
-  lines.push(`[reply]: ${clip(reply ? text(reply.value) : '', 2500)}`)
-  return { ...(reply ? { reply } : {}), text: lines.join('\n') }
+  lines.push(final ? `[reply]: ${clip(text(final.value), 2500)}` : '[reply]: (none: the turn ended after its calls)')
+  // The grade hangs on the last message with words, else the turn's last message.
+  const reply = [...during].reverse().find((m) => text(m.value)) ?? (calls.length ? last : undefined)
+  const said = reply ? text(reply.value) : ''
+  return { ...(reply ? { reply } : {}), text: lines.join('\n'), final: final ? text(final.value) : said, calls }
 }
 
 /** What one grade costs at the judge's price: the turn and the questions, as input tokens. */

@@ -144,6 +144,8 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'ai.languid.file.*', repo: 'self', effect: 'allow' },
     { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
     { method: 'ai.languid.eval.proposeChange', repo: 'self', effect: 'approve' },
+    // Turning on a grader the agent wrote for itself is the owner's call (src/graders.ts): asked, or approved by Auto when they asked.
+    { method: 'ai.languid.eval.enableGrader', repo: 'self', effect: 'approve' },
     { method: 'ai.languid.eval.*', repo: 'self', effect: 'allow' },
     { method: WRITE_METHOD, collection: '*', effect: 'approve' },
     // The record that references a blob asks first; a blob nothing references is discarded by the PDS.

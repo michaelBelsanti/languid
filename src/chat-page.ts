@@ -158,66 +158,91 @@ export interface ChatGrades {
   pending?: string
 }
 
-/** One reply graded against the agent's evals: each eval by title, passed or not. */
+/** One reply graded: each grader by its one line, passed or not (src/grading.ts Grade). */
 export interface GradeMark {
-  /** In the judge's order; an eval graded item by item has one result per item, `item` its text. */
-  results: { title: string; item?: string; passed: boolean }[]
-  /** The evals (or items) that didn't come up in this turn: left out of the list and the score, counted in one line. */
-  na?: string[]
+  /**
+   * In the judge's order. `text`: the grader's whole line, on hover; `href`: its page. A grade from before graders
+   * may carry `item`, one item of an eval graded item by item, shown under the eval's title.
+   */
+  results: { title: string; item?: string; passed: boolean; text?: string; href?: string }[]
+  /** The graders that didn't come up in this turn: left out of the list and the score, counted in one line that opens. */
+  na?: { title: string; text?: string; href?: string }[]
 }
 
-/** A grade's lines as drawn: an eval with its mark, or an eval's name over its items, each with its mark. */
-export type GradeRow = { text: string; group: true } | { text: string; passed: boolean; item?: true }
+/** A grade's lines as drawn: a grader with its mark, or (an old grade) an eval's name over its items. */
+export type GradeRow = { text: string; group: true } | { text: string; passed: boolean; item?: true; full?: string; href?: string }
 
-/** The rows, score and tag title of a grade: what gradeHtml and chat.js both draw. */
-function gradeRows(mark: GradeMark): { rows: GradeRow[]; score: string; failed: boolean; tagTitle: string; na?: string; naTitle?: string } {
+/** The rows and score of a grade: what gradeHtml draws. */
+export function gradeRows(mark: GradeMark): { rows: GradeRow[]; passed: number; of: number; pct?: number; failed: boolean; label: string; na: NonNullable<GradeMark['na']> } {
   const rows: GradeRow[] = []
   let group: string | undefined
   for (const r of mark.results) {
     if (!r.item) {
       group = undefined
-      rows.push({ text: r.title, passed: r.passed })
+      rows.push({ text: r.title, passed: r.passed, ...(r.text && r.text !== r.title ? { full: r.text } : {}), ...(r.href ? { href: r.href } : {}) })
       continue
     }
     if (group !== r.title) rows.push({ text: (group = r.title), group: true })
     rows.push({ text: r.item, passed: r.passed, item: true })
   }
-  const failed = mark.results.filter((r) => !r.passed).map((r) => (r.item ? `${r.title}: ${r.item}` : r.title))
-  // Cameron, 2026-12-14: collapse the n/a checks into "N checks not applicable"; which ones on hover.
-  const na = mark.na?.length ? { na: `${mark.na.length} ${mark.na.length === 1 ? 'check' : 'checks'} not applicable`, naTitle: `Not applicable: ${mark.na.join('; ')}` } : {}
-  const tagTitle = [failed.length ? `Failed: ${failed.join('; ')}` : 'Passed every eval', na.naTitle].filter(Boolean).join('\n')
-  return { rows, score: `${mark.results.length - failed.length}/${mark.results.length}`, failed: failed.length > 0, tagTitle, ...na }
+  const of = mark.results.length
+  const passed = mark.results.filter((r) => r.passed).length
+  return {
+    rows,
+    passed,
+    of,
+    ...(of ? { pct: Math.round((100 * passed) / of) } : {}),
+    failed: passed < of,
+    label: of ? `Evals ${passed} of ${of} passed` : 'Evals: none applied',
+    na: mark.na ?? [],
+  }
+}
+
+/** A grader's line in a list: its mark and its name, linked to its page, the whole line on hover. */
+function graderLi(r: Extract<GradeRow, { passed: boolean }>): string {
+  const name = r.href ? `<a class="g-name" href="${esc(r.href)}">${esc(r.text)}</a>` : `<span class="g-name">${esc(r.text)}</span>`
+  return `<li class="${r.passed ? 'pass' : 'fail'}${r.item ? ' g-item' : ''}" title="${esc(r.full ?? r.text)}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span>${name}</li>`
+}
+
+/** "N checks not applicable", opening to the graders it counts. */
+function naHtml(na: NonNullable<GradeMark['na']>): string {
+  if (!na.length) return ''
+  const li = na.map((x) => `<li title="${esc(x.text ?? x.title)}">${x.href ? `<a class="g-name" href="${esc(x.href)}">${esc(x.title)}</a>` : `<span class="g-name">${esc(x.title)}</span>`}</li>`).join('')
+  return `<details class="g-na"><summary>${na.length} ${na.length === 1 ? 'check' : 'checks'} not applicable</summary><ul>${li}</ul></details>`
 }
 
 /**
- * A reply's grade, for its feedback row: the margin list (each eval, or an eval's name over its rubric items, each
- * with a check or an X, and the score) beside the reply on a wide screen, and a small score tag in the row otherwise.
- * Pending: an arc and the label. chat.js draws the same from gradeView, as it comes.
+ * A reply's grade, for its feedback row (Cameron, 2026-12-14): beside the reply on a wide screen, the margin list
+ * (each grader on one line with its mark, the whole line on hover, "N checks not applicable" opening to them); in the
+ * row otherwise, a tag with the share passed ("67%") that opens the same list, a popover anchored to it, a sheet on a
+ * phone. Pending: an arc. The chat puts this markup in as the service draws it (gradeView), as it comes.
  */
-export function gradeView(message: string, mark: GradeMark | 'pending') {
-  if (mark === 'pending') return { message, pending: true }
-  return { message, ...gradeRows(mark) }
-}
-
 export function gradeHtml(mark: GradeMark | 'pending'): string {
   if (mark === 'pending') {
     return (
       `<div class="grades pending" role="status" aria-label="Grading against evals"><div class="g-head"><span class="g-label">Evals</span>${GRADE_ARC}</div></div>` +
-      `<span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}Evals</span>`
+      `<span class="grade-pop"><span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}</span></span>`
     )
   }
-  const { rows, score, failed, tagTitle, na, naTitle } = gradeRows(mark)
-  const lis = rows
-    .map((r) =>
-      'group' in r
-        ? `<li class="g-group" title="${esc(r.text)}">${esc(r.text)}</li>`
-        : `<li class="${r.passed ? 'pass' : 'fail'}${r.item ? ' g-item' : ''}" title="${esc(r.text)}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span><span class="g-name">${esc(r.text)}</span></li>`,
-    )
-    .join('')
+  const { rows, passed, of, pct, failed, label, na } = gradeRows(mark)
+  const lis = rows.map((r) => ('group' in r ? `<li class="g-group" title="${esc(r.text)}">${esc(r.text)}</li>` : graderLi(r))).join('')
+  const list = (lis ? `<ul>${lis}</ul>` : '') + naHtml(na)
+  const score = of ? `${pct}%` : 'n/a'
   return (
-    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${lis}</ul>${na ? `<span class="g-na" title="${esc(naTitle ?? '')}">${esc(na)}</span>` : ''}</div>` +
-    `<span class="grade-tag${failed ? ' some-failed' : ''}" title="${esc(tagTitle)}">${failed ? GRADE_FAIL : GRADE_PASS}Evals ${score}</span>`
+    `<div class="grades" aria-label="${esc(label)}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div>${list}</div>` +
+    `<span class="grade-pop">` +
+    `<button type="button" class="grade-tag${failed ? ' some-failed' : ''}" aria-label="${esc(label)}" aria-haspopup="dialog" aria-expanded="false" data-grade-open>${of ? (failed ? GRADE_FAIL : GRADE_PASS) : ''}${score}</button>` +
+    `<span class="grade-panel" role="dialog" aria-label="Evals" tabindex="-1" hidden>` +
+    `<span class="gp-head"><span class="g-label">Evals</span><span class="gp-score">${of ? `${passed} of ${of} passed` : 'None applied'}</span>` +
+    `<button type="button" class="gp-x" data-grade-close aria-label="Close">${GRADE_FAIL}</button></span>` +
+    `<span class="grades gp-list">${list}</span>` +
+    `</span></span>`
   )
+}
+
+/** A reply's grade for the chat to put in as it comes: the reply, and the service's markup (thin clients). */
+export function gradeView(message: string, mark: GradeMark | 'pending') {
+  return { message, html: gradeHtml(mark), ...(mark === 'pending' ? { pending: true } : {}) }
 }
 
 /** pi's thinking levels, as the model picker names them. */

@@ -33,6 +33,7 @@ Run these as the server's owner, from any terminal signed in to it.
 | `languid admin budget <handle> <usd\|unlimited>` | Change an owner's credit |
 | `languid admin add-credit <handle> <usd> [key]` | Add credit for an owner. The same key again adds nothing |
 | `languid admin give <handle> sandbox\|familiar [--days n]` | Give an owner a cloud sandbox or an agent account, for n days or for good |
+| `languid admin graders <agent> [--migrate] [--add <file.json>] [--enabled]` | Split an agent's cases into graders now, add graders as its owner's, and show how many it has and whether its grading is on |
 | `languid admin costs` | On the service's host: steps, tool calls, sandbox time and storage for each agent, with the bills spread over them. `--from <day>`, `--to <day>`, `--service-usd <n>`, `--pds-usd <n>`, `--modal-usd <n>`, `--json` |
 
 `invite-owner` flags: `--uses <n>` lets the link sign up more than one owner (default 1); `--days <n>` sets how long it works, up to 90 (default 7); `--model provider/id` sets the model new agents start with.

@@ -1396,7 +1396,7 @@ const STYLE = [
   // A reply's grade against the agent's evals (src/grading.ts), in the right margin beside its feedback row on a wide
   // screen, its bottom on the row; a small score tag in the row otherwise. Ink only: a check or an X per eval.
   'body.rt #log .feedback{position:relative}',
-  'body.rt #log .feedback .grades{display:none;position:absolute;bottom:0;left:calc(680px + 6px + var(--s-6));width:13rem;color:var(--muted);font-size:var(--t-xs);line-height:1.4}',
+  'body.rt #log .feedback>.grades{display:none;position:absolute;bottom:0;left:calc(680px + 6px + var(--s-6));width:13rem;color:var(--muted);font-size:var(--t-xs);line-height:1.4}',
   'body.rt #log .grades .g-head{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-1)}',
   'body.rt #log .grades .g-label{font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase}',
   'body.rt #log .grades .g-score{margin-left:auto;color:var(--fg);font-weight:var(--w-medium);font-variant-numeric:tabular-nums}',
@@ -1408,15 +1408,28 @@ const STYLE = [
   // An eval graded item by item: its name, then its items under it, indented by a mark's width.
   'body.rt #log .grades li.g-group{display:block;margin-top:var(--s-1);color:var(--fg);font-weight:var(--w-medium)}body.rt #log .grades li.g-group:first-child{margin-top:0}',
   'body.rt #log .grades li.g-item{padding-left:var(--s-2)}',
-  // Evals that didn't come up in the turn: a count under the list, a plain badge.
-  'body.rt #log .grades .g-na{display:inline-flex;align-items:center;height:20px;margin-top:var(--s-1);padding:0 6px;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-xs)}',
   'body.rt #log .grades .g-head svg{width:14px;height:14px;margin-left:auto;color:var(--fg)}',
-  'body.rt #log .grade-tag{display:inline-flex;align-items:center;gap:4px;height:22px;margin-left:var(--s-2);padding:0 8px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}',
-  'body.rt #log .grade-tag.some-failed{color:var(--fg)}body.rt #log .grade-tag svg{width:12px;height:12px}',
+  // Graders not applicable to the turn: a count that opens to them (Cameron, 2026-12-14).
+  'body.rt #log .grades details.g-na{margin-top:var(--s-1)}body.rt #log .grades details.g-na>summary{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-xs);cursor:pointer;list-style:none}',
+  'body.rt #log .grades details.g-na>summary::-webkit-details-marker{display:none}body.rt #log .grades details.g-na>summary:hover{color:var(--fg)}body.rt #log .grades details.g-na ul{margin-top:var(--s-1)}body.rt #log .grades details.g-na li{padding-left:20px}',
+  'body.rt #log .grades a.g-name{color:inherit;text-decoration:none}body.rt #log .grades a.g-name:hover{color:var(--fg);text-decoration:underline;text-underline-offset:.2em}',
+  // The row's tag: the share of graders passed, a button that opens the list (2026-12-14: "show a number when it's collapsed, %").
+  'body.rt #log .grade-pop{position:relative;display:inline-flex;align-items:center}',
+  'body.rt #log .feedback .grade-tag{display:inline-flex;align-items:center;gap:4px;width:auto;height:22px;margin-left:var(--s-2);padding:0 8px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg);font:inherit;font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}',
+  'body.rt #log .feedback .grade-tag:hover,body.rt #log .feedback .grade-tag[aria-expanded=true]{border-color:var(--fg);color:var(--fg)}body.rt #log .feedback .grade-tag:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:2px}',
+  'body.rt #log .grade-tag.pending{cursor:default}body.rt #log .grade-tag.some-failed{color:var(--fg)}body.rt #log .grade-tag svg{width:12px;height:12px}',
+  // Its list: a popover under the tag, solid, one line a grader.
+  'body.rt #log .grade-panel{position:absolute;z-index:30;top:calc(100% + 6px);left:var(--s-2);display:flex;flex-direction:column;gap:var(--s-2);width:18rem;max-width:calc(100vw - 2rem);max-height:22rem;overflow:auto;padding:var(--s-3) var(--s-4);border:1px solid var(--line);border-radius:var(--r-block);background:var(--bg);color:var(--fg);font-size:var(--t-sm);line-height:1.4;box-sizing:border-box;text-align:left}',
+  'body.rt #log .grade-panel[hidden]{display:none}body.rt #log .grade-panel:focus{outline:none}',
+  'body.rt #log .gp-head{display:flex;align-items:center;gap:var(--s-2)}body.rt #log .gp-head .g-label{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}body.rt #log .gp-score{margin-left:auto;color:var(--muted);font-size:var(--t-xs);font-variant-numeric:tabular-nums}',
+  'body.rt #log .feedback .grade-panel .gp-x{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted)}body.rt #log .feedback .grade-panel .gp-x:hover{background:var(--box);color:var(--fg)}body.rt #log .grade-panel .gp-x svg{width:14px;height:14px}',
+  'body.rt #log .grade-panel .grades.gp-list{display:block;position:static;width:auto;font-size:var(--t-sm);color:var(--muted)}body.rt #log .grade-panel .grades.gp-list li.fail{color:var(--fg)}',
+  // On a phone, a sheet from the bottom of the screen; no scrim, a tap outside closes it.
+  '@media(max-width:47.99rem){body.rt #log .grade-panel{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;max-height:70vh;padding:var(--s-4) var(--s-4) calc(var(--s-5) + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--r-panel) var(--r-panel) 0 0}}',
   'body.rt #log :is(.grades,.grade-tag) .spin{animation:rtspin 1s linear infinite}',
   '@media(prefers-reduced-motion:reduce){body.rt #log :is(.grades,.grade-tag) .spin{animation:none}}',
   // Room for the margin: 680px of reading, 13rem and a gap each side, the rail; not with the details panel open.
-  '@media(min-width:82rem){body.rt:not(:has(#details:not([hidden]))) #log .feedback .grades{display:block}body.rt:not(:has(#details:not([hidden]))) #log .grade-tag{display:none}}',
+  '@media(min-width:82rem){body.rt:not(:has(#details:not([hidden]))) #log .feedback>.grades{display:block}body.rt:not(:has(#details:not([hidden]))) #log .grade-pop{display:none}}',
   // Approvals, in the turn: a 1px box with 18px corners, the question and its tool on one line, items on hairlines, Allow / Always allow / Deny.
   'body.rt #log .approval{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px var(--s-3);padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-panel);background:none;box-shadow:none}',
   'body.rt #log .approval>*{grid-column:1/-1}body.rt #log .approval>.q{grid-column:1}body.rt #log .approval>.sub{grid-column:2;grid-row:1}',

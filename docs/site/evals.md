@@ -22,7 +22,7 @@ Your agent can write evals too. They're listed with a pencil. **Check now** coun
 
 ## Check your agent against your evals
 
-Before you change the model or instructions, press **Check now** on [Evals](/agent/evals). Languid runs each of your tests a few times on a copy of your agent. Your real conversations and memory stay as they are. A test passes only when every try passes.
+Before you change the model or instructions, press **Check now** on the Cases tab of [Evals](/agent/evals). Languid runs each of your tests a few times on a copy of your agent. Your real conversations and memory stay as they are. A test passes only when every try passes.
 
 The top of the page shows:
 
@@ -30,28 +30,45 @@ The top of the page shows:
 - when they were last checked, and on which model
 - how many passed the check before
 
-**Tests** lists each test with its last tries (✓ or ✗). Held-out tests are marked **Private**. **Past checks** lists earlier checks. Open one to see each test try by try, and what failed.
+**Cases** lists each test with its last tries (✓ or ✗) and the graders it uses. Held-out tests are marked **Private**. **Past checks** lists earlier checks. Open one to see each test try by try, and what failed.
 
 Each piece of feedback has its own page: your note, the reply you flagged, and **Check now** for that test alone. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
-## Write an eval
+## Graders and cases
 
-Choose **New eval** on the Evals page. Give it a name and a few items, one short line each, such as "Answers in grams" or "No exclamation marks". Press Enter to add the next item. Each item is graded on its own, so keep each to one thing.
+The Evals page has two tabs.
 
-An eval you write here grades your agent's replies, shown beside each reply in the chat. It has no message to start from, so it isn't run by **Check now**. It shows a **Grading** tag in the list; select it to change or delete it.
+- **Graders** say what a good reply does, one line each, such as "Answers in grams" or "I end my turn after posting". A grader is used everywhere: on your agent's live replies, in your cases, and in training.
+- **Cases** are situations to try your agent in: a moment saved from a 👍 or 👎, or one written in a file. Each case lists the graders it uses. **Check now** runs your cases with their graders.
+
+## Write a grader
+
+Choose **New grader** on the Graders tab. Write a few lines, one short behavior each. Press Enter to add the next line. Each line becomes its own grader. Give them a group, such as "Voice", to keep them together.
+
+A good grader:
+
+- tests one thing, in about 80 characters or fewer
+- can be decided from the turn: the message, your agent's tool calls with their results, and what it said after them
+- holds in general, not in one conversation
+
+Pick **Code** instead for a check code decides, such as **Says it sent only what it sent**.
+
+Select a grader to edit its line, change its group, see which cases use it, or **Retire** it. A changed line gets a new version, and each grade records the version it used.
+
+Your agent can write graders for itself too. They arrive switched off, marked **Written by the agent**, and your agent asks you before switching one on. The nightly pass's proposals arrive switched off too.
 
 ## See how your agent is doing
 
-Turn on **Grade every reply** under **How <agent> is doing** on the Evals page, or run `languid agent grading <handle> on`.
+Turn on **Grade every reply** on the Graders tab, or run `languid agent grading <handle> on`. Then switch on each grader you want used on live replies.
 
-After each run, a small AI model reads your agent's reply, on any channel. The model answers yes or no for each of your evals. Grading doesn't run your agent's model again.
+After each run, a small AI model reads the turn, on any channel, and marks each grader that's switched on as passed, failed or not applicable. Grading doesn't run your agent's model again.
 
-- **Cost:** about a cent a day for a busy agent, at most $0.10 a day, from your credit. With no credit, grading waits.
-- **In the chat:** each graded reply lists your evals in the right margin, with a check or an X beside each and a score such as 3/4. An eval whose rubric is a list is graded item by item: its name, then each item with its own check or X. An eval that doesn't come up in a turn isn't marked as failed: it's left out of the score and counted in one line, such as "3 checks not applicable"; hover it to see which. The score counts items. Evals saved from a 👍 or 👎 are about that one conversation, so they aren't used to grade other replies. On a narrower window or a phone, the score is a small tag next to the reply's buttons. A reply that is still being graded shows a turning arc, and its grade appears a few seconds after the reply.
-- **On the Evals page:** each eval's pass rate over the last 7 and 30 days, with a trend. The latest replies that failed an eval are listed, linked to their threads.
+- **Cost:** about a cent a day for a busy agent, at most $0.10 a day, from your credit. With no credit, grading waits. At most 16 graders are asked about one reply; with more, each reply leaves out a different few, so all of them are graded over time.
+- **In the chat:** each graded reply lists its graders in the right margin, one line each with a check or an X; hover a line to read it whole, or select it to open the grader. Graders that don't come up in a turn are left out of the score and counted in one line, such as "3 checks not applicable"; select it to see which. On a narrower window or a phone, the share passed, such as 67%, sits next to the reply's buttons; select it to see the list. A reply that is still being graded shows a turning arc.
+- **On the Graders tab:** each grader's pass rate over the last 7 and 30 days, with a trend, and the latest replies that failed one, linked to their threads.
 - **Learning:** the nightly pass can [learn from](#learn-from-your-corrections-every-night) those replies.
 
-Grading is off until you turn it on. When you save your first eval, the Evals page asks once.
+Grading is off until you turn it on. Once you have graders, the Evals page asks once.
 
 ## Turn feedback into practice
 

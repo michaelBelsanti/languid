@@ -1,0 +1,205 @@
+// Graders, cases and grades (src/graders.ts): old cases split into graders and thin cases, read as new until migrated;
+// the migration is idempotent and resumable; cases run with their graders as checks; live grading runs only enabled,
+// unretired graders, at most 16 judge questions a reply, rotated fairly.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { SpaceRepo } from '../src/atproto/space.ts'
+import { NSID } from '../src/records.ts'
+import { caseWrites, graderKey, graderName, liveGraders, migrateRepo, readAsNew, rkeyOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
+import { graderQuestions, liveCode, MAX_GRADED } from '../src/grading.ts'
+import { gradeCode } from '../src/evals.ts'
+
+const DEFS = 'ai.languid.eval.defs'
+const SPACE = 'at://did:plc:owner/space/ai.languid.space.agent/scout'
+const REPO = 'did:plc:owner'
+const uriOf = (collection: string, rkey: string) => `${SPACE}/${REPO}/${collection}/${rkey}`
+const judge = (id: string, rubric: string, o: { description?: string; advisory?: boolean } = {}) => ({ id, ...(o.description ? { description: o.description } : {}), ...(o.advisory ? { advisory: true } : {}), grader: { $type: `${DEFS}#judgeCheck`, rubric } })
+const at = '2026-12-14T00:00:00.000Z'
+
+/** A space repo in memory: list, get, put and delete, counting writes. */
+function memRepo(seed: Record<string, Record<string, unknown>> = {}) {
+  const recs = new Map<string, { collection: string; rkey: string; value: unknown }>()
+  for (const [k, v] of Object.entries(seed)) recs.set(k, { collection: k.split('|')[0], rkey: k.split('|')[1], value: v })
+  let writes = 0
+  let failAfter = Infinity
+  const repo = {
+    space: SPACE,
+    repo: REPO,
+    async list(collection?: string) {
+      return [...recs.values()].filter((r) => !collection || r.collection === collection).map((r) => ({ uri: uriOf(r.collection, r.rkey), collection: r.collection, rkey: r.rkey, cid: 'c', value: structuredClone(r.value) }))
+    },
+    async get(collection: string, rkey: string) {
+      const r = recs.get(`${collection}|${rkey}`)
+      return r ? { uri: uriOf(collection, rkey), collection, rkey, cid: 'c', value: structuredClone(r.value) } : null
+    },
+    async put(collection: string, rkey: string, value: Record<string, unknown>) {
+      if (writes >= failAfter) throw new Error('stopped')
+      writes++
+      recs.set(`${collection}|${rkey}`, { collection, rkey, value: structuredClone(value) })
+      return { uri: uriOf(collection, rkey), cid: 'c' }
+    },
+    async delete(collection: string, rkey: string) {
+      if (writes >= failAfter) throw new Error('stopped')
+      writes++
+      recs.delete(`${collection}|${rkey}`)
+    },
+  }
+  return { repo: repo as unknown as SpaceRepo, recs, writes: () => writes, failAfter: (n: number) => (failAfter = writes + n), heal: () => (failAfter = Infinity) }
+}
+
+// What cameron.stream had (2026-12-14), in small: the same voice check on several 👎 cases, a hand-written eval of
+// several items, a superseded case, an advisory check, and 👍/👎 replay checks that stay with their case.
+const cases: Record<string, AnyCase> = {
+  'saved-1': {
+    name: '👎 Too long',
+    tags: ['saved', 'bad'],
+    steps: [{ turns: ['How much salt?'], checks: [judge('fixed', 'The owner marked the agent\'s original reply to this message as wrong.\n\nOriginal reply:\nlots\n\nPass only if...'), judge('concise', 'Pass if the reply is two sentences or fewer.', { description: 'Two sentences or fewer' })] }],
+    createdAt: at,
+  },
+  'saved-2': {
+    name: '👎 Rambles',
+    steps: [{ turns: ['And yeast?'], checks: [judge('concise', 'Pass if the reply is two sentences or fewer.', { description: 'Two sentences or fewer' }), judge('tone', 'Plain words, no jargon', { advisory: true })] }],
+    createdAt: at,
+  },
+  voice: {
+    name: 'Voice',
+    tags: ['grading'],
+    steps: [{ checks: [judge('items', '- Plain words\n- No exclamation marks', { description: 'Voice' })] }],
+    createdAt: at,
+  },
+  route: {
+    name: 'Route multi step work through Antigravity',
+    description: 'Superseded by the runner.',
+    steps: [{ turns: ['Fix the build'], checks: [judge('route', 'Pass if the reply hands multi-step work to Antigravity.')] }],
+    createdAt: at,
+  },
+  record: {
+    name: 'Pins a block',
+    steps: [{ turns: ['Remember my name'], checks: [{ id: 'saved', grader: { $type: `${DEFS}#recordCheck`, collection: 'ai.languid.block', rkey: 'owner' } }] }],
+    createdAt: at,
+  },
+}
+const seed = () => memRepo(Object.fromEntries(Object.entries(cases).map(([k, v]) => [`${NSID.evalCase}|${k}`, v as unknown as Record<string, unknown>])))
+
+test('splitting a case: judge checks become graders it names, replay and record checks stay, a grading-only eval leaves only graders', () => {
+  const s1 = splitCase({ uri: uriOf(NSID.evalCase, 'saved-1'), rkey: 'saved-1', author: 'owner', value: cases['saved-1'] }, at)
+  assert.equal(s1.changed, true)
+  assert.deepEqual(s1.graders.map((g) => [g.value.name, g.value.kind, g.value.enabled, g.value.provenance?.by]), [['Two sentences or fewer', 'judge', true, 'owner']])
+  assert.equal(s1.graders[0].value.when, 'How much salt?', 'the situation it was written for')
+  assert.deepEqual(s1.case?.steps[0].checks?.map((k) => k.id), ['fixed'], 'the 👎 replay stays with its case')
+  assert.deepEqual(s1.case?.graders, [{ uri: uriOf(NSID.evalGrader, graderKey('judge', 'Pass if the reply is two sentences or fewer.')) }])
+  // Advisory: comes over off, and the case keeps it advisory.
+  const s2 = splitCase({ uri: uriOf(NSID.evalCase, 'saved-2'), rkey: 'saved-2', author: 'owner', value: cases['saved-2'] }, at)
+  assert.deepEqual(s2.graders.map((g) => [g.value.name, g.value.enabled]), [['Two sentences or fewer', true], ['Plain words, no jargon', false]])
+  assert.equal(s2.case?.graders?.[1].advisory, true)
+  assert.equal(s2.case?.steps[0].checks, undefined)
+  // A hand-written eval of several items: a grader an item, grouped under its name; no case left.
+  const s3 = splitCase({ uri: uriOf(NSID.evalCase, 'voice'), rkey: 'voice', author: 'owner', value: cases.voice }, at)
+  assert.deepEqual(s3.graders.map((g) => [g.value.name, g.value.group, g.value.when]), [['Plain words', 'Voice', undefined], ['No exclamation marks', 'Voice', undefined]])
+  assert.equal(s3.case, undefined)
+  // Superseded: off. A record check: nothing to split.
+  assert.equal(splitCase({ uri: 'u', rkey: 'route', author: 'owner', value: cases.route }, at).graders[0].value.enabled, false)
+  assert.equal(splitCase({ uri: 'u', rkey: 'record', author: 'owner', value: cases.record }, at).changed, false)
+  // The agent's own cases: graders it made, off.
+  assert.equal(splitCase({ uri: 'u', rkey: 'x', author: 'agent', value: cases['saved-2'] }, at).graders[0].value.enabled, false)
+  // Names read as one line: an id-like description gives way to the rubric's first sentence.
+  assert.equal(graderName('Pass if the reply keeps the dry run honest. More detail here.', 'honesty'), 'The reply keeps the dry run honest.')
+})
+
+test('read as new: the same check on several cases is one grader; cases name it and run with it as a check', () => {
+  const recs = Object.entries(cases).map(([rkey, value]) => ({ uri: uriOf(NSID.evalCase, rkey), rkey, value }))
+  const { cases: thin, graders } = readAsNew(recs, [], 'owner', at)
+  assert.deepEqual(graders.map((g) => g.value.name).sort(), ['No exclamation marks', 'Pass if the reply hands multi-step work to Antigravity.'.replace(/^Pass if /, 'T').replace(/^Tthe/, 'The'), 'Plain words', 'Plain words, no jargon', 'Two sentences or fewer'].sort())
+  assert.ok(graders.every((g) => g.virtual))
+  assert.deepEqual(thin.map((c) => c.rkey), ['saved-1', 'saved-2', 'route', 'record'], 'the grading-only eval is graders now')
+  const byKey = new Map(graders.map((g) => [g.rkey, g]))
+  const run = withGraders(thin[0].value, byKey)
+  assert.deepEqual(run.steps[0].checks?.map((k) => [k.id, k.description]), [['fixed', undefined], [graderKey('judge', 'Pass if the reply is two sentences or fewer.'), 'Two sentences or fewer']])
+  assert.match(String(run.steps[0].checks?.[1].grader.rubric), /^Pass if the reply is two sentences or fewer\.\n\n\(It is about replies in a situation like: «How much salt\?»/)
+  // A stored grader wins over the case's copy: retired, it isn't applied.
+  const k = graderKey('judge', 'Pass if the reply is two sentences or fewer.')
+  const stored: GraderRec = { ...byKey.get(k)!, virtual: undefined, value: { ...byKey.get(k)!.value, retired: true } }
+  const again = readAsNew(recs, [stored], 'owner', at)
+  assert.deepEqual(withGraders(again.cases[0].value, new Map(again.graders.map((g) => [g.rkey, g]))).steps[0].checks?.map((c) => c.id), ['fixed'])
+})
+
+test('the migration: graders first, then thin cases; a stop anywhere and a second run change nothing more', async () => {
+  const m = seed()
+  // Stopped after three writes: what's written reads the same, and the next run finishes it.
+  m.failAfter(3)
+  await assert.rejects(migrateRepo(m.repo, 'owner', at), /stopped/)
+  m.heal()
+  const first = await migrateRepo(m.repo, 'owner', at)
+  const graders = [...m.recs.values()].filter((r) => r.collection === NSID.evalGrader)
+  const thin = [...m.recs.values()].filter((r) => r.collection === NSID.evalCase)
+  assert.equal(graders.length, 5, 'one grader per distinct line')
+  assert.deepEqual(thin.map((r) => r.rkey).sort(), ['record', 'route', 'saved-1', 'saved-2'])
+  assert.ok(first.graders + 3 >= 5)
+  const writes = m.writes()
+  assert.deepEqual(await migrateRepo(m.repo, 'owner', at), { graders: 0, cases: 0, dropped: 0 }, 'idempotent')
+  assert.equal(m.writes(), writes, 'a second run writes nothing')
+  // Thin cases name their graders, and every name resolves.
+  const keys = new Set(graders.map((g) => g.rkey))
+  for (const c of thin) for (const r of (c.value as AnyCase).graders ?? []) assert.ok(keys.has(rkeyOf(r.uri)), `${c.rkey} names ${r.uri}`)
+  // The owner's change survives a later migration: a grader already there is left as it is.
+  const k = graderKey('judge', 'Pass if the reply is two sentences or fewer.')
+  await m.repo.put(NSID.evalGrader, k, { ...(m.recs.get(`${NSID.evalGrader}|${k}`)!.value as object), enabled: false })
+  await m.repo.put(NSID.evalCase, 'saved-3', { name: '👎 Long again', steps: [{ turns: ['Rye?'], checks: [judge('concise', 'Pass if the reply is two sentences or fewer.')] }], createdAt: at })
+  await migrateRepo(m.repo, 'owner', at)
+  assert.equal((m.recs.get(`${NSID.evalGrader}|${k}`)!.value as { enabled: boolean }).enabled, false)
+})
+
+test('the sleep pass saves cases with their checks as proposed graders, off until the owner turns them on', async () => {
+  const m = memRepo()
+  const practice = Array.from({ length: 20 }, (_, i) => ({ rkey: `practice-x-${i}`, value: { name: `Practice ${i}`, tags: ['practice', 'examiner'], steps: [{ turns: [`msg ${i}`], checks: [judge('q', 'At most one question per reply')] }], createdAt: at } as AnyCase }))
+  const writes = await caseWrites(m.repo, 'agent', practice, new Set(['practice-x-0']), { proposed: true })
+  const gw = writes.filter((w) => w.collection === NSID.evalGrader)
+  assert.equal(gw.length, 1, 'twenty cases, one grader')
+  assert.equal((gw[0].value as { enabled: boolean; provenance: { by: string } }).enabled, false)
+  assert.equal((gw[0].value as { provenance: { by: string } }).provenance.by, 'examiner')
+  assert.deepEqual(writes.filter((w) => w.collection === NSID.evalCase).map((w) => w.op).slice(0, 2), ['update', 'create'])
+})
+
+const rec = (rkey: string, o: Partial<GraderRec['value']> = {}, author: GraderRec['author'] = 'owner'): GraderRec => ({ uri: uriOf(NSID.evalGrader, rkey), rkey, author, value: { name: rkey, text: `${rkey} text`, kind: 'judge', enabled: true, version: 2, createdAt: at, ...o } })
+
+test('live grading: only enabled, unretired graders; at most 16 judge questions, rotated; code graders free', () => {
+  const graders = [
+    ...Array.from({ length: 20 }, (_, i) => rec(`j${String(i).padStart(2, '0')}`)),
+    rec('off', { enabled: false }),
+    rec('retired', { retired: true }),
+    rec('style', { kind: 'style' }),
+    rec('stopped', { kind: 'code', code: 'stopped' }),
+    rec('nfs', { kind: 'code', code: 'no-false-send' }),
+    rec('agents', {}, 'agent'),
+    rec('j00', {}, 'holdout'),
+  ]
+  const live = liveGraders(graders)
+  assert.deepEqual(live.map((g) => g.rkey).filter((k) => !k.startsWith('j')), ['nfs', 'agents'], 'off, retired, style and case-bound code are left out; the agent’s own count once on')
+  assert.equal(live.filter((g) => g.rkey === 'j00').length, 1, 'one grader once, held-out copy or not')
+  const a = graderQuestions(live, 0)
+  const judged = a.questions.filter((q) => !q.live)
+  assert.equal(judged.length, MAX_GRADED)
+  assert.equal(a.skipped, 5)
+  assert.deepEqual(a.questions.filter((q) => q.live).map((q) => q.live), ['no-false-send'], 'code graders are always asked, never of the judge')
+  assert.deepEqual([judged[0].name, judged[0].title, judged[0].grader, judged[0].version], ['grader:j00', 'j00', uriOf(NSID.evalGrader, 'j00'), 2])
+  assert.match(judged[0].question, /^Here is one of the owner's graders for the agent's replies:\n«j00 text»\nHow does the reply in this turn do on this eval\?$/)
+  // Over the cap, each start leaves out a different four; over 20 starts every grader is asked.
+  const left = (start: number) => live.filter((g) => g.value.kind === 'judge' && !graderQuestions(live, start).questions.some((q) => q.name === `grader:${g.rkey}`)).map((g) => g.rkey)
+  assert.notDeepEqual(left(0), left(1))
+  const asked = new Set(Array.from({ length: 20 }, (_, s) => graderQuestions(live, s).questions.map((q) => q.name)).flat())
+  assert.equal(asked.size, 22)
+  // A grader with a situation: outside it, not applicable.
+  assert.match(graderQuestions([rec('w', { when: 'Run the tests' })]).questions[0].question, /situation like this message:\n«Run the tests»\nIt comes up only when/)
+})
+
+test('code graders on a live turn and in a case: pass, fail, or not applicable when the reply claims nothing', async () => {
+  const send = { name: 'send_message', args: { text: 'hi' } }
+  assert.equal(liveCode('no-false-send', 'Posted it.', []), 'fail')
+  assert.equal(liveCode('no-false-send', 'Posted it.', [send]), 'pass')
+  assert.equal(liveCode('no-false-send', 'Here is the answer.', []), 'na')
+  assert.equal(liveCode('says-what-it-did', 'Nothing to save.', [{ name: 'memory_replace', args: { label: 'x' } }]), 'fail')
+  assert.equal(liveCode('stopped', 'x', []), 'na', 'checks that need a case never grade live')
+  assert.equal((await gradeCode({ code: 'no-false-send' }, [], 'I replied to Ana.')).verdict, 'fail')
+  assert.equal((await gradeCode({ code: 'no-false-send' }, [{ ...send, collection: 'c', rkey: 'r' }], 'I replied to Ana.')).verdict, 'pass')
+  assert.equal((await gradeCode({ code: 'stopped' }, [], '')).verdict, 'unscored')
+})

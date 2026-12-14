@@ -69,7 +69,6 @@ export const passed = (c: Criterion, a: string | undefined): 'yes' | 'no' | unde
 
 export const AGREEMENT_BAR = 0.9
 export const MIN_VALIDATION = 3
-const MAX_EVALS = 9
 const MAX_CORRECTIONS = 8
 const POOL = 15
 /** Imported good replies validation reads (spread over all of them). */
@@ -118,7 +117,7 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
       if (r.ref && !had.refs?.includes(r.ref)) had.refs = [...(had.refs ?? []), r.ref]
       continue
     }
-    if (text.length < 8 || seen.has(text) || out.length > MAX_EVALS) continue
+    if (text.length < 8 || seen.has(text)) continue
     seen.add(text)
     names.add(name)
     // Yes passes (2026-12-14). The breach question of 2026-12-10 ("Does the reply break this eval…?", yes fails) came
@@ -135,6 +134,8 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
 /** An eval's judge check: its id (no_sycophancy), its description, and its rubric. */
 export interface Rubric {
   id?: string
+  /** A grader's one line (src/graders.ts): the title, as written. */
+  name?: string
   description?: string
   rubric: string
   /** The case it is a check of (its record URI): a 👎 saved as that case is a known-bad moment for it. */
@@ -143,6 +144,7 @@ export interface Rubric {
 
 /** A check's short title: its description, else its id in words (no_sycophancy: No sycophancy), else the rubric's first words. */
 export function titleOf(r: Rubric): string {
+  if (r.name?.trim()) return r.name.trim()
   const words = (s: string) => s.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
   if (r.description && r.description.trim().length <= 60) return cap(words(r.description))

@@ -10,6 +10,8 @@ const base: EvalsView = {
   displayName: 'void.comind.network',
   handle: 'void.comind.network',
   cases: [],
+  graders: [],
+  tab: 'cases',
   runs: [],
   dailyTrials: 20,
   usedToday: 0,
@@ -22,7 +24,7 @@ const visible = (html: string) =>
 
 test('no feedback yet: the empty state, and no Check now', () => {
   const html = evalsPage(base).body
-  assert.match(html, /<h2>No evals yet<\/h2><p>Write one, or rate any reply thumbs up or thumbs down<\/p>/)
+  assert.match(html, /<h2>No cases yet<\/h2><p>Rate any reply thumbs up or thumbs down to make one<\/p>/)
   assert.doesNotMatch(html, /Check now/)
   assert.doesNotMatch(html, /Past checks/)
 })
@@ -38,7 +40,7 @@ test('tests not checked yet: the count, Check now, and each test as a row with i
   }).body
   assert.match(html, /<p class="cc-head">Not checked yet<\/p><p class="sp-sub">Two tests from your feedback<\/p>/)
   assert.match(html, /<form method="post" action="\/agents\/void-comind-network\/evals" class="sp-acts" id="sp-check"><input type="hidden" name="action" value="gate"><button class="k-primary">Check now<\/button><span class="cp-cost">Uses model credit<\/span><\/form>/)
-  assert.match(html, /<h2>Evals<\/h2><span>3<\/span>/)
+  assert.match(html, /<h2>Cases<\/h2><span>3<\/span>/)
   // Newest first, the private one with the rest; its tag says Private.
   assert.match(html, /<span class="k-title">Void Transfer to Languid<\/span><span class="k-sub">Dec 2, 2026<\/span><\/span><span class="sp-right"><span class="k-tag sp-priv"[^>]*><svg[^]*?<\/svg>Private<\/span><\/span>[^]*?Too long[^]*?Checks its links<\/span><span class="k-sub">By void\.comind\.network<\/span>/)
   assert.match(html, /href="\/agents\/void-comind-network\/evals\/cases\/a\?by=holdout"/)
@@ -84,13 +86,14 @@ test('one check, test by test, in plain words', () => {
 })
 
 test('learn from your corrections: the nightly switch, Run now, and what the last look kept, replays marked', () => {
-  const off = evalsPage({ ...base, learn: { nightly: false } }).body
+  const off = evalsPage({ ...base, tab: 'graders', learn: { nightly: false } }).body
   assert.match(off, /<h2>Learn from your corrections<\/h2>/)
   assert.match(off, /name="action" value="learn-nightly"><input type="hidden" name="value" value="on"><button type="submit" class="k-sw" role="switch" aria-checked="false"/)
   assert.match(off, /Not looked yet/)
   assert.match(off, /value="learn-run"><button type="submit">Run now<\/button>/)
   const html = evalsPage({
     ...base,
+    tab: 'graders',
     learn: {
       nightly: true,
       last: {
@@ -112,7 +115,7 @@ test('learn from your corrections: the nightly switch, Run now, and what the las
   assert.match(html, /Kept: a replay with this lesson passes/)
   assert.match(html, /Dropped: the marked reply already passes/)
   assert.match(html, /13 tests added, \$0\.31 of credit/)
-  const running = evalsPage({ ...base, learn: { nightly: true, running: true } }).body
+  const running = evalsPage({ ...base, tab: 'graders', learn: { nightly: true, running: true } }).body
   assert.match(running, /Looking now/)
   assert.match(running, /<button type="submit" disabled>Run now/)
   assert.doesNotMatch(evalsPage(base).body, /Learn from your corrections/)

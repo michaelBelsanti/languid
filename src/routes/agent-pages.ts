@@ -54,8 +54,10 @@ export interface AgentPagesDeps {
   hookUrlOf: (agent: string, rkey: string) => string | undefined
   pendingRequests: (h: Harness, thread?: string) => SpaceRecord<ApprovalRequest>[]
   invalidateWatch: (agentName: string, collection: string) => void
-  gradingView: (h: Harness, cases: import('../evals.ts').CaseRef[]) => Promise<import('../eval-page.ts').GradingView>
+  gradingView: (h: Harness, graders: import('../graders.ts').GraderRec[]) => Promise<import('../eval-page.ts').GradingView>
   setGrading: (h: Harness, on: boolean) => Promise<unknown>
+  /** Split the agent's cases into graders for good, once (src/graders.ts migrateRepo). */
+  migrateGraders: (h: Harness) => Promise<unknown>
   startDurableEval: (h: Harness, ownerDid: string, owner: Actor, evals: typeof import('../evals.ts'), list: import('../evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string; gate?: boolean }) => Promise<string>
   askedSleep: (p: { name: string; owner: string; hours: number; maxUsd: number; pass: string }) => Promise<unknown>
   sleepFailures: Map<string, string>
@@ -72,7 +74,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
   const {
     isHttps, store, withLock, ownerActor, ownerModels, keepRunnable, ownerFunded, startRun, runs,
     machinesOf, createMachine, updateMachine, deleteMachine, syncHook, hookUrlOf,
-    pendingRequests, invalidateWatch, gradingView, setGrading, startDurableEval,
+    pendingRequests, invalidateWatch, gradingView, migrateGraders, setGrading, startDurableEval,
     askedSleep, sleepFailures, sleepRunning, sleepFailedFor, jobFailed,
   } = deps
 
@@ -644,7 +646,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
    * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
-  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string, editor?: { rkey?: string }) {
+  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string, editor?: { rkey?: string; grader?: boolean }) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
@@ -661,6 +663,8 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const owner = await ownerActor(who.did)
     const readers = { owner, agent: h.session }
     if (editor) return evalEditorRequest(name, url, req, res, who, h, owner, path, editor)
+    // Cases written before graders are split for good on the way (once; the page reads them as new meanwhile).
+    void migrateGraders(h)
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -715,6 +719,24 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           log(`${who.handle} started a sleep-time pass for ${name} (${pass})`)
           return back({ text: `Looking over the last ${LEARN_NOW_DAYS} days. Reload in a few minutes.` })
         }
+        if (action === 'grader-enable' || action === 'grader-retire') {
+          const key = form.get('grader') ?? ''
+          if (!key) return back({ text: 'Pick a grader.', error: true })
+          // A grader still read out of an old case is written as its own record first.
+          await migrateGraders(h)
+          const gr = await import('../graders.ts')
+          // One the agent proposed lives in its repo: the service writes it as the agent, for the owner.
+          const repo = caseBy === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : caseBy === 'agent' ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
+          const had = await repo.get<import('../graders.ts').Grader>(NSID.evalGrader, key)
+          if (!had) return back({ text: 'That grader is gone.', error: true })
+          const on = form.get('value') === 'on'
+          const next = gr.editedGrader(had.value, action === 'grader-enable' ? { enabled: on } : { retired: on, ...(on ? { enabled: false } : {}) }, new Date().toISOString())
+          await repo.put(NSID.evalGrader, key, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
+          invalidateWatch(name, NSID.evalGrader)
+          log(`${who.handle} ${action === 'grader-enable' ? (on ? 'enabled' : 'disabled') : on ? 'retired' : 'restored'} ${name}'s grader ${key}`)
+          if (form.get('back') === 'grader') backTo = `${path}/graders/${encodeURIComponent(key)}${caseBy === 'owner' ? '' : `?by=${caseBy}`}`
+          return back({ text: action === 'grader-enable' ? (on ? 'Grading live replies on it.' : 'Not grading live replies on it.') : on ? 'Retired.' : 'Restored.' })
+        }
         if (action === 'run' || action === 'gate') {
           const trials = Number(form.get('trials') ?? 3)
           if (!Number.isInteger(trials) || trials < 1 || trials > 10) return back({ text: 'Trials per case must be 1 to 10.', error: true })
@@ -755,7 +777,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
 
-    const cases = await evals.agentCases(readers, h.entry, { holdout: true })
+    const { cases, graders } = await evals.agentEvals(readers, h.entry, { holdout: true })
     const { runs: runRecs, results: allResults } = await evals.runsOf(readers, h.entry)
     const row = (r: (typeof runRecs)[number]): EvalRunRow => {
       const v = evals.shownEvalRun(r.value)
@@ -929,6 +951,9 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         return !!m && !budgetRefusal(state, h.entry.owner, m, ownerFunded(h.entry.owner, m))
       },
     })?.spec
+    const { casesByGrader, rkeyOf } = await import('../graders.ts')
+    const graderNames = new Map(graders.map((g) => [g.rkey, g.value.name]))
+    const usedBy = casesByGrader(cases)
     return writePage(
       req,
       res,
@@ -945,7 +970,23 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           ...(gradingOnly(k.value) ? { grading: true } : {}),
           ...((k.value as { createdAt?: string }).createdAt ? { createdAt: (k.value as { createdAt?: string }).createdAt } : {}),
           ...(lastOf(k.uri) ? { last: lastOf(k.uri) } : {}),
+          ...(k.value.graders?.length ? { graders: k.value.graders.flatMap((r) => graderNames.get(rkeyOf(r.uri)) ?? []) } : {}),
         })),
+        graders: graders
+          .filter((g) => g.author !== 'agent' || !graders.some((x) => x.rkey === g.rkey && x.author !== 'agent'))
+          .map((g) => ({
+            rkey: g.rkey,
+            name: g.value.name,
+            text: g.value.text,
+            kind: g.value.kind,
+            ...(g.value.group ? { group: g.value.group } : {}),
+            enabled: g.value.enabled,
+            ...(g.value.retired ? { retired: true } : {}),
+            author: g.author,
+            ...(g.value.provenance?.by ? { by: g.value.provenance.by } : {}),
+            cases: usedBy.get(g.rkey)?.length ?? 0,
+          })),
+        tab: url.searchParams.get('tab') === 'cases' || url.searchParams.has('run') ? 'cases' : 'graders',
         runs: runRecs.slice(0, 20).map(row),
         ...(run ? { run } : {}),
         ...(h.config.evals?.judge ? { judge: h.config.evals.judge } : {}),
@@ -954,50 +995,85 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
         learn,
-        grading: await gradingView(h, cases),
+        grading: await gradingView(h, graders),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
   }
 
   /**
-   * `/agents/<name>/evals/new` and `/evals/<rkey>/edit`: an eval written by hand, a name and one-line items (src/eval-editor.ts).
-   * Saved by the owner in the agent's space as an eval case with no message to run; saving goes back to the Evals list.
+   * `/agents/<name>/evals/new`: new graders, written by hand (src/eval-editor.ts); `/evals/graders/<rkey>`: one grader,
+   * to edit, turn on or off, or retire. Written by the owner in the agent's space (a held-out one in the holdout space).
+   * The old `/evals/<rkey>/edit` of a hand-written eval goes to the list: its items are graders now.
    */
-  async function evalEditorRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, who: { did: string; handle: string }, h: Harness, owner: Actor, list: string, editor: { rkey?: string }) {
-    const ed = await import('../eval-editor.ts')
-    const repo = new SpaceRepo(owner, h.entry.space, h.entry.owner)
+  async function evalEditorRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, who: { did: string; handle: string }, h: Harness, owner: Actor, list: string, editor: { rkey?: string; grader?: boolean }) {
+    const [ed, gr, evals] = await Promise.all([import('../eval-editor.ts'), import('../graders.ts'), import('../evals.ts')])
+    if (editor.rkey && !editor.grader) return seeOther(res, list)
+    const byHoldout = url.searchParams.get('by') === 'holdout'
+    // A grader the agent proposed lives in its own repo (read and switched as the agent, for the owner).
+    const byAgent = editor.grader && url.searchParams.get('by') === 'agent'
+    const repo = byHoldout ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : byAgent ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
     const view = { agent: name, handle: h.entry.agent.handle }
-    // Only the owner's own hand-written evals open here; a saved 👍/👎 or an imported case has its own page.
-    const existing = editor.rkey ? await repo.get<{ name: string; steps: import('../evals.ts').Step[]; tags?: string[]; createdAt?: string }>(NSID.evalCase, editor.rkey) : null
-    if (editor.rkey && (!existing || !gradingOnly(existing.value))) return writePage(req, res, notFoundPage(url.pathname))
-    const goList = (text: string) => {
-      issueNotice(who.did, list, 'done', text)
-      seeOther(res, `${list}?${new URLSearchParams({ done: text })}`)
+    const takeNoticeFor = (u: URL) => {
+      const consume = req.method === 'GET'
+      const done = takeNotice(who.did, u.pathname, 'done', u.searchParams.get('done'), consume)
+      const error = takeNotice(who.did, u.pathname, 'error', u.searchParams.get('error'), consume)
+      return error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : undefined
     }
-    if (req.method === 'POST') {
+    const goList = (text: string, to = list) => {
+      issueNotice(who.did, to.split('?')[0], 'done', text)
+      seeOther(res, `${to}${to.includes('?') ? '&' : '?'}${new URLSearchParams({ done: text })}`)
+    }
+    const post = req.method === 'POST'
+    if (post) {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
+    // Graders still read out of old cases are written as their own records before one is shown or changed.
+    await migrateGraders(h)
+
+    if (!editor.grader) {
+      if (!post) return writePage(req, res, ed.newGraderPage({ ...view, kind: 'judge', group: '', items: [] }))
       const form = new URLSearchParams(await readText(req, maxBody.register))
-      const action = form.get('action') ?? ''
-      if (action === 'delete' && editor.rkey) {
-        await repo.delete(NSID.evalCase, editor.rkey)
-        invalidateWatch(name, NSID.evalCase)
-        log(`${who.handle} deleted ${name}'s eval ${editor.rkey}`)
-        return goList('Deleted the eval.')
+      const parsed = ed.parseGraders(form)
+      if ('error' in parsed) return writePage(req, res, ed.newGraderPage({ ...view, ...parsed }))
+      const now = new Date().toISOString()
+      const made = parsed.kind === 'code' ? [gr.ownerGrader({ text: '', kind: 'code', code: parsed.code }, now)] : parsed.items.map((text) => gr.ownerGrader({ text, ...(parsed.group ? { group: parsed.group } : {}) }, now))
+      for (const g of made) {
+        // The same line again is the same grader: back on, not retired, under the new group.
+        const had = await repo.get<import('../graders.ts').Grader>(NSID.evalGrader, g.rkey)
+        const value = had ? gr.editedGrader(had.value, { enabled: true, retired: false, ...(parsed.group ? { group: parsed.group } : {}) }, now) : g.value
+        await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...value } as unknown as Record<string, unknown>)
       }
-      if (action !== 'save') return writePage(req, res, simplePage(400, 'Bad request', '<p>Use the form on the page.</p>'))
-      const parsed = ed.parseEval(form)
-      if ('error' in parsed) return writePage(req, res, ed.evalEditorPage({ ...view, ...(editor.rkey ? { rkey: editor.rkey } : {}), name: parsed.name, items: parsed.items, error: parsed.error }))
-      const rkey = editor.rkey ?? tid()
-      await repo.put(NSID.evalCase, rkey, ed.gradingCase(parsed, existing?.value.createdAt ?? new Date().toISOString()))
-      invalidateWatch(name, NSID.evalCase)
-      log(`${who.handle} ${editor.rkey ? 'changed' : 'added'} ${name}'s eval ${rkey} (${parsed.items.length} item${parsed.items.length === 1 ? '' : 's'})`)
-      return goList(editor.rkey ? 'Saved.' : 'Added.')
+      invalidateWatch(name, NSID.evalGrader)
+      log(`${who.handle} added ${made.length} grader${made.length === 1 ? '' : 's'} to ${name}`)
+      return goList(made.length === 1 ? 'Added the grader.' : `Added ${made.length} graders.`)
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
-    const e = existing ? ed.evalItems(existing.value) : { name: '', items: [] }
-    return writePage(req, res, ed.evalEditorPage({ ...view, ...(editor.rkey ? { rkey: editor.rkey } : {}), ...e }))
+
+    const key = editor.rkey ?? ''
+    const had = await repo.get<import('../graders.ts').Grader>(NSID.evalGrader, key)
+    if (!had) return writePage(req, res, notFoundPage(url.pathname))
+    const self = `${list}/graders/${encodeURIComponent(key)}${byHoldout ? '?by=holdout' : byAgent ? '?by=agent' : ''}`
+    const { cases } = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
+    const using = cases
+      .filter((c) => (c.value.graders ?? []).some((r) => gr.rkeyOf(r.uri) === key) && (c.author === 'holdout') === byHoldout && (c.author === 'agent') === !!byAgent)
+      .map((c) => ({ name: c.value.name, href: `${list}/cases/${encodeURIComponent(c.rkey)}${c.author === 'owner' ? '' : `?by=${c.author}`}` }))
+    const author = byHoldout ? ('holdout' as const) : byAgent ? ('agent' as const) : ('owner' as const)
+    if (post) {
+      const form = new URLSearchParams(await readText(req, maxBody.register))
+      if (form.get('action') !== 'save' || had.value.kind !== 'judge') return writePage(req, res, simplePage(400, 'Bad request', '<p>Use the form on the page.</p>'))
+      const text = (form.get('text') ?? '').replace(/\s+/g, ' ').trim()
+      const group = (form.get('group') ?? '').replace(/\s+/g, ' ').trim()
+      const error = !text ? 'Write the line.' : text.length > ed.MAX_ITEM ? `Keep it under ${ed.MAX_ITEM} characters.` : group.length > ed.MAX_NAME ? `Keep the group under ${ed.MAX_NAME} characters.` : undefined
+      if (error) return writePage(req, res, ed.graderPage({ ...view, rkey: key, author, grader: { ...had.value, text }, cases: using, error }))
+      // Same key, new text: the version goes up, and grades say which version they used.
+      const next = gr.editedGrader(had.value, { text, group: group || null }, new Date().toISOString())
+      await repo.put(NSID.evalGrader, key, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
+      invalidateWatch(name, NSID.evalGrader)
+      log(`${who.handle} changed ${name}'s grader ${key} (version ${next.version})`)
+      return goList('Saved.', self)
+    }
+    return writePage(req, res, ed.graderPage({ ...view, rkey: key, author, grader: had.value, cases: using, ...(takeNoticeFor(url) ?? {}) }))
   }
 
   return { threadsListRequest, activityRequest, machinesRequest, memoryRequest, spaceRows, recordsRequest, evalsRequest }

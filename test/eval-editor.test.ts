@@ -1,11 +1,12 @@
-// Evals written by hand (src/eval-editor.ts): a name and one-line items, saved as a grading-only eval case, graded item
-// by item, never run as a trial; the editor page and its item list (forms.js).
+// Graders written by hand (src/eval-editor.ts): one-line items, each a grader, under an optional group, or a code
+// check; a grader's own page; the Graders tab of the Evals page; the line list in a browser (forms.js).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { evalEditorPage, evalItems, gradingCase, parseEval, rubricOf, MAX_ITEM } from '../src/eval-editor.ts'
-import { gradeQuestions, gradingOnly, MAX_GRADED } from '../src/grading.ts'
-import { evalsPage } from '../src/eval-page.ts'
+import { graderPage, newGraderPage, parseGraders, MAX_ITEM } from '../src/eval-editor.ts'
+import { MAX_GRADED } from '../src/grading.ts'
+import { editedGrader, graderKey, ownerGrader } from '../src/graders.ts'
+import { evalsPage, type EvalsView } from '../src/eval-page.ts'
 import { FONT_FILES, FORMS_JS, FORMS_JS_HREF, NAV_JS, STYLE_CSS, STYLE_HREF } from '../src/web.ts'
 
 const form = (o: Record<string, string | string[]>) => {
@@ -14,54 +15,89 @@ const form = (o: Record<string, string | string[]>) => {
   return f
 }
 
-test('a hand-written eval: cleaned, checked, saved as a grading-only case, read back the same', () => {
-  const ok = parseEval(form({ name: '  Voice ', item: ['Plain words', '', '  plain   words ', 'No exclamation marks'] }))
-  assert.deepEqual(ok, { name: 'Voice', items: ['Plain words', 'No exclamation marks'] }, 'blanks and repeats dropped')
-  assert.deepEqual(parseEval(form({ name: '', item: 'x' })), { error: 'Give it a name.', name: '', items: ['x'] })
-  assert.match((parseEval(form({ name: 'A', item: ['', ''] })) as { error: string }).error, /at least one item/)
-  assert.match((parseEval(form({ name: 'A', item: 'x'.repeat(MAX_ITEM + 1) })) as { error: string }).error, /under 300/)
-  assert.match((parseEval(form({ name: 'A', item: Array.from({ length: MAX_GRADED + 1 }, (_, i) => `item ${i}`) })) as { error: string }).error, /16 items/)
+test('new graders: cleaned and checked, one grader a line, keyed by its line', () => {
+  const ok = parseGraders(form({ group: '  Voice ', item: ['Plain words', '', '  plain   words ', 'No exclamation marks'] }))
+  assert.deepEqual(ok, { kind: 'judge', group: 'Voice', items: ['Plain words', 'No exclamation marks'] }, 'blanks and repeats dropped')
+  assert.deepEqual(parseGraders(form({ item: 'Answers in grams' })), { kind: 'judge', group: '', items: ['Answers in grams'] }, 'the group is optional')
+  assert.match((parseGraders(form({ item: ['', ''] })) as { error: string }).error, /at least one line/)
+  assert.match((parseGraders(form({ item: 'x'.repeat(MAX_ITEM + 1) })) as { error: string }).error, /under 300/)
+  assert.match((parseGraders(form({ item: Array.from({ length: MAX_GRADED + 1 }, (_, i) => `line ${i}`) })) as { error: string }).error, /16 lines/)
+  assert.deepEqual(parseGraders(form({ kind: 'code', code: 'says-what-it-did' })), { kind: 'code', code: 'says-what-it-did', group: '', items: [] })
+  assert.match((parseGraders(form({ kind: 'code', code: 'stopped' })) as { error: string }).error, /Pick a check/, 'only checks that need no case')
 
-  const rec = gradingCase(ok as { name: string; items: string[] }, '2026-12-14T00:00:00.000Z') as { name: string; tags: string[]; steps: { turns?: string[]; checks: { description: string; grader: { $type: string; rubric: string } }[] }[] }
-  assert.deepEqual(rec.tags, ['grading'])
-  assert.equal(rec.steps[0].turns, undefined, 'no message to start from')
-  assert.equal(rec.steps[0].checks[0].grader.$type, 'ai.languid.eval.defs#judgeCheck')
-  assert.equal(rec.steps[0].checks[0].grader.rubric, '- Plain words\n- No exclamation marks')
-  assert.equal(rubricOf(['Just one']), 'Just one')
-  assert.ok(gradingOnly(rec))
-  assert.ok(!gradingOnly({ steps: [{ turns: ['hi'] }] }))
-  assert.deepEqual(evalItems(rec), { name: 'Voice', items: ['Plain words', 'No exclamation marks'] })
-
-  // Graded item by item under its name; one item, the eval's name is the line.
-  const { questions } = gradeQuestions([{ id: 'items', description: 'Voice', rubric: rec.steps[0].checks[0].grader.rubric }, { id: 'items', description: 'Answers in grams', rubric: 'Gives amounts in grams' }])
-  assert.deepEqual(questions.map((q) => [q.title, q.item]), [['Voice', 'Plain words'], ['Voice', 'No exclamation marks'], ['Answers in grams', undefined]])
+  const now = '2026-12-14T00:00:00.000Z'
+  const g = ownerGrader({ text: 'Plain  words', group: 'Voice' }, now)
+  assert.deepEqual(g.value, { name: 'Plain words', text: 'Plain words', kind: 'judge', group: 'Voice', enabled: true, version: 1, provenance: { by: 'owner' }, createdAt: now })
+  assert.equal(g.rkey, graderKey('judge', 'plain words'), 'the same line, the same grader')
+  const code = ownerGrader({ text: '', kind: 'code', code: 'no-false-send' }, now)
+  assert.equal(code.value.name, 'Says it sent only what it sent')
+  // Edited: a new line is a new version; turning it off or retiring it isn't.
+  const v2 = editedGrader(g.value, { text: 'Plain words, no jargon' }, now)
+  assert.deepEqual([v2.text, v2.name, v2.version], ['Plain words, no jargon', 'Plain words, no jargon', 2])
+  assert.equal(editedGrader(v2, { enabled: false }, now).version, 2)
+  assert.deepEqual([editedGrader(v2, { retired: true }, now).retired, editedGrader({ ...v2, retired: true }, { retired: false }, now).retired], [true, undefined])
+  assert.equal(editedGrader(v2, { group: null }, now).group, undefined)
 })
 
-test('the editor page and the Evals list: one filled button, items one per line, a Grading tag and New eval', () => {
-  const html = String(evalEditorPage({ agent: 'scout', handle: 'scout.test', rkey: 'r1', name: 'Voice', items: ['Plain words', 'x'.repeat(90)] }).body)
-  assert.match(html, /<form class="ee-form" method="post" action="\/agents\/scout\/evals\/r1\/edit">/)
-  assert.equal(html.match(/<input name="item"/g)?.length, 3, 'the items and one empty line')
-  assert.match(html, /<span class="ee-count">90<\/span>/, 'a long line shows its length')
-  assert.match(html, /<span class="ee-count" hidden>11<\/span>/)
+const base: EvalsView = { agent: 'scout', handle: 'scout.test', cases: [], graders: [], tab: 'graders', runs: [], dailyTrials: 50, usedToday: 0, models: [] }
+
+test('the Graders tab: tabs, each grader with its switch, grouped, proposed ones marked, retired ones folded', () => {
+  const html = String(
+    evalsPage({
+      ...base,
+      cases: [{ rkey: 'c1', name: '👎 Too long', author: 'owner', saved: 'bad', gated: true, graders: ['Answers in grams'] }],
+      graders: [
+        { rkey: 'g1', name: 'Answers in grams', text: 'Gives every amount in grams.', kind: 'judge', enabled: true, author: 'owner', by: 'owner', cases: 1 },
+        { rkey: 'g2', name: 'Plain words', text: 'Plain words', kind: 'judge', group: 'Voice', enabled: true, author: 'owner', cases: 0 },
+        { rkey: 'g3', name: 'At most one question', text: 'At most one question', kind: 'judge', enabled: false, author: 'owner', by: 'sleep', cases: 20 },
+        { rkey: 'g4', name: 'Route through Antigravity', text: 'x', kind: 'judge', enabled: false, retired: true, author: 'owner', cases: 1 },
+      ],
+    }).body,
+  )
+  assert.match(html, /<nav class="k-seg sp-tabs" aria-label="Evals"><a href="\/agents\/scout\/evals" aria-current="page">Graders <span>3<\/span><\/a><a href="\/agents\/scout\/evals\?tab=cases">Cases <span>1<\/span><\/a><\/nav>/)
+  assert.match(html, /<h2>Graders<\/h2><span>2 of 3 grade live replies<\/span>/)
+  assert.match(html, /<span class="k-title" title="Gives every amount in grams\."><a href="\/agents\/scout\/evals\/graders\/g1">Answers in grams<\/a><\/span><span class="k-sub">One case<\/span>/)
+  assert.match(html, /value="grader-enable"><input type="hidden" name="grader" value="g1"><input type="hidden" name="by" value="owner"><input type="hidden" name="value" value="off"><button type="submit" class="k-sw" role="switch" aria-checked="true"/)
+  assert.match(html, /<p class="sp-group">Voice<\/p><ul class="k-list"><li><div class="k-row sp-gr">[^]*?Plain words/)
+  assert.match(html, /<div class="k-row sp-gr off">[^]*?At most one question<\/a><\/span><span class="k-sub">Proposed from your ratings · 20 cases<\/span>/)
+  assert.match(html, /<details class="cc-more sp-past"><summary>Retired 1<\/summary>[^]*?Route through Antigravity[^]*?value="grader-retire"[^]*?<button class="small">Restore<\/button>/)
+  assert.match(html, /<a class="k-btn" href="\/agents\/scout\/evals\/new">New grader<\/a>/)
+  assert.doesNotMatch(html, /Check now/, 'cases are on their own tab')
+  const cases = String(evalsPage({ ...base, tab: 'cases', cases: [{ rkey: 'c1', name: '👎 Too long', author: 'owner', saved: 'bad', gated: true, graders: ['Answers in grams', 'Plain words'] }] }).body)
+  assert.match(cases, /<span class="sp-uses" title="Answers in grams\nPlain words">Answers in grams · Plain words<\/span>/)
+  assert.match(cases, /Check now/)
+  const empty = String(evalsPage(base).body)
+  assert.match(empty, /<h2>No graders yet<\/h2>/)
+})
+
+test('a grader’s page and New grader: one filled button, the line to edit, Retire, its cases', () => {
+  const now = '2026-12-14T00:00:00.000Z'
+  const g = { ...ownerGrader({ text: 'Answers in grams', group: 'Units' }, now).value, version: 3 }
+  const html = String(graderPage({ agent: 'scout', handle: 'scout.test', rkey: 'g1', author: 'owner', grader: g, cases: [{ name: 'Bread', href: '/agents/scout/evals/cases/c1' }] }).body)
+  assert.match(html, /<h2>Answers in grams<\/h2>/)
+  assert.match(html, /<form class="ee-form" method="post" action="\/agents\/scout\/evals\/graders\/g1">[^]*?name="text" required maxlength="300" value="Answers in grams"[^]*?name="group"[^]*?value="Units"/)
+  assert.match(html, /Judged · You · Version 3/)
   assert.equal(html.match(/class="k-primary"/g)?.length, 1, 'one filled button')
-  assert.match(html, /Delete eval/)
-  const fresh = String(evalEditorPage({ agent: 'scout', handle: 'scout.test', name: '', items: [] }).body)
+  assert.match(html, /value="grader-retire">[^]*?<button class="k-quiet">Retire grader<\/button>/)
+  assert.match(html, /<a class="k-row" href="\/agents\/scout\/evals\/cases\/c1">/)
+  const held = String(graderPage({ agent: 'scout', handle: 'scout.test', rkey: 'g1', author: 'holdout', grader: { ...g, retired: true }, cases: [] }).body)
+  assert.match(held, /Private/)
+  assert.match(held, /<button class="small">Restore<\/button>/)
+  assert.doesNotMatch(held, /name="text"/, 'a retired grader isn’t edited')
+  const fresh = String(newGraderPage({ agent: 'scout', handle: 'scout.test', kind: 'judge', group: '', items: [] }).body)
   assert.equal(fresh.match(/<input name="item"/g)?.length, 3)
   assert.match(fresh, /action="\/agents\/scout\/evals\/new"/)
-  assert.doesNotMatch(fresh, /Delete eval/)
-
-  const list = String(evalsPage({ agent: 'scout', handle: 'scout.test', cases: [{ rkey: 'r1', name: 'Voice', author: 'owner', gated: true, grading: true }], runs: [], dailyTrials: 50, usedToday: 0, models: [] }).body)
-  assert.match(list, /<a class="k-row" href="\/agents\/scout\/evals\/r1\/edit">[^]*?<span class="k-tag">Grading<\/span>/)
-  assert.match(list, /<a class="k-btn" href="\/agents\/scout\/evals\/new">New eval<\/a>/)
-  assert.doesNotMatch(list, /Check now/, 'nothing to check: hand-written evals only grade replies')
+  assert.match(fresh, /<input type="radio" name="kind" value="judge" checked>Judged/)
+  assert.match(fresh, /<input type="radio" name="code" value="no-false-send" checked>/)
+  assert.doesNotMatch(fresh, /value="stopped"/, 'checks that need a case aren’t offered')
 })
 
-// Run with CHROME=/path/to/chromium: Enter adds the next line, x removes one, a long line shows its length.
-test('the item list in a browser', { skip: !process.env.CHROME }, async (t) => {
+// Run with CHROME=/path/to/chromium: Enter adds the next line, x removes one, a long line shows its length, Code shows the checks.
+test('the line list in a browser', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 900, height: 800 } })
-  const html = String(evalEditorPage({ agent: 'scout', handle: 'scout.test', name: '', items: [] }).body)
+  const html = String(newGraderPage({ agent: 'scout', handle: 'scout.test', kind: 'judge', group: '', items: [] }).body)
   await page.route('http://evals.test/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/agents/scout/evals/new') return route.fulfill({ contentType: 'text/html', body: html })
@@ -77,7 +113,7 @@ test('the item list in a browser', { skip: !process.env.CHROME }, async (t) => {
   await items.nth(2).fill('Third')
   await items.nth(2).press('Enter')
   assert.equal(await items.count(), 4, 'Enter on the last line adds one')
-  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).getAttribute('aria-label')), 'Item 4')
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).getAttribute('aria-label')), 'Line 4')
   await page.locator('[data-item-remove]').nth(3).click()
   assert.equal(await items.count(), 3)
   await items.nth(0).fill('y'.repeat(85))
@@ -85,5 +121,9 @@ test('the item list in a browser', { skip: !process.env.CHROME }, async (t) => {
   assert.equal(await page.locator('.ee-count').nth(0).isVisible(), true)
   await page.locator('[data-item-add]').click()
   assert.equal(await items.count(), 4)
+  assert.equal(await page.locator('.ee-codes').isVisible(), false)
+  await page.locator('.k-seg label:has(input[value=code])').click()
+  assert.equal(await page.locator('.ee-codes').isVisible(), true, 'Code shows the checks')
+  assert.equal(await items.nth(0).isVisible(), false)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 })

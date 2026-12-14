@@ -55,7 +55,8 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | `ai.languid.run.chatIntent` | thread | accepted chat work not yet finished |
 | `ai.languid.run` | TID | one run and how it went (below) |
 | `ai.languid.eval.case`, `ai.languid.eval.suite`, `ai.languid.eval.run`, `ai.languid.eval.result` | slug or TID | your agent's [evals](../evals.md) |
-| `ai.languid.eval.grade` | TID | one reply graded against your agent's evals, when [grading](evals.md) is on |
+| `ai.languid.eval.grader` | `g-` and a hash | one line of good behavior your agent's replies and cases are graded on ([graders](evals.md#graders-and-cases)) |
+| `ai.languid.eval.grade` | TID | one reply graded against your agent's graders, when [grading](evals.md) is on |
 | `ai.languid.account.change` | TID | one change your agent made to its own account, with the record before and after, for undo ([Developer API](developer-api.md#writes-gates-and-undo), [lexicon](../../lexicons/ai.languid.account.change.json)) |
 | `ai.languid.space.accessRequest`, `ai.languid.space.accessDecision` | the same unguessable key | your agent asked to join a Space, and your answer |
 | `ai.languid.machine.node` | computer name | the old name of `ai.languid.computer.node`. Languid moves these records when it opens the agent |

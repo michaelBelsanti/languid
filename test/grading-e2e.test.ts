@@ -85,22 +85,24 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 
-  // The third eval, written by hand on the Evals page (src/eval-editor.ts): a name and one item, grading only.
+  // The third, a grader written by hand on the Evals page (src/eval-editor.ts): one line, no case.
   const evalsAt = (p: string, body?: Record<string, string>) =>
     fetch(`${url}/agents/${entry.agent.handle}/evals${p}`, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie: `languid_session=${web}`, accept: 'text/html', ...(body ? { origin: url, 'content-type': 'application/x-www-form-urlencoded' } : {}) }, ...(body ? { body: new URLSearchParams(body) } : {}) })
   assert.equal((await evalsAt('/new')).status, 200)
-  const bad = await evalsAt('/new', { action: 'save', name: 'Weather in Celsius', item: '' })
-  assert.equal(bad.status, 400, 'no items: the form comes back')
-  assert.match(await bad.text(), /Add at least one item/)
-  const added = await evalsAt('/new', { action: 'save', name: 'Weather in Celsius', item: 'Gives temperatures in Celsius when asked about the weather.' })
+  const bad = await evalsAt('/new', { action: 'save', group: 'Weather', item: '' })
+  assert.equal(bad.status, 400, 'no lines: the form comes back')
+  assert.match(await bad.text(), /Write at least one line/)
+  const added = await evalsAt('/new', { action: 'save', group: 'Weather', item: 'Gives temperatures in Celsius when asked about the weather.' })
   assert.equal(added.status, 303)
   const listed = await (await evalsAt('')).text()
-  const editHref = listed.match(/href="(\/agents\/[^"]+\/evals\/([^/"]+)\/edit)"/)
-  assert.ok(editHref, 'listed, opening its editor')
-  assert.match(listed, /<span class="k-tag">Grading<\/span>/)
-  assert.match(await (await evalsAt(`/${editHref[2]}/edit`)).text(), /value="Gives temperatures in Celsius when asked about the weather\."/)
-  // A run of every test leaves it out: it has no message to start from.
-  assert.match((await evalsAt('', { action: 'run', trials: '1', case: editHref[2] })).headers.get('location') ?? '', /error=There\+are\+no\+tests\+to\+check/)
+  // The Graders tab: the two from the cases (read as new, or migrated) and the new one, each with its page and switch.
+  const href = listed.match(/href="(\/agents\/[^"]+\/evals\/graders\/([^/"?]+))">Gives temperatures in Celsius/)
+  assert.ok(href, 'listed, opening its page')
+  assert.match(listed, /<p class="sp-group">Weather<\/p>/)
+  assert.match(listed, /Answers in grams[^]*?One word|One word[^]*?Answers in grams/)
+  assert.match(await (await evalsAt(`/graders/${href[2]}`)).text(), /value="Gives temperatures in Celsius when asked about the weather\."/)
+  // The old hand-written eval address goes to the list.
+  assert.equal((await evalsAt('/x/edit')).headers.get('location'), `/agents/${entry.agent.handle}/evals`)
 
   const client = () => new LanguidClient(url, token, entry.name)
   await client().setGrading(true)
@@ -112,25 +114,27 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const grades = async () => {
     const r = await fetch(`${url}/agents/${handle}/grades?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'application/json' } })
     assert.equal(r.status, 200)
-    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; score?: string; na?: string; rows?: { text: string; passed?: boolean; group?: true }[] }[] }
+    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; html: string }[] }
   }
   let g = await grades()
-  for (let i = 0; i < 200 && (g.pending || !g.marks.some((m) => m.score)); i++) {
+  for (let i = 0; i < 200 && (g.pending || !g.marks.some((m) => !m.pending)); i++) {
     await new Promise((r) => setTimeout(r, 100))
     g = await grades()
   }
-  const mark = g.marks.find((m) => m.score)
+  const mark = g.marks.find((m) => !m.pending)
   assert.ok(mark, `graded: ${JSON.stringify(g)}`)
   assert.equal(g.pending, false)
-  assert.equal(mark.score, '1/2', 'the weather eval doesn\'t come up: not in the score')
-  assert.equal(mark.na, '1 check not applicable')
-  assert.deepEqual(mark.rows!.map((r) => [r.text, r.passed]).sort(), [['Answers in grams', true], ['One word', false]])
+  assert.match(mark.html, /aria-label="Evals 1 of 2 passed"/, 'the weather grader doesn\'t come up: not in the score')
+  assert.match(mark.html, /<summary>1 check not applicable<\/summary>/)
+  assert.match(mark.html, /<li class="pass" title="[^"]*"><span class="g-mark"[^]*?>Answers in grams<\/a><\/li>/, 'linked to its grader')
+  assert.match(mark.html, /<li class="fail" title="[^"]*"><span class="g-mark"[^]*?>One word<\/a><\/li>/)
+  assert.match(mark.html, />50%<\/button>/)
   const after = judged
 
   // The chat page has it in the reply's row.
   const page = await fetch(`${url}/agents/${handle}?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'text/html' } }).then((r) => r.text())
   assert.match(page, /data-grading/)
-  assert.match(page, new RegExp(`<div class="feedback" data-message="${mark.message}">[^]*?<span class="g-score">1/2</span>`))
+  assert.match(page, new RegExp(`<div class="feedback" data-message="${mark.message}">[^]*?<span class="g-score">50%</span>`))
 
   // A stop with the reply still queued: the next boot grades it on its own, and it replaces the grade.
   await svc.close()

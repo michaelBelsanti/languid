@@ -974,6 +974,117 @@ const deleteCase: Method = {
   },
 }
 
+/** What a grader is and what the judge reads (Cameron, 2026-12-14): taught wherever an agent writes one. */
+const GRADER_HOWTO =
+  'A grader is one line that defines good behavior: after each of your replies a judge reads the line and the turn and marks it pass, fail or not applicable. ' +
+  'The judge sees the message you answered, every tool call you made with its arguments and result (sends through colibri_send, send_message or xrpc included), and your text after the calls, or that there was none (the turn ended). ' +
+  'Write one behavior per line, about 80 characters or fewer, first person or a plain imperative ("I end my turn after posting"), checkable from what the judge sees, general rather than about one conversation, with no vague words ("good", "appropriate").'
+
+const graderSummary = (g: import('./graders.ts').GraderRec, cases: number) => ({
+  rkey: g.rkey,
+  author: g.author,
+  name: g.value.name,
+  text: g.value.text,
+  kind: g.value.kind,
+  ...(g.value.group ? { group: g.value.group } : {}),
+  enabled: g.value.enabled,
+  ...(g.value.retired ? { retired: true } : {}),
+  version: g.value.version,
+  cases,
+})
+
+const listGraders: Method = {
+  nsid: 'ai.languid.eval.listGraders',
+  kind: 'query',
+  description: `List the graders your replies are held to: your owner's (author "owner") and your own (author "agent"), with whether each grades your live replies (enabled) and how many cases use it. ${GRADER_HOWTO}`,
+  input: obj({}),
+  output: obj({ graders: { type: 'array', items: obj({ rkey: str('Grader key'), author: str('owner or agent'), name: str('Its one line'), text: str('What the judge is asked'), kind: str('judge, code or style'), enabled: { type: 'boolean' } }) } }, ['graders']),
+  target: () => ({ repo: 'self', collection: NSID.evalGrader, write: false }),
+  shape: { collection: true, repos: ['self'] },
+  async run(_args, ctx) {
+    const host = evalHost(ctx)
+    const [evals, gr] = await Promise.all([import('./evals.ts'), import('./graders.ts')])
+    const { cases, graders } = await evals.agentEvals({ owner: await host.authority(), agent: ctx.store.session }, ctx.store.entry)
+    const used = gr.casesByGrader(cases)
+    return { graders: graders.map((g) => graderSummary(g, used.get(g.rkey)?.length ?? 0)) }
+  },
+}
+
+const putGrader: Method = {
+  nsid: 'ai.languid.eval.putGrader',
+  kind: 'procedure',
+  description: `Write a grader about yourself, in your own repo (judged graders only; code and style ones are read-only). It lands off, proposed: your owner turns it on, or you ask with enableGrader. With rkey, changes one of your own graders (its version goes up). ${GRADER_HOWTO}`,
+  input: obj({ text: str('The one line, about 80 characters or fewer'), group: str('Optional: a heading it belongs under, e.g. "Voice"'), rkey: str('Optional: one of your own graders to change') }, ['text']),
+  output: obj({ rkey: str('Grader key'), uri: str('Grader URI'), enabled: { type: 'boolean' } }, ['rkey', 'uri', 'enabled']),
+  target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    evalHost(ctx)
+    const gr = await import('./graders.ts')
+    const text = String(args?.text ?? '').replace(/\s+/g, ' ').trim()
+    if (text.length < 8) throw new Error('write the grader as one line of at least a few words')
+    if (text.length > 300) throw new Error('keep a grader to one line, under 300 characters (about 80 is best)')
+    const group = typeof args?.group === 'string' ? args.group.replace(/\s+/g, ' ').trim().slice(0, 80) : undefined
+    const now = new Date().toISOString()
+    const repo = ctx.store.repo
+    if (typeof args?.rkey === 'string' && args.rkey) {
+      const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, args.rkey)
+      if (!had) throw new Error(`no grader ${args.rkey} of yours; your owner's graders are theirs to change`)
+      if (had.value.kind !== 'judge') throw new Error('only judged graders are changed this way')
+      const next = gr.editedGrader(had.value, { text, ...(group !== undefined ? { group: group || null } : {}) }, now)
+      const out = await repo.put(NSID.evalGrader, args.rkey, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
+      return { rkey: args.rkey, uri: out.uri, enabled: next.enabled }
+    }
+    const g = gr.ownerGrader({ text, ...(group ? { group } : {}), by: 'agent', enabled: false }, now)
+    const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, g.rkey)
+    // The same line again: kept as it is, back from retirement, never turned on by writing it.
+    const value = had ? gr.editedGrader(had.value, { retired: false, ...(group ? { group } : {}) }, now) : g.value
+    const out = await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...value } as unknown as Record<string, unknown>)
+    return { rkey: g.rkey, uri: out.uri, enabled: value.enabled }
+  },
+}
+
+const enableGrader: Method = {
+  nsid: 'ai.languid.eval.enableGrader',
+  kind: 'procedure',
+  description: 'Turn one of your own graders on or off for grading your live replies. Turning one on asks your owner first, unless they asked for it in this conversation.',
+  input: obj({ rkey: str('One of your own graders'), enabled: { type: 'boolean', description: 'true to grade live replies on it' } }, ['rkey', 'enabled']),
+  output: obj({ enabled: { type: 'boolean' } }, ['enabled']),
+  target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    evalHost(ctx)
+    const gr = await import('./graders.ts')
+    const rkey = need(args, 'rkey')
+    const had = await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, rkey)
+    if (!had) throw new Error(`no grader ${rkey} of yours; your owner turns theirs on and off`)
+    const next = gr.editedGrader(had.value, { enabled: args?.enabled === true }, new Date().toISOString())
+    await ctx.store.repo.put(NSID.evalGrader, rkey, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
+    return { enabled: next.enabled }
+  },
+}
+
+const retireGrader: Method = {
+  nsid: 'ai.languid.eval.retireGrader',
+  kind: 'procedure',
+  description: 'Retire one of your own graders: no longer graded live or applied in cases. retired: false brings it back, off.',
+  input: obj({ rkey: str('One of your own graders'), retired: { type: 'boolean', description: 'Default true' } }, ['rkey']),
+  output: obj({ retired: { type: 'boolean' } }, ['retired']),
+  target: () => ({ repo: 'self', collection: NSID.evalGrader, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    evalHost(ctx)
+    const gr = await import('./graders.ts')
+    const rkey = need(args, 'rkey')
+    const had = await ctx.store.repo.get<import('./graders.ts').Grader>(NSID.evalGrader, rkey)
+    if (!had) throw new Error(`no grader ${rkey} of yours`)
+    const retired = args?.retired !== false
+    const next = gr.editedGrader(had.value, { retired, enabled: false }, new Date().toISOString())
+    await ctx.store.repo.put(NSID.evalGrader, rkey, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
+    return { retired }
+  },
+}
+
 const listRuns: Method = {
   nsid: 'ai.languid.eval.listRuns',
   kind: 'query',
@@ -1180,7 +1291,7 @@ const proposeChange: Method = {
   },
 }
 
-export const EVAL_METHODS: Method[] = [listCases, getCase, putCase, deleteCase, listRuns, startRun, getRun, proposeChange]
+export const EVAL_METHODS: Method[] = [listCases, getCase, putCase, deleteCase, listGraders, putGrader, enableGrader, retireGrader, listRuns, startRun, getRun, proposeChange]
 
 // ---- Routines (docs/routines.md) --------------------------------------------
 // The agent can set up routines on itself, as its owner can on the Routines page. Each change asks the

@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "One eval case: records to seed a throwaway agent with, then steps of user turns and checks. Rkey is a short slug (`pin-block`). An agent's cases live in its own space, as a machine's cases belong to the machine. General cases can also be published in a public repo for anyone to add to their agents; cases built from real conversations stay private and must never be copied to a public repo.",
+      "description": "One eval case: a constructed situation (records to seed a throwaway agent with, then steps of user turns), the graders it applies (`graders`) and checks bound to it. Rkey is a short slug (`pin-block`). An agent's cases live in its own space, as a machine's cases belong to the machine. General cases can also be published in a public repo for anyone to add to their agents; cases built from real conversations stay private and must never be copied to a public repo.",
       "record": {
         "type": "object",
         "required": [
@@ -107,6 +107,21 @@
               "spaceWrites"
             ],
             "description": "Approvals in a trial are denied, as by an owner who says no. `spaceWrites`: the owner says yes to record writes in the trial's own space, and still no to everything else."
+          },
+          "graders": {
+            "type": "array",
+            "maxLength": 50,
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.eval.defs#graderRef"
+            },
+            "description": "The graders applied to this case's last step when it runs, besides its own checks. A grader's own record says what it checks; the case only sets up the situation."
+          },
+          "expected": {
+            "type": "string",
+            "maxLength": 10000,
+            "maxGraphemes": 2000,
+            "description": "What should happen, in words, for a person reading the case. Checks bound to this case (an as-good-as-the-original comparison, an exact record) stay in its steps."
           }
         }
       }

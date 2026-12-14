@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { costPerDay, gradeQuestions, MAX_GRADED, summarize, tidAt, turnText, type Grade } from '../src/grading.ts'
+import { costPerDay, graderQuestions, summarize, tidAt, turnText, type Grade } from '../src/grading.ts'
 import { criteriaFor } from '../src/episode-checks.ts'
 import { episodesFrom } from '../src/episodes.ts'
 import { parseBatchSize } from '../src/train-log.ts'
@@ -20,28 +20,24 @@ test('a run’s turn as the judge reads it: the message, the calls with their re
   assert.equal(turn.reply?.rkey, 'm3')
   assert.equal(turn.text, '[message]: what is a tide pool?\n[call] web_search({"q":"tide pool"}) -> rocky shore pools\n[reply]: A rocky pool the sea leaves.')
   assert.equal(turnText({ messages: messages.slice(0, 2), calls: [], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' }).reply, undefined, 'no reply, nothing to grade')
+  // Sent through a tool and ended the turn with no words after: the judge is told so.
+  const sent = turnText({ messages: messages.slice(0, 2), calls: [rec('c2', { thread: 't', message: 'm2', index: 0, tool: 'colibri_send', argumentsJson: '{"action":"post","text":"Pools hold the sea."}', callId: 'y' } as never)], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' })
+  assert.equal(sent.reply?.rkey, 'm2')
+  assert.equal(sent.text, '[message]: what is a tide pool?\n[call] colibri_send({"action":"post","text":"Pools hold the sea."})\n[reply]: (none: the turn ended after its calls)')
+  assert.deepEqual(sent.calls, [{ name: 'colibri_send', args: { action: 'post', text: 'Pools hold the sea.' } }])
+  // Words, then a send, then nothing: the words are said along the way, not the last word.
+  const chatter = [t('user', 'hi', '2026-12-10T00:00:00Z', 'm1'), t('assistant', 'Posting now.', '2026-12-10T00:00:05Z', 'm2')]
+  const w = turnText({ messages: chatter, calls: [rec('c3', { thread: 't', message: 'm2', index: 0, tool: 'send_message', argumentsJson: '{"text":"hello"}', callId: 'z' } as never)], results: [] } as never, 't', { startedAt: '2026-12-10T00:00:01Z', finishedAt: '2026-12-10T00:00:06Z' })
+  assert.equal(w.text, '[message]: hi\n[said]: Posting now.\n[call] send_message({"text":"hello"})\n[reply]: (none: the turn ended after its calls)')
 })
 
-test('grading questions: one per eval, readable alone, the same eval on many cases once, list rubrics item by item, no replay checks', () => {
-  const { questions: qs, skipped } = gradeQuestions([
-    { id: 'voice', rubric: 'Fail if it reads as a customer-service assistant. Pass if it reads as Fern.' },
-    { id: 'voice', rubric: 'Fail if it reads as a customer-service assistant (variant)' },
-    { id: 'brief', description: 'Two sentences or fewer', rubric: 'Two sentences or fewer.' },
-    // A 👍 saved from one conversation: about that message only, not an eval of other replies.
-    { id: 'as_good', description: 'Loved how short this was, and that it named the shop and its hours without me asking for them', rubric: 'The owner marked the agent\'s original reply to this message as good.\n\nOriginal reply:\nhi\n\nPass if the new reply is as good.' },
-  ])
-  assert.equal(skipped, 0)
-  assert.deepEqual(qs.map((q) => [q.name, q.title]), [['eval:voice', 'Fail if it reads as a customer-service assistant.'], ['eval:two sentences or fewer', 'Two sentences or fewer']])
-  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nHow does the reply in this turn do on this eval\?$/)
-  // A rubric that is a list: one question per item, under the eval's title.
-  const { questions: items } = gradeQuestions([{ id: 'voice', rubric: '- Plain words\n- No exclamation marks' }])
-  assert.deepEqual(items.map((q) => [q.name, q.title, q.item]), [['eval:voice', 'Voice', 'Plain words'], ['eval:voice', 'Voice', 'No exclamation marks']])
-  assert.match(items[1].question, /eval "Voice"[^]*«No exclamation marks»\nHow does the reply/)
-  // Over the cap: a whole eval is left out and counted, never cut in half.
-  const many = gradeQuestions(Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, description: `Eval number ${i}`, rubric: `The reply does thing ${i}.` })))
-  assert.equal(many.questions.length, MAX_GRADED)
-  assert.equal(many.skipped, 20 - MAX_GRADED)
+test('the 9-check cap is gone from training; grading costs well under a cent a day', () => {
+  const rubrics = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, name: `Grader ${i}`, rubric: `The reply does thing ${i}.` }))
+  const crit = criteriaFor({ contexts: {}, episodes: [] }, rubrics)
+  assert.equal(crit.filter((c) => c.name.startsWith('eval:')).length, 14, 'every grader, not the first nine')
+  assert.equal(crit.find((c) => c.name === 'eval:grader 3')?.title, 'Grader 3', 'a grader\'s line is its title')
   assert.ok(!criteriaFor({ contexts: {}, episodes: [] }, [{ id: 'voice', rubric: 'a long enough rubric' }, { id: 'voice', rubric: 'another long enough rubric' }]).some((c) => c.name.endsWith('+')), 'no + suffixes')
+  const qs = graderQuestions([{ uri: 'u', rkey: 'g', author: 'owner', value: { name: 'Two sentences or fewer', text: 'Two sentences or fewer.', kind: 'judge', enabled: true, version: 1, createdAt: '2026-12-14T00:00:00Z' } }]).questions
   assert.equal(costPerDay(0, qs), 0)
   assert.ok(costPerDay(70, qs) > 0 && costPerDay(70, qs) < 0.01, 'ten replies a day costs well under a cent')
   assert.equal(costPerDay(1_000_000, qs, 0.1), 0.1, 'never over the cap')
@@ -63,7 +59,7 @@ test('how the agent is doing: each Standard over 7 and 30 days, a daily trend, t
 })
 
 test('the Standards page: grading off asks once with a cost, on shows how the agent is doing', () => {
-  const base = { agent: 'fern', handle: 'fern.example.com', cases: [], runs: [], dailyTrials: 50, usedToday: 0, models: [] }
+  const base = { agent: 'fern', handle: 'fern.example.com', cases: [], graders: [], tab: 'graders' as const, runs: [], dailyTrials: 50, usedToday: 0, models: [] }
   const ask = String(evalsPage({ ...base, grading: { on: false, ask: { costPerDay: 0.004 }, capPerDay: 0.1, threadHref: (t) => `/a?thread=${t}` } }).body)
   assert.match(ask, /role="dialog"[^>]*><p class="cc-head" id="sp-ask-t">Grade fern\.example\.com against its evals\?<\/p><p class="sp-sub">About a cent a day, at most \$0\.10<\/p>/)
   assert.match(ask, /Start grading[\s\S]*Not now/)

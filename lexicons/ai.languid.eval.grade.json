@@ -5,25 +5,68 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "One of the agent's real replies, graded after its run against the agent's evals by a decision model: one pass, fail or not-applicable pick per eval, or per rubric item when a rubric is a list. Written only while the owner has grading on. A failing reply is marked graded-reply for the sleep-time pass.",
+      "description": "The result of applying graders to one reply: a live reply after its run, or a case's reply. One pass, fail or not-applicable pick per grader (ai.languid.eval.grader), with the grader's URI and version. Live grades are written only while the owner has grading on. A failing reply is marked graded-reply for the sleep-time pass. Grades from before graders name the eval by `check` and `title` alone.",
       "record": {
         "type": "object",
-        "required": ["message", "thread", "results", "passed", "failed", "judge", "createdAt"],
+        "required": [
+          "message",
+          "thread",
+          "results",
+          "passed",
+          "failed",
+          "judge",
+          "createdAt"
+        ],
         "properties": {
-          "message": { "type": "string", "maxLength": 2000, "description": "The reply's message record (a space URI)." },
-          "thread": { "type": "string", "maxLength": 100 },
-          "via": { "type": "string", "maxLength": 64 },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The reply's message record (a space URI)."
+          },
+          "thread": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "via": {
+            "type": "string",
+            "maxLength": 64
+          },
           "results": {
             "type": "array",
             "maxLength": 32,
             "items": {
               "type": "object",
-              "required": ["check", "title", "passed"],
+              "required": [
+                "check",
+                "title",
+                "passed"
+              ],
               "properties": {
-                "check": { "type": "string", "maxLength": 120 },
-                "title": { "type": "string", "maxLength": 200 },
-                "passed": { "type": "boolean" },
-                "item": { "type": "string", "maxLength": 300, "description": "The rubric item this result is for, when the eval is graded item by item." }
+                "check": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "item": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "The rubric item this result is for, when the eval is graded item by item."
+                },
+                "grader": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "description": "The grader's record URI."
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
               }
             }
           },
@@ -33,20 +76,67 @@
             "description": "Evals (or rubric items) that didn't come up in this turn: not in the score.",
             "items": {
               "type": "object",
-              "required": ["check", "title"],
+              "required": [
+                "check",
+                "title"
+              ],
               "properties": {
-                "check": { "type": "string", "maxLength": 120 },
-                "title": { "type": "string", "maxLength": 200 },
-                "item": { "type": "string", "maxLength": 300 }
+                "check": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "item": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "grader": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "description": "The grader's record URI."
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
               }
             }
           },
-          "skipped": { "type": "integer", "minimum": 0, "description": "Evals left out because the reply had more questions than one grade asks." },
-          "passed": { "type": "integer", "minimum": 0 },
-          "failed": { "type": "integer", "minimum": 0 },
-          "judge": { "type": "string", "maxLength": 300 },
-          "source": { "type": "string", "knownValues": ["graded-reply"] },
-          "createdAt": { "type": "string", "format": "datetime" }
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Evals left out because the reply had more questions than one grade asks."
+          },
+          "passed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "judge": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "source": {
+            "type": "string",
+            "knownValues": [
+              "graded-reply"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "case": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The case this reply was made in, when it isn't a live reply."
+          }
         }
       }
     }

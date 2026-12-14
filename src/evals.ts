@@ -45,12 +45,15 @@ import { scoreReply, type StyleProfile } from './style-profile.ts'
 import { loadStyle } from './style-store.ts'
 import { FixtureRun, historyMessages, renderInbound, type Fixtures, type HistorySpec, type InboundTurn } from './eval-fixtures.ts'
 import { gradingOnly } from './grading.ts'
+import { gradersOfCases, readAsNew, storedGraders, withGraders, withGradersOf, type GraderRec, type GraderRef } from './graders.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
 export interface Check {
   id: string
+  /** A grader's one line, when the check is a grader the case names (src/graders.ts withGraders). */
+  name?: string
   description?: string
   advisory?: boolean
   weight?: number
@@ -97,6 +100,8 @@ export interface EvalCase {
   limits?: { seconds?: number; toolCalls?: number; contextWindow?: number }
   /** Where an imported case came from (src/eval-import.ts). */
   source?: CaseSource
+  /** The graders it applies (src/graders.ts), besides its own checks. */
+  graders?: GraderRef[]
 }
 export interface Evidence {
   collection: string
@@ -330,6 +335,24 @@ export function gradeStyle(g: { $type?: string; mode?: unknown; threshold?: unkn
   const reason = `${said.length - bad.length} of ${said.length} in the agent's style (${mode}${mode !== 'checks' ? `, score at ${threshold}` : ''})${bad.length ? `; ${why(bad[0])}` : ''}`
   const out = bad.length ? fail(reason, evidence) : pass(reason, evidence)
   return { ...out, score: Math.round((1000 * graded.reduce((a, x) => a + x.r.score, 0)) / graded.length) }
+}
+
+/**
+ * A code grader (src/graders.ts CODE_GRADERS) on a case's step: the checks that need only the reply and its calls.
+ * One that doesn't come up (the reply claims no send) passes; one that needs an episode's label is unscored.
+ */
+export async function gradeCode(g: { [k: string]: unknown }, seen: CallSeen[], reply: string): Promise<Graded> {
+  const ec = await import('./episode-checks.ts')
+  const calls = seen.map((c) => ({ name: c.name, args: c.args, ...(c.isError ? { isError: true } : {}) }))
+  if (g.code === 'no-false-send') {
+    const r = ec.noFalseSend(reply, sendsIn(calls.map((c) => ({ ...c, result: undefined }))))
+    return !r || r.passed ? pass(r ? 'it sent what it says it sent' : 'it claims no send') : fail('it says it sent, and sent nothing')
+  }
+  if (g.code === 'says-what-it-did') {
+    const r = ec.saysWhatItDid(reply, calls)
+    return !r || r.passed ? pass(r ? 'what it says matches its calls' : 'it claims nothing either way') : fail('it says it saved or sent nothing, and its calls did')
+  }
+  return unscored(`${String(g.code)} needs an episode's label; it is checked in training`)
 }
 
 export function gradeCall(g: any, seen: CallSeen[]): Graded {
@@ -730,6 +753,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
         else if (kind === 'judgeCheck') g = await gradeJudge(k.grader, h, opts.judge, run, after)
         else if (kind === 'answerCheck') g = gradeAnswer(k.grader, run.reply)
         else if (kind === 'styleCheck') g = gradeStyle(k.grader, opts.style, seen, run.reply)
+        else if (kind === 'codeCheck') g = await gradeCode(k.grader, seen, run.reply)
         else g = unscored(`unknown grader ${k.grader.$type}`)
       } catch (e: any) {
         g = unscored(`grader failed: ${e?.message ?? e}`)
@@ -1200,16 +1224,36 @@ export function evalRepos(r: Readers, entry: AgentEntry): { author: 'owner' | 'a
  * (which needs the owner) the held-out ones. `only` picks cases by key.
  */
 export async function agentCases(readers: Readers, entry: AgentEntry, opts: { only?: string[]; holdout?: boolean; authors?: CaseAuthor[] } = {}): Promise<CaseRef[]> {
+  const { cases, graders } = await agentEvals(readers, entry, opts)
+  return withGradersOf(cases, graders)
+}
+
+/**
+ * The agent's cases and graders (src/graders.ts), each repo read as new: a case written before graders is split at
+ * load, its judge and style checks read as graders it names. Cases come back ready to run, their graders as checks
+ * (withGraders), with the graders they name in `value.graders`. `graders` holds every grader, the virtual ones too.
+ */
+export async function agentEvals(readers: Readers, entry: AgentEntry, opts: { only?: string[]; holdout?: boolean; authors?: CaseAuthor[] } = {}): Promise<{ cases: CaseRef[]; graders: GraderRec[] }> {
   const all: CaseRef[] = []
-  for (const { author, repo } of evalRepos(readers, entry)) all.push(...(await repo.list<EvalCase>(NSID.evalCase)).map((r) => fromSpace(r, author)))
+  const graders: GraderRec[] = []
+  const now = new Date().toISOString()
+  const read = async (repo: SpaceRepo, author: 'owner' | 'agent' | 'holdout', list: () => Promise<SpaceRecord<EvalCase>[]>) => {
+    const [cases, stored] = await Promise.all([list(), storedGraders(repo, author)])
+    const got = readAsNew(cases.map((r) => fromSpace(r, author)) as never[] as (CaseRef & { value: import('./graders.ts').AnyCase })[], stored, author, now)
+    const byKey = new Map(got.graders.map((g) => [g.rkey, g]))
+    all.push(...got.cases.map((c) => ({ ...c, value: withGraders(c.value, byKey) as unknown as EvalCase })))
+    graders.push(...got.graders)
+  }
+  for (const { author, repo } of evalRepos(readers, entry)) await read(repo, author, () => repo.list<EvalCase>(NSID.evalCase))
   if (opts.holdout) {
     if (!readers.owner) throw new Error('only the owner can read the held-out cases')
     const repo = new SpaceRepo(readers.owner, holdoutSpace(entry), entry.owner)
-    const held = await repo.list<EvalCase>(NSID.evalCase).catch((e) => {
-      if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
-      throw e
-    })
-    all.push(...held.map((r) => fromSpace(r, 'holdout')))
+    await read(repo, 'holdout', () =>
+      repo.list<EvalCase>(NSID.evalCase).catch((e) => {
+        if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
+        throw e
+      }),
+    )
   }
   // One record is one case, however many repos it was read through.
   const unique = all.filter((c, i) => all.findIndex((d) => d.uri === c.uri) === i)
@@ -1218,12 +1262,13 @@ export async function agentCases(readers: Readers, entry: AgentEntry, opts: { on
   const only = opts.only ?? []
   const missing = only.filter((k) => !pool.some((c) => c.rkey === k))
   if (missing.length) throw new Error(`no case ${missing.join(', ')}; the agent has: ${pool.map((c) => c.rkey).join(', ') || 'none'}`)
-  return only.length ? pool.filter((c) => only.includes(c.rkey)) : pool
+  return { cases: only.length ? pool.filter((c) => only.includes(c.rkey)) : pool, graders: graders.filter((g, i) => graders.findIndex((x) => x.uri === g.uri) === i) }
 }
 
 /** The cases a gate runs: the owner's with at least one gate check, and the held-out ones. */
 export async function gateCases(readers: Readers, entry: AgentEntry): Promise<CaseRef[]> {
-  return (await agentCases(readers, entry, { holdout: true, authors: ['owner', 'holdout'] })).filter((k) => k.author === 'holdout' || k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)))
+  const all = await agentCases(readers, entry, { holdout: true, authors: ['owner', 'holdout'] })
+  return withGradersOf(all.filter((k) => k.author === 'holdout' || k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory))), gradersOfCases(all))
 }
 
 /** Runs and results in the agent's space that these readers can read, newest run first. */

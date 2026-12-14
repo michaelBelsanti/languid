@@ -224,22 +224,28 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
       .slice(-60)
     const agentRepo = new SpaceRepo(h.session, h.entry.space)
     if (split === 'test') {
-      const set = (await agentRepo.list<import('../evals.ts').EvalCase & { tags?: string[] }>(NSID.evalCase)).filter((c) => examiner.isPracticeFor(key, c.value) && c.rkey.startsWith('practice-'))
+      // Read with their graders as checks: a practice case keeps its checks as graders it names (src/graders.ts).
+      const set = (await (await import('../graders.ts')).runnableCases<import('../evals.ts').EvalCase & { tags?: string[] }>(agentRepo, 'agent')).filter((c) => examiner.isPracticeFor(key, c.value) && c.rkey.startsWith('practice-'))
       const checks = set[0]?.value.steps[0]?.checks ?? []
       if (!checks.length) throw new XrpcHttpError(409, 'NotExamined', `examine ${key} first: a test set holds the checks of its practice set`)
       const tests = await withSource('eval', () => examiner.practiceCases(examiner.sourceOf(key, source.value), checks, { practice, samples, avoid: set.map((c) => c.value.steps[0]?.turns?.[0] ?? ''), split, ask: call }))
       const holdout = new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner)
+      const gr = await import('../graders.ts')
       for (const t of tests) {
         evals.checkCase(t.value, `test case ${t.rkey}`)
-        await holdout.put(NSID.evalCase, t.rkey, t.value)
+        // Its checks as graders, proposed: off for live grading until the owner turns them on.
+        await gr.putCaseWithGraders(holdout, 'holdout', t.rkey, t.value as never, { proposed: true })
       }
       log(`${caller.handle ?? caller.did} wrote ${tests.length} held-out test cases for ${h.entry.name}'s case ${key}`)
       return { source: { case: key, by, note: source.value.description ?? '' }, model: spec, criteria: [], rewrite: '', practice: tests.map((t) => ({ rkey: t.rkey, message: t.value.steps[0].turns?.[0] ?? '' })) }
     }
     const done = await withSource('eval', () => examiner.examine(key, source.value, { practice, samples, ask: call, judge }))
+    const gr = await import('../graders.ts')
+    const have = new Set((await gr.storedGraders(agentRepo, 'agent')).map((g) => g.rkey))
     for (const p of done.practice) {
       evals.checkCase(p.value, `practice case ${p.rkey}`)
-      await agentRepo.put(NSID.evalCase, p.rkey, p.value)
+      // Twenty practice cases holding the same checks name the same graders, proposed (off until the owner turns them on).
+      await gr.putCaseWithGraders(agentRepo, 'agent', p.rkey, p.value as never, { proposed: true, have })
     }
     // Examining a case again replaces its practice set.
     const keys = new Set(done.practice.map((p) => p.rkey))
@@ -549,7 +555,10 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
     const save = async (repo: SpaceRepo, list: { rkey: string; value: Record<string, unknown> }[]) => {
       if (!list.length) return
       const there = new Set((await repo.list(NSID.evalCase).catch((e: unknown) => (log(`sleep pass ${pass} for ${name}: cases not listed: ${e instanceof Error ? e.message : e}`), []))).map((r) => r.rkey))
-      await repo.applyWritesChunked(list.map((c) => (evals.checkCase(c.value, `case ${c.rkey}`), { op: there.has(c.rkey) ? ('update' as const) : ('create' as const), collection: NSID.evalCase, rkey: c.rkey, value: { $type: NSID.evalCase, ...c.value } })))
+      for (const c of list) evals.checkCase(c.value, `case ${c.rkey}`)
+      // Their checks as graders (src/graders.ts), proposed: off for live grading until the owner turns them on.
+      const { caseWrites } = await import('../graders.ts')
+      await repo.applyWritesChunked(await caseWrites(repo, repo.repo === h.entry.owner && repo.space !== h.entry.space ? 'holdout' : 'agent', list as never, there, { proposed: true }))
     }
     sleepProgress(pass, `Saving ${done.practice.length + done.regressions.length + done.tests.length} cases`)
     await save(new SpaceRepo(h.session, h.entry.space), [...done.practice, ...done.regressions])

@@ -16,6 +16,7 @@
 //     compare-and-swap, so a single writer is what keeps block edits from
 //     overwriting each other.
 
+import { gradersOfCases } from './graders.ts'
 import { evalRun, setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
 import { correctRoutes } from './routes/correct.ts'
@@ -1126,7 +1127,7 @@ export function createService(opts: ServeOptions) {
   const invalidateWatch = (agentName: string, collection: string) => {
     watchCache.delete(`${agentName}|${collection}`)
     // A changed eval changes what replies are graded on (gradeQuestionsOf keeps them 10 minutes).
-    if (collection === NSID.evalCase) gradeQuestionsCache.delete(agentName)
+    if (collection === NSID.evalCase || collection === NSID.evalGrader) (gradeQuestionsCache.delete(agentName), graderIndexCache.delete(agentName))
   }
   /**
    * The records of `collection` a recordWritten Machine on `h` can fire on: the agent's own space
@@ -2201,6 +2202,8 @@ export function createService(opts: ServeOptions) {
         // Older threads from before auto-titling worked get names once, a little after the load.
         if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: unknown) => log(`title backfill ${agent} failed: ${errMsg(e)}`)), 15_000).unref()
         saveAgentSummary(agent, { sleepEnabled: !!st.config.evals?.sleep })
+        // Cases written before graders are split into graders once, a little after the load (graders.ts migrateRepo).
+        setTimeout(() => void migrateGraders(st as Harness), 60_000).unref()
         const origUpdateConfig = st.updateConfig.bind(st)
         st.updateConfig = async (patch) => {
           const out = await origUpdateConfig(patch)
@@ -3044,7 +3047,7 @@ export function createService(opts: ServeOptions) {
     void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
   }
   const gradeSpent = new Map<string, { day: string; usd: number }>()
-  const gradeQuestionsCache = new Map<string, { at: number; questions: import('./grading.ts').GradeQuestion[]; skipped: number }>()
+  const gradeQuestionsCache = new Map<string, { at: number; graders: import('./graders.ts').GraderRec[] }>()
   let grading = false
   const queueGrade = (h: Harness, rec: RunRecord) => {
     if (!h.config.evals?.grade || rec.status !== 'done' || rec.kind === 'helper') return
@@ -3071,16 +3074,64 @@ export function createService(opts: ServeOptions) {
       grading = false
     }
   }
-  /** The evals an agent's replies are graded on (its owner's and held-out judge checks), kept 10 minutes. */
-  const gradeQuestionsOf = async (h: Harness) => {
+  /**
+   * The graders an agent's replies are graded on (src/graders.ts liveGraders: enabled, not retired, judge or a code
+   * check that needs no case; the owner's and the held-out ones), kept 10 minutes. `start` turns which ones a reply is
+   * graded on when they're more than MAX_GRADED. A case's own checks are never graded live.
+   */
+  const gradeQuestionsOf = async (h: Harness, start = 0) => {
+    const g = await import('./grading.ts')
     const had = gradeQuestionsCache.get(h.entry.name)
-    if (had && Date.now() - had.at < 10 * 60_000) return had
-    const [g, evals] = await Promise.all([import('./grading.ts'), import('./evals.ts')])
-    const cases = await evals.gateCases({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry)
-    const asked = g.gradeQuestions(cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string }] : [])))))
-    const out = { at: Date.now(), ...asked }
-    gradeQuestionsCache.set(h.entry.name, out)
-    return out
+    if (had && Date.now() - had.at < 10 * 60_000) return g.graderQuestions(had.graders, start)
+    const [evals, gr] = await Promise.all([import('./evals.ts'), import('./graders.ts')])
+    const { graders } = await evals.agentEvals({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry, { holdout: true, authors: ['owner', 'holdout'] })
+    const live = gr.liveGraders(graders)
+    gradeQuestionsCache.set(h.entry.name, { at: Date.now(), graders: live })
+    return g.graderQuestions(live, start)
+  }
+  /**
+   * Split an agent's cases into graders and thin cases for good (src/graders.ts migrateRepo), once: the owner's repo,
+   * the held-out space and, for an agent with its own account, the agent's repo. Durable without a queue: every step
+   * is idempotent, so a stop anywhere is picked up by the next try (the next Evals page, graded reply or start), and
+   * until then the cases read as new. Done once it finishes, kept in the host store; a failure (an older sign-in
+   * without the grader collection) is logged and tried again later.
+   */
+  const graderMigrations = new Map<string, Promise<import('./graders.ts').MigrationCounts | undefined>>()
+  const gradersMigrated = new Set<string>()
+  const migrateGraders = (h: Harness): Promise<import('./graders.ts').MigrationCounts | undefined> => {
+    const name = h.entry.name
+    if (gradersMigrated.has(name)) return Promise.resolve(undefined)
+    const hs = hostStore()
+    if (hs?.getKv('graderMigration', name)) {
+      gradersMigrated.add(name)
+      return Promise.resolve(undefined)
+    }
+    const going = graderMigrations.get(name)
+    if (going) return going
+    const job = (async () => {
+      const [gr, evals] = await Promise.all([import('./graders.ts'), import('./evals.ts')])
+      const owner = await ownerActor(h.entry.owner)
+      const total = { graders: 0, cases: 0, dropped: 0 }
+      const add = (c: import('./graders.ts').MigrationCounts) => ((total.graders += c.graders), (total.cases += c.cases), (total.dropped += c.dropped))
+      for (const { author, repo } of evals.evalRepos({ owner, agent: h.session }, h.entry)) add(await gr.migrateRepo(repo, author))
+      add(await gr.migrateRepo(new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), 'holdout'))
+      // What there is now, for the log and the report.
+      const now = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
+      const counts = { ...total, nowGraders: now.graders.length, nowCases: now.cases.length, at: new Date().toISOString() }
+      hs?.setKv('graderMigration', name, counts)
+      gradersMigrated.add(name)
+      gradeQuestionsCache.delete(name)
+      invalidateWatch(name, NSID.evalCase)
+      log(`graders: ${name} migrated: wrote ${total.graders} graders, ${total.cases} cases made thin, ${total.dropped} grading-only cases folded into graders; now ${now.graders.length} graders and ${now.cases.length} cases`)
+      return total
+    })()
+      .catch((e: unknown) => {
+        log(`graders: ${name} not migrated yet, its cases read as new: ${errMsg(e)}`)
+        return undefined
+      })
+      .finally(() => graderMigrations.delete(name))
+    graderMigrations.set(name, job)
+    return job
   }
   /** Turn grading on or off for an agent; either answer means the owner was asked. */
   const setGrading = async (h: Harness, on: boolean) => {
@@ -3089,19 +3140,19 @@ export function createService(opts: ServeOptions) {
     gradeQuestionsCache.delete(h.entry.name)
   }
   /** The Evals page's grading: the switch, the one-time question once there are evals, and the summary. */
-  const gradingView = async (h: Harness, cases: import('./evals.ts').CaseRef[]): Promise<import('./eval-page.ts').GradingView> => {
-    const g = await import('./grading.ts')
+  const gradingView = async (h: Harness, graders: import('./graders.ts').GraderRec[]): Promise<import('./eval-page.ts').GradingView> => {
+    const [g, gr] = await Promise.all([import('./grading.ts'), import('./graders.ts')])
     const on = !!h.config.evals?.grade
     const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
-    const rubrics = cases.filter((c) => c.author !== 'agent').flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, rubric: k.grader.rubric as string }] : []))))
+    const live = gr.liveGraders(graders)
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
     const replies = h.messages.filter((m) => m.value.role === 'assistant' && m.value.createdAt >= weekAgo).length
-    const ask = !on && !h.config.evals?.gradeAsked && rubrics.length > 0
+    const ask = !on && !h.config.evals?.gradeAsked && live.length > 0
     const grades = on ? await gradesOf(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${e instanceof Error ? e.message : e}`), [])) : []
     return {
       on,
       capPerDay: cap,
-      ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.gradeQuestions(rubrics).questions, cap) } } : {}),
+      ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.graderQuestions(live).questions.filter((q) => !q.live), cap) } } : {}),
       ...(grades.length ? { summary: g.summarize(grades) } : {}),
       threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
     }
@@ -3123,10 +3174,35 @@ export function createService(opts: ServeOptions) {
     if (!h.config.evals?.grade) return undefined
     const grades = await cachedGrades(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${errMsg(e)}`), []))
     const marks: import('./chat-page.ts').ChatGrades['marks'] = {}
-    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed })), ...(g.notApplicable?.length ? { na: g.notApplicable.map((x) => (x.item ? `${x.title}: ${x.item}` : x.title)) } : {}) }
+    // Each grader's whole line and its page, from the agent's graders (read as new until migrated).
+    const index = await graderIndex(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s graders: ${errMsg(e)}`), new Map<string, import('./graders.ts').GraderRec>()))
+    const base = `${agentBase(h.entry.name)}/evals/graders/`
+    const about = (x: { grader?: string }) => {
+      const gr = x.grader ? index.get(x.grader) : undefined
+      return gr ? { text: gr.value.text, href: `${base}${encodeURIComponent(gr.rkey)}${gr.author === 'holdout' ? '?by=holdout' : ''}` } : {}
+    }
+    const notReplay = (x: { grader?: string; title: string }) => !!x.grader || !/^(as good|fixed)$/i.test(x.title.trim())
+    for (const g of grades)
+      if (g.thread === thread)
+        marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = {
+          // A grade from before graders may hold a 👍/👎 replay check ("As good", "Fixed"): never a grader, left out.
+          results: g.results.filter(notReplay).map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed, ...about(r) })),
+          ...(g.notApplicable?.filter(notReplay).length ? { na: g.notApplicable.filter(notReplay).map((x) => ({ title: x.item ? `${x.title}: ${x.item}` : x.title, ...about(x) })) } : {}),
+        }
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
     return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
+  }
+  /** Every grader of an agent by URI (held-out ones too), kept 10 minutes: for the chat's links and whole lines. */
+  const graderIndexCache = new Map<string, { at: number; byUri: Map<string, import('./graders.ts').GraderRec> }>()
+  const graderIndex = async (h: Harness) => {
+    const had = graderIndexCache.get(h.entry.name)
+    if (had && Date.now() - had.at < 10 * 60_000) return had.byUri
+    const evals = await import('./evals.ts')
+    const { graders } = await evals.agentEvals({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry, { holdout: true })
+    const byUri = new Map(graders.map((g) => [g.uri, g]))
+    graderIndexCache.set(h.entry.name, { at: Date.now(), byUri })
+    return byUri
   }
   /** Read an agent's grades from the last 30 days, newest last. */
   const gradesOf = async (h: Harness) => {
@@ -3142,6 +3218,8 @@ export function createService(opts: ServeOptions) {
     await cpuRoom()
     const h = loadedStores.get(job.name) ?? (await store(job.name, job.owner))
     if (!h.config.evals?.grade) return
+    // An agent graded live has its cases split into graders first (once; read as new until then).
+    await migrateGraders(h)
     const { decisionJudge, decisionUsable } = await import('./decision-judge.ts')
     const { AUTO_MODEL } = await import('./auto-approve.ts')
     // Decision models only (Cameron, 2026-12-10): pennies per thousand replies. No credit, no grading.
@@ -3150,20 +3228,24 @@ export function createService(opts: ServeOptions) {
     const judge = decisionJudge(job.owner, job.name)
     if (!judge) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge`)
     const g = await import('./grading.ts')
-    const { questions, skipped } = await gradeQuestionsOf(h)
-    if (!questions.length) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no evals with a judge check`)
+    // A reply's finish time picks where the graders start: over the cap, each reply leaves out a different few.
+    const { questions, skipped } = await gradeQuestionsOf(h, Math.floor((Date.parse(job.finishedAt) || Date.now()) / 1000))
+    if (!questions.length) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no enabled graders`)
     const turn = g.turnText(h, job.thread, job)
     if (!turn.reply) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no reply in the run`)
+    const asked = questions.filter((q) => !q.live)
     const day = new Date().toISOString().slice(0, 10)
     const spent = gradeSpent.get(job.name)?.day === day ? gradeSpent.get(job.name)!.usd : 0
-    const cost = g.gradeCost(turn.text, questions)
+    const cost = asked.length ? g.gradeCost(turn.text, asked) : 0
     const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
     if (spent + cost > cap) return log(`grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
     gradeSpent.set(job.name, { day, usd: spent + cost })
-    // One pick per question: pass, fail, or not something this turn is about (left out of the score).
-    if (!judge.grade) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
-    const answers = await judge.grade(questions.map((q) => q.question), turn.text)
-    const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}) })
+    // One pick per judge question: pass, fail, or not something this turn is about (left out of the score).
+    if (asked.length && !judge.grade) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
+    const picks = asked.length && judge.grade ? await judge.grade(asked.map((q) => q.question), turn.text) : []
+    // Code graders are decided by code on the turn's calls and reply, never asked.
+    const answers = questions.map((q) => (q.live ? g.liveCode(q.live, turn.final, turn.calls) : picks[asked.indexOf(q)]))
+    const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), ...(q.grader ? { grader: q.grader } : {}), ...(q.version ? { version: q.version } : {}) })
     const notApplicable = questions.filter((_, i) => answers[i] === 'na').map(of)
     const results = questions.flatMap((q, i) => (answers[i] === 'pass' || answers[i] === 'fail' ? [{ ...of(q), passed: answers[i] === 'pass' }] : []))
     if (!results.length && !notApplicable.length) return log(`grading: ${job.name}'s reply in ${job.thread}: the judge gave no clear answer`)
@@ -6069,6 +6151,50 @@ export function createService(opts: ServeOptions) {
       log(`${caller.handle ?? caller.did} gave a ${plan} to ${done.handle}${done.given.periodEnd ? ` until ${done.given.periodEnd}` : ''}${done.paid ? `, over paid ${done.paid}` : ''}`)
       return { owner: done.handle, plan, ...done.given, ...(done.paid ? { replaced: done.paid } : {}) }
     },
+    // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
+    // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
+    // Never changes the agent's grading switch.
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled }, caller) => {
+      requireInstallOwner(caller)
+      const name = typeof agent === 'string' ? (agentNameOf(reads.view(), agent) ?? agent) : ''
+      const known = reads.agent(name)
+      if (!known) throw new XrpcHttpError(404, 'AgentNotFound', `no agent ${String(agent)}`)
+      const h = await store(name, known.owner)
+      const [gr, evals] = await Promise.all([import('./graders.ts'), import('./evals.ts')])
+      const migrated = migrate === true ? await migrateGraders(h) : undefined
+      const owner = await ownerActor(known.owner)
+      let added = 0
+      if (Array.isArray(add) && add.length) {
+        if (add.length > 50) throw invalid('at most 50 graders at a time')
+        const repo = new SpaceRepo(owner, h.entry.space, h.entry.owner)
+        const now = new Date().toISOString()
+        for (const x of add as { text?: unknown; group?: unknown }[]) {
+          const text = typeof x?.text === 'string' ? x.text.replace(/\s+/g, ' ').trim() : ''
+          if (text.length < 8 || text.length > 300) throw invalid('each grader is one line of 8 to 300 characters')
+          const group = typeof x.group === 'string' && x.group.trim() ? x.group.trim().slice(0, 80) : undefined
+          const g = gr.ownerGrader({ text, ...(group ? { group } : {}), enabled: enabled === true }, now)
+          const had = await repo.get<import('./graders.ts').Grader>(NSID.evalGrader, g.rkey)
+          const value = had ? gr.editedGrader(had.value, { retired: false, ...(enabled === true ? { enabled: true } : {}), ...(group ? { group } : {}) }, now) : g.value
+          await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...value } as unknown as Record<string, unknown>)
+          added++
+        }
+        invalidateWatch(name, NSID.evalGrader)
+        log(`${caller.handle ?? caller.did} added ${added} graders to ${name}`)
+      }
+      const now = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
+      const hs = hostStore()
+      return {
+        agent: name,
+        grading: !!h.config.evals?.grade,
+        graders: now.graders.length,
+        enabled: gr.liveGraders(now.graders).length,
+        virtual: now.graders.filter((g) => g.virtual).length,
+        cases: now.cases.length,
+        added,
+        ...(migrated ? { migrated } : {}),
+        ...(hs?.getKv('graderMigration', name) ? { migration: hs.getKv('graderMigration', name) } : {}),
+      }
+    },
     // Add credit to an owner's budget, as /admin's Add. `key` makes a retry grant nothing twice.
     'ai.languid.admin.addCredit': async ({ owner, usd, key }, caller) => {
       requireInstallOwner(caller)
@@ -6803,9 +6929,17 @@ export function createService(opts: ServeOptions) {
    * An agent's episode checks (src/episode-checks.ts): its judge, the questions (grounded, each rubric item of its
    * evals, each owner correction) and each check's validation, made again when the episodes or questions change.
    */
-  /** The judge rubrics in held-out evals: what episode checks are made from (episode-checks.ts criteriaFor). */
-  const rubricsOf = (cases: import('./evals.ts').CaseRef[]) =>
-    cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string, ref: c.uri }] : []))))
+  /**
+   * The judge rubrics of an agent's evals: what episode checks are made from (episode-checks.ts criteriaFor). Each judge
+   * grader its gate cases name (with each such case as a ref, a 👎 saved as one of them being known-bad for it), each
+   * judge check bound to a case, and the judge graders no case names (graders.ts gradersOfCases), retired ones never.
+   */
+  const rubricsOf = (cases: import('./evals.ts').CaseRef[]) => {
+    const out = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.name ? { name: k.name } : {}), ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string, ref: c.uri }] : []))))
+    const named = new Set(out.map((r) => r.id))
+    for (const g of gradersOfCases(cases)) if (g.value.kind === 'judge' && !g.value.retired && !named.has(g.rkey)) out.push({ id: g.rkey, name: g.value.name, rubric: g.value.text } as (typeof out)[number])
+    return out
+  }
   /**
    * What evaluating `checkpoints` of a run will cost (training.ts evaluateEstimate): sampling is free on a free Tinker
    * base and unknown on a paid one; the judge is estimated from the episodes, the questions and its price.
@@ -14341,6 +14475,7 @@ export function createService(opts: ServeOptions) {
     pendingRequests,
     invalidateWatch,
     gradingView,
+    migrateGraders,
     setGrading,
     startDurableEval,
     askedSleep,
@@ -14870,16 +15005,18 @@ export function createService(opts: ServeOptions) {
       return res.end()
     }
     // An eval written by hand opens on its own page: /evals/new, /evals/<rkey>/edit (src/eval-editor.ts).
-    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+)|\/(new)|\/([^/]+)\/edit)?$/.exec(url.pathname)
+    // A grader on its own page: /evals/graders/<rkey> (src/graders.ts).
+    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+)|\/(new)|\/graders\/([^/]+)|\/([^/]+)\/edit)?$/.exec(url.pathname)
     if (evalsOf) {
       let name = ''
       let rkey: string | undefined
-      let editor: { rkey?: string } | undefined
+      let editor: { rkey?: string; grader?: boolean } | undefined
       try {
         name = decodeURIComponent(evalsOf[1])
         rkey = evalsOf[2] === undefined ? undefined : decodeURIComponent(evalsOf[2])
         if (evalsOf[3]) editor = {}
-        else if (evalsOf[4] !== undefined) editor = { rkey: decodeURIComponent(evalsOf[4]) }
+        else if (evalsOf[4] !== undefined) editor = { rkey: decodeURIComponent(evalsOf[4]), grader: true }
+        else if (evalsOf[5] !== undefined) editor = { rkey: decodeURIComponent(evalsOf[5]) }
       } catch { /* ignored */ }
       return evalsRequest(name, url, req, res, ip, rkey, editor)
     }
