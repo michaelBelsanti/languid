@@ -407,12 +407,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun follow(started: Started, notify: Boolean) {
         live = Live(started.run, started.thread)
         var since = started.since
+        // A deploy restarts Languid: it answers 5xx for a few seconds, then picks the run up again under the same id
+        // (so it is unknown for a moment). Keep asking for about two minutes before calling the run lost.
+        var lostSince = 0L
         while (true) {
             val status = try {
-                io { client!!.run(started.run, since) }.also { offline = false }
+                io { client!!.run(started.run, since) }.also { offline = false; lostSince = 0L }
             } catch (_: Offline) {
                 // The run goes on at Languid; keep asking.
                 offline = true; delay(1500); continue
+            } catch (e: ApiError) {
+                if (e.status < 500 && e.code != "RunNotFound") { live = null; throw e }
+                if (lostSince == 0L) lostSince = System.currentTimeMillis()
+                if (System.currentTimeMillis() - lostSince > 120_000) {
+                    live = null
+                    reloadTurns()
+                    throw e
+                }
+                delay(2000); continue
             }
             since = status.next
             var l = live ?: return
