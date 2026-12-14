@@ -49,7 +49,7 @@ import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, ap
 import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
-import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { rateLimitMessage, Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
 import { STRIP_RULES } from './import/strip.ts'
@@ -11961,6 +11961,11 @@ export function createService(opts: ServeOptions) {
         return send(e.status, { error: e.error, message: e.message })
       }
       log(`${url.pathname} failed: ${errStack(e)}`)
+      const limited = rateLimitMessage(e)
+      if (limited) {
+        if (isPage) return writePage(req, res, simplePage(429, 'Chat unavailable', `<p>${esc(limited)}</p>`))
+        return send(429, { error: 'PdsRateLimited', message: limited })
+      }
       if (isPage) return writePage(req, res, simplePage(500, 'Chat unavailable', `<p>Something broke on the service. Try again shortly.</p>`))
       return send(500, { error: 'InternalServerError', message: errMsg(e) })
     }

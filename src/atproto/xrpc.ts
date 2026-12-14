@@ -27,6 +27,16 @@ export class XrpcError extends Error {
 }
 
 /**
+ * What a person reads when a PDS read answered 429: the host is rate-limiting, not that the service broke (a run of
+ * deploys on 2026-12-14 re-read cameron.stream's space on Bluesky's PDS until it refused, and the chat said "Something
+ * broke on the service"). Undefined for any other error.
+ */
+export function rateLimitMessage(e: unknown): string | undefined {
+  if (!(e instanceof XrpcError) || e.status !== 429) return undefined
+  return `${e.host ?? 'Your account’s host'} is rate-limiting requests. Try again in a minute.`
+}
+
+/**
  * The wait a 429 or 503 asked for: Retry-After (seconds or a date), else RateLimit-Reset (the PDS's: epoch seconds,
  * or seconds from now when small). At most an hour; undefined when neither says.
  */
