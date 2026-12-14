@@ -6223,7 +6223,7 @@ export function createService(opts: ServeOptions) {
     // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
     // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
     // Never changes the agent's grading switch.
-    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, migrated: listMigrated }, caller) => {
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, retire, migrated: listMigrated }, caller) => {
       requireInstallOwner(caller)
       // Every agent a migration has run for, and under which rule.
       if (listMigrated === true) return { migrated: hostStore()?.allKv('graderMigration') ?? {} }
@@ -6243,6 +6243,22 @@ export function createService(opts: ServeOptions) {
           out[author] = { space: repo.space, repo: repo.repo, cases: await repo.list(NSID.evalCase).catch(ok), graders: await repo.list(NSID.evalGrader).catch(ok) }
         }
         return { agent: name, backup: out, at: new Date().toISOString() }
+      }
+      // Retire graders by their line (kept, not deleted): each one named, in whichever repo holds it.
+      if (Array.isArray(retire) && retire.length) {
+        const want = new Set((retire as unknown[]).filter((x): x is string => typeof x === 'string').map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase()))
+        const { graders: all, cases } = await evals.agentEvals({ owner, agent: h.session }, h.entry, { holdout: true })
+        const used = gr.casesByGrader(cases)
+        const done: { name: string; author: string; cases: number }[] = []
+        for (const g of all) {
+          if (!want.has(g.value.name.replace(/\s+/g, ' ').trim().toLowerCase()) || g.value.retired || g.virtual) continue
+          const repo = g.author === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : g.author === 'agent' ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
+          await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...gr.editedGrader(g.value, { retired: true, enabled: false }, new Date().toISOString()) } as unknown as Record<string, unknown>)
+          done.push({ name: g.value.name, author: g.author, cases: used.get(g.rkey)?.length ?? 0 })
+        }
+        invalidateWatch(name, NSID.evalGrader)
+        log(`${caller.handle ?? caller.did} retired ${done.length} of ${name}'s graders`)
+        return { agent: name, retired: done }
       }
       // One grader per text: held-out copies of the agent space's graders go, their cases name the kept one.
       if (dedupe === 'dry' || dedupe === 'apply') {

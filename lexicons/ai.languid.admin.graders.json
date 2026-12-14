@@ -70,6 +70,15 @@
                 "apply"
               ],
               "description": "Held-out copies of the agent space's graders go, their cases name the kept one: dry counts only, apply writes."
+            },
+            "retire": {
+              "type": "array",
+              "maxLength": 50,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "description": "Graders to retire, by their line: kept, no longer used."
             }
           }
         }

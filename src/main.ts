@@ -1263,7 +1263,9 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
     // languid admin graders <agent> [--migrate] [--add <file.json, or base64 of it>] [--enabled]: [{ "text", "group" }].
     const [, who, sub] = rest
     if (who === 'migrated') return console.log(JSON.stringify(await client.adminGraders({ migrated: true }), null, 2))
-    if (!who) throw new UsageError('languid admin graders <agent> [resplit-dry | resplit | dedupe-dry | dedupe | backup] [--migrate] [--add <file.json | base64>] [--enabled] [--json]', 'admin')
+    if (!who) throw new UsageError('languid admin graders <agent> [resplit-dry | resplit | dedupe-dry | dedupe | backup | retire <lines>] [--migrate] [--add <file.json | base64>] [--enabled] [--json]', 'admin')
+    // languid admin graders <agent> retire <base64 of a JSON list of lines>
+    if (sub === 'retire') return console.log(JSON.stringify(await client.adminGraders({ agent: who, retire: JSON.parse(Buffer.from(rest[3] ?? '', 'base64').toString('utf8')) })))
     if (sub === 'dedupe-dry' || sub === 'dedupe') return console.log(JSON.stringify(await client.adminGraders({ agent: who, dedupe: sub === 'dedupe' ? 'apply' : 'dry' })))
     if (sub === 'backup' || sub === 'resplit-dry' || sub === 'resplit') return console.log(JSON.stringify(await client.adminGraders({ agent: who, ...(sub === 'backup' ? { backup: true } : { resplit: sub === 'resplit' ? 'apply' : 'dry' }) })))
     let add: { text: string; group?: string }[] | undefined
