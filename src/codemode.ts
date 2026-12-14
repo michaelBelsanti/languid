@@ -170,6 +170,12 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
  * One method call outside a script, for the tools that wrap a method (web_search, web_fetch,
  * notify): the same policy check, approval and recording as a script's call.
  */
+/** Whether a script's call to `nsid` can run again from the arguments its approval request kept (see Method.approvalArgsComplete). */
+export function replaysFromApproval(nsid: string): boolean {
+  const m = METHODS.find((x) => x.nsid === nsid)
+  return !!m && (!m.approval || m.approvalArgsComplete === true)
+}
+
 export async function callMethod(store: AgentStore, nsid: string, args: unknown, callId: string, policy?: Policy, signal?: AbortSignal, approve?: ScriptApproval | null): Promise<{ value?: unknown; error?: string; calls: NestedCall[] }> {
   const m = METHODS.find((x) => x.nsid === nsid)
   if (!m) return { error: `no method ${nsid}`, calls: [] }

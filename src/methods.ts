@@ -81,6 +81,12 @@ export interface Method {
    */
   approval?(args: Record<string, unknown>, store: AgentStore): { intention: string; args: unknown } | Promise<{ intention: string; args: unknown }>
   /**
+   * `approval` shows the call's arguments whole, so a script call a restart cut off can run again from what the
+   * owner saw. Without it, what they saw is a summary (a site's file list, not its bytes) and such a call never
+   * runs from it: the agent is told to call it again.
+   */
+  approvalArgsComplete?: true
+  /**
    * A call the policy allows that should still ask the owner: a reason in words, or undefined to
    * run. `callId` is the tool call it belongs to (web.fetch allows URLs from the thread, asks for others).
    */
@@ -841,6 +847,7 @@ const deleteSite: Method = {
   target: siteTarget,
   shape: { collection: true, repos: ['network'] },
   approval: (args) => ({ intention: `take down the site "${String(args?.site).slice(0, 63)}"`, args: { site: args?.site } }),
+  approvalArgsComplete: true,
   async run(args, ctx) {
     const site = siteNameOf(args?.site)
     await publicWrite(ctx, 'com.atproto.repo.deleteRecord', { collection: SITE_NSID, rkey: site })
@@ -1292,6 +1299,7 @@ const deleteMachine: Method = {
   target: machineTarget,
   shape: machineShape,
   approval: (args, store) => ({ intention: `delete the routine ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey } }),
+  approvalArgsComplete: true,
   async run(args, ctx) {
     return machineHost(ctx).delete(need(args, 'rkey'))
   },

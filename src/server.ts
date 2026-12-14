@@ -163,7 +163,7 @@ import {
   type McpTool,
 } from './mcp.ts'
 import { asksForMethods, GROUP_POSTS, specByName, takesLock, withoutIntention } from './tools.ts'
-import { abandonScripts, callMethod, MAX_SCRIPT_OUTPUT } from './codemode.ts'
+import { abandonScripts, callMethod, MAX_SCRIPT_OUTPUT, replaysFromApproval } from './codemode.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
 import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
@@ -4628,6 +4628,12 @@ export function createService(opts: ServeOptions) {
       }
       if (stopped) {
         lines.push(`${a.method}: not run (the run was stopped).`)
+        continue
+      }
+      // What the owner saw was a summary (a site's file list, not its files): running from it would fail or do the
+      // wrong thing (cameron-stream and xohly, 2026-12-13: site.publish and publishTile failed "each file must be an object").
+      if (!replaysFromApproval(a.method)) {
+        lines.push(`${a.method}: your owner allowed it, but it didn't run: the restart kept only the summary your owner saw, not the call itself. Call it again to run it.`)
         continue
       }
       let args: Record<string, unknown> = {}
