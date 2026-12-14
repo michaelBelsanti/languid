@@ -766,8 +766,11 @@ export function localCustomCalls<T extends object>(models: T): T {
 /** A save running in the background (CustomEndpoints.begin), or how it ended. What the owner typed comes back on a failure, without the secrets. */
 export type EndpointCheck =
   | { state: 'checking'; started: number; id?: string }
-  | { state: 'done'; server: EndpointView }
-  | { state: 'failed'; error: string; id?: string; input: Omit<EndpointInput, 'key' | 'proxySecret'> }
+  | { state: 'done'; server: EndpointView; finished: number }
+  | { state: 'failed'; error: string; id?: string; input: Omit<EndpointInput, 'key' | 'proxySecret'>; finished: number }
+
+/** How long a finished background save is shown before it's forgotten. */
+const CHECK_KEPT_MS = 10 * 60_000
 
 export interface CustomEndpointsOptions {
   dir?: (did: string) => string
@@ -1058,10 +1061,10 @@ export class CustomEndpoints {
     this.checks.set(did, { state: 'checking', started: Date.now(), ...(id ? { id } : {}) })
     const { key: _k, proxySecret: _s, ...kept } = input
     void this.save(did, input, runtime, id).then(
-      (server) => this.checks.set(did, { state: 'done', server }),
+      (server) => this.checks.set(did, { state: 'done', server, finished: Date.now() }),
       (e: unknown) => {
         if (!(e instanceof EndpointError)) console.error(`custom endpoint check for ${did} failed: ${e instanceof Error ? e.message : String(e)}`)
-        this.checks.set(did, { state: 'failed', error: e instanceof EndpointError ? e.message : 'Something went wrong saving that. Try again.', ...(id ? { id } : {}), input: kept })
+        this.checks.set(did, { state: 'failed', error: e instanceof EndpointError ? e.message : 'Something went wrong saving that. Try again.', ...(id ? { id } : {}), input: kept, finished: Date.now() })
       },
     )
     return true
@@ -1069,7 +1072,12 @@ export class CustomEndpoints {
 
   /** The owner's background save, if any. */
   check(did: string): EndpointCheck | undefined {
-    return this.checks.get(did)
+    const c = this.checks.get(did)
+    if (c && c.state !== 'checking' && Date.now() - c.finished > CHECK_KEPT_MS) {
+      this.checks.delete(did)
+      return undefined
+    }
+    return c
   }
 
   /** Forget a finished background save, once its page has shown how it ended. */
