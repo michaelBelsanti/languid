@@ -418,7 +418,7 @@ impl Languid {
         self.bluesky.feed = None;
         self.bluesky.reply = None;
         self.bluesky.said = None;
-        self.bluesky.pictures.clear();
+        self.bluesky.pictures.clear(self.client.as_ref(), cx);
         self.bluesky.composer.update(cx, |c, cx| c.empty(cx));
         self.bluesky.reply_box.update(cx, |c, cx| c.empty(cx));
         self.slow = None;

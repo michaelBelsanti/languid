@@ -8,7 +8,8 @@ use crate::zoom::px;
 use crate::{Languid, display, primary_id, quiet_id, titlebar};
 use gpui::{Context, Entity, Focusable as _, FontWeight, SharedString, div, prelude::*, svg};
 use serde::Deserialize;
-use std::collections::HashMap;
+mod pictures;
+use pictures::Pictures;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -170,8 +171,7 @@ pub struct Bluesky {
     /// What the last action said (Posted., or why not), and whether it's an error.
     pub said: Option<(String, bool)>,
     pub sending: bool,
-    /// Pictures by URL, once fetched (None: fetching or failed).
-    pub pictures: HashMap<String, Option<Arc<gpui::Image>>>,
+    pub pictures: Pictures,
     pub seq: u64,
 }
 
@@ -183,7 +183,7 @@ impl Bluesky {
         cx.subscribe(&reply_box, |this, _, _: &input::Submitted, cx| this.bluesky_post(true, cx)).detach();
         cx.subscribe(&composer, |_, _, _: &input::Changed, cx| cx.notify()).detach();
         cx.subscribe(&reply_box, |_, _, _: &input::Changed, cx| cx.notify()).detach();
-        Self { tab: Tab::Following, feed: None, more: false, reply: None, composer, reply_box, said: None, sending: false, pictures: HashMap::new(), seq: 0 }
+        Self { tab: Tab::Following, feed: None, more: false, reply: None, composer, reply_box, said: None, sending: false, pictures: Pictures::default(), seq: 0 }
     }
 }
 
@@ -205,44 +205,17 @@ pub fn count(n: u64) -> String {
     }
 }
 
-/// Bluesky's CDN only: the service passes no other picture, and this fetches no other host.
-fn picture(url: &str) -> Option<Arc<gpui::Image>> {
-    if !url.starts_with("https://cdn.bsky.app/") {
-        return None;
-    }
-    let res = ureq::get(url).timeout(std::time::Duration::from_secs(15)).call().ok()?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut res.into_reader().take(4 << 20), &mut bytes).ok()?;
-    let format = if url.ends_with("@png") {
-        gpui::ImageFormat::Png
-    } else if url.ends_with("@webp") {
-        gpui::ImageFormat::Webp
-    } else {
-        gpui::ImageFormat::Jpeg
-    };
-    Some(Arc::new(gpui::Image::from_bytes(format, bytes)))
-}
-
-use std::io::Read as _;
-
-/// The pictures a feed shows: avatars, image thumbnails and link cards.
-fn picture_urls(f: &Feed) -> Vec<String> {
-    let mut out = vec![];
-    for p in &f.posts {
-        out.extend(p.author.avatar.clone());
-        out.extend(p.images.iter().map(|i| i.thumb.clone()));
-        out.extend(p.external.as_ref().and_then(|e| e.thumb.clone()));
-    }
-    for n in &f.notices {
-        out.extend(n.author.avatar.clone());
-    }
-    out
+fn initial(a: &Author) -> String {
+    let name = a.name.trim();
+    let label = if name.is_empty() { a.handle.trim() } else { name };
+    label.graphemes(true).next().unwrap_or("?").to_uppercase()
 }
 
 impl Languid {
     /// Open Bluesky on a tab, loading its first page.
     pub(crate) fn bluesky_open(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.bluesky.tab = tab;
+        self.bluesky.pictures.reset();
         self.bluesky.feed = None;
         self.bluesky.reply = None;
         self.bluesky.said = None;
@@ -270,12 +243,11 @@ impl Languid {
                 match r {
                     Ok(f) => {
                         let more = paging && this.bluesky.feed.is_some();
-                        let urls = picture_urls(&f);
+                        this.bluesky_pictures(&f, cx);
                         match (&mut this.bluesky.feed, more) {
                             (Some(have), true) => have.extend(f),
                             _ => this.bluesky.feed = Some(f),
                         }
-                        this.bluesky_pictures(urls, cx);
                     }
                     Err(e) => this.fail(e, cx),
                 }
@@ -284,38 +256,6 @@ impl Languid {
         })
         .detach();
         cx.notify();
-    }
-
-    /// Fetch the pictures not fetched yet, one after another, off the UI thread.
-    fn bluesky_pictures(&mut self, urls: Vec<String>, cx: &mut Context<Self>) {
-        let want: Vec<String> = urls.into_iter().filter(|u| !self.bluesky.pictures.contains_key(u)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-        if want.is_empty() {
-            return;
-        }
-        for u in &want {
-            self.bluesky.pictures.insert(u.clone(), None);
-        }
-        let epoch = self.session_epoch;
-        cx.spawn(async move |this, cx| {
-            for u in want {
-                let url = u.clone();
-                let got = cx.background_executor().spawn(async move { picture(&url) }).await;
-                let alive = this.update(cx, |this, cx| {
-                    if this.session_epoch != epoch {
-                        return false;
-                    }
-                    if got.is_some() {
-                        this.bluesky.pictures.insert(u, got);
-                        cx.notify();
-                    }
-                    true
-                });
-                if !matches!(alive, Ok(true)) {
-                    break;
-                }
-            }
-        })
-        .detach();
     }
 
     /// Send the post box, or the open reply box.
@@ -384,18 +324,21 @@ impl Languid {
         .detach();
     }
 
-    fn bluesky_picture(&self, url: Option<&String>) -> Option<Arc<gpui::Image>> {
-        url.and_then(|u| self.bluesky.pictures.get(u).cloned().flatten())
+    fn bluesky_picture(&self, url: Option<&String>) -> Option<Arc<gpui::RenderImage>> {
+        url.and_then(|u| self.bluesky.pictures.get(u))
     }
 
     fn bluesky_avatar(&self, a: &Author, size: f32, t: Theme) -> gpui::Div {
-        div()
+        let frame = div()
             .size(px(size))
             .flex_none()
             .rounded_full()
             .overflow_hidden()
-            .bg(t.tint2)
-            .when_some(self.bluesky_picture(a.avatar.as_ref()), |d, i| d.child(gpui::img(i).size_full().object_fit(gpui::ObjectFit::Cover)))
+            .bg(t.tint2);
+        match self.bluesky_picture(a.avatar.as_ref()) {
+            Some(i) => frame.child(gpui::img(i).size_full().rounded_full().object_fit(gpui::ObjectFit::Cover)),
+            None => frame.flex().items_center().justify_center().text_size(px(if size > 24. { T_SM } else { T_XS })).text_color(t.muted).child(initial(a)),
+        }
     }
 
     /// The page: Following or Notifications, the post box over Following, Load more at the end.
@@ -794,8 +737,11 @@ mod tests {
     }
 
     #[test]
-    fn pictures_come_only_from_bluesky_cdn() {
-        assert!(picture("https://evil.example/x.jpg").is_none());
+    fn fallback_is_one_grapheme_or_the_handle() {
+        let mut a = Author { name: " 👩🏽‍💻 Ada".into(), handle: "ada.test".into(), avatar: None };
+        assert_eq!(initial(&a), "👩🏽‍💻");
+        a.name.clear();
+        assert_eq!(initial(&a), "A");
     }
 
     #[test]
