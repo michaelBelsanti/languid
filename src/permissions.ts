@@ -98,8 +98,13 @@ export function bashCommand(argumentsJson: string): string | undefined {
 function shellVisible(command: string): string {
   const bodiless = command.replace(/<<-?\s*(["']?)([A-Za-z_][\w-]*)\1[^\n]*\n[\s\S]*?\n\t*\2(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
   // A ' inside double quotes or escaped isn't a quote; past one, pairing them up could hide code, so keep it all.
-  const stripped = /"[^"]*'|\\'/.test(bodiless) ? bodiless : bodiless.replace(/'[^']*'/g, "''")
-  return /(?:^|[\s;|&(`/])(?:ba|z|da|k|fi|c|tc)?sh(?=$|[\s;|&)`])|\beval\b|\bsource\b|(?:^|[\s;|&(])\.\s/.test(stripped) ? command : stripped
+  const stripped = /"[^"]*'|\\'/.test(bodiless) ? bodiless : bodiless.replace(/(?<!=)'[^']*\s[^']*'/g, "''")
+  // A double-quoted string with nothing the shell expands in it ($, `, \) is data too: prose for another CLI
+  // (`agy -p "create only sound.js"`) was refused as app-password creation (cameron-stream, 2026-12-13). Only strings
+  // with a space go, single- or double-quoted: a one-word one ("app-password") may be the subcommand itself, and a
+  // variable's value (A="agent app-") is code the shell expands later.
+  const inert = stripped.replace(/(?<!=)"[^"$`\\]*\s[^"$`\\]*"/g, '""')
+  return /(?:^|[\s;|&(`/])(?:ba|z|da|k|fi|c|tc)?sh(?=$|[\s;|&)`])|\beval\b|\bsource\b|(?:^|[\s;|&(])\.\s/.test(inert) ? command : inert
 }
 
 /** A pre-approval guard for a literal sensitive CLI invocation, not a shell sandbox. */
@@ -120,7 +125,7 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
   // command that starts with a variable (`"$REL"/bin/x`) and greps for `(tests|pass|fail)` in a languid checkout was
   // refused (feedback 2026-12-11), as was `grep app-password $DIR`.
   const built =
-    (/app-?pass/i.test(literal) && (/\bcreate\b/.test(literal) || (isDynamic(command) && /\bagent\b/.test(literal)))) ||
+    (/app-?pass/i.test(codeLiteral) && (/\bcreate\b/.test(codeLiteral) || (isDynamic(code) && /\bagent\b/.test(codeLiteral)))) ||
     (/\bagent\b/.test(codeLiteral) && /\bcreate\b/.test(codeLiteral) && isDynamic(code)) ||
     // A program named by a variable (`$A $B create`) while the command spells out a word of `agent app-password create`.
     (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && /\bagent\b|app-?pass|password|\bcreate\b/i.test(codeLiteral))

@@ -104,6 +104,11 @@ test('deny rules see quote-spliced, wrapped and find-run commands', async () => 
   for (const c of [page, "git status --short; agy --model m -p 'You are a read-only agent. Do not create files. Check $PATH and `ls`.' --output-format json"]) {
     assert.equal(agentShellProblem('bash', c), undefined, c)
   }
+  // Prose in double quotes is data too (feedback 2026-12-13: an agy prompt saying "create only sound.js" was refused).
+  const prose = 'mkdir -p ~/code/tune && cd ~/code/tune && agy -p "You are a coding agent. Create only sound.js: a self-contained WebAudio soundtrack, no app passwords, no automatic input or page lifecycle handlers." --output-format json'
+  for (const c of [prose, 'git commit -m "create the agent page and app password docs"']) assert.equal(agentShellProblem('bash', c), undefined, c)
+  // A quoted subcommand word, or a quoted variable value, still counts.
+  for (const c of ['languid agent "app-password" --json create', "languid agent 'app-password' --json create", 'X="agent app-password"; languid $X create']) assert.ok(agentShellProblem('bash', c), c)
   // Unless a shell runs them, or the quoting can't be told apart.
   for (const c of ["bash -c 'A=\"agent app-\"; B=password; languid $A$B create'", "cat <<EOF | sh\nA='agent app-'; B=password; languid $A$B create\nEOF", `echo "'"; A="agent app-"; B=password; languid $A$B create; echo "'"`]) {
     assert.ok(agentShellProblem('bash', c), c)
