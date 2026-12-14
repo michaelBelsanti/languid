@@ -3109,13 +3109,19 @@ export function createService(opts: ServeOptions) {
   const graderSignIn = new Set<string>()
   /** Where the owner signs in again so graders can be saved, or undefined when they can. */
   const graderSignInUrl = (h: Harness) => (graderSignIn.has(h.entry.name) ? (h.entry.self && h.entry.agent.did === h.entry.owner ? scopeSignInUrl(h.entry.name) : `${serviceOrigin()}/`) : undefined)
-  const migrateGraders = (h: Harness): Promise<import('./graders.ts').MigrationCounts | undefined> => {
+  const migrateGraders = (h: Harness, o: { force?: boolean } = {}): Promise<import('./graders.ts').MigrationCounts | undefined> => {
     const name = h.entry.name
     if (gradersMigrated.has(name)) return Promise.resolve(undefined)
     const hs = hostStore()
-    if (hs?.getKv('graderMigration', name)) {
+    const kept = hs?.getKv<{ at?: string; needsScope?: string; tried?: string }>('graderMigration', name)
+    if (kept?.at) {
       gradersMigrated.add(name)
       return Promise.resolve(undefined)
+    }
+    // Waiting on the owner's next sign-in (kept across restarts): tried again from the Evals page, else hourly.
+    if (kept?.needsScope) {
+      graderSignIn.add(name)
+      if (!o.force && Date.now() - Date.parse(kept.tried ?? kept.needsScope) < 3600_000) return Promise.resolve(undefined)
     }
     const going = graderMigrations.get(name)
     if (going) return going
@@ -3143,6 +3149,12 @@ export function createService(opts: ServeOptions) {
           const { GRADER_SPACE_SCOPE } = await import('./oauth.ts')
           keepScopes(h.entry.owner, [GRADER_SPACE_SCOPE])
           graderSignIn.add(name)
+          const had = hostStore()?.getKv<{ needsScope?: string }>('graderMigration', name)
+          const now = new Date().toISOString()
+          hostStore()?.setKv('graderMigration', name, { needsScope: had?.needsScope ?? now, tried: now })
+          // Once per agent until it's migrated, not once per try.
+          if (!had?.needsScope) ops.event({ level: 'warn', kind: 'graders', subject: name, message: `${name}'s graders wait on its owner's next sign-in: ${GRADER_SPACE_SCOPE}` })
+          return undefined
         }
         log(`graders: ${name} not migrated yet, its cases read as new: ${errMsg(e)}`)
         return undefined
@@ -6216,7 +6228,7 @@ export function createService(opts: ServeOptions) {
           ? {
               list: {
                 graders: now.graders.map((g) => ({ rkey: g.rkey, author: g.author, name: g.value.name, kind: g.value.kind, enabled: g.value.enabled, ...(g.value.retired ? { retired: true } : {}), ...(g.value.group ? { group: g.value.group } : {}), by: g.value.provenance?.by, cases: gr.casesByGrader(now.cases).get(g.rkey)?.length ?? 0 })),
-                cases: now.cases.map((c) => ({ rkey: c.rkey, author: c.author, name: c.value.name, tags: (c.value as { tags?: string[] }).tags ?? [], graders: (c.value.graders ?? []).length })),
+                cases: now.cases.map((c) => ({ rkey: c.rkey, author: c.author, name: c.value.name, tags: (c.value as { tags?: string[] }).tags ?? [], graders: (c.value.graders ?? []).length, description: (c.value.description ?? '').slice(0, 400), checks: c.value.steps.flatMap((st) => (st.checks ?? []).map((k) => ({ id: k.id, ...(k.description ? { description: k.description.slice(0, 200) } : {}), ...(k.advisory ? { advisory: true } : {}), type: String(k.grader?.$type ?? '').split('#')[1], ...(typeof k.grader?.rubric === 'string' ? { rubric: (k.grader.rubric as string).slice(0, 400) } : {}) }))) })),
               },
             }
           : {}),

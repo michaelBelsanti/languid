@@ -57,7 +57,7 @@ export interface AgentPagesDeps {
   gradingView: (h: Harness, graders: import('../graders.ts').GraderRec[]) => Promise<import('../eval-page.ts').GradingView>
   setGrading: (h: Harness, on: boolean) => Promise<unknown>
   /** Split the agent's cases into graders for good, once (src/graders.ts migrateRepo). */
-  migrateGraders: (h: Harness) => Promise<unknown>
+  migrateGraders: (h: Harness, o?: { force?: boolean }) => Promise<unknown>
   /** Where the owner signs in again so graders can be saved, when their sign-in can't yet. */
   graderSignInUrl: (h: Harness) => string | undefined
   startDurableEval: (h: Harness, ownerDid: string, owner: Actor, evals: typeof import('../evals.ts'), list: import('../evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string; gate?: boolean }) => Promise<string>
@@ -665,8 +665,9 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const owner = await ownerActor(who.did)
     const readers = { owner, agent: h.session }
     if (editor) return evalEditorRequest(name, url, req, res, who, h, owner, path, editor)
-    // Cases written before graders are split for good on the way (once; the page reads them as new meanwhile).
-    void migrateGraders(h)
+    // Cases written before graders are split for good on the way (once; the page reads them as new meanwhile). An
+    // owner back from signing in again is tried at once.
+    void migrateGraders(h, { force: req.method === 'GET' })
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
