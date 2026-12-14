@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 526, date: '2026-12-14', title: 'A sunrise while your agent wakes up', body: 'While Languid makes your first agent, the waiting page shows a sun rising over the horizon, with your agent’s name above “is waking up”.', href: '/docs/quickstart' },
   { n: 525, date: '2026-12-14', title: 'Connect a model on Modal', body: 'Choose Modal on Model connections, or while you set up, to use a model you serve on your own Modal account, such as vLLM. Paste the endpoint’s address, and a proxy auth token if it uses one. Languid waits through a cold start before it saves.', href: '/docs/models#connect-a-model-on-modal' },
   { n: 524, date: '2026-12-14', title: 'Graders and cases', body: 'Evals now has two tabs. Graders are single lines that say what a good reply does, and you switch each one on or off for grading live replies. Cases are situations to try your agent in, and each lists the graders it uses. Your evals were split into graders and cases. In the chat, a reply’s grade shows as a percentage; select it to see each grader.', href: '/docs/evals#graders-and-cases' },
   { n: 523, date: '2026-12-14', title: 'A quieter Threads list in the desktop app', body: 'Languid Desktop 0.0.7 shows thread titles in grey, with only the open one in full ink. Threads are grouped under Today, Yesterday, This week and Earlier, and the list shows the nine most recent until you choose Show all.', href: '/docs/desktop#threads' },

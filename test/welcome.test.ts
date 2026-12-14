@@ -86,9 +86,10 @@ test('a job becomes the first message', () => {
 
 test('the waking page names the agent and moves on without a script', () => {
   const page = wakingStart('Fern') + wakingEnd('/agents/fern.languid.ai?thread=3abc')
-  assert.match(page, /Fern is waking up/)
+  assert.match(page, /<h1>Fern<span class="wl-wake-sub">is waking up<\/span><\/h1>/)
   // A handle stays as it is: never capitalized.
-  assert.match(wakingStart('void.comind.network'), /<h1>void\.comind\.network is waking up<\/h1>/)
+  assert.match(wakingStart('void.comind.network'), /<h1>void<span class="dom">\.comind\.network<\/span><span class="wl-wake-sub">is waking up<\/span><\/h1>/)
+  assert.match(wakingStart('<b>.x'), /&#60;b&#62;<span class="dom">\.x<\/span>/)
   assert.match(page, /<meta http-equiv="refresh" content="0;url=\/agents\/fern\.languid\.ai\?thread=3abc">/)
   assert.ok(!page.includes('<script'))
 })

@@ -21,7 +21,6 @@ import {
   SANS,
   SNAIL,
   SOURCE_URL,
-  SPIRAL_D,
   STYLE_LINK,
   TOKENS_DARK,
   TOKENS_LIGHT,
@@ -598,10 +597,13 @@ const WELCOME_STYLE = [
   // Phones: no panel and no rail, just the question.
   '@media (max-width:47.99rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-foot button{width:100%;justify-content:center}.wl-foot:has(.wl-btn){flex-direction:column-reverse;align-items:stretch;gap:.75rem}.wl-provs{grid-template-columns:minmax(0,1fr)}.wl-acct{padding:.9rem 1rem}.wl-accts.one .wl-who{font-size:1.8rem}}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
-  '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem;overflow-wrap:anywhere}',
-  '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
-  '.wl-snail .spiral{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
-  '@media (prefers-reduced-motion:reduce){.wl-snail .spiral{animation:none}}',
+  // The waking page: a line sun rising slowly over the ground line, the name under it (Cameron picked Sunrise, 2026-12-14).
+  `.wl-wake{align-items:center;text-align:center}.wl-wake h1{margin:1.75rem 0 0;font-size:clamp(1.4rem,3vw,1.75rem);line-height:1.2;overflow-wrap:anywhere}.wl-wake h1 .dom{color:var(--muted)}`,
+  `.wl-wake-sub{display:block;margin-top:.5rem;font-family:${SANS};font-size:1rem;color:var(--muted)}`,
+  '.wl-sun{width:min(15rem,70%);height:auto;overflow:visible;stroke:var(--fg);stroke-width:2px;stroke-linecap:round}.wl-sun path,.wl-sun circle{vector-effect:non-scaling-stroke}.wl-sun circle{fill:var(--bg)}',
+  '.wl-sun .rise{animation:wl-rise 5s ease-in-out infinite alternate}@keyframes wl-rise{from{transform:translateY(26px)}to{transform:translateY(0)}}',
+  '.wl-sun .ray{stroke-dasharray:10 14;animation:wl-ray 5s ease-in-out infinite alternate}@keyframes wl-ray{0%,55%{stroke-dashoffset:13}100%{stroke-dashoffset:0}}',
+  '@media (prefers-reduced-motion:reduce){.wl-sun .rise,.wl-sun .ray{animation:none}}',
 ].join('')
 
 /** Where a new owner's first agent lives: a new account Languid hosts, an account they already have, or their own. */
@@ -866,9 +868,17 @@ export const plainPageHeaders = () => headers()
 export const wakingStart = (name: string) =>
   welcomeHead() +
   `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a></header>` +
-  `<main class="wl wl-wake"><svg class="wl-snail" viewBox="6.5 18.5 53.5 38.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
-  `<path class="spiral" pathLength="100" d="${SPIRAL_D}"/><path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/></svg>` +
-  `<h1>${esc(name)} is waking up</h1>`
+  `<main class="wl wl-wake"><svg class="wl-sun" viewBox="0 0 240 90" fill="none" aria-hidden="true">` +
+  `<clipPath id="wl-sky"><rect x="0" y="-60" width="240" height="130"/></clipPath>` +
+  `<g clip-path="url(#wl-sky)"><g class="rise"><circle cx="120" cy="70" r="26"/>` +
+  `<path class="ray" d="M90.6 53L81.9 48M103 40.6L98 31.9M120 36V26M137 40.6L142 31.9M149.4 53L158.1 48"/></g></g>` +
+  `<path d="M4 70H236M40 82H92M150 82H200"/></svg>` +
+  `<h1>${wakingName(name)}<span class="wl-wake-sub">is waking up</span></h1>`
+/** The agent's name on the waking page: the part before the first dot in ink, the rest of a handle muted. */
+const wakingName = (name: string) => {
+  const dot = name.indexOf('.')
+  return dot > 0 ? `${esc(name.slice(0, dot))}<span class="dom">${esc(name.slice(dot))}</span>` : esc(name)
+}
 /** The waking page's headers, sent before the page itself. */
 export const wakingHeaders = () => headers()
 /** Where to go once the agent is made (its chat) or wasn't (back to the form, with the reason). */
