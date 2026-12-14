@@ -104,6 +104,7 @@ test('a reply opens its form under the post at its own address, and the top comp
   assert.match(html, /name="parent" value="at:\/\/did:plc:bob\/app.bsky.feed.post\/one"/)
   assert.doesNotMatch(html, /placeholder="What’s up\?"/)
   assert.doesNotMatch(html, /<details/, 'no accordion')
+  assert.equal((html.match(/class="k-primary"/g) ?? []).length, 1, 'one filled button: Reply')
 })
 
 test('notifications: reasons in words, the liked post’s text, unread marked, reply form for replies', () => {

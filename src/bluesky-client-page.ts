@@ -51,7 +51,7 @@ const CSS =
   '.bs-text{margin:var(--s-1) 0 0;font-size:var(--t-md);line-height:1.45;color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere}' +
   '.bs-text a{color:var(--fg)}' +
   '.bs-imgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:var(--s-1);margin:var(--s-2) 0 0}' +
-  '.bs-imgs img{display:block;width:100%;max-height:18rem;object-fit:cover;border-radius:var(--r-block);background:var(--tint)}' +
+  '.bs-imgs img{display:block;width:100%;aspect-ratio:3/2;max-height:16rem;object-fit:cover;border-radius:var(--r-block);background:var(--tint)}' +
   '.bs-card{display:flex;gap:var(--s-3);margin:var(--s-2) 0 0;padding:var(--s-3);border:var(--hairline) solid var(--line);border-radius:var(--r-block);color:var(--fg);text-decoration:none;min-width:0}' +
   'a.bs-card:hover{border-color:var(--muted)}' +
   '.bs-card img{flex:none;width:4rem;height:4rem;object-fit:cover;border-radius:calc(var(--r-block) - 4px);background:var(--tint)}' +
@@ -71,10 +71,10 @@ const CSS =
   '.bs-note .why{display:grid;place-items:center;width:2.25rem;height:2.25rem;color:var(--fg)}.bs-note .why svg{width:1.25rem;height:1.25rem}' +
   '.bs-note .who{margin:0;display:flex;align-items:center;gap:var(--s-2);min-width:0;font-size:var(--t-sm)}.bs-note .who img{width:1.5rem;height:1.5rem}' +
   '.bs-note .who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.bs-note .who b{font-weight:var(--w-medium);color:var(--fg)}' +
-  '.bs-note .who a.t{margin-left:auto;flex:none;color:var(--muted);text-decoration:none;font-variant-numeric:tabular-nums}' +
+  '.bs-note .who .t{margin-left:auto;flex:none;color:var(--muted);text-decoration:none;font-variant-numeric:tabular-nums}' +
   '.bs-note .subj{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
   '.bs-note .subj a{color:inherit;text-decoration:none}.bs-note .subj a:hover{color:var(--fg)}' +
-  '.bs-feed>li.unread .who b::after{content:"";display:inline-block;width:6px;height:6px;margin-left:var(--s-2);border-radius:50%;background:var(--fg);vertical-align:middle}' +
+  '.bs-feed>li.unread .who .t::before{content:"";display:inline-block;width:6px;height:6px;margin-right:var(--s-2);border-radius:50%;background:var(--fg);vertical-align:middle}.bs-feed>li.unread .who span{color:var(--fg)}' +
   '.bs-more{display:flex;justify-content:center;margin:var(--s-5) 0 0}' +
   '.bs-empty{margin:0;padding:var(--s-5) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);color:var(--muted);font-size:var(--t-sm)}' +
   // Reconnect: the one thing to do, centred.
@@ -154,7 +154,7 @@ function composer(o: { label: string; button: string; back: string; draft?: stri
   return (
     `<form class="bs-compose" method="post" action="${BSKY_CLIENT_PATH}">${hidden('action', 'post')}${hidden('back', o.back)}${o.extra ?? ''}` +
     `<textarea name="text" aria-label="${esc(o.label)}" placeholder="${esc(o.label)}" required data-max-graphemes="${MAX_GRAPHEMES}">${esc(o.draft ?? '')}</textarea>` +
-    `<div class="row"><output aria-live="polite" data-count-for="text">${MAX_GRAPHEMES}</output>${o.cancel ? `<a href="${esc(o.cancel)}">Cancel</a>` : ''}<button${o.button === 'Post' ? ' class="k-primary"' : ''}>${esc(o.button)}</button></div></form>`
+    `<div class="row"><output aria-live="polite" data-count-for="text">${MAX_GRAPHEMES}</output>${o.cancel ? `<a href="${esc(o.cancel)}">Cancel</a>` : ''}<button class="k-primary">${esc(o.button)}</button></div></form>`
   )
 }
 
@@ -189,7 +189,7 @@ function postHtml(p: BskyPost, v: BskyClientView, back: string): string {
     : ''
   return (
     `<li id="${anchor(p.uri)}">${ctx}<article class="bs-post"><a href="${esc(profile(p.author))}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">${avatar(p.author)}</a><div>` +
-    `<p class="bs-by"><b>${esc(p.author.name)}</b><span class="h">${esc(p.author.handle)}</span>${link ? `<a class="t" href="${esc(link)}" target="_blank" rel="noopener noreferrer"><time datetime="${esc(p.at)}">${esc(ago(p.at, now))}</time></a>` : ''}</p>` +
+    `<p class="bs-by"><b>${esc(p.author.name)}</b><span class="h">${esc(p.author.handle)}</span>${link && p.at ? `<a class="t" href="${esc(link)}" target="_blank" rel="noopener noreferrer"><time datetime="${esc(p.at)}">${esc(ago(p.at, now))}</time></a>` : ''}</p>` +
     to +
     (p.text ? `<p class="bs-text">${richText(p.text, p.facets)}</p>` : '') +
     images + ext + quote + acts + reply +
