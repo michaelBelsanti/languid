@@ -1,0 +1,133 @@
+// Grading replies through the service (src/grading.ts, server.ts queueGrade): with grading on, a finished turn is
+// queued, judged by the decision model (a stand-in server here), and kept as an ai.languid.eval.grade record; the
+// chat page and its /grades show it beside the reply. A reply left in the queue by a restart is graded after the
+// next boot. Against the dev stack.
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { skipWithoutStack } from './stack.ts'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+const DEFS = 'ai.languid.eval.defs'
+
+test('a finished turn is graded against the evals, shown beside the reply, and a queued one survives a restart', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-grading-'))
+  // The judge, asked whether the reply breaks each eval: it keeps the grams one and breaks the one-word one.
+  let judged = 0
+  const judge = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      judged++
+      const answer = body.includes('The reply is a single word.') ? 'yes' : 'no'
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ choices: [{ message: { content: answer } }] }))
+    })
+  })
+  await new Promise<void>((r) => judge.listen(0, '127.0.0.1', r))
+  const env = { LANGUID_DECISION_URL: `http://127.0.0.1:${(judge.address() as { port: number }).port}/v1`, LANGUID_DECISION_MODEL: 'stand-in-judge' }
+  const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
+  Object.assign(process.env, env)
+
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { agentSession, createAgent, ensureOwner, deleteAccount, installationAuthority } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const { hostStore } = await import('../src/host-store.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  let state = loadState()
+  await ensureOwner(state, `gr${sfx}.test`)
+  const faux = fauxProvider()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const entry = await createAgent(state, `g${sfx}`, { model: { provider: faux.provider.id, model: faux.getModel().id } })
+  const web = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  state = loadState()
+  saveState({ ...state, sessions: { ...state.sessions, [hashToken(web)]: { handle: state.owner!.handle, did: state.owner!.did, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } } } as unknown as Parameters<typeof saveState>[0])
+
+  // Two evals, each a judge check, saved by the owner.
+  const owner = await installationAuthority(state)
+  const evalCase = (id: string, name: string, rubric: string) => ({ $type: NSID.evalCase, name, steps: [{ turns: ['Go.'], checks: [{ id, description: name, grader: { $type: `${DEFS}#judgeCheck`, rubric } }] }], createdAt: '2026-12-13T00:00:00.000Z' })
+  await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'grams', evalCase('grams', 'Answers in grams', 'Gives the amount in grams.'))
+  await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'brief', evalCase('brief', 'One word', 'The reply is a single word.'))
+
+  const token = crypto.randomBytes(16).toString('hex')
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
+  const boot = async () => {
+    const port = await new Promise<number>((resolve) => {
+      const s = net.createServer().listen(0, '127.0.0.1', () => {
+        const { port } = s.address() as net.AddressInfo
+        s.close(() => resolve(port))
+      })
+    })
+    const url = `http://127.0.0.1:${port}`
+    const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, wakeups: false, gradeResumeMs: 0, log: () => undefined } as unknown as Parameters<typeof createService>[0])
+    await svc.listen()
+    return { svc, url }
+  }
+  let { svc, url } = await boot()
+  t.after(async () => {
+    await svc.close()
+    judge.close()
+    for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v)
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const client = () => new LanguidClient(url, token, entry.name)
+  await client().setGrading(true)
+  faux.setResponses([fauxAssistantMessage([fauxText('About 10 g of salt.')])])
+  const sent = await client().run('How much salt for 500 g of flour?')
+  for (let st = await client().getRun(sent.run); st.status === 'running'; st = await client().getRun(sent.run)) await new Promise((r) => setTimeout(r, 50))
+
+  const handle = entry.agent.handle
+  const grades = async () => {
+    const r = await fetch(`${url}/agents/${handle}/grades?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'application/json' } })
+    assert.equal(r.status, 200)
+    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; score?: string; results?: { title: string; passed: boolean }[] }[] }
+  }
+  let g = await grades()
+  for (let i = 0; i < 200 && (g.pending || !g.marks.some((m) => m.score)); i++) {
+    await new Promise((r) => setTimeout(r, 100))
+    g = await grades()
+  }
+  const mark = g.marks.find((m) => m.score)
+  assert.ok(mark, `graded: ${JSON.stringify(g)}`)
+  assert.equal(g.pending, false)
+  assert.equal(mark.score, '1/2')
+  assert.deepEqual(mark.results!.map((r) => [r.title, r.passed]).sort(), [['Answers in grams', true], ['One word', false]])
+  const after = judged
+
+  // The chat page has it in the reply's row.
+  const page = await fetch(`${url}/agents/${handle}?thread=${sent.thread}`, { headers: { cookie: `languid_session=${web}`, accept: 'text/html' } }).then((r) => r.text())
+  assert.match(page, /data-grading/)
+  assert.match(page, new RegExp(`<div class="feedback" data-message="${mark.message}">[^]*?<span class="g-score">1/2</span>`))
+
+  // A stop with the reply still queued: the next boot grades it on its own, and it replaces the grade.
+  await svc.close()
+  const job = { name: entry.name, owner: entry.owner, thread: sent.thread, startedAt: '2000-01-01T00:00:00.000Z', finishedAt: new Date().toISOString() }
+  const hs = hostStore()
+  if (hs) hs.setKv('gradeQueue', 'queue', [job])
+  else fs.writeFileSync(path.join(process.env.LANGUID_HOME!, 'grade-queue.json'), JSON.stringify([job]))
+  ;({ svc, url } = await boot())
+  const queued = () => (hostStore() ? (hostStore()!.getKv<unknown[]>('gradeQueue', 'queue') ?? []) : JSON.parse(fs.readFileSync(path.join(process.env.LANGUID_HOME!, 'grade-queue.json'), 'utf8') || '[]'))
+  for (let i = 0; i < 200 && (judged === after || queued().length); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok(judged > after, 'graded again after the restart')
+  assert.equal(queued().length, 0, 'taken off the queue once graded')
+  // Kept in the agent's space, linked to the reply; the page still shows one grade for it.
+  const recs = await new SpaceRepo(await agentSession(loadState(), entry), entry.space).list<{ thread: string; message: string }>(NSID.evalGrade)
+  assert.ok(recs.some((r) => r.value.thread === sent.thread && r.value.message.endsWith(`/${mark.message}`)))
+  const again = await grades()
+  assert.equal(again.marks.filter((m) => m.message === mark.message).length, 1)
+})

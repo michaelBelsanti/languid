@@ -41,7 +41,8 @@ Turn on **Grade every reply** under **How <agent> is doing** on the Evals page, 
 After each run, a small AI model reads your agent's reply, on any channel. The model answers yes or no for each of your evals. Grading doesn't run your agent's model again.
 
 - **Cost:** about a cent a day for a busy agent, at most $0.10 a day, from your credit. With no credit, grading waits.
-- **What you see:** each eval's pass rate over the last 7 and 30 days, with a trend. The latest replies that failed an eval are listed, linked to their threads.
+- **In the chat:** each graded reply lists your evals in the right margin, with a check or an X beside each and a score such as 3/4. On a narrower window or a phone, the score is a small tag next to the reply's buttons. A reply that is still being graded shows a turning arc, and its grade appears a few seconds after the reply.
+- **On the Evals page:** each eval's pass rate over the last 7 and 30 days, with a trend. The latest replies that failed an eval are listed, linked to their threads.
 - **Learning:** the nightly pass can [learn from](#learn-from-your-corrections-every-night) those replies.
 
 Grading is off until you turn it on. When you save your first eval, the Evals page asks once.

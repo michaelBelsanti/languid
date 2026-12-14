@@ -1406,6 +1406,24 @@ const STYLE = [
   'body.rt #log .feedback>button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted)}',
   'body.rt #log .feedback>button:hover{background:var(--tint);color:var(--fg)}body.rt #log .feedback>button svg{width:16px;height:16px}',
   '@media(min-width:48rem){body.rt #log .feedback>button{opacity:1}}',
+  // A reply's grade against the agent's evals (src/grading.ts), in the right margin beside its feedback row on a wide
+  // screen, its bottom on the row; a small score tag in the row otherwise. Ink only: a check or an X per eval.
+  'body.rt #log .feedback{position:relative}',
+  'body.rt #log .feedback .grades{display:none;position:absolute;bottom:0;left:calc(680px + 6px + var(--s-6));width:13rem;color:var(--muted);font-size:var(--t-xs);line-height:1.4}',
+  'body.rt #log .grades .g-head{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-1)}',
+  'body.rt #log .grades .g-label{font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase}',
+  'body.rt #log .grades .g-score{margin-left:auto;color:var(--fg);font-weight:var(--w-medium);font-variant-numeric:tabular-nums}',
+  'body.rt #log .grades ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px}',
+  'body.rt #log .grades li{display:flex;align-items:flex-start;gap:6px;margin:0;padding:0;text-indent:0}body.rt #log .grades li::before{content:none}body.rt #log .grades li.fail{color:var(--fg)}',
+  'body.rt #log .grades .g-mark{flex:none;display:flex;width:14px;height:17px;align-items:center}body.rt #log .grades svg{width:14px;height:14px}',
+  'body.rt #log .grades .g-name{min-width:0;overflow-wrap:anywhere}',
+  'body.rt #log .grades .g-head svg{width:14px;height:14px;margin-left:auto;color:var(--fg)}',
+  'body.rt #log .grade-tag{display:inline-flex;align-items:center;gap:4px;height:22px;margin-left:var(--s-2);padding:0 8px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}',
+  'body.rt #log .grade-tag.some-failed{color:var(--fg)}body.rt #log .grade-tag svg{width:12px;height:12px}',
+  'body.rt #log :is(.grades,.grade-tag) .spin{animation:rtspin 1s linear infinite}',
+  '@media(prefers-reduced-motion:reduce){body.rt #log :is(.grades,.grade-tag) .spin{animation:none}}',
+  // Room for the margin: 680px of reading, 13rem and a gap each side, the rail; not with the details panel open.
+  '@media(min-width:82rem){body.rt:not(:has(#details:not([hidden]))) #log .feedback .grades{display:block}body.rt:not(:has(#details:not([hidden]))) #log .grade-tag{display:none}}',
   // Approvals, in the turn: a 1px box with 18px corners, the question and its tool on one line, items on hairlines, Allow / Always allow / Deny.
   'body.rt #log .approval{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px var(--s-3);padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-panel);background:none;box-shadow:none}',
   'body.rt #log .approval>*{grid-column:1/-1}body.rt #log .approval>.q{grid-column:1}body.rt #log .approval>.sub{grid-column:2;grid-row:1}',
@@ -1793,6 +1811,10 @@ export const ICON_MODEL = icon('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.
 export const RULE_WORDS: Record<string, string> = { bash: 'Commands', edit: 'File edits', write: 'New files' }
 export const ICON_SHIELD = icon('<path d="M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4z"/><path d="M12 9v3.5"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/>')
 export const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
+/** A reply's grade against an eval (chat-page.ts gradeHtml): passed, failed, and the arc while it's graded. */
+export const GRADE_PASS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+export const GRADE_FAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>'
+export const GRADE_ARC = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4a8 8 0 1 1-8 8"/></svg>'
 export const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 export const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
 export const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>')

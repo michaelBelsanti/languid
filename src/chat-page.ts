@@ -52,6 +52,9 @@ import {
   feedbackHref,
   workingLabel,
   type Page,
+  GRADE_ARC,
+  GRADE_FAIL,
+  GRADE_PASS,
 } from './web-assets.ts'
 import { CHAT_JS_HREF, } from './web-scripts.ts'
 import { page } from './web.ts'
@@ -146,6 +149,51 @@ export interface ChatView {
   spentUsd?: number
   /** The agent's MCP servers, for the details panel: its name, and whether the owner needs to sign in to it. */
   tools?: { slug: string; name: string; signedOut?: boolean }[]
+  /** Grading is on for this agent (src/grading.ts): each reply's results against its evals, by the reply's rkey. */
+  grades?: ChatGrades
+}
+
+/** A thread's graded replies, by the reply's message rkey, and the reply still being graded. */
+export interface ChatGrades {
+  marks: Record<string, GradeMark>
+  pending?: string
+}
+
+/** One reply graded against the agent's evals: each eval by title, passed or not. */
+export interface GradeMark {
+  results: { title: string; passed: boolean }[]
+}
+
+
+/**
+ * A reply's grade, for its feedback row: the margin list (each eval with a check or an X, and the score) beside the
+ * reply on a wide screen, and a small score tag in the row otherwise. Pending: an arc and the label. chat.js puts the
+ * same markup in from the service's /grades, as it comes.
+ */
+/** A grade as chat.js draws it (the same markup as gradeHtml): the score, each eval, and the tag's title. */
+export function gradeView(message: string, mark: GradeMark | 'pending') {
+  if (mark === 'pending') return { message, pending: true }
+  const failed = mark.results.filter((r) => !r.passed).map((r) => r.title)
+  return { message, score: `${mark.results.length - failed.length}/${mark.results.length}`, results: mark.results, failed: failed.length > 0, tagTitle: failed.length ? `Failed: ${failed.join(', ')}` : 'Passed every eval' }
+}
+
+export function gradeHtml(mark: GradeMark | 'pending'): string {
+  if (mark === 'pending') {
+    return (
+      `<div class="grades pending" role="status" aria-label="Grading against evals"><div class="g-head"><span class="g-label">Evals</span>${GRADE_ARC}</div></div>` +
+      `<span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}Evals</span>`
+    )
+  }
+  const passed = mark.results.filter((r) => r.passed).length
+  const score = `${passed}/${mark.results.length}`
+  const rows = mark.results
+    .map((r) => `<li class="${r.passed ? 'pass' : 'fail'}"><span class="g-mark" role="img" aria-label="${r.passed ? 'passed' : 'failed'}">${r.passed ? GRADE_PASS : GRADE_FAIL}</span><span class="g-name">${esc(r.title)}</span></li>`)
+    .join('')
+  const failed = mark.results.filter((r) => !r.passed).map((r) => r.title)
+  return (
+    `<div class="grades" aria-label="Evals ${score}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${score}</span></div><ul>${rows}</ul></div>` +
+    `<span class="grade-tag${failed.length ? ' some-failed' : ''}" title="${esc(failed.length ? `Failed: ${failed.join(', ')}` : 'Passed every eval')}">${failed.length ? GRADE_FAIL : GRADE_PASS}Evals ${score}</span>`
+  )
 }
 
 /** pi's thinking levels, as the model picker names them. */
@@ -594,13 +642,13 @@ const resumeHtml = (agent: string, pending: boolean) =>
 
 
 /** 👍/👎 under a reply: either one saves this moment as an eval case (docs/evals.md). Then copy, for the reply's text. chat.js makes the same for live replies. */
-export function feedbackHtml(rkey: string): string {
+export function feedbackHtml(rkey: string, grade?: GradeMark | 'pending'): string {
   return (
     `<div class="feedback" data-message="${esc(rkey)}">` +
     `<button type="button" data-verdict="good" aria-label="Good reply" title="Good reply">${ICON_UP}</button>` +
     `<button type="button" data-verdict="bad" aria-label="Bad reply" title="Bad reply">${ICON_DOWN}</button>` +
     `<button type="button" data-copy aria-label="Copy reply" title="Copy">${ICON_COPY}</button>` +
-    `<button type="button" data-correct aria-label="Correct reply" title="Correct">${ICON_RENAME}</button></div>`
+    `<button type="button" data-correct aria-label="Correct reply" title="Correct">${ICON_RENAME}</button>${grade ? gradeHtml(grade) : ''}</div>`
   )
 }
 
@@ -698,7 +746,8 @@ function workHtml(steps: WorkStep[], working: string, live: boolean): string {
  * the agent said after its last call is the reply, the only thing with 👍/👎 and copy. Failures happen
  * all the time: the fold counts them and stays closed (Cameron, 2026-11-27).
  */
-function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', working = workingLabel('Your agent'), active = false): string {
+function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', working = workingLabel('Your agent'), active = false, grades?: ChatGrades): string {
+  const gradeOf = (rkey: string) => grades?.marks[rkey] ?? (grades?.pending === rkey ? ('pending' as const) : undefined)
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
   let steps: (WorkStep & { rkey?: string })[] = []
@@ -727,7 +776,7 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
       html += workHtml([s], working, liveTurn && i === lastCall) + s.calls.map(sentHtml).join('') + s.calls.map((c) => after(c.id)).join('')
     })
     said.forEach((s, i) => {
-      html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
+      html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey, gradeOf(s.rkey)) : '')
     })
     html += errors.map((e) => runEndHtml(e)).join('')
     steps = []
@@ -932,7 +981,7 @@ export function chatPage(v: ChatView): Page {
   const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run)) +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run, v.grades)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, agentAskLabel({ name: shown, handle: v.handle, you: v.you }), a, v.machineCard, base)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '') +
     (v.waiting ? waitingHtml(v.waiting) : '')
@@ -1035,6 +1084,7 @@ export function chatPage(v: ChatView): Page {
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
       (v.waiting ? ' data-waiting' : '') +
       (v.viewer ? ` data-viewer="${esc(v.viewer)}"` : '') +
+      (v.grades ? ' data-grading' : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +

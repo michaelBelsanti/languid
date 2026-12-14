@@ -457,6 +457,8 @@ export interface ServeOptions {
   approvalTimeoutMs?: number
   /** Sail deferred-completion reconciliation interval in ms; false disables automatic polling. */
   sailReconcileMs?: number | false
+  /** How long after boot replies a restart left waiting are graded (default BOOT_GRACE_MS); tests pass 0. */
+  gradeResumeMs?: number
   /** How often to look for approvals the owner wrote outside Languid, in ms (pollApprovals); false: never (tests). */
   approvalPollMs?: number | false
   /** How long a thread goes unused before only stubs of its records stay in memory (default STUB_IDLE_MS; tests). */
@@ -3031,6 +3033,8 @@ export function createService(opts: ServeOptions) {
     if (hs) {
       if (gradeQueue.length) hs.setKv('gradeQueue', 'queue', gradeQueue)
       else hs.deleteKv('gradeQueue', 'queue')
+      // A file from before the host store would be read again at the next boot.
+      fs.rmSync(GRADE_QUEUE_FILE, { force: true })
       return
     }
     void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
@@ -3052,6 +3056,8 @@ export function createService(opts: ServeOptions) {
         try {
           await gradeOne(job)
         } catch (e) {
+          // Cut off by a stop: an interruption, not a result. The job stays queued and is graded after the restart.
+          if (threadState.stopping) break
           log(`grading: ${job.name}'s reply in ${job.thread} not graded: ${e instanceof Error ? e.message : e}`)
         }
         gradeQueue.shift()
@@ -3095,6 +3101,28 @@ export function createService(opts: ServeOptions) {
       threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
     }
   }
+  /** Each agent's grades from the last 30 days as last read, for the chat's margin: a read cache, the PDS is the source. */
+  const gradeCache = new Map<string, { at: number; grades: import('./grading.ts').Grade[] }>()
+  const cachedGrades = async (h: Harness) => {
+    const had = gradeCache.get(h.entry.name)
+    if (had && Date.now() - had.at < 10 * 60_000) return had.grades
+    const grades = await gradesOf(h)
+    gradeCache.set(h.entry.name, { at: Date.now(), grades })
+    return grades
+  }
+  /**
+   * A thread's grades for the chat page (chat-page.ts gradeHtml), by the reply's rkey; with a reply of the thread
+   * still waiting in the queue, the newest reply that has none is pending. Undefined with grading off.
+   */
+  const chatGrades = async (h: Harness, thread: string): Promise<import('./chat-page.ts').ChatGrades | undefined> => {
+    if (!h.config.evals?.grade) return undefined
+    const grades = await cachedGrades(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${errMsg(e)}`), []))
+    const marks: import('./chat-page.ts').ChatGrades['marks'] = {}
+    for (const g of grades) if (g.thread === thread) marks[g.message.slice(g.message.lastIndexOf('/') + 1)] = { results: g.results.map((r) => ({ title: r.title, passed: r.passed })) }
+    const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
+    const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
+    return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
+  }
   /** Read an agent's grades from the last 30 days, newest last. */
   const gradesOf = async (h: Harness) => {
     const g = await import('./grading.ts')
@@ -3104,7 +3132,7 @@ export function createService(opts: ServeOptions) {
     })
     return recs.map((r) => r.value)
   }
-  const gradeOne = async (job: (typeof gradeQueue)[number]) => {
+  const gradeOne = async (job: GradeJob) => {
     const { cpuRoom } = await import('./cpu-room.ts')
     await cpuRoom()
     const h = loadedStores.get(job.name) ?? (await store(job.name, job.owner))
@@ -3149,6 +3177,8 @@ export function createService(opts: ServeOptions) {
     // Keyed by the reply's finish time: a reply graded again after a restart replaces its grade, never adds a second.
     const { tidAt } = await import('./grading.ts')
     await new SpaceRepo(h.session, h.entry.space).put(NSID.evalGrade, tidAt(Date.parse(job.finishedAt) || Date.now()), { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
+    const cached = gradeCache.get(job.name)
+    if (cached) cached.grades = [...cached.grades.filter((x) => x.message !== grade.message), grade]
     log(`grading: ${job.name}'s reply in ${job.thread}: ${grade.passed} of ${results.length} evals`)
   }
 
@@ -11532,6 +11562,18 @@ export function createService(opts: ServeOptions) {
         const slow = flexWaiting(reads.view(), name, th).length > 0
         return send(200, { pending, run: live?.id ?? '', ...(slow ? { waiting: { ...WAITING_SHOWN } } : {}) })
       }
+      // With grading on, a finished reply's grade comes in after the run: the chat asks for its thread's until none waits.
+      if (req.method === 'GET' && rest.length === 1 && rest[0] === 'grades') {
+        own()
+        const h = await store(name, caller.did)
+        const th = url.searchParams.get('thread') ?? ''
+        requireThread(h, th)
+        const gr = await chatGrades(h, th)
+        const { gradeView } = await import('./chat-page.ts')
+        const marks = Object.entries(gr?.marks ?? {}).map(([message, m]) => gradeView(message, m))
+        if (gr?.pending) marks.push(gradeView(gr.pending, 'pending'))
+        return send(200, { pending: !!gr?.pending, marks })
+      }
       // A bsky.app post link on its own line in a reply, drawn as the post (src/bsky-embed.ts).
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'bsky-post') {
         own()
@@ -12919,6 +12961,7 @@ export function createService(opts: ServeOptions) {
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
+      ...(h.config.evals?.grade ? { grades: thread ? await chatGrades(h, thread) : { marks: {} } } : {}),
       tasks: thread ? allTasks().filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
       machineCard: await machineCardContext(h, caller.did, zone),
       // The details panel: what this thread's runs cost, and the agent's MCP servers (signed out when its last listing asked for a sign-in).
@@ -15072,6 +15115,8 @@ export function createService(opts: ServeOptions) {
       // Every cut-off run resumes from its records: chats from their chat intents, Machine runs from
       // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which),
       // and crash-queued messages persisted in host.sqlite.
+      // Replies a restart left waiting to be graded (grade-queue.json, the host store): graded once boot settles.
+      if (gradeQueue.length) setTimeout(() => void (grading || drainGrades()), opts.gradeResumeMs ?? BOOT_GRACE_MS).unref?.()
       void discoverChats()
         .then(() => flushCrashQueuedMessages())
         .catch((e: unknown) => log(`chat recovery discovery failed: ${errMsg(e)}`))

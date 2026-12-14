@@ -25,6 +25,9 @@ import {
   WORK_CHEVRON,
   WORK_ICON,
   shellGlyph,
+  GRADE_ARC,
+  GRADE_FAIL,
+  GRADE_PASS,
 } from './web-assets.ts'
 
 /**
@@ -2093,6 +2096,9 @@ ${ATTACHMENTS_JS}
   // 👍/👎 under a reply: say what good looks like, and the moment is saved as an eval case.
   const UP = ${JSON.stringify(THUMB_UP)}
   const DOWN = ${JSON.stringify(THUMB_DOWN)}
+  const GRADE_PASS = ${JSON.stringify(GRADE_PASS)}
+  const GRADE_FAIL = ${JSON.stringify(GRADE_FAIL)}
+  const GRADE_ARC = ${JSON.stringify(GRADE_ARC)}
   // ICON_COPY and ICON_COPIED as path data, built as elements: the script never writes HTML.
   const COPY = ['M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', 'M15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3']
   const COPIED = ['M4.5 12.5l5 5L19.5 7']
@@ -2885,7 +2891,65 @@ ${ATTACHMENTS_JS}
     // A reply can finish while the owner is renaming the thread or reading earlier work.
     if (document.activeElement === document.body && matchMedia('(pointer: fine)').matches && atBottom()) input.focus({ preventScroll: true })
     watchTasks()
+    watchGrades()
   }
+
+  // With grading on, a finished reply is graded in the background (src/grading.ts): ask the service for this
+  // thread's grades until none is waiting, and put each one's markup (the service's) in its reply's row.
+  let gradeWatch = 0
+  // The margin list and the row's tag, as chat-page.ts gradeHtml draws them, from the service's gradeView.
+  function gradeNodes(m) {
+    const glyph = (svg) => { const s = el('span', 'g-glyph'); s.insertAdjacentHTML('afterbegin', svg); return s.firstElementChild }
+    const box = el('div', 'grades' + (m.pending ? ' pending' : ''))
+    const head = box.appendChild(el('div', 'g-head'))
+    head.appendChild(el('span', 'g-label', 'Evals'))
+    const tag = el('span', 'grade-tag' + (m.pending ? ' pending' : m.failed ? ' some-failed' : ''))
+    if (m.pending) {
+      box.setAttribute('role', 'status')
+      box.setAttribute('aria-label', 'Grading against evals')
+      head.appendChild(glyph(GRADE_ARC))
+      tag.setAttribute('aria-hidden', 'true')
+      tag.append(glyph(GRADE_ARC), 'Evals')
+      return [box, tag]
+    }
+    box.setAttribute('aria-label', 'Evals ' + m.score)
+    head.appendChild(el('span', 'g-score', m.score))
+    const list = box.appendChild(el('ul'))
+    for (const r of m.results) {
+      const li = list.appendChild(el('li', r.passed ? 'pass' : 'fail'))
+      const mark = li.appendChild(el('span', 'g-mark'))
+      mark.setAttribute('role', 'img')
+      mark.setAttribute('aria-label', r.passed ? 'passed' : 'failed')
+      mark.appendChild(glyph(r.passed ? GRADE_PASS : GRADE_FAIL))
+      li.appendChild(el('span', 'g-name', r.title))
+    }
+    tag.title = m.tagTitle
+    tag.append(glyph(m.failed ? GRADE_FAIL : GRADE_PASS), 'Evals ' + m.score)
+    return [box, tag]
+  }
+  async function watchGrades() {
+    if (!root.hasAttribute('data-grading') || !thread) return
+    const mine = ++gradeWatch
+    for (let tries = 0; tries < 40 && mine === gradeWatch; tries++) {
+      await new Promise((r) => setTimeout(r, tries ? 3000 : 1500))
+      if (mine !== gradeWatch || run) return
+      if (document.hidden) continue
+      let st
+      try {
+        st = await api('/grades?thread=' + encodeURIComponent(thread))
+      } catch (err) {
+        continue
+      }
+      for (const m of st.marks || []) {
+        const row = [...log.querySelectorAll('.feedback')].find((f) => f.dataset.message === m.message)
+        if (!row) continue
+        for (const old of row.querySelectorAll('.grades,.grade-tag')) old.remove()
+        row.append(...gradeNodes(m))
+      }
+      if (!st.pending && tries >= 1) return
+    }
+  }
+  if (log && log.querySelector('.grades.pending')) watchGrades()
 
   // While tasks started here are out, ask now and then whether one came back. A result wakes the
   // thread with a run: reload to show it, unless something is being written, then follow the run.
