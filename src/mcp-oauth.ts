@@ -39,7 +39,10 @@ export interface Discovery {
   scope?: string
 }
 
-export class OAuthError extends Error {}
+export class OAuthError extends Error {
+  /** The OAuth error code the server answered with (invalid_grant…), when there was one: safe to log. */
+  code?: string
+}
 
 /** The parameters of a Bearer WWW-Authenticate header. */
 export function parseWwwAuthenticate(header: string | undefined): Record<string, string> {
@@ -214,7 +217,9 @@ async function tokenRequest(f: McpFetch, as: AuthServerMeta, form: Record<string
   else body.set('client_id', client.clientId)
   const r = await fetchJson(f, as.token_endpoint, { method: 'POST', headers, body: body.toString() })
   if (r.status !== 200 || typeof r.json?.access_token !== 'string') {
-    throw new OAuthError(`the server's sign-in service returned an error (${r.status}${r.json?.error ? `: ${String(r.json.error_description ?? r.json.error).slice(0, 200)}` : ''})`)
+    const e = new OAuthError(`the server's sign-in service returned an error (${r.status}${r.json?.error ? `: ${String(r.json.error_description ?? r.json.error).slice(0, 200)}` : ''})`)
+    if (typeof r.json?.error === 'string' && /^[\w.-]{1,40}$/.test(r.json.error)) e.code = r.json.error
+    throw e
   }
   const j = r.json
   if (j.token_type && String(j.token_type).toLowerCase() !== 'bearer') throw new OAuthError(`unsupported token type ${String(j.token_type).slice(0, 20)}`)

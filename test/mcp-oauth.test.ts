@@ -40,7 +40,7 @@ async function fakeServers(t: { after: (f: () => void) => void }, o: { cimd?: bo
         res.writeHead(status, { 'content-type': 'application/json', ...headers })
         res.end(JSON.stringify(body))
       }
-      if (u.pathname === '/mcp') {
+      if (u.pathname === '/mcp' || u.pathname === '/mcp/') {
         fake.calls++
         const token = (req.headers.authorization ?? '').replace(/^Bearer /, '')
         if (!fake.valid.has(token)) return json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${fake.origin}/.well-known/oauth-protected-resource/mcp", scope="read"` })
@@ -294,4 +294,22 @@ test('a server that refuses the stored sign-in puts up one Inbox card, which goe
   setCard({ owner, principal: owner, url: fake.url, agent: 'scout', slug: 'linear', cred: h.credentialMark(owner, fake.url) }, store)
   assert.deepEqual(cardsFor(owner, (c) => ({ ...current(c), hasServer: false }), store), [])
   assert.equal(kv.size, 0)
+})
+
+test("a refresh asks for the resource the sign-in was granted for, not the server URL as Languid keys it (lhc-executor, 2026-12-14: every refresh 400)", async (t) => {
+  const fake = await fakeServers(t)
+  const { h, events } = host(t, fake)
+  const owner = 'did:plc:owner'
+  // Added with a trailing slash: Languid keys it as …/mcp/, the server's metadata names …/mcp, and the token endpoint
+  // takes only that (the fake asserts resource on every token request).
+  const url = `${fake.url}/`
+  const go = new URL(await h.startSignIn(owner, 'scout', url))
+  assert.equal(go.searchParams.get('resource'), fake.url)
+  fake.challenge = go.searchParams.get('code_challenge')!
+  await h.finishSignIn(owner, new URLSearchParams({ state: go.searchParams.get('state')!, code: 'abc', iss: fake.origin }))
+  fake.valid.delete('tok1')
+  assert.deepEqual((await h.tools(owner, url, { fresh: true })).map((x) => x.name), ['list_issues'])
+  assert.equal(fake.tokens.at(-1).grant_type, 'refresh_token')
+  assert.equal(fake.tokens.at(-1).resource, fake.url)
+  assert.ok(!events.some((m) => /mcp refresh/.test(m)), 'no failed refresh')
 })

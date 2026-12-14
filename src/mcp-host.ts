@@ -39,7 +39,24 @@ import { writeFileAtomic } from './durable.ts'
 // ---- credentials ---------------------------------------------------------------------------------
 
 export type McpCredential =
-  | { kind: 'oauth'; resource: string; as: AuthServerMeta; clientId: string; clientSecret?: string; accessToken: string; refreshToken?: string; expiresAt?: number; scope?: string }
+  | {
+      kind: 'oauth'
+      /** The server's URL as Languid keys it (canonicalResource). */
+      resource: string
+      /**
+       * The resource the tokens were granted for: the one the server's metadata names, which a refresh must ask for
+       * again (RFC 8707). It can differ from `resource` (a URL with a trailing slash, or a path under it). Older
+       * sign-ins have none and refresh with `resource`.
+       */
+      audience?: string
+      as: AuthServerMeta
+      clientId: string
+      clientSecret?: string
+      accessToken: string
+      refreshToken?: string
+      expiresAt?: number
+      scope?: string
+    }
   | { kind: 'key'; resource: string; header: string; value: string }
 
 /** One owner's MCP sign-ins, sealed at rest. */
@@ -219,16 +236,19 @@ export class McpHost {
     const p = (async () => {
       const c = this.creds.get(owner, canonicalResource(url))
       if (c?.kind !== 'oauth' || !c.refreshToken) return undefined
+      const started = Date.now()
       try {
-        const t = await refreshTokens(this.fetch, c.as, { refreshToken: c.refreshToken, clientId: c.clientId, clientSecret: c.clientSecret, resource: c.resource })
-        const next: McpCredential = { ...c, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, ...(t.scope ? { scope: t.scope } : {}) }
+        // A sign-in from before `audience` was kept: the resource the server's metadata names, as the sign-in asked for.
+        const audience = c.audience ?? (await discover(this.fetch, url).then((d) => d.resource, () => c.resource))
+        const t = await refreshTokens(this.fetch, c.as, { refreshToken: c.refreshToken, clientId: c.clientId, clientSecret: c.clientSecret, resource: audience })
+        const next: McpCredential = { ...c, audience, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, ...(t.scope ? { scope: t.scope } : {}) }
         this.creds.set(owner, next)
         return next
       } catch (e) {
         // The reason only (an OAuth error code or an HTTP status), never the response: it could carry a token.
         const said = e instanceof Error ? e.message : String(e)
-        const why = /invalid_grant|invalid_client|unauthorized_client|invalid_scope|invalid_request/.exec(said)?.[0] ?? /\b[45]\d\d\b/.exec(said)?.[0] ?? 'other'
-        this.event('warn', url, 'refresh', Date.now(), `error=${why}`)
+        const why = (e instanceof OAuthError ? e.code : undefined) ?? /invalid_grant|invalid_client|unauthorized_client|invalid_scope|invalid_request/.exec(said)?.[0] ?? /\b[45]\d\d\b/.exec(said)?.[0] ?? 'other'
+        this.event('warn', url, 'refresh', started, `error=${why}`)
         return undefined
       }
     })().finally(() => this.refreshing.delete(k))
@@ -425,6 +445,7 @@ export class McpHost {
     this.creds.set(p.principal, {
       kind: 'oauth',
       resource: canonicalResource(p.url),
+      audience: p.resource,
       as: p.as,
       clientId: p.clientId,
       ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}),
