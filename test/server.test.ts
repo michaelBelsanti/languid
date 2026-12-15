@@ -297,9 +297,15 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.notEqual(done.thread, thread, 'a run without thread/continue gets a new thread')
 
   // ---- each run leaves an ai.languid.run record in the agent's space, read with listRuns ----
+  // On a busy runner the polls can pass the per-owner rate limit: a 429 is "not yet", not a failure.
+  const listRuns = (o?: Parameters<typeof client.listRuns>[0]) =>
+    client.listRuns(o).catch((e: unknown) => {
+      if ((e as { status?: number }).status === 429) return undefined
+      throw e
+    })
   const runList = await waitFor(async () => {
-    const l = await client.listRuns()
-    return l.runs.some((r) => r.value.thread === done.thread) && l
+    const l = await listRuns()
+    return !!l && l.runs.some((r) => r.value.thread === done.thread) && l
   }, { label: "the run's record" })
   const ran = runList.runs.find((r) => r.value.thread === done.thread)
   assert.ok(ran, 'the run has a record')
@@ -308,10 +314,11 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.ok(ran.value.durationMs >= 0 && ran.value.finishedAt >= ran.value.startedAt)
   assert.ok(runList.runs.some((r) => r.value.thread === thread && r.value.toolCalls === 2), 'a run counts its tool calls')
   assert.ok(runList.runs.every((r, i, all) => i === 0 || all[i - 1].rkey > r.rkey), 'newest first')
-  const first = await client.listRuns({ limit: 1 })
+  const first = await waitFor(() => listRuns({ limit: 1 }), { label: 'the first page of runs' })
   assert.equal(first.runs.length, 1)
   assert.ok(first.cursor, 'more than one run: a cursor for the next page')
-  assert.notEqual((await client.listRuns({ limit: 1, cursor: first.cursor })).runs[0]?.rkey, first.runs[0].rkey)
+  const next = await waitFor(() => listRuns({ limit: 1, cursor: first.cursor }), { label: 'the next page of runs' })
+  assert.notEqual(next.runs[0]?.rkey, first.runs[0].rkey)
 
   // ---- threads run at the same time; a running thread answers messages sent into it ----
   let requested!: () => void
