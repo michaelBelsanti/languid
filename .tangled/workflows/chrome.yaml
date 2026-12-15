@@ -1,6 +1,8 @@
 # The Chrome layout tests (test/*.test.ts that skip without CHROME), on every push and pull request to main, in
 # a container of their own: none needs the dev stack, and alongside the stack tests in ci.yaml they starved them
-# of CPU. The deploy gate (scripts/ci-status.ts) waits for every workflow of a commit to pass.
+# of CPU. The deploy gate (scripts/ci-status.ts) waits for every workflow of a commit to pass; until these pass
+# here (8 of 76 failed on Nix's chromium, 2026-12-15: fonts and timeouts), scripts/ci-chrome.sh reports failures
+# without failing the workflow. LANGUID_CHROME_GATE=1 makes them fail it.
 when:
   - event: ["push"]
     branch: ["main"]
@@ -20,6 +22,8 @@ dependencies:
     - findutils
     - which
     - chromium
+    - fontconfig
+    - dejavu_fonts
     - tini
 
 steps:
