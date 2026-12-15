@@ -3078,12 +3078,15 @@ export function createService(opts: ServeOptions) {
    * The name is written only if the thread still has none by then, so it never replaces one the
    * owner or the agent gave it. The promise never rejects.
    */
+  /** Threads being titled right now (agent/thread): the backfill leaves them to autoTitle, so no thread is titled twice. */
+  const threadsTitling = new Set<string>()
   function autoTitle(h: Harness, owner: string, th: string, text: string): Promise<void> | undefined {
     const thread = h.threads.find((t) => t.rkey === th)
     if (!thread || thread.value.named || thread.value.ephemeral || !text) return undefined
     if (reads.preferences(owner)?.autoTitle === false) return undefined
     if (h.messages.filter((m) => m.value.thread === th && m.value.role === 'user').length !== 1) return undefined
     const name = h.entry.name
+    threadsTitling.add(`${name}/${th}`)
     return withSource('title', () => suggestTitle(h.models, text, { onMiss: (why) => log(`auto-titling ${name}/${th} got nothing: ${why}`) }))
       .then(async (title) => {
         if (!title) return
@@ -3091,6 +3094,7 @@ export function createService(opts: ServeOptions) {
         if (rec) log(`auto-titled ${name}/${th}`)
       })
       .catch((e: unknown) => log(`auto-titling ${name}/${th} failed: ${errMsg(e)}`))
+      .finally(() => threadsTitling.delete(`${name}/${th}`))
   }
 
   /**
@@ -3108,6 +3112,8 @@ export function createService(opts: ServeOptions) {
     let titled = 0
     for (const c of todo) {
       if (stores.get(name) === undefined) return
+      // A new thread whose first message is being titled now: that call names it (a slow machine had both call, 2026-12-15).
+      if (threadsTitling.has(`${name}/${c.thread}`)) continue
       let why: string | undefined
       const title = await withSource('backfill', () => suggestTitle(h.models, c.message, { reply: c.reply, onMiss: (r) => (why = r) }))
       if (!title) {
