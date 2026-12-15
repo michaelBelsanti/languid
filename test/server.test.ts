@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, PI_ATTRIBUTION, type AssistantMessage } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { ownerUsage } from '../src/usage.ts'
-import { waitFor } from './wait.ts'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -373,7 +373,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   notePdsLimit(entry.agent.did, Object.assign(new XrpcError('com.atproto.space.applyWrites', 429, 'RateLimitExceeded'), { retryAfterMs: 600_000, host: 'pds.example' }))
   const askedAt = Date.now()
   await assert.rejects(client.run('while limited', { thread: done.thread }), /PdsRateLimited.*\(pds\.example\) is limiting writes\. Try again in 10 minutes\./)
-  assert.ok(Date.now() - askedAt < 5000, 'answered at once')
+  assert.ok(Date.now() - askedAt < scaled(5000), 'answered at once')
   assert.equal((await client.run('just once', { thread: done.thread, clientMessageId: 'msg-1' })).accepted, 'duplicate')
   notePdsLimit(entry.agent.did)
 

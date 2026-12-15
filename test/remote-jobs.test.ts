@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createAssistantMessageEventStream, createModels, type AssistantMessage, type Models } from '@earendil-works/pi-ai'
+import { scaled } from './wait.ts'
 process.env.LANGUID_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'languid-jobs-'))
 const { JobRefused, jobRequest, readLease, RemoteJobs, signLease } = await import('../src/remote-jobs.ts')
 const { MemorySpace } = await import('../src/memory-space.ts')
@@ -279,7 +280,7 @@ test('a worker busy with trials still takes rewards, and a reward waits only its
   assert.equal((await jobs.claim('w', ['reply', 'score'], 0))?.job.kind, 'reply')
   const started = Date.now()
   assert.equal(await jobs.submit('reply', {}, { agent: 'a', space: 's' }, undefined, { claimWaitMs: 30 }), undefined)
-  assert.ok(Date.now() - started < 5_000)
+  assert.ok(Date.now() - started < scaled(5_000))
 })
 
 test('a worker from another commit gets no job and is told to stop', async () => {

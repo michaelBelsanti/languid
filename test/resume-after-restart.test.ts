@@ -361,7 +361,9 @@ test('a graceful stop lets a run going finish, then gives up on one that would n
   await reached
   const started = Date.now()
   assert.equal(await svc.drain(10_000, 50), 0, 'nothing left going')
-  assert.ok(Date.now() - started < 5000, 'it stopped waiting as soon as the run finished')
+  // Less than the drain's own 10 s: it returned when the run finished, not when it gave up (a busy CI runner
+  // can make the 1 s run take several).
+  assert.ok(Date.now() - started < 9_500, 'it stopped waiting as soon as the run finished')
   const h = new Harness(loadState(), entry, await agentSession(loadState(), entry), models)
   await h.load()
   assert.deepEqual(h.liveMessages(first.thread).at(-1)?.value.parts[0], { type: 'text', text: 'finished in time' })
