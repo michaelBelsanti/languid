@@ -88,6 +88,7 @@ impl AssetSource for Assets {
             "shield.svg" => Some(include_bytes!("../assets/shield.svg").as_slice().into()),
             "search.svg" => Some(include_bytes!("../assets/search.svg").as_slice().into()),
             "plus.svg" => Some(include_bytes!("../assets/plus.svg").as_slice().into()),
+            "jobs.svg" => Some(include_bytes!("../assets/jobs.svg").as_slice().into()),
             "mic.svg" => Some(include_bytes!("../assets/mic.svg").as_slice().into()),
             "image.svg" => Some(include_bytes!("../assets/image.svg").as_slice().into()),
             "x.svg" => Some(include_bytes!("../assets/x.svg").as_slice().into()),
@@ -582,9 +583,10 @@ impl Languid {
         let requested = self.agent.clone();
         self.view = view;
         self.menu = None;
+        self.rex.expanded = false;
         if view != View::Chat {
             self.find = None;
-            if let Some(side) = &self.side { side.update(cx, |pane, _| pane.voice = voice::Voice::Idle); }
+            if let Some(side) = &self.side { side.update(cx, |pane, _| { pane.voice = voice::Voice::Idle; pane.rex.expanded = false; }); }
         }
         self.account_open = false;
         let Some(client) = self.client.clone() else { return };
@@ -944,6 +946,7 @@ impl Languid {
             return self.close_palette(&ClosePalette, window, cx);
         }
         self.menu = None;
+        self.rex.expanded = false;
         if self.voice.active() { self.cancel_voice(cx); }
         let field = cx.new(|cx| TextInput::new("Search threads and messages", cx).single_line());
         cx.subscribe_in(&field, window, |this, _, _: &input::Submitted, window, cx| this.palette_choose(window, cx)).detach();
@@ -2324,10 +2327,10 @@ impl Languid {
     }
 
     /// The header: the agent switcher, a slash, then the thread (or the agent page's name).
-    fn render_header(&mut self, page: Option<&'static str>, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&mut self, page: Option<&'static str>, window: &Window, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let agent = self.agent.as_deref().map(|a| self.label(a)).unwrap_or_else(|| "No agent".into());
         let mut switcher = div()
-            .relative()
+            .relative().min_w_0()
             .child(
                 div()
                     .id("switcher")
@@ -2337,7 +2340,7 @@ impl Languid {
                     .gap(px(S1))
                     .cursor_pointer()
                     .text_color(t.fg)
-                    .child(display(agent, D_SM))
+                    .child(display(agent, D_SM).min_w_0().truncate())
                     .child(div().text_size(px(T_SM)).text_color(t.muted).child("▾"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.menu = (this.menu.is_none() || this.menu_at_plus).then_some(AgentMenu::Agents);
@@ -2366,7 +2369,7 @@ impl Languid {
                     .flex()
                     .items_center()
                     .gap(px(S3))
-                    .min_w_0()
+                    .min_w_0().mr(px(S2))
                     .child(switcher)
                     .child(div().text_color(t.faint).child("/"))
                     .child(
@@ -2383,7 +2386,7 @@ impl Languid {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(S3))
+                    .gap(px(S3)).flex_none()
                     .when(self.offline, |d| {
                         d.child(
                             div()
@@ -2399,7 +2402,10 @@ impl Languid {
                                 .child("Offline · trying again"),
                         )
                     })
-                    .when(page.is_none(), |d| d.child(self.split_control(t, cx)).child(outline("new-thread", "New thread", t).occlude().on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
+                    .when(page.is_none(), |d| d
+                        .children(self.rex_control(window, t, cx))
+                        .child(self.split_control(t, cx))
+                        .child(outline("new-thread", "New thread", t).occlude().on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
             )
     }
 
@@ -2532,9 +2538,6 @@ impl Languid {
         } else if self.reconnecting && !self.offline {
             log = log.child(line().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted)
                 .child(running(t)).child("Reconnecting…"));
-        }
-        if let Some(jobs) = self.rex_jobs(t, cx) {
-            log = log.child(line().child(jobs));
         }
         if let Some(waiting) = &self.slow {
             log = log.child(line().text_color(t.muted).text_size(px(T_SM)).child(format!("{} · {}", waiting.tag, waiting.label)));
@@ -2835,7 +2838,8 @@ impl Render for Languid {
             .on_action(cx.listener(|this, _: &FindNext, _, cx| this.step_find(1, cx)))
             .on_action(cx.listener(|this, _: &FindPrevious, _, cx| this.step_find(-1, cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.voice.active() { this.cancel_voice(cx); }
+                if this.rex.expanded { this.rex.expanded = false; cx.notify(); }
+                else if this.voice.active() { this.cancel_voice(cx); }
                 else if this.find.is_some() && this.palette.is_none() { this.close_find(window, cx); }
                 else { this.stop(&Stop, window, cx); }
             }))
@@ -2912,11 +2916,11 @@ impl Render for Languid {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .when(self.view == View::Chat, |d| d.child(self.render_header(None, t, cx)).child(self.render_chat(t, cx)))
+                    .when(self.view == View::Chat, |d| d.child(self.render_header(None, window, t, cx)).child(self.render_chat(t, cx)))
                     .when(self.view == View::Inbox, |d| d.child(self.render_inbox(t, cx)))
                     .when(self.view == View::Home, |d| d.child(self.render_home(t, cx)))
-                    .when(self.view == View::Memory, |d| d.child(self.render_header(Some("Memory"), t, cx)).child(self.render_memory(t, cx)))
-                    .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), t, cx)).child(self.render_routines(t, cx)))
+                    .when(self.view == View::Memory, |d| d.child(self.render_header(Some("Memory"), window, t, cx)).child(self.render_memory(t, cx)))
+                    .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), window, t, cx)).child(self.render_routines(t, cx)))
                     .when(self.view == View::Bluesky, |d| d.child(self.render_bluesky(t, cx))),
             )
             .when_some(self.side.clone().filter(|_| split), |d, side| d.child(

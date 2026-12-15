@@ -22,6 +22,7 @@ impl Languid {
         if self.view != View::Chat || (self.owner.is_none() && !self.split_open) { return; }
         let Some(peer) = self.peer().and_then(|weak| weak.upgrade()) else { return };
         self.clear_palette();
+        self.rex.expanded = false;
         let pane = peer.read(cx);
         let field = pane.palette.as_ref().unwrap_or(&pane.composer);
         window.focus(&field.focus_handle(cx), cx);
@@ -29,6 +30,7 @@ impl Languid {
     }
 
     pub(super) fn toggle_split(&mut self, _: &ToggleSplit, window: &mut Window, cx: &mut Context<Self>) {
+        self.rex.expanded = false;
         if let Some(owner) = &self.owner {
             self.voice = voice::Voice::Idle;
             let _ = owner.update(cx, |this, cx| this.hide_split(window, cx));
@@ -38,7 +40,7 @@ impl Languid {
         self.view = View::Chat;
         self.clear_palette();
         if self.split_open {
-            if let Some(side) = &self.side { side.update(cx, |pane, _| pane.voice = voice::Voice::Idle); }
+            if let Some(side) = &self.side { side.update(cx, |pane, _| { pane.voice = voice::Voice::Idle; pane.rex.expanded = false; }); }
             return self.hide_split(window, cx);
         }
         if self.side.is_none() {

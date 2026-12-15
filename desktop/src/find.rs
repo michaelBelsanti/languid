@@ -42,6 +42,7 @@ impl Find {
 impl Languid {
     pub(super) fn start_find(&mut self, initial: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if self.view != View::Chat || self.client.is_none() || self.palette.is_some() { return; }
+        self.rex.expanded = false;
         if self.find.is_none() {
             let field = cx.new(|cx| TextInput::new("Find in thread", cx).single_line());
             cx.subscribe(&field, |this, _, _: &input::Changed, cx| this.refresh_find(true, cx)).detach();

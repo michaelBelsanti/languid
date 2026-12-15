@@ -6,6 +6,7 @@
 
 December 15, 2026
 
+- **Jobs have moved to the thread header.** Choose the terminal icon beside **Split** to see jobs and open one in Rex. The number counts only running jobs.
 - **Go straight to a local job on Mac.** With Rex running and Remote Control on, **Open in Rex** brings the job’s tab forward. For remote jobs or when Desktop can’t switch tabs, copy the session name beside the job.
 
 ## 0.0.11

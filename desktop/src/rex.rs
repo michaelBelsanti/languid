@@ -11,13 +11,19 @@ pub(super) struct Rex {
 }
 
 impl Rex {
-    pub(super) fn update(&mut self, jobs: Vec<api::RexJob>) {
-        self.expanded &= jobs.len() > 1;
+    pub(super) fn update(&mut self, mut jobs: Vec<api::RexJob>) {
+        // Keep the service's newest-first order within each group.
+        jobs.sort_by_key(|j| !j.running);
+        self.expanded &= !jobs.is_empty();
         self.feedback = self
             .feedback
             .take()
             .filter(|(id, _)| jobs.iter().any(|j| &j.job == id));
         self.jobs = jobs;
+    }
+
+    fn running(&self) -> usize {
+        self.jobs.iter().take_while(|j| j.running).count()
     }
 
     pub(super) fn detail(&self, job: &str) -> Option<&Result<String, String>> {
@@ -48,7 +54,7 @@ impl Languid {
         else {
             return;
         };
-        if self.view != View::Chat || self.rex.opening.is_some() {
+        if self.view != View::Chat || !self.rex.expanded || self.rex.opening.is_some() {
             return;
         }
         let Some(job) = self.rex.jobs.iter().find(|j| j.job == job).cloned() else {
@@ -78,6 +84,7 @@ impl Languid {
                     this.read_with(cx, |v, cx| {
                         (v.session_epoch, v.fresh_gen) == scope
                             && v.view == View::Chat
+                            && v.rex.expanded
                             && v.rex.contains(&job)
                             && window.is_some()
                             && window == cx.active_window()
@@ -105,12 +112,12 @@ impl Languid {
                     return;
                 }
                 #[cfg(all(target_os = "macos", not(feature = "mock-smoke")))]
-                if window == cx.active_window() && selected.is_some_and(|target| target.activate())
+                if this.rex.expanded
+                    && window == cx.active_window()
+                    && selected.is_some_and(|target| target.activate())
                 {
+                    this.rex.expanded = false;
                     return;
-                }
-                if this.find.is_none() && following(&this.scroll) {
-                    this.scroll.scroll_to_bottom();
                 }
                 let detail = match result {
                     Ok(session) => Ok(session),
@@ -123,14 +130,107 @@ impl Languid {
         .detach();
     }
 
-    pub(super) fn rex_jobs(&self, t: Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let count = self.rex.jobs.len();
-        if count == 0 {
+    pub(super) fn rex_control(
+        &self,
+        window: &Window,
+        t: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if self.rex.jobs.is_empty() {
             return None;
         }
-        let expanded = self.rex.expanded;
+        let active = self.rex.running();
+        let open = self.rex.expanded;
+        let ink = if open || active > 0 { t.fg } else { t.muted };
+        let button = div()
+            .id("rex-jobs")
+            .occlude()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(CONTROL))
+            .min_w(px(CONTROL))
+            .gap(px(S1))
+            .rounded_full()
+            .cursor_pointer()
+            .hover(move |s| s.bg(t.tint2))
+            .when(open, |d| d.bg(t.tint2))
+            .child(svg().path("jobs.svg").size(px(20.)).text_color(ink))
+            .when(active > 0, |d| {
+                d.px(px(S2)).child(
+                    div()
+                        .text_size(px(T_XS))
+                        .text_color(ink)
+                        .child(active.to_string()),
+                )
+            })
+            .when(!open, |d| {
+                d.tooltip(move |_, cx| {
+                    cx.new(|_| {
+                        ComposerTip(if active > 0 {
+                            "Running jobs in this thread"
+                        } else {
+                            "Jobs in this thread"
+                        })
+                    })
+                    .into()
+                })
+            })
+            // Capture the rendered state: a second press also fires the menu's outside handler.
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.rex.expanded = !open;
+                    if !open {
+                        this.menu = None;
+                        this.account_open = false;
+                        if !this.focus.contains_focused(window, cx) {
+                            window.focus(&this.composer.focus_handle(cx), cx);
+                        }
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_click(|_, _, cx| cx.stop_propagation());
+        let mut control = div().relative().flex_none().child(button);
+        if open {
+            let viewport = window.viewport_size();
+            let menu = div()
+                .id("rex-menu")
+                .occlude()
+                .w(px(384.).min(viewport.width - px(S4 * 2.)))
+                .max_h(px(360.).min(viewport.height - px(80.)))
+                .overflow_y_scroll()
+                .bg(t.bg)
+                .rounded(px(R_PANEL))
+                .border_1()
+                .border_color(t.line)
+                .p(px(S1))
+                .child(div().px(px(S3)).py(px(S2)).child(label("Open in Rex", t)))
+                .child(self.rex_rows(t, cx))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.rex.expanded = false;
+                    cx.notify();
+                }));
+            control = control.child(
+                div().absolute().right_0().bottom_0().child(deferred(
+                    anchored()
+                        .anchor(gpui::Anchor::TopRight)
+                        .offset(gpui::point(px(0.), px(S2)))
+                        .snap_to_window_with_margin(px(S2))
+                        .child(menu),
+                )),
+            );
+        }
+        Some(control)
+    }
+
+    fn rex_rows(&self, t: Theme, cx: &mut Context<Self>) -> gpui::Div {
         let mut rows = div().flex().flex_col().min_w_0();
-        for j in self.rex.jobs.iter().take(if expanded { count } else { 1 }) {
+        for j in &self.rex.jobs {
             let job = j.job.clone();
             let mode = if j.interactive {
                 "Interactive"
@@ -145,11 +245,7 @@ impl Languid {
                 meta.push_str(" · ");
                 meta.push_str(&job);
             }
-            let action = if self.rex.opening.as_ref() == Some(&job) {
-                "Opening…"
-            } else {
-                "Open in Rex"
-            };
+            let opening = self.rex.opening.as_ref() == Some(&job);
             let busy = self.rex.opening.is_some();
             let title = div()
                 .flex_1()
@@ -164,34 +260,37 @@ impl Languid {
                         .child(j.label.clone()),
                 )
                 .child(div().text_size(px(T_XS)).text_color(t.muted).child(meta));
-            let button = outline("open-rex", action, t)
-                .flex_none()
-                .when(busy, |b| b.opacity(0.5).cursor_default())
-                .when(!busy, |b| {
-                    b.on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                        if event.click_count() <= 1 {
-                            this.open_rex(&job, cx);
-                        }
-                    }))
-                });
-            let mut row = div()
+            let action = div()
                 .id(format!("rex-{}", j.job))
                 .flex()
-                .flex_col()
-                .min_w_0()
+                .items_center()
+                .gap(px(S3))
+                .rounded(px(R_BLOCK))
+                .px(px(S3))
                 .py(px(S2))
-                .border_t_1()
-                .border_color(t.hair)
+                .child(title)
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S3))
-                        .child(title)
-                        .child(button),
-                );
+                        .flex_none()
+                        .text_color(t.muted)
+                        .text_size(px(if opening { T_XS } else { T_MD }))
+                        .child(if opening { "Opening…" } else { "↗" }),
+                )
+                .when(busy && !opening, |d| d.opacity(0.5))
+                .when(!busy, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(t.tint2))
+                        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                            if event.click_count() <= 1 {
+                                this.open_rex(&job, cx);
+                            }
+                            cx.stop_propagation();
+                        }))
+                });
+            let mut row = div().flex_none().min_w_0().child(action);
             if let Some(detail) = self.rex.detail(&j.job) {
-                let line = div().mt(px(S1)).min_w_0().text_size(px(T_SM));
+                // Copy is a sibling, so it can never reopen the job.
+                let line = div().px(px(S3)).pb(px(S2)).min_w_0().text_size(px(T_SM));
                 row = row.child(match detail {
                     Ok(session) => line
                         .flex()
@@ -211,41 +310,43 @@ impl Languid {
             }
             rows = rows.child(row);
         }
-        if count > 1 {
-            let label = if expanded {
-                "Show fewer jobs".into()
-            } else {
-                format!("Show all {count} jobs")
-            };
-            rows = rows.child(
-                div()
-                    .id("rex-jobs")
-                    .h(px(CONTROL))
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .text_size(px(T_SM))
-                    .text_color(t.muted)
-                    .cursor_pointer()
-                    .hover(move |s| s.text_color(t.fg))
-                    .child(label)
-                    .child(if expanded { "▴" } else { "▾" })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.rex.expanded = !this.rex.expanded;
-                        if this.find.is_none() && following(&this.scroll) {
-                            this.scroll.scroll_to_bottom();
-                        }
-                        cx.notify();
-                    })),
-            );
-        }
-        Some(rows)
+        rows
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_counts_only_running_jobs_and_survives_a_single_job() {
+        let job = |id: &str, running| api::RexJob {
+            job: id.into(),
+            label: "Test".into(),
+            computer: "lab".into(),
+            interactive: false,
+            running,
+        };
+        let mut rex = Rex::default();
+        rex.update(vec![
+            job("new", false),
+            job("live", true),
+            job("older", true),
+            job("first", false),
+        ]);
+        assert_eq!(rex.running(), 2);
+        assert_eq!(
+            rex.jobs.iter().map(|j| j.job.as_str()).collect::<Vec<_>>(),
+            ["live", "older", "new", "first"]
+        );
+        assert!(!rex.expanded);
+        rex.expanded = true;
+        rex.update(vec![job("live", false)]);
+        assert!(rex.expanded);
+        assert_eq!(rex.running(), 0);
+        rex.update(vec![]);
+        assert!(!rex.expanded);
+    }
 
     #[test]
     fn inline_detail_follows_only_the_matching_job() {

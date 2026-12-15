@@ -40,13 +40,22 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         v.error.is_none() && v.answer_errors.is_empty() && v.answering.is_empty()
             && !v.approvals.iter().any(|a| a.uri == card.uri) && v.approvals.iter().any(|a| a.uri.ends_with("/3mbbb"))
     }).await;
-    handle.update(cx, |v, _, cx| {
-        assert!(v.rex_jobs(theme(cx), cx).is_none());
+    handle.update(cx, |v, window, cx| {
+        assert!(v.rex_control(window, theme(cx), cx).is_none());
         v.open_thread("3mbuild".into(), cx);
     }).unwrap();
     until(handle, cx, "two available Rex jobs", |v| v.rex.jobs.len() == 2 && !v.rex.expanded).await;
-    handle.update(cx, |v, _, cx| {
+    handle.update(cx, |v, window, cx| {
         assert_eq!(v.rex.jobs[0].job, "job_debug");
+        assert!(v.rex_control(window, theme(cx), cx).is_some());
+        window.focus(&v.composer.focus_handle(cx), cx);
+        v.open_rex("job_tests", cx); // Dismissed menu cannot open a job.
+        v.rex.expanded = true;
+    }).unwrap();
+    draw(handle, cx);
+    cx.update_window(handle.into(), |_, w, cx| w.dispatch_action(Box::new(Escape), cx)).unwrap();
+    handle.update(cx, |v, _, cx| {
+        assert!(!v.rex.expanded);
         v.rex.expanded = true;
         v.open_rex("unknown", cx);
         v.open_rex("job_debug", cx);
@@ -67,10 +76,10 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     until(handle, cx, "Rex hides proxy details and never retries", |v| {
         matches!(v.rex.detail("job_debug"), Some(Err(e)) if e == "Couldn’t confirm the job opened. Check Rex.")
     }).await;
-    handle.update(cx, |v, _, cx| {
+    handle.update(cx, |v, window, cx| {
         v.open_rex("job_debug", cx);
         v.open_thread("3mkeep".into(), cx);
-        assert!(v.rex_jobs(theme(cx), cx).is_none());
+        assert!(v.rex_control(window, theme(cx), cx).is_none());
         v.open_thread("3mbuild".into(), cx);
     }).unwrap();
     until(handle, cx, "Rex jobs reloaded from the service", |v| v.rex.jobs.len() == 2).await;
