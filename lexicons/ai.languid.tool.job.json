@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "A command a bash call left running in the background on one of the owner's computers. The record key is the job id the computer gave it. Written when the call returns, and updated when the command ends. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
+      "description": "A command started in the background on one of the owner's computers. The record key is the job id the computer gave it. Written when the call returns, and updated when the command ends. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
       "record": {
         "type": "object",
         "required": [
@@ -68,6 +68,10 @@
           "finishedAt": {
             "type": "string",
             "format": "datetime"
+          },
+          "interactive": {
+            "type": "boolean",
+            "description": "True for a live terminal, false for a log viewer. Absent if the runner did not support thread-bound jobs."
           }
         }
       }

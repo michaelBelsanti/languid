@@ -56,6 +56,21 @@ When the action's arguments are long, pi shows the first lines. Pick **Show all 
 
 Closing pi cancels any action still waiting for your answer.
 
+## Open a job in Rex
+
+In pi, type `/rex` and choose a job from this thread. In [Rex](computers.md#open-a-job-in-rex), select the computer and session pi names. Opening a job never starts the command again.
+
+- **Output** shows a background job’s log.
+- **Interactive** lets you type in the terminal. Anyone with access to that Rex server can see and type there too. Pi asks before starting each interactive job, even under **Allow all**.
+
+To turn this on, [install Rex](computers.md#open-a-job-in-rex) on the computer that runs the job. As the same user who runs Languid, run:
+
+```sh
+languid computer rex on
+```
+
+Use `languid computer rex status` to check or `languid computer rex off` to turn it off. With several local runners, [choose an account](commands.md#connect-this-and-other-computers) with `--as <handle>` or use `--joined` for a join code.
+
 ## Pick up where you left off
 
 Anything after the agent's handle goes to pi. `-c` continues the last chat in this folder:

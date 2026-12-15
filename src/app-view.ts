@@ -11,6 +11,7 @@ import { allowedTag, suggestsAlways } from './always-suggest.ts'
 import { cadence } from './schedules-page.ts'
 import { callIntention, callSummary, lowerFirst, TOOL_LABEL } from './web.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
+import { REX_WARNING } from './rex-ui.ts'
 
 /** A waiting action in words: the question ("Scout would like to reply on Bluesky"), where and with what, and Always allow's label. */
 export interface ApprovalWords {
@@ -81,7 +82,7 @@ export function approvalWords(
   const link = approvalLink(a.tool, a.arguments)
   return {
     question,
-    sub,
+    sub: a.tool === 'rex_run' ? `Rex${on}. ${REX_WARNING}` : sub,
     ...(alwaysLabel ? { alwaysLabel } : {}),
     ...(suggest ? { allowedTag: allowedTag(a.allowedBefore!) } : {}),
     ...(link ? { link } : {}),

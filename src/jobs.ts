@@ -29,6 +29,7 @@ export const KEEP_MS = 7 * 86_400_000
 /** Lines and bytes of output kept in a completion report. */
 const TAIL_LINES = 50
 const TAIL_BYTES = 8_000
+const PTY_NOTICE = 'Terminal input and output stay in Rex.'
 /** Most bytes readFrom() allocates in a single call, so huge logs cannot OOM the runner. */
 export const MAX_READ_BYTES = 1024 * 1024
 const MAX_DRAIN_CHUNKS = 8
@@ -43,8 +44,10 @@ export interface JobMeta {
   id: string
   command: string
   cwd: string
-  /** Process group of the wrapper shell (it is the group leader). */
+  /** Process group of the wrapper shell or Rex worker (it is the group leader). */
   pgid: number
+  /** This job owns a terminal. The log and completion report carry only lifecycle information. */
+  interactive?: boolean
   /** Linux boot id when it started: after a reboot the pgid may belong to something else. */
   bootId?: string
   /** When the computer booted (ms since epoch), on every platform: after a reboot the pgid may belong to something else. */
@@ -140,7 +143,11 @@ export class JobManager {
   get(id: string): JobMeta | undefined {
     if (!/^job_[0-9a-f]+$/.test(id)) return undefined
     try {
-      return JSON.parse(fs.readFileSync(this.metaPath(id), 'utf8'))
+      const file = this.metaPath(id)
+      if (!fs.lstatSync(path.dirname(file)).isDirectory() || !fs.lstatSync(file).isFile()) return undefined
+      const meta: JobMeta = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (meta.id !== id || !Number.isSafeInteger(meta.pgid) || meta.pgid <= 1) return undefined
+      return meta
     } catch {
       return undefined
     }
@@ -171,15 +178,20 @@ export class JobManager {
     return this.list().filter((m) => m.status === 'running')
   }
 
-  /** Start a command as a job. Throws when too many are already running. */
-  start(command: string, cwd: string, opts: { env?: NodeJS.ProcessEnv; timeoutS?: number; origin?: Record<string, string> } = {}): JobMeta {
+  private reserve(notice = '') {
     this.refresh()
     if (this.running().length >= MAX_RUNNING) {
       throw new Error(`too many jobs running on this computer (${MAX_RUNNING}); wait for some to finish or stop them with job_stop`)
     }
     const id = `job_${crypto.randomBytes(5).toString('hex')}`
     fs.mkdirSync(path.join(this.dir, id), { mode: 0o700 })
-    fs.writeFileSync(this.logPath(id), '', { mode: 0o600 })
+    fs.writeFileSync(this.logPath(id), notice, { mode: 0o600, flag: 'wx' })
+    return id
+  }
+
+  /** Start a command as a job. Throws when too many are already running. */
+  start(command: string, cwd: string, opts: { env?: NodeJS.ProcessEnv; timeoutS?: number; origin?: Record<string, string> } = {}): JobMeta {
+    const id = this.reserve()
     // On Windows, bash is Git Bash, found the way pi finds it.
     const env = { ...(opts.env ?? process.env) }
     for (const k of PRIVATE_ENV) delete env[k]
@@ -197,12 +209,27 @@ export class JobManager {
     })
     child.unref()
     if (!child.pid) throw new Error('could not start bash')
+    return this.register(id, command, cwd, child.pid, opts)
+  }
+
+  /** Rex creates the PTY and isolated process group. Saving meta.json releases the
+   * waiting worker, so the job is already recoverable before the command can run. */
+  async startInteractive(command: string, cwd: string, opts: { timeoutS?: number; origin: Record<string, string> }, launch: (id: string) => Promise<number>) {
+    const id = this.reserve(`${PTY_NOTICE}\n`)
+    const pgid = await launch(id)
+    if (!Number.isSafeInteger(pgid) || pgid <= 1) throw new Error('Missing job process group')
+    if (this.running().length >= MAX_RUNNING) throw new Error('Too many jobs running')
+    return this.register(id, command, cwd, pgid, opts, true)
+  }
+
+  private register(id: string, command: string, cwd: string, pgid: number, opts: { timeoutS?: number; origin?: Record<string, string> }, interactive = false) {
     const startedAt = new Date()
     const meta: JobMeta = {
       id,
       command,
       cwd,
-      pgid: child.pid,
+      pgid,
+      ...(interactive ? { interactive: true, background: true } : {}),
       bootId: this.bootId,
       bootTime: this.bootTime,
       startedAt: startedAt.toISOString(),
@@ -218,16 +245,16 @@ export class JobManager {
   check(id: string): JobMeta | undefined {
     const meta = this.get(id)
     if (!meta || meta.status !== 'running') return meta
-    const code = this.readExit(id)
-    if (code !== undefined) return this.update(id, { status: 'exited', exitCode: code, finishedAt: new Date().toISOString() })
+    const completed = this.receipt(meta)
+    if (completed) return completed
     const rebooted =
       (meta.bootId && this.bootId && meta.bootId !== this.bootId) ||
       // Without a boot id (macOS, Windows), the boot time tells boots apart.
       (!this.bootId && meta.bootTime !== undefined && Math.abs(meta.bootTime - this.bootTime) > BOOT_SLACK_MS)
     if (rebooted || !alive(meta.pgid)) {
       // The group may have just finished: the exit file is written before the shell exits.
-      const late = rebooted ? undefined : this.readExit(id)
-      if (late !== undefined) return this.update(id, { status: 'exited', exitCode: late, finishedAt: new Date().toISOString() })
+      const late = rebooted ? undefined : this.receipt(meta)
+      if (late) return late
       return this.update(id, { status: 'lost', finishedAt: new Date().toISOString() })
     }
     if (meta.deadline && Date.now() > meta.deadline) return this.kill(id, 'timeout')
@@ -277,13 +304,19 @@ export class JobManager {
     return updated
   }
 
-  private readExit(id: string): number | undefined {
+  private receipt(meta: JobMeta) {
+    let result: string
     try {
-      const n = Number.parseInt(fs.readFileSync(this.exitPath(id), 'utf8'), 10)
-      return Number.isNaN(n) ? undefined : n
+      result = fs.readFileSync(this.exitPath(meta.id), 'utf8')
     } catch {
       return undefined
     }
+    const finishedAt = new Date().toISOString()
+    // The PTY worker can enforce its own deadline even while this runner is down.
+    if (meta.interactive && result === 'timeout') return this.update(meta.id, { status: 'timeout', finishedAt })
+    const exitCode = Number.parseInt(result, 10)
+    if (!Number.isNaN(exitCode)) return this.update(meta.id, { status: 'exited', exitCode, finishedAt })
+    return undefined
   }
 
   /** Read new output from `offset` on, capped at `maxBytes` per call. */
@@ -335,7 +368,7 @@ export class JobManager {
       exitCode: meta.exitCode,
       startedAt: meta.startedAt,
       finishedAt: meta.finishedAt ?? new Date().toISOString(),
-      tail: this.tail(meta.id),
+      tail: meta.interactive ? PTY_NOTICE : this.tail(meta.id),
       logPath: this.logPath(meta.id),
       origin: meta.origin,
     }

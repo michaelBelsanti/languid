@@ -36,6 +36,7 @@ impl Languid {
         self.thread = None;
         self.workspace.local = 0;
         self.turns.clear();
+        self.rex = Default::default();
         self.live = None;
         self.reconnecting = false;
         self.slow = None;
@@ -83,6 +84,16 @@ impl Languid {
         cx.notify();
     }
 
+    pub(super) fn refresh_visible_thread(&mut self, cx: &mut Context<Self>) {
+        // getRun follows the reply, but only getItems reports a job finishing or a
+        // computer going offline while that reply is still in progress.
+        if self.view == View::Chat && self.thread.is_some() && !self.loading
+            && (self.live.is_none() || !self.rex.jobs.is_empty())
+        {
+            self.reload_items(cx);
+        }
+    }
+
     pub(super) fn reload_items(&mut self, cx: &mut Context<Self>) { self.read_history(false, cx); }
 
     fn read_history(&mut self, opening: bool, cx: &mut Context<Self>) {
@@ -104,6 +115,7 @@ impl Languid {
                 let saved = Address(key.0.clone(), Target::Thread(key.1.clone()));
                 this.turn_cache.insert(key, h.items.clone());
                 this.turns = h.items;
+                this.rex.update(h.rex_jobs);
                 // A refresh may beat the POST, or be the only receipt we get.
                 // Never match by text: two identical messages are legitimate.
                 let confirmed: Vec<_> = this.workspace.outbox.iter().filter(|(k, q)| {
@@ -247,14 +259,19 @@ impl Languid {
                         since = status.next;
                         let Some(live) = this.live.as_mut() else { return true };
                         let refresh = status.events.iter().any(|e| e.kind == "approval");
-                        let said = status.events.iter().any(|e| e.kind == "text");
+                        // Background jobs can become available before the agent replies.
+                        // Only getItems, never a step's output, can supply the action.
+                        let reread = status.events.iter().any(|e| {
+                            e.kind == "text" || (e.kind == "tool_result"
+                                && matches!(e.tool.as_deref(), Some("rex_run" | "bash" | "job_stop")))
+                        });
                         for ev in status.events { live.apply(ev); }
                         live.partial = status.partial.unwrap_or_default();
                         live.since = since;
                         if refresh {
                             this.refresh_approvals(cx);
                         }
-                        if said && status.status == "running" {
+                        if reread && status.status == "running" {
                             this.reload_items(cx);
                         }
                         if this.find.is_none() && following(&this.scroll) { this.scroll.scroll_to_bottom(); }

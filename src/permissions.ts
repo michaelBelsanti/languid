@@ -109,7 +109,7 @@ function shellVisible(command: string): string {
 
 /** A pre-approval guard for a literal sensitive CLI invocation, not a shell sandbox. */
 export function agentShellProblem(tool: string, command: unknown): string | undefined {
-  if (tool !== 'bash' || typeof command !== 'string') return undefined
+  if ((tool !== 'bash' && tool !== 'rex_run') || typeof command !== 'string') return undefined
   // Match the subcommand rather than the executable spelling: the checkout CLI and wrappers
   // accept the same arguments. Normalize literal quote/escape spellings and continuations.
   const literal = dequote(command)
@@ -136,6 +136,10 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
 
 /** What the rules say about one call: allow it, deny it, or ask the owner. */
 export function decideCall(rules: ComputerRules, tool: string, argumentsJson: string, computer = 'this computer'): CallDecision {
+  if (tool === 'rex_run') {
+    const shell = decideCall(rules, 'bash', argumentsJson, computer)
+    return shell.effect === 'deny' ? shell : { effect: 'ask', reason: `Interactive jobs on ${computer} always ask first` }
+  }
   const command = tool === 'bash' ? bashCommand(argumentsJson) : undefined
   if (rules.deny.includes(tool)) return { effect: 'deny', reason: `${tool} is never allowed on ${computer}` }
   if (command !== undefined && rules.denyCommands.length) {

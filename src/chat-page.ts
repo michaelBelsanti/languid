@@ -1,5 +1,6 @@
 // Real-time chat page, transcript items, tool call summaries, approvals, and model picker HTML.
 
+import { REX_DIALOG, REX_WARNING } from './rex-ui.ts'
 import { SPEEDS_SHOWN } from './speed.ts'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { ATTACH_FILE, ATTACH_TRAY } from './attachments.ts'
@@ -126,6 +127,8 @@ export interface ChatView {
   /** The agent's permissions mode (its config's approval); absent, ask. */
   approval?: 'ask' | 'allow' | 'auto'
   computers: { name: string; online: boolean }[]
+  /** Owner only. An empty list can gain jobs after the next turn, without reloading. */
+  rexJobs?: Array<{ job: string; computer: string; label: string; interactive: boolean; running: boolean }>
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string; awaiting?: boolean }[]
   /** The thread shown, or undefined for a new one. */
   thread?: string
@@ -314,7 +317,7 @@ export function callSummary(tool: string, args: string): string {
   const a = parseArgs(args)
   if (a) {
     const { call_intention: _i, ...rest } = a
-    if (tool === 'bash' && typeof a.command === 'string') shown = a.command
+    if ((tool === 'bash' || tool === 'rex_run') && typeof a.command === 'string') shown = a.command
     else if (tool === 'send_message' && typeof a.text === 'string') shown = a.text
     else if (tool === 'feedback' && typeof a.text === 'string') shown = a.text
     else if (tool === 'feedback_share') shown = 'Share error reports and feedback with the Languid maintainer'
@@ -334,7 +337,7 @@ export function callSummary(tool: string, args: string): string {
 export function callDetail(tool: string, args: string): string {
   const a = parseArgs(args)
   if (!a) return args
-  if (tool === 'bash' && typeof a.command === 'string') return a.command
+  if ((tool === 'bash' || tool === 'rex_run') && typeof a.command === 'string') return a.command
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
   if (tool === 'xrpc' && typeof a.code === 'string') return a.code
@@ -528,7 +531,7 @@ function callLabel(tool: string, args: string, computer?: string, state = 'runni
 
 
 const shownOutput = (tool: string, output: string | undefined, isError?: boolean) => (output === undefined || (AGENT_ONLY_OUTPUT.has(tool) && !isError) ? '' : output)
-const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
+const toolLabel = (tool: string) => (tool === 'rex_run' ? 'Rex' : TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
 
 /** Why a call failed, in one short line, for its folded line. chat.js has the same. */
 export function failReason(output?: string): string {
@@ -660,7 +663,8 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
       (xrpc
       ? xrpcQuestionHtml(agent, xrpc)
       : `<p class="q">${esc(agent)} would like to ${intention ? esc(clipUrls(lowerFirst(intention))) : `run ${esc(a.tool)}`}</p>` +
-        `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
+        `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool === 'rex_run' ? 'Rex' : TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
+        (a.tool === 'rex_run' ? `<p class="said">${esc(REX_WARNING)}</p>` : '') +
         argsHtml(a.tool, a.arguments))) +
     `<div class="buttons">` +
     (suggest && always ? `${alwaysButton(agent, a.tool, a.computer, always, true)}<button type="button" data-approve="yes">Allow</button>` : `<button type="button" class="yes" data-approve="yes">Allow</button>${always ? alwaysButton(agent, a.tool, a.computer, always) : ''}`) +
@@ -1087,6 +1091,8 @@ export function chatPage(v: ChatView): Page {
     : ''
   // Who the owner talks to, as the header and the composer name them: the handle for their own account.
   const who = v.you ? v.handle : shown
+  const rexButton = (menu: boolean) => v.rexJobs === undefined ? '' :
+    `<button type="button"${menu ? ' role="menuitem" class="act"' : ''} data-rex aria-haspopup="dialog" aria-controls="rex-jobs"${v.thread && v.rexJobs.length ? '' : ' hidden'}>${menu ? ICON_COMPUTER : ''}Open in Rex</button>`
   // The header (Cameron, 2026-12-05, "Rail + Trail"): agent / thread as one button that opens the thread's menu, then ⌘K
   // Threads, the details toggle and the one filled pill, New thread. On a phone: menu, the title over the agent, and +.
   const head =
@@ -1099,6 +1105,7 @@ export function chatPage(v: ChatView): Page {
     `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +
     `<button type="button" role="menuitem" class="act" data-archive${v.thread ? '' : ' hidden'}>${ICON_ARCHIVE}Archive</button>` +
     `<button type="button" role="menuitem" class="act" data-mark hidden disabled>${ICON_UP}<span aria-live="polite">Mark as good</span></button>` +
+    rexButton(true) +
     `<a role="menuitem" class="act" href="${base}/settings">${NAV_GEAR}Agent settings</a>` +
     // On a phone, where the header has no room for the megaphone, Send feedback is here instead.
     `<a role="menuitem" class="act fb-menu" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
@@ -1121,7 +1128,7 @@ export function chatPage(v: ChatView): Page {
     row('Model', `${esc(currentName)}${reasoningShown}`, ' data-detail="model"') +
     (v.computers.length ? row('Computer', 'Any computer', ' data-detail="computer"') + row('Approvals', esc(modeLabel)) : '') +
     (v.spentUsd !== undefined ? row('Spent', `$${v.spentUsd.toFixed(2)}`) : '') +
-    `</dl></section>` +
+    `</dl>${rexButton(false)}</section>` +
     (tools.length
       ? `<section><h2 class="rt-lab">Tools</h2><ul class="rows">` +
         tools.map((t) => `<li><span>${esc(t.name)}</span>${t.signedOut ? '<span class="badge">Signed out</span>' : ''}</li>`).join('') +
@@ -1162,6 +1169,7 @@ export function chatPage(v: ChatView): Page {
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       details +
       `</div>` +
+      (v.rexJobs === undefined ? '' : REX_DIALOG) +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.handle)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     // The details panel's Sign in goes on to the MCP server's own sign-in page.

@@ -2,6 +2,12 @@
 
 [Download Languid Desktop](https://languid.ai/docs/desktop#download) · [How to update](https://languid.ai/docs/desktop#updates) · [Source tags](https://tangled.org/cameron.stream/languid/tags)
 
+## 0.0.11
+
+December 15, 2026
+
+- **Open in Rex.** Choose a background job in chat to see its log or use its interactive terminal. Desktop tells you which computer and session to select in Rex. Opening a job never repeats the command.
+
 ## 0.0.10
 
 December 14, 2026

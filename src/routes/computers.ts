@@ -26,6 +26,7 @@ export interface ComputersDeps {
   attachComputer: (owner: string, name: string, agents: string[]) => Promise<{ attachedTo: number }>
   detachComputer: (owner: string, name: string, agents: string[]) => Promise<{ detachedFrom: number }>
   removeComputer: (owner: string, name: string) => Promise<{ removedFrom: number; hadRunner: boolean }>
+  configureRex: (owner: string, name: string, enabled: boolean) => Promise<void>
   inviteComputer: (owner: string, agents: string[], minutes: number, more?: { reusable?: boolean; uses?: number; labels?: Labels }) => NewInvite
   joinTokens: (owner: string) => JoinToken[]
   revokeJoinToken: (owner: string, id: string) => { id: string }
@@ -66,6 +67,24 @@ export function computersRoutes(ctx: PageCtx, deps: ComputersDeps): Route[] {
       const action = form.get('action')
       const name = form.get('name') ?? ''
       try {
+        if (action === 'rex') {
+          // Never turn a stale form into a toggle, or apply it to a namesake after an account switch.
+          const enabled = form.get('enabled')
+          if (form.get('viewer') !== who.did || (enabled !== '1' && enabled !== '0') || form.getAll('enabled').length !== 1) {
+            return back({ text: 'Reopen the computer to change Rex.', error: true })
+          }
+          const state = reads.view()
+          const key = runnerKey(state, who.did, name)
+          if (!key || name === SANDBOX_COMPUTER || !state.runners[key]?.tokenHash || runnerOwner(state, key) !== who.did) {
+            return back({ text: 'Rex isn’t available on this computer.', error: true })
+          }
+          const to = `/computers/${encodeURIComponent(name)}`
+          const current = hub.online(key) ? hub.rex(key) : undefined
+          if (current !== 'off' && current !== 'ready') return back({ text: 'Check that this computer is online and Rex is installed.', error: true }, to)
+          const on = enabled === '1'
+          if ((current === 'ready') !== on) await deps.configureRex(who.did, name, on)
+          return back({ text: on ? `Rex is on for ${name}.` : `Rex is off for ${name}. Existing sessions stay open.` }, to)
+        }
         if (action === 'assign') {
           const wanted = new Set(form.getAll('agent'))
           const mine = reads.agentNamesOf(who.did)
@@ -108,6 +127,7 @@ export function computersRoutes(ctx: PageCtx, deps: ComputersDeps): Route[] {
         } else return back({ text: 'Unknown action.', error: true })
       } catch (e: unknown) {
         if (!(e instanceof XrpcHttpError)) log(`/computers ${action} failed: ${e instanceof Error ? e.stack : e}`)
+        if (action === 'rex') return back({ text: e instanceof XrpcHttpError ? sentence(e.message) : 'Couldn’t confirm the change. Check Rex on this computer.', error: true }, `/computers/${encodeURIComponent(name)}`)
         return back({ text: e instanceof XrpcHttpError ? sentence(e.message) : 'That failed. Try again.', error: true })
       }
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
@@ -117,9 +137,11 @@ export function computersRoutes(ctx: PageCtx, deps: ComputersDeps): Route[] {
     const rows = new Map<string, ComputerRow>()
     for (const [key, r] of Object.entries(state.runners)) {
       if (runnerOwner(state, key) !== who.did) continue
+      const online = hub.online(key)
       rows.set(r.name, {
         name: r.name,
-        online: hub.online(key),
+        online,
+        rex: online && r.tokenHash && r.name !== SANDBOX_COMPUTER ? hub.rex(key) : undefined,
         lastSeenAt: hub.lastSeen(key),
         registeredAt: r.registeredAt,
         registered: true,
@@ -148,7 +170,7 @@ export function computersRoutes(ctx: PageCtx, deps: ComputersDeps): Route[] {
       const computer = rows.get(detail)
       if (!computer) return writePage(req, res, notFoundPage(url.pathname))
       const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-      return writePage(req, res, computerPage({ computer, agents, handles, names, zone: zoneOf(req), ...notice }))
+      return writePage(req, res, computerPage({ computer, agents, handles, names, viewer: who.did, zone: zoneOf(req), ...notice }))
     }
     const p = computersPage({
       computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),

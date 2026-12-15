@@ -56,6 +56,7 @@ export const TOOL_EFFECTS: Readonly<Record<string, SideEffects>> = {
   // Mints a delegation token with the agent's real sign-in, and reads other people's hosts: never in an eval.
   space_read: 'external',
   job_stop: 'external',
+  rex_run: 'external',
   // A computer's tools act on the owner's real machine (even a read reaches outside the run): never in an eval.
   read: 'external',
   bash: 'external',

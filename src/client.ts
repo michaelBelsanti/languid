@@ -200,6 +200,7 @@ export interface ServiceModel {
 export interface ComputerStatus {
   name: string
   online: boolean
+  rex?: 'off' | 'ready' | 'missing'
   lastSeenAt?: string
   registeredAt?: string
   /** Registered by an older version (tailnet runner); can't connect until it joins again. */
@@ -646,7 +647,12 @@ export class LanguidClient {
 
   /** A thread as apps draw it (src/app-view.ts): your messages, routine starts, task results, replies with their steps. */
   async threadItems(thread: string) {
-    return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number; run?: string; waiting?: { label: string; tag: string; speed: 'slow' } }>('ai.languid.thread.getItems', { thread })
+    return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number; run?: string; rexJobs?: ReturnType<typeof import('./rex-service.ts').rexJobs>; waiting?: { label: string; tag: string; speed: 'slow' } }>('ai.languid.thread.getItems', { thread })
+  }
+
+  /** Show an existing job on its original computer, never replay the command. */
+  async openRex(thread: string, job: string) {
+    return this.post<{ session: string; computer: string; message: string }>('ai.languid.thread.openRex', { thread, job })
   }
 
   /** The model menu for apps: the agent's current model and the offered ones, grouped. */

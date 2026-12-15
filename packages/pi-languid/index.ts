@@ -77,6 +77,14 @@ const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
 const NOT_ATTACHED = 'languid: this chat isn\'t connected to an agent; start one with: languid chat <handle>'
 const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) => s.name)
 
+// Use the same account that opened this chat, even after a switch in another terminal.
+function piClient(url: string, token: string, agent: string) {
+  return new LanguidClient(url, token, agent)
+}
+
+// Never pass a model's control sequences through to the terminal, even inside a label.
+const terminalText = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`)
+
 /**
  * Build a LanguidClient for `agent` from local state and environment:
  * - Honors an explicitly set `LANGUID_SERVER_TOKEN` for backwards compatibility.
@@ -84,24 +92,24 @@ const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) =
  *   signed-in account's token from `state.json` so raw bearer tokens aren't passed through child env.
  * - Otherwise falls back to `LanguidClient.fromState(state, agent)`.
  */
-export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessEnv = process.env): LanguidClient {
+export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessEnv = process.env) {
   if (env.LANGUID_SERVER_TOKEN) {
     const url = env.LANGUID_SERVER || state.server?.url
     if (!url) throw new Error('not signed in; run: languid login')
-    return new LanguidClient(url, env.LANGUID_SERVER_TOKEN, agent)
+    return piClient(url, env.LANGUID_SERVER_TOKEN, agent)
   }
   const as = env.LANGUID_AS
   if (as) {
     const serverUrl = env.LANGUID_SERVER || undefined
     const matches = savedLogins(state).filter((a) => (a.did === as || a.handle === as) && (!serverUrl || a.url === serverUrl))
-    if (matches.length === 1) return new LanguidClient(matches[0].url, matches[0].token, agent)
+    if (matches.length === 1) return piClient(matches[0].url, matches[0].token, agent)
     if (matches.length > 1) throw new Error(`multiple accounts match LANGUID_AS="${as}"; set LANGUID_SERVER too`)
     throw new Error(`no signed-in account matching LANGUID_AS="${as}"${serverUrl ? ` at ${serverUrl}` : ''}`)
   }
   const url = env.LANGUID_SERVER ?? state.server?.url
   const token = env.LANGUID_SERVER_TOKEN ?? state.server?.token
   if (!url || !token) throw new Error('not signed in; run: languid login')
-  return new LanguidClient(url, token, agent)
+  return piClient(url, token, agent)
 }
 
 /** The commands the chat header lists under the agent. */
@@ -111,6 +119,7 @@ export const HEADER_COMMANDS: [string, string][] = [
   ['/model', 'choose a model'],
   ['/permissions', 'ask first, auto or allow all'],
   ['/approvals', 'what runs without asking'],
+  ['/rex', 'open a job in Rex'],
 ]
 
 /** Pads each command to the longest one plus two spaces, so a longer command can't run into its description. */
@@ -132,7 +141,7 @@ export default function languid(pi: ExtensionAPI) {
     type: 'string',
   })
 
-  let client: LanguidClient | undefined
+  let client: ReturnType<typeof piClient> | undefined
   /** A failure in plain words, with what to do next (src/cli-errors.ts). */
   const errorText = (e: unknown) => describeError(e, { service: client?.url })
   registerToolIntentStatus(pi, () => !!client)
@@ -273,7 +282,7 @@ export default function languid(pi: ExtensionAPI) {
                 if (waiting.aborted || c !== client) return false
                 // JSON escapes terminal control characters except some Unicode formatting controls.
                 // Escape those too, so model-supplied arguments cannot disguise the question.
-                const args = question.arguments.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`)
+                const args = terminalText(question.arguments)
                 // An XRPC call: Always lets the agent call that method without asking. Older services offered its service.
                 const nsid = question.always?.xrpc
                 const service = question.always?.service
@@ -294,7 +303,7 @@ export default function languid(pi: ExtensionAPI) {
                   const timeout = Date.parse(question.expiresAt) - Date.now()
                   if (timeout <= 0 || waiting.aborted) return undefined
                   const toggle = preview.hidden ? (full ? 'Show less' : `Show all arguments (${preview.hidden} more line${preview.hidden === 1 ? '' : 's'})`) : undefined
-                  picked = await ctx.ui.select(full ? prompt : preview.text, toggle ? [...choices, toggle] : choices, { signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
+                  picked = await ctx.ui.select(full ? prompt : preview.text, toggle ? [...choices, toggle] : choices, { blockedKind: 'permission', signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
                   if (!toggle || picked !== toggle) break
                   full = !full
                 }
@@ -806,6 +815,22 @@ export default function languid(pi: ExtensionAPI) {
     const call = calls.get(event.toolCallId)
     if (!call) return { block: true, reason: 'this tool call was not recorded by the languid service' }
     if (call.blocked) return { block: true, reason: call.blocked }
+    if (event.toolName === 'rex_run') {
+      // A live terminal always needs the owner's explicit yes for this exact command.
+      if (!ctx.hasUI || call.tool !== event.toolName || !call.computer || typeof event.input.command !== 'string') {
+        return { block: true, reason: 'Interactive Rex jobs need approval in an interactive chat.' }
+      }
+      const c = client
+      const intention = terminalText(callIntention(event.input) ?? '')
+      const what = `Anyone with access to this Rex server can see and type in the terminal.\n${terminalText(event.input.command)}`
+      const prompt = formatApprovalPrompt({ agent, tool: 'Rex', computer: call.computer, intention, what })
+      const current = () => client === c && calls.get(event.toolCallId) === call
+      const turn = asking.then(async () => current() && (await ctx.ui.select(prompt, ['Deny', 'Allow once'], { blockedKind: 'permission' })) === 'Allow once')
+      asking = turn.catch(() => { /* The caller sees the error. The next approval can still open. */ })
+      if (!(await turn) || !current()) return { block: true, reason: 'The owner did not approve this Rex job.' }
+      approved.add(event.toolCallId)
+      return
+    }
     // The service applied Auto or Allow all when it recorded the call (needsApproval is then false).
     if (!call.needsApproval || (approvalMode === 'allow' && event.toolName !== 'feedback_share')) {
       approved.add(event.toolCallId)
@@ -818,7 +843,7 @@ export default function languid(pi: ExtensionAPI) {
     if (tool === 'feedback_share') {
       if (!ctx.hasUI) return { block: true, reason: 'only your owner can agree to share' }
       const turn = asking.then(async () => {
-        const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, intention }), ['Yes', 'No'])
+        const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, intention }), ['Yes', 'No'], { blockedKind: 'permission' })
         return picked === 'Yes'
       })
       asking = turn.catch(() => {})
@@ -842,7 +867,7 @@ export default function languid(pi: ExtensionAPI) {
       const NO = 'No'
       // A call with no computer has nothing to save a rule for.
       const options = call.computer ? [ONCE, SESSION, ALWAYS, NO] : [ONCE, SESSION, NO]
-      const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, computer, intention, what }), options)
+      const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, computer, intention, what }), options, { blockedKind: 'permission' })
       if (picked === SESSION) sessionAllowed.add(pairKey(computer, tool))
       if (picked === ALWAYS && client) {
         try {
@@ -937,6 +962,33 @@ export default function languid(pi: ExtensionAPI) {
           await c.revokeTool(m[3], m[2])
           alwaysHere.delete(pairKey(m[3], m[2]))
         } else sessionAllowed.delete(pairKey(m[3], m[2]))
+      }
+    },
+  })
+
+  pi.registerCommand('rex', {
+    description: 'languid: open a job from this thread in Rex',
+    async handler(_args, ctx) {
+      if (!client || !agent) return ctx.ui.notify(NOT_ATTACHED, 'info')
+      if (!thread) return ctx.ui.notify('No jobs yet. Send a message to start this thread.', 'info')
+      if (!ctx.hasUI) return
+      const c = client
+      const key = thread
+      const current = () => client === c && thread === key
+      try {
+        const view = await c.threadItems(key)
+        if (!current()) return
+        const jobs = view.rexJobs
+        if (!jobs?.length) return ctx.ui.notify('No jobs to open in this thread. Check Rex in Settings → Computers.', 'info')
+        // Number the rows: a label can repeat. Only a job returned for this thread can be chosen.
+        const rows = jobs.map((j, i) => `${i + 1}. ${terminalText(j.computer)} · ${j.interactive ? 'Interactive' : 'Output'} · ${j.running ? 'Running' : 'Ended'} · ${terminalText(j.label)}`)
+        const picked = await ctx.ui.select('Open in Rex', rows)
+        const job = picked === undefined ? undefined : jobs[rows.indexOf(picked)]
+        if (!job || !current()) return
+        const result = await c.openRex(key, job.job)
+        if (current()) ctx.ui.notify(terminalText(result.message), 'info')
+      } catch (e) {
+        if (current()) ctx.ui.notify(`Rex: ${terminalText(errorText(e))}`, 'error')
       }
     },
   })

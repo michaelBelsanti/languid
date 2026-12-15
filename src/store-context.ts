@@ -140,7 +140,9 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
   if (host.computers.size === 0) computers.push('None connected yet, so you have no file or shell tools. Your owner can connect a computer on the Computers page (/computers).')
   for (const [key, m] of host.computers) {
     const status = host.runners.online(key) ? '' : ' [offline]'
-    const caps = host.runners.desktop?.(key) ? [...m.value.capabilities, 'desktop'] : m.value.capabilities
+    const caps = m.value.capabilities.filter((cap) => cap !== 'rex')
+    if (host.runners.desktop?.(key)) caps.push('desktop')
+    if (host.runners.rex?.(key) === 'ready') caps.push('rex')
     const labels = labelText(m.value.labels)
     computers.push(`- ${key}${status}: ${tagSafe(m.value.hostname)} (${tagSafe(m.value.os)}), capabilities: ${tagSafe(caps.join(', '))}${labels ? `, labels: ${tagSafe(labels)}` : ''}`)
   }

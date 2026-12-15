@@ -909,7 +909,9 @@ export interface ToolJob {
   callId: string
   computer: string
   command: string
-  /** Full output, on the computer. */
+  /** A thread-bound job: true for an interactive PTY, false for a viewable log. Absent on legacy jobs. */
+  interactive?: boolean
+  /** Output on the computer. For an interactive job this is only the lifecycle log. */
   logPath: string
   status: 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
   exitCode?: number

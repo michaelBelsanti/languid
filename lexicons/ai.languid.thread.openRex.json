@@ -1,0 +1,62 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.thread.openRex",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Show an existing job in the thread’s Rex workspace on the computer that ran it. Owner only. Never starts the command again. Select the returned session in Rex.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "thread",
+            "job"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "thread": {
+              "type": "string"
+            },
+            "job": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "computer",
+            "session",
+            "message"
+          ],
+          "properties": {
+            "computer": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "JobNotFound"
+        },
+        {
+          "name": "RexUnavailable"
+        }
+      ]
+    }
+  }
+}

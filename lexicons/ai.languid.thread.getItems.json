@@ -56,6 +56,14 @@
             "waiting": {
               "type": "ref",
               "ref": "#waiting"
+            },
+            "rexJobs": {
+              "type": "array",
+              "description": "Recent jobs with an Open in Rex action. Omitted when no jobs are available.",
+              "items": {
+                "type": "ref",
+                "ref": "#rexJob"
+              }
             }
           }
         }
@@ -272,6 +280,33 @@
           "knownValues": [
             "slow"
           ]
+        }
+      }
+    },
+    "rexJob": {
+      "type": "object",
+      "required": [
+        "job",
+        "computer",
+        "label",
+        "interactive",
+        "running"
+      ],
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "computer": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "boolean"
         }
       }
     }

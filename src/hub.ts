@@ -15,6 +15,8 @@ import type { RunnerEntry } from './state.ts'
 import { sanitizeSkills, type InstalledSkill } from './skills.ts'
 import { sanitizeMcpReport, type LocalReport } from './mcp-local.ts'
 
+export type RexStatus = 'ready' | 'off' | 'missing'
+
 /** How the agent store reaches computers. */
 export interface RunnerPool {
   /** The computer has a registered runner. */
@@ -25,6 +27,7 @@ export interface RunnerPool {
   mcp?(name: string): LocalReport[]
   /** The computer's runner has desktop control (Cua Driver, src/desktop.ts). */
   desktop?(name: string): boolean
+  rex?(name: string): RexStatus | undefined
   /** Connected right now, not just able to start (a sleeping cloud sandbox is online but not awake). */
   awake?(name: string): boolean
   dispatch(name: string, req: RunRequest): Promise<RunResponse>
@@ -85,6 +88,7 @@ interface Conn {
   skills?: InstalledSkill[]
   mcp?: LocalReport[]
   desktop?: boolean
+  rex?: RexStatus
 }
 
 /** Computers that sleep when idle and start on demand (cloud sandboxes). */
@@ -169,6 +173,10 @@ export class RunnerHub implements RunnerPool {
         const k = key(name)
         return k ? this.mcp(k) : []
       },
+      rex: (name) => {
+        const k = key(name)
+        return k ? this.rex(k) : undefined
+      },
       desktop: (name) => {
         const k = key(name)
         return !!k && this.desktop(k)
@@ -191,6 +199,20 @@ export class RunnerHub implements RunnerPool {
 
   skills(name: string): InstalledSkill[] {
     return this.has(name) ? this.conns.get(name)?.skills ?? [] : []
+  }
+
+  rex(name: string): RexStatus | undefined {
+    return this.has(name) && this.online(name) ? this.conns.get(name)?.rex : undefined
+  }
+
+  async configureRex(key: string, enabled: boolean): Promise<void> {
+    const c = this.conns.get(key)
+    const state = this.rex(key)
+    if (!c || !state || (enabled && state === 'missing')) throw new Error('Connect this computer and install Rex first.')
+    const session = c.session
+    const result = await this.dispatch(key, { tool: 'rex_config', args: { enabled } })
+    if (result.isError || session !== c.session || c !== this.conns.get(key)) throw new Error('Could not confirm the change. Check Rex on this computer and refresh.')
+    c.rex = enabled ? 'ready' : 'off'
   }
 
   desktop(name: string): boolean {
@@ -242,10 +264,11 @@ export class RunnerHub implements RunnerPool {
   }
 
   /** A runner's long poll: resolves with jobs as soon as there are any, or empty after a while. */
-  poll(name: string, session: string, running: string[], closed: AbortSignal, skills?: unknown, desktop?: unknown, mcp?: unknown): Promise<PollResponse> {
+  poll(name: string, session: string, running: string[], closed: AbortSignal, skills?: unknown, desktop?: unknown, mcp?: unknown, rex?: unknown): Promise<PollResponse> {
     // Missing metadata (older clients) clears any previous index.
     this.conn(name).skills = sanitizeSkills(skills)
     this.conn(name).desktop = desktop === true
+    this.conn(name).rex = rex === 'ready' || rex === 'off' || rex === 'missing' ? rex : undefined
     // Names and tool lists only: a runner never reports, and the host never sends, a command line.
     this.conn(name).mcp = sanitizeMcpReport(mcp)
     const c = this.conn(name)

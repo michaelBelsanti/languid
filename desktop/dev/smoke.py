@@ -17,10 +17,15 @@ class RestartingService(Service):
 
     limit_finished = False
     answers = 0
+    rex_opens = 0
     lost_key = None
     confirmed = False
 
     def call(self, method, data):
+        if method == "thread.openRex":
+            self.rex_opens += 1
+            if self.rex_opens == 3:
+                raise Failure("proxy internals", 503, "Unavailable")
         if method == "agent.getRun" and data.get("run") == "limit":
             self.limit_finished = True
             return {"status": "error", "error": "Reached the 40-step limit"}
@@ -74,6 +79,7 @@ def main():
     desktop = Path(__file__).resolve().parents[1]
     with Server(0, RestartingService(reply_seconds=12), send_delay=.2, items_delay=.05, fail_first_send=True) as server:
         server.delays["/xrpc/ai.languid.voice.transcribe"] = .25
+        server.delays["/xrpc/ai.languid.thread.openRex"] = .25
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -85,6 +91,8 @@ def main():
             result.check_returncode()
             if not server.service.expired_run or server.service.week_sends != 3:
                 raise SystemExit("Expected an expired run, one send, one automatic retry and one explicit Retry")
+            if server.service.rex_opens != 4:
+                raise SystemExit("Expected one Rex POST per explicit action, including after a 503")
             if server.service.answers != 2:
                 raise SystemExit("Expected one approval POST per explicit choice")
             if not server.service.confirmed:

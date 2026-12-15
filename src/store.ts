@@ -1445,6 +1445,7 @@ export class AgentStore {
 
   /** Let a tool run on a computer without asking, from now on. */
   async allowAlways(computer: string, tool: string) {
+    if (tool === 'rex_run') throw new Error('Interactive jobs always ask for approval.')
     return this.exclusive(async () => {
       const r = this.rulesFor(computer)
       if (r.allow.includes(tool)) return
@@ -2052,10 +2053,17 @@ export class AgentStore {
     // `machine` is the argument's name in calls from before the rename (src/records.ts).
     const { computer: _c, machine: _m, ...args } = params ?? {}
     const cwd = call.value.cwd
-    const origin = { agent: this.entry.name, call: call.rkey }
+    const origin = { agent: this.entry.name, call: call.rkey, thread: call.value.thread }
+    const scoped = this.runners.rex?.(computer) !== undefined
+    if (name === 'rex_run') {
+      const problem = this.callProblem(toolCallId, name)
+      if (problem) return { text: problem, isError: true, computer }
+      const rule = this.decideCall(call.value)
+      if (rule.effect === 'deny') return { text: rule.reason, isError: true, computer }
+    }
     const res = await this.runners.dispatch(computer, { tool: name, args, ...(cwd ? { cwd } : {}), origin })
     const job = (res.details as any)?.job
-    if (name === 'bash' && job?.id) await this.recordJob(call, computer, job)
+    if ((name === 'bash' || name === 'rex_run') && job?.id) await this.recordJob(call, computer, job, scoped)
     return { text: res.output, isError: res.isError, computer, content: res.content, details: res.details }
   }
 
@@ -2242,14 +2250,15 @@ export class AgentStore {
 
   // ---- background jobs -----------------------------------------------------
 
-  /** A bash call left its command running: record the job. */
-  private async recordJob(call: Rec<ToolCall>, computer: string, job: { id: string; command: string; logPath: string; startedAt: string }) {
+  /** Only new runners persist the agent, call and thread needed to open a job. */
+  private async recordJob(call: Rec<ToolCall>, computer: string, job: { id: string; command: string; logPath: string; startedAt: string }, scoped: boolean) {
     if (!JOB_ID_RE.test(String(job.id))) return
     const value: ToolJob = {
       thread: call.value.thread,
       call: call.rkey,
       callId: call.value.callId,
       computer,
+      ...(scoped ? { interactive: call.value.tool === 'rex_run' } : {}),
       command: String(job.command ?? '').slice(0, MAX_JOB_COMMAND_CHARS),
       logPath: String(job.logPath ?? '').slice(0, MAX_JOB_LOG_PATH_CHARS),
       status: 'running',
@@ -2408,6 +2417,10 @@ export class AgentStore {
       try {
         args = JSON.parse(rec.value.argumentsJson)
       } catch {}
+      if (toolName === 'rex_run') {
+        const computer = rec.value.assignedComputer
+        if (!computer || rec.value.tool !== toolName || (args as { computer?: unknown } | undefined)?.computer !== computer || !this.computers.has(computer) || this.runners.rex?.(computer) !== 'ready') return 'Choose a connected computer with Rex turned on. Nothing was started.'
+      }
       const blocked = agentShellProblem(toolName, (args as { command?: unknown } | undefined)?.command) ?? intentionProblem(toolName, args)
       if (blocked) return blocked
     }

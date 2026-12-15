@@ -900,6 +900,13 @@ export const TOOL_SPECS: Spec[] = [
     description: 'Stop a background job (listed in <jobs>): kills its command and everything it started.',
     parameters: obj({ job: str('Job id, e.g. job_3fa9c1d2e0') }, ['job']),
   },
+  {
+    name: 'rex_run',
+    executor: 'computer',
+    readOnly: false,
+    description: 'Start a new interactive shell command as a background job on a computer with Rex. Use only when your owner wants a live terminal they can take over. Always asks for approval. Anyone with access to that Rex server can see and type in the terminal. Only job status, not the terminal or keystrokes, comes back. Tell your owner which host and session to select. Stop with job_stop. Never retry an uncertain start. Use bash for normal work.',
+    parameters: obj({ command: str('Shell command to run once'), timeout: { type: 'number', description: 'Optional timeout in seconds' }, computer: computerParam }, ['command', 'computer']),
+  },
   ...computerSpecs(),
   ...desktopSpecs(),
 ]
@@ -995,7 +1002,7 @@ export function toolDefinitionRecords(): ToolDefinition[] {
     description: s.description,
     parametersJson: JSON.stringify(s.parameters),
     executor: s.executor,
-    capabilities: s.desktop ? ['desktop'] : s.executor === 'computer' ? ['posix-shell'] : [],
+    capabilities: s.name === 'rex_run' ? ['rex'] : s.desktop ? ['desktop'] : s.executor === 'computer' ? ['posix-shell'] : [],
     createdAt: t,
   }))
 }

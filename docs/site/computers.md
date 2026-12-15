@@ -10,7 +10,7 @@ Each connected computer runs the **runner**, a small program Languid installs. T
 
 Each thing your agent does on a computer, such as running a command or editing a file, is an **action**. Languid saves every action in your agent's private space. That space also holds your agent's memory and threads. A saved action contains:
 
-- the command and its full output
+- the command and its output. For [interactive Rex jobs](#open-a-job-in-rex), Languid saves the command and job status. The terminal stays on your computer.
 - the full contents of each file your agent reads or writes
 - each screenshot your agent takes with [desktop control](#let-your-agent-see-the-screen-and-use-apps)
 
@@ -173,6 +173,34 @@ languid computer attach laptop --agent scout
 
 [Settings → Computers](/agent/settings?tab=computers#computers) lists the computers your agent can use.
 
+## Open a job in Rex
+
+Ask your agent to “Start `npm test -- --watch` in Rex on laptop.” [Rex](https://www.superlogical.com/rex/docs/what-is-rex) is a terminal where you can watch jobs and take over interactive ones.
+
+> Anyone with access to your Rex server can see live sessions and type in them. Connect only clients you trust.
+
+1. On the computer that runs the job, [update Languid](commands.md#update-languid). Use the same user account as the runner.
+2. On a Mac, [install Rex](https://www.superlogical.com/rex/docs/installation) and its `rex` command. On Linux, use the [Rex installer](https://www.superlogical.com/rex/docs/linux/installation) with `--user`. On systems with systemd, this sets up a personal server that starts at boot.
+3. In [Settings → Computers](/computers), select the online computer and choose **Turn on Rex**. Repeat for each computer you want to use.
+4. For another computer, [connect your Rex app](https://www.superlogical.com/rex/docs/linux/remote-access) over SSH or Rex’s built-in Tailscale. In Rex for Mac, choose **Add Remote Host…** and enter an address like `ssh://alice@laptop`.
+5. Ask for an interactive job in Rex, then review the command. Languid always asks you before starting one, even under **Allow all**.
+6. In the browser chat, open the thread’s title menu and choose **Open in Rex**. Choose **Open** beside the job. In [Desktop](desktop.md), choose **Open in Rex** in the chat. In [pi](terminal.md), type `/rex` to pick a job.
+7. In Rex, select the computer and session Languid names.
+
+**Interactive** jobs start in Rex. Languid receives the command, the session name and the job status. The runner sends no terminal output or keystrokes to Languid. Your Rex app connects directly to the computer.
+
+**Log only** shows the output of an ordinary [background command](#commands-that-run-longer-than-10-seconds). Opening the log leaves the command running as before. You can’t type into that command.
+
+### If a job is missing
+
+Check that the computer is online and Rex is on. Reopen the thread menu to refresh the list. Older jobs without a link to their thread don’t appear. If Languid loses the connection, check Rex before asking to start the command again.
+
+### Turn off Rex for a computer
+
+In [Computers](/computers), select the computer and choose **Turn off Rex**. Existing sessions stay open. Close them in Rex when you’re done.
+
+From a terminal on that computer, use `languid computer rex status`, `languid computer rex on` or `languid computer rex off`. For multiple accounts, add `--as <handle>`. For a runner you connected with a join code, add `--joined`.
+
 ## Let your agent see the screen and use apps
 
 With [Cua Driver](https://cua.ai/docs/cua-driver), a desktop-control program, your agents can take screenshots, list windows, open apps, click, type, press keys and scroll.
@@ -192,7 +220,7 @@ With [Cua Driver](https://cua.ai/docs/cua-driver), a desktop-control program, yo
 Every desktop action asks you first, screenshots included, even under [Auto](#let-a-model-approve-safe-actions-auto).
 
 - Agents never control password managers, Keychain Access, System Settings, Cua Driver or Languid, including a browser window showing Languid.
-- Agents can look at a terminal, but never type or press keys in one, or open a terminal or script runner. Commands go through `bash` and [its rules](#choose-what-runs-without-asking).
+- With desktop control, agents can look at a terminal but can’t open one or type in one. Commands go through `bash` and [its rules](#choose-what-runs-without-asking). [Interactive Rex jobs](#open-a-job-in-rex) always need your approval.
 - To limit agents to a few apps, list them in `~/.languid/desktop-apps` on that computer, one app name or bundle ID per line.
 
 ## Choose what runs without asking
@@ -223,7 +251,7 @@ A never rule beats an always rule. Anything no rule covers asks. Reading files n
 
 ### Approve everything for a while (Allow all)
 
-**Allow all** runs every action without asking, except **Commands it may never run**. Turn it on in one of these ways:
+**Allow all** runs ordinary commands without asking. **Commands it may never run** stay blocked. [Interactive Rex jobs](#open-a-job-in-rex) still ask. Turn it on in one of these ways:
 
 | Where | How | How long it lasts |
 | --- | --- | --- |
@@ -257,7 +285,7 @@ These always ask you, and Auto never sends them to the checking model:
 - changes to startup files, login items, scheduled jobs and git hooks
 - actions too long to read in full
 - data your agent's scripts save to your account, sharing error reports, and any tool Auto doesn't recognize
-- every [desktop action](#let-your-agent-see-the-screen-and-use-apps)
+- every [desktop action](#let-your-agent-see-the-screen-and-use-apps) and [interactive Rex job](#open-a-job-in-rex)
 
 ### What Auto sends to the checking model
 

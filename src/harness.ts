@@ -331,7 +331,7 @@ export class Harness extends AgentStore {
     if (effect === 'deny') return `Not run: this routine may not ${toolName === 'memory' ? `use memory's ${String((args as { command?: unknown } | undefined)?.command ?? '')} command` : `use ${toolName}`}.`
     // Method tools (eval_propose, web_*, notify) ask through their method, as in any conversation,
     // so the owner sees the method's own card (an eval proposal's evidence, say).
-    if (effect !== 'approve' || METHOD_TOOLS[toolName]) return undefined
+    if ((effect !== 'approve' && toolName !== 'rex_run') || METHOD_TOOLS[toolName]) return undefined
     const rec = this.getCall(toolCallId)
     // Asked already, before a restart: the owner's answer stands.
     const asked = rec && this.requestFor(rec.rkey)
@@ -369,6 +369,7 @@ export class Harness extends AgentStore {
     // Both are read each turn, so a computer connected mid-thread brings its tools on the next turn.
     if (!this.computers?.size) specs = specs.filter((s) => s.executor !== 'computer' && s.name !== 'job_stop')
     else if (!this.hasDesktop()) specs = specs.filter((s) => !s.desktop)
+    if (![...(this.computers?.keys() ?? [])].some((key) => this.runners?.rex?.(key) === 'ready')) specs = specs.filter((s) => s.name !== 'rex_run')
     // web_search, web_fetch, notify and eval_propose only where the service provides them and the policy shows their method.
     specs = specs.filter((s) => {
       const nsid = METHOD_TOOLS[s.name]

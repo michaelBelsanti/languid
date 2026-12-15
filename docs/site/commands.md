@@ -133,6 +133,7 @@ See [Computers](computers.md), or manage them on [Computers](/computers). The ru
 | command | what it does |
 |---|---|
 | `languid computer setup` | Let your agents use this computer, starting its runner now and at login. Add `--name <name>`, `--agent <a,b>`, or `--yes` to skip the question |
+| `languid computer rex on\|off\|status` | Turn [Rex jobs](computers.md#open-a-job-in-rex) on or off for this computer, or check the setting. Choose an account with `--as <handle>` or a runner you joined by code with `--joined`. Add `--url <service-url>` to choose between services. |
 | `languid computer list` | Your computers, and whether each is connected |
 | `languid computer attach <name> --agent <a,b>` | Let more agents use a computer you've already connected |
 | `languid computer remove <name>` | Remove a computer from every agent and stop its runner working |
@@ -198,6 +199,7 @@ Type these in a pi chat, the terminal chat that `languid` opens.
 | `/threads` | Open any of your agent's [threads](agents.md#threads), from any computer |
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |
+| `/rex` | Choose a job from this thread to [open in Rex](terminal.md#open-a-job-in-rex) |
 | `/compact` | Summarize the thread's older messages now. See [Long threads](agents.md#what-happens-when-a-thread-gets-long) |
 | `/permissions` | Ask first, [Auto](computers.md#let-a-model-approve-safe-actions-auto) or Allow all, for `bash`, `edit` and `write`. Saved on your agent, like **Permissions** in the browser chat |
 | `/auto` | Turn on [Auto](computers.md#let-a-model-approve-safe-actions-auto). `/auto off` goes back to asking first |

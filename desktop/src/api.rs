@@ -525,6 +525,18 @@ pub struct History {
     pub items: Vec<Turn>,
     pub run: Option<String>,
     pub waiting: Option<Waiting>,
+    #[serde(default, rename = "rexJobs")]
+    pub rex_jobs: Vec<RexJob>,
+}
+
+/// The service supplies only jobs the owner can open, newest first.
+#[derive(Clone, Debug, Deserialize)]
+pub struct RexJob {
+    pub job: String,
+    pub computer: String,
+    pub label: String,
+    pub interactive: bool,
+    pub running: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -641,6 +653,23 @@ impl Client {
     pub fn turns(&self, agent: &str, thread: &str) -> Result<History> {
         let v = self.get("ai.languid.thread.getItems", &[("agent", agent), ("thread", thread)])?;
         Ok(serde_json::from_value(v)?)
+    }
+
+    /// Opening a pane is a single owner action. The service chooses the computer and
+    /// supplies the directions as plain text. Never run a command or open a URL here.
+    pub fn open_rex(&self, agent: &str, thread: &str, job: &RexJob) -> Result<String> {
+        let reply = self.post(
+            "ai.languid.thread.openRex",
+            json!({ "agent": agent, "thread": thread, "job": job.job }),
+        )?;
+        let message = reply["message"].as_str().unwrap_or_default();
+        anyhow::ensure!(
+            reply["computer"] == job.computer
+                && reply["session"].as_str().is_some_and(|s| !s.trim().is_empty())
+                && !message.trim().is_empty(),
+            "Missing or mismatched Rex directions"
+        );
+        Ok(message.to_owned())
     }
 
     /// Dictation only returns a draft. Never retry this billed request automatically.
@@ -832,6 +861,26 @@ mod tests {
         .unwrap();
         assert!(matches!(&t[0], Turn::Routine { name, .. } if name == "Memory keeper"));
         assert!(matches!(&t[2], Turn::Reply { steps: 2, .. }));
+    }
+
+    #[test]
+    fn only_top_level_rex_jobs_enable_the_action() {
+        let mut data = json!({"items":[{"kind":"reply", "text":"job_123", "calls":[
+            {"what":"Run tests", "output":"job_123", "rexJobs":[{"job":"job_123"}]}
+        ]}]});
+        let old: History = serde_json::from_value(data.clone()).unwrap();
+        assert!(old.rex_jobs.is_empty());
+        data["rexJobs"] = json!([
+            {"job":"job_2", "label":"Debug", "interactive":true, "computer":"lab", "running":true},
+            {"job":"job_1", "label":"Run tests", "interactive":false, "computer":"mac", "running":false}
+        ]);
+        let h: History = serde_json::from_value(data).unwrap();
+        let [latest, older] = h.rex_jobs.as_slice() else { panic!() };
+        assert_eq!(latest.job, "job_2");
+        assert_eq!(latest.label, "Debug");
+        assert!(latest.interactive && latest.running);
+        assert_eq!(older.computer, "mac");
+        assert!(!older.interactive && !older.running);
     }
 
     #[test]

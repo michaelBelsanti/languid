@@ -63,6 +63,15 @@
         "labels": {
           "type": "unknown",
           "description": "Labels the computer joined with, as an object of key to value text."
+        },
+        "rex": {
+          "type": "string",
+          "knownValues": [
+            "missing",
+            "off",
+            "ready"
+          ],
+          "description": "Local Rex CLI missing, available but off, or enabled. Absent if offline or unsupported."
         }
       }
     }

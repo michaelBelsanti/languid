@@ -79,6 +79,7 @@ import { approvalOf, moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
+import { openRex, rexJobs } from './rex-service.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, extraScope, FILES_SPACE_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { SETTINGS_LIMITS, } from './agent-settings.ts'
@@ -601,7 +602,7 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
       return undefined
     }
   }
-  if (!computer) return undefined
+  if (!computer || tool === 'rex_run') return undefined
   if (tool !== 'bash') return {}
   const command = suggestCommand(bashCommand(argumentsJson) ?? '')
   return command ? { command } : undefined
@@ -3801,6 +3802,8 @@ export function createService(opts: ServeOptions) {
         if (GROUP_POSTS.has(call.tool) && !groups.inScope(h.entry.agent.did, th, call.argumentsJson)) return approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return decided('rule', `not allowed: ${rule.reason} (the owner's rules)`)
+        // Interactive terminals allow human input. Even Allow all and Auto need one explicit yes.
+        if (call.tool === 'rex_run') return approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
         // The owner's standing allow rules are for their own chats: a run an app or an MCP client
         // started goes by its mode (asking, or refusing when there's no one to ask).
         if (rule.effect === 'allow' && standingRules) return decided('rule', true)
@@ -5424,7 +5427,8 @@ export function createService(opts: ServeOptions) {
       // A run going in it, and a Slow turn waiting at Sail (src/speed.ts): the clients say so in the service's words.
       const live = runs.activeFor(h.entry.name, thread)
       const slow = !live && flexWaiting(reads.view(), h.entry.name, thread).length > 0
-      return { ...appItems(h, thread, caller.did, !!live || slow), ...(live ? { run: live.id } : {}), ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
+      const jobs = rexJobs(h, thread)
+      return { ...appItems(h, thread, caller.did, !!live || slow), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
@@ -5488,6 +5492,7 @@ export function createService(opts: ServeOptions) {
       const computers = Object.entries(state.runners).filter(([key]) => runnerOwner(state, key) === caller.did).map(([key, r]) => ({
         name: r.name,
         online: hub.online(key),
+        rex: hub.rex(key),
         lastSeenAt: hub.lastSeen(key),
         registeredAt: r.registeredAt,
         legacy: !r.tokenHash || undefined,
@@ -6206,7 +6211,15 @@ export function createService(opts: ServeOptions) {
     return { since, owners, failedSignUps }
   }
 
+  const openThreadJob: Handler = async ({ agent, thread, job }, caller) => {
+    const h = await store(agent, caller.did)
+    const th = requireThread(h, thread)
+    await refreshRunners(h)
+    return openRex(h, th, job)
+  }
+
   const procedures: Record<string, Handler> = {
+    'ai.languid.thread.openRex': openThreadJob,
     // Anyone messages an agent (src/messaging.ts): signed in here, or any atproto account through a service token.
     [MESSAGE_METHOD]: async (input, caller) => deliverMessage({ did: caller.did, via: caller.via === 'app' ? 'atproto' : 'languid' }, { agent: input?.agent, text: input?.text, clientMessageId: input?.clientMessageId }),
     'ai.languid.telemetry.triageFeedback': async (input, caller) => {
@@ -6289,6 +6302,7 @@ export function createService(opts: ServeOptions) {
     // would quietly cover whichever computer later takes that name.
     'ai.languid.computer.allowTool': async ({ agent, computer, tool }, caller) => {
       if (typeof computer !== 'string' || !computer || typeof tool !== 'string') throw invalid('computer and tool are required')
+      if (tool === 'rex_run') throw invalid('Interactive jobs always ask for approval.')
       if (!needsApproval(tool)) throw invalid(`${tool} doesn't ask, so there's nothing to always allow`)
       const s = await store(agent, caller.did)
       await refreshRunners(s)
@@ -6741,7 +6755,7 @@ export function createService(opts: ServeOptions) {
       // run. Sharing feedback is always the owner's own yes, and Auto never approves MCP calls
       // (its hard rules). The check reads the recorded arguments, never the client's.
       const calls = await Promise.all(recorded.calls.map(async ({ argumentsJson, ...call }) => {
-        if (!call.needsApproval || call.tool === 'feedback_share' || (call.tool === REQUEST_SCOPES && asksSignIn(s, argumentsJson)) || approval === undefined || approval === 'ask') return call
+        if (!call.needsApproval || call.tool === 'feedback_share' || call.tool === 'rex_run' || (call.tool === REQUEST_SCOPES && asksSignIn(s, argumentsJson)) || approval === undefined || approval === 'ask') return call
         if (approval === 'allow') return { ...call, needsApproval: false, auto: { approved: true, reason: 'allowed' } }
         const v = await autoCheck(s, caller.did, th, { tool: call.tool, argumentsJson }, `${s.entry.name} pi`)
         const approved = v.decision === 'approved'
@@ -9921,7 +9935,7 @@ export function createService(opts: ServeOptions) {
       res.on('close', () => closed.abort())
       const wasOnline = hub.online(key)
       const running = Array.isArray(input.running) ? input.running.slice(0, 1000).filter((id: unknown): id is string => typeof id === 'string' && id.length <= 200) : []
-      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills, input.desktop, input.mcp)
+      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills, input.desktop, input.mcp, input.rex)
       if (!wasOnline) log(`computer ${hub.label(key)} connected`)
       return send(200, await pending)
     }
@@ -12211,6 +12225,17 @@ export function createService(opts: ServeOptions) {
         const known = reads.agent(name)
         if (!known || known.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${name}"`)
       }
+      if (rest.length === 1 && rest[0] === 'rex') {
+        own()
+        if (req.method === 'GET') {
+          const h = await store(name, caller.did)
+          return send(200, { rexJobs: rexJobs(h, requireThread(h, url.searchParams.get('thread'))) })
+        }
+        if (req.method === 'POST') {
+          const { thread, job } = await readJson(req, MAX_BODY.register)
+          return send(200, await openThreadJob({ agent: name, thread, job }, caller))
+        }
+      }
       // The chat page, idle, waits for tasks started in its thread: how many are left, and the run a result woke.
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'tasks') {
         own()
@@ -12578,7 +12603,7 @@ export function createService(opts: ServeOptions) {
           if (approval === 'allow' && control && !outsideTurns(h, r.thread)) {
             for (const id of [...control.approvals.keys()]) {
               const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-              if (asked?.tool === 'feedback_share' || (asked?.tool && CHANGE_CARD_TOOLS.has(asked.tool))) continue
+              if (!asked || asked.tool === 'feedback_share' || asked.tool === 'rex_run' || CHANGE_CARD_TOOLS.has(asked.tool)) continue
               try {
                 await answerCall(h, r, id, true, false, { by: caller.did, via: 'web' })
                 allowed++
@@ -13616,6 +13641,7 @@ export function createService(opts: ServeOptions) {
     const o = state.owners?.[caller.did]
     return chatPage({
       agent: name,
+      rexJobs: thread ? rexJobs(h, thread) : [],
       viewer: caller.did,
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
@@ -14857,6 +14883,15 @@ export function createService(opts: ServeOptions) {
       agentsOf,
       runnerOwner,
       runnerKey,
+      configureRex: async (owner, name, enabled) => {
+        const key = runnerKey(reads.view(), owner, name)
+        if (!key || name === SANDBOX_COMPUTER || !hub.rex(key)) throw invalid('Connect a supported computer first.')
+        try {
+          await hub.configureRex(key, enabled)
+        } catch (e) {
+          throw invalid(errMsg(e))
+        }
+      },
       agentComputers: async (agent, did) => {
         const s = await store(agent, did)
         await s.refreshComputers()

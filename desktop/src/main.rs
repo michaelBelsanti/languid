@@ -21,6 +21,7 @@ mod quick;
 mod smoke;
 mod conversation;
 mod outgoing;
+mod rex;
 mod work;
 mod find;
 mod voice;
@@ -193,6 +194,7 @@ struct Languid {
     threads: Vec<ThreadInfo>,
     thread: Option<String>,
     turns: Vec<Turn>,
+    rex: rex::Rex,
     loading: bool,
     live: Option<Live>,
     /// The last run ID expired. The next thread refresh will pick up any new run.
@@ -279,6 +281,7 @@ impl Languid {
             threads: vec![],
             thread: None,
             turns: vec![],
+            rex: Default::default(),
             loading: false,
             live: None,
             reconnecting: false,
@@ -444,6 +447,7 @@ impl Languid {
         self.agents.clear();
         self.threads.clear();
         self.turns.clear();
+        self.rex = Default::default();
         self.thread = None;
         self.sign_in = SignIn::default();
         self.find = None;
@@ -669,7 +673,7 @@ impl Languid {
                         if let Some(side) = &this.side {
                             side.update(cx, |pane, cx| {
                                 pane.load_threads(false, cx);
-                                if pane.live.is_none() && !pane.loading { pane.reload_items(cx); }
+                                pane.refresh_visible_thread(cx);
                             });
                         }
                     }
@@ -696,9 +700,7 @@ impl Languid {
                     if this.list_seq == seq && this.agent.as_ref() == Some(&agent) {
                         this.thread_cache.insert(agent, threads.clone());
                         this.threads = threads;
-                        if this.live.is_none() && this.thread.is_some() && !this.loading && this.view == View::Chat {
-                            this.reload_items(cx);
-                        }
+                        this.refresh_visible_thread(cx);
                         if this.view == View::Home {
                             this.home = Some(home);
                         }
@@ -2529,6 +2531,9 @@ impl Languid {
             log = log.child(line().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted)
                 .child(running(t)).child("Reconnecting…"));
         }
+        if let Some(jobs) = self.rex_jobs(t, cx) {
+            log = log.child(line().child(jobs));
+        }
         if let Some(waiting) = &self.slow {
             log = log.child(line().text_color(t.muted).text_size(px(T_SM)).child(format!("{} · {}", waiting.tag, waiting.label)));
         }
@@ -2558,6 +2563,7 @@ impl Languid {
                     this.scroll.scroll_to_bottom();
                     cx.notify();
                 })))))
+            .when_some(self.rex_notice(t, cx), |d, notice| d.child(notice))
             .child(self.composer_box(&format!("Message {to}"), t, cx))
     }
 

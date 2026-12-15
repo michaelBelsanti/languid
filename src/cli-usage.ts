@@ -37,7 +37,7 @@ export const COMMANDS: Record<string, string[]> = {
   chat: [
     'languid [chat] [handle] [pi options…]  talk to an agent in pi, from any directory, like languid chat scout.languid.ai (default: the last agent you talked to)',
     '    any agent of any account signed in here, by handle or its first word (languid chat void); --agent <handle> works too',
-    '    in the chat, /agent switches to another agent',
+    '    in the chat, /agent switches to another agent; /rex opens a job from this thread in Rex',
     '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
   acp: [
@@ -181,6 +181,7 @@ export const COMMANDS: Record<string, string[]> = {
   records: ['languid records <handle> [collection] [--json] [--public]  what\'s stored in the agent\'s space (for developers)'],
   computer: [
     'languid computer setup [--name n] [--agent a,b] [--yes]  let your agents work on this computer: register it and start its runner at login (macOS, Linux); --yes saves without asking',
+    'languid computer rex on|off|status [--as <handle> | --joined] [--url <service-url>]  open jobs in Rex on this computer (macOS, Linux)',
     'languid computer invite [--agent a,b] [--ttl 15]  a one-time command that joins another computer (minutes until it stops working)',
     '    --uses <n|unlimited> [--ttl 7d] [--label env=prod]…  a code for many computers (up to 30 days); each gets the labels',
     'languid computer tokens [revoke <id>]  your reusable join codes, or stop one working',

@@ -690,8 +690,8 @@ function rememberAgent(agent: string | undefined) {
   saveState(current)
 }
 
-/** Take `--as <handle>` out of the arguments and run this command with that account's session. */
-function takeAs(argv: string[]): string[] {
+/** Extract the account selector before choosing a service session or a local runner. */
+function takeAs(argv: string[]) {
   const out: string[] = []
   let name: string | undefined
   for (let i = 0; i < argv.length; i++) {
@@ -704,15 +704,17 @@ function takeAs(argv: string[]): string[] {
     else if (a.startsWith('--as=')) name = a.slice(5)
     else out.push(a)
   }
-  if (name === undefined) return out
-  if (!name) throw new UsageError('--as needs a handle', 'account')
+  if (name === '') throw new UsageError('--as needs a handle', 'account')
+  return { argv: out, as: name }
+}
+
+function runAs(name: string) {
   asLogin = findLogin(loadState(), name)
   // Export only the non-secret account selector and service URL so child processes (pi) resolve
   // the token from state.json instead of inheriting a raw bearer token in their environment.
   process.env.LANGUID_AS = asLogin.did
   process.env.LANGUID_SERVER = asLogin.url
   delete process.env.LANGUID_SERVER_TOKEN
-  return out
 }
 
 /** Whether a saved sign-in still works: the service answers 401 once it has lapsed. */
@@ -1967,7 +1969,32 @@ const CLI_OPTIONS = {
 } as const satisfies ParseArgsOptionsConfig
 
 async function main() {
-  const argv = takeAs(process.argv.slice(2))
+  const { argv, as } = takeAs(process.argv.slice(2))
+  // Local only. Resolve --as *with* --url, even when the same handle uses two services.
+  if ((argv[0] === 'computer' || argv[0] === 'machine') && argv[1] === 'rex') {
+    const usage = () => new UsageError('use computer rex on|off|status [--as <handle> | --joined] [--url <service-url>]', 'computer')
+    let parsed
+    try {
+      parsed = parseArgs({ args: argv.slice(2), allowPositionals: true, options: { joined: { type: 'boolean' }, url: { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+    } catch {
+      throw usage()
+    }
+    const { joined, url, help } = parsed.values
+    if (help) return console.log(commandHelp('computer'))
+    const [action] = parsed.positionals
+    if (parsed.positionals.length !== 1 || (action !== 'on' && action !== 'off' && action !== 'status') || (as && joined) || url === '') throw usage()
+    const { computerRex } = await import('./rex-cli.ts')
+    try {
+      return console.log(await computerRex(loadState(), action, { as, joined, url }))
+    } catch (e) {
+      // This account need not be the current sign-in. Keep local setup errors off its service.
+      if (!(e instanceof Error) || !isExpected(e)) throw e
+      console.error(`${c.red('error:')} ${e.message}`)
+      process.exitCode = 1
+      return
+    }
+  }
+  if (as) runAs(as)
   // Requests to the service report tries it didn't answer (src/client-retry.ts); `serve` is the service.
   if (argv[0] !== 'serve') {
     process.env.LANGUID_CLIENT_KIND ??= argv[0] === 'chat' ? 'chat' : argv[0] === 'runner' ? 'runner' : 'cli'
@@ -2257,6 +2284,7 @@ async function main() {
         // Sharing feedback is the owner's own yes, never --yes: asked at the terminal, or denied.
         approve: async (call) => {
           if (call.tool === 'feedback_share') return askShare(entry.name)
+          if (call.tool === 'rex_run') return 'Interactive Rex jobs need approval. Use languid chat.'
           // An xrpc script's method that asks (tool is its NSID) has no one to ask, --yes or not.
           if (call.tool.includes('.')) return values.yes ? 'needs interactive owner approval (not available in headless languid run)' : false
           // --yes answers what would ask; the owner's Never rules for this computer still refuse, as on the service.
@@ -3750,6 +3778,7 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     const current = loadState()
     current.computer = reg
     saveState(current)
+    if (!values.yes) rexSetupHint('--joined')
     // On a systemd server: a user unit that keeps going after logout (lingering), else this terminal.
     if (!values.foreground && systemdInit()) {
       try {
@@ -3859,7 +3888,8 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
       const status = m.legacy ? c.red('old ') : m.online ? c.cyan('up  ') : c.red('down')
       const note = m.legacy ? 'registered over the tailnet; remove it and join again' : m.lastSeenAt ? `last seen ${m.lastSeenAt}` : 'not connected since the service started'
       const labels = labelText(m.labels)
-      console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}${labels ? `  ${labels}` : ''}`)
+      const rex = m.rex === 'ready' ? '  Rex on' : m.rex === 'off' ? '  Rex off' : ''
+      console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}${rex}${labels ? `  ${labels}` : ''}`)
     }
     return
   }
@@ -3878,6 +3908,12 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     return
   }
   throw new UsageError(sub ? `unknown subcommand "computer ${sub}"` : 'missing subcommand', 'computer')
+}
+
+/** A hint only: setup never runs Rex or changes the owner's choice, even with --yes. */
+function rexSetupHint(selector: string) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !['darwin', 'linux'].includes(process.platform)) return
+  console.log(c.dim(`Optional: open jobs in Rex with languid computer rex on${selector ? ` ${selector}` : ''}`))
 }
 
 /**
@@ -3911,6 +3947,13 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   setRunner(current, login, computer!)
   if (legacy && current.computer?.token === legacy.token) delete current.computer
   saveState(current)
+  if (!values.yes || values.confirmed) {
+    const runners = registrations(current)
+    const account = runners.length > 1 && /^[a-z0-9][a-z0-9.-]*$/i.test(login.handle) ? `--as ${login.handle}` : ''
+    const several = runners.some((r) => r.handle === login.handle && r.serviceUrl !== login.url)
+    const service = several && /^https?:\/\/[a-z0-9.:-]+\/?$/i.test(login.url) ? ` --url ${login.url}` : ''
+    rexSetupHint(account + service)
+  }
   // One runner service per languid home, so another home's runner (another account's) keeps running.
   const names = runnerService(home(), path.join(os.homedir(), '.languid'))
   const RUNNER_UNIT = names.unit
@@ -4250,7 +4293,7 @@ async function runComputer(state: ReturnType<typeof loadState>) {
     const log = (s: string) => console.log(stamp(), regs.length > 1 ? `${c.dim(`[${who}]`)} ${s}` : s)
     log(`runner "${r.name}" polling ${r.serviceUrl} for tool calls${r.handle ? ` for ${r.handle}` : ''}`)
     // Each account's background jobs report to its own service.
-    const jobs = r.did ? new (await import('./jobs.ts')).JobManager(path.join(home(), `jobs-${crypto.createHash('sha256').update(r.did + r.serviceUrl).digest('hex').slice(0, 8)}`)) : undefined
+    const jobs = (await import('./rex-cli.ts')).runnerJobs(r)
     try {
       await (await import('./runner.ts')).connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
     } catch (e) {

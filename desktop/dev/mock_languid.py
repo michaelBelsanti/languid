@@ -42,6 +42,10 @@ REPLIES = {
     "void": "Two people asked about the field recordings.\n\nI drafted a reply for you:\n\n> I recorded the dawn chorus from the footbridge. The first bird you hear is a wren.",
 }
 SLOW = {"label": "Waiting for compute", "tag": "Slow", "speed": "slow"}
+REX_JOBS = [
+    {"job": "job_debug", "label": "Debug the parser", "computer": "cumulus", "interactive": True, "running": True},
+    {"job": "job_tests", "label": "Run tests", "computer": "lab", "interactive": False, "running": False},
+]
 
 
 def iso(seconds):
@@ -348,6 +352,12 @@ class Service:
                         continue
                 rows.append(row)
             return {"threads": sorted(rows, key=lambda t: t["updatedAt"], reverse=True)}
+        if method == "thread.openRex":
+            if data == {"agent": "scout", "thread": "3mbuild", "job": "job_debug"}:
+                return {"session": "languid-123", "computer": "cumulus", "message": "In Rex on cumulus, select languid-123."}
+            if data == {"agent": "scout", "thread": "3mbuild", "job": "job_tests"}:
+                raise Failure("Reconnect lab to open this log.", 409, "ComputerOffline")
+            raise Failure("No such job in this thread.", 404, "JobNotFound")
         if method in ("thread.getItems", "thread.activity", "agent.getContext"):
             try:
                 t = self.find_thread(agent, data.get("thread"))
@@ -367,7 +377,8 @@ class Service:
             items = t["items"][:]
             if live and "step" in live:
                 items.append({**reply("", live["step"]), "at": live["startedAt"]})
-            return {"items": items[-200:], "hidden": max(0, len(items) - 200), **({"run": live["id"]} if live else {}), **waiting}
+            rex = {"rexJobs": REX_JOBS} if agent == "scout" and t["rkey"] == "3mbuild" else {}
+            return {"items": items[-200:], "hidden": max(0, len(items) - 200), **({"run": live["id"]} if live else {}), **waiting, **rex}
         if method == "home.get":
             try:
                 zone = ZoneInfo(data.get("zone", "UTC"))
@@ -453,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("authorization") != f"Bearer {TOKEN}":
             raise Failure("sign in", 401, "AuthRequired")
         method = path.removeprefix("/xrpc/ai.languid.")
-        write = method in ("agent.run", "voice.transcribe", "agent.stopRun", "agent.setModel", "agent.setApproval", "approval.answer", "routines.update", "bluesky.act")
+        write = method in ("agent.run", "thread.openRex", "voice.transcribe", "agent.stopRun", "agent.setModel", "agent.setApproval", "approval.answer", "routines.update", "bluesky.act")
         if write != (self.command == "POST"):
             raise Failure("wrong HTTP method", 405, "MethodNotAllowed")
         result = service.call(method, data)

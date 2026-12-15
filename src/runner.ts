@@ -18,6 +18,7 @@ import { PI_TOOLS, type PiToolName } from './tools.ts'
 import { LocalMcp } from './mcp-local.ts'
 import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
 import { hideSecretLines, readProblem } from './sensitive-paths.ts'
+import { rexStatus, runRex } from './rex.ts'
 
 export interface RunRequest {
   tool: string
@@ -44,7 +45,7 @@ export interface ToolContent {
 
 /** The directory tools run in: the session's working directory if it exists here, else home. */
 async function workingDir(cwd?: string) {
-  if (cwd && path.isAbsolute(cwd)) {
+  if (typeof cwd === 'string' && path.isAbsolute(cwd) && !cwd.includes('\0')) {
     const st = await fs.stat(cwd).catch((e: NodeJS.ErrnoException) => {
       if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') console.warn(`runner: stat(${cwd}) failed: ${e?.message ?? e}`)
       return null
@@ -71,6 +72,10 @@ export async function execute(
   jobs: JobManager = jobManager(),
 ): Promise<RunResponse> {
   if (tool === 'job_stop') return stopJob(jobs, String(args?.job ?? ''))
+  if (tool === 'rex_config' || tool === 'rex_open' || tool === 'rex_run') {
+    const dir = tool === 'rex_run' ? await workingDir(cwd) : os.homedir()
+    return runRex(jobs, { tool, args, origin }, dir, signal)
+  }
   // A tool of a server in this computer's ~/.languid/mcp.json: the job names the server, never a command.
   if (tool === 'mcp_call') return localMcp().call(args?.server, args?.tool, args?.arguments, signal)
   if (DESKTOP_TOOLS.has(tool)) {
@@ -271,7 +276,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
         desktop = !!findCuaDriver()
         skillsCheckedAt = Date.now()
       }
-      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills, desktop, mcp: localMcp().report() }, 60_000)
+      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills, desktop, rex: rexStatus(background), mcp: localMcp().report() }, 60_000)
     } catch (e: any) {
       if (opts.signal?.aborted) break
       if (connected) log(`lost the service (${e.cause?.code ?? e.message}); retrying`)
@@ -303,7 +308,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
  * (commands can carry keys and passwords) or anything a tool writes.
  */
 export function callSummary(job: { tool: string; args?: Record<string, any> }): string {
-  const target = job.tool === 'bash' ? undefined : (job.args?.path ?? job.args?.pattern)
+  const target = job.tool === 'bash' || job.tool.startsWith('rex_') ? undefined : (job.args?.path ?? job.args?.pattern)
   const shown = typeof target === 'string' ? target.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 200) : ''
   return shown ? `${job.tool} ${shown}` : job.tool
 }

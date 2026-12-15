@@ -47,6 +47,19 @@ class DesktopMockTest(unittest.TestCase):
     def items(self, thread, agent="scout"):
         return self.request("thread.getItems", agent=agent, thread=thread)
 
+    def test_open_rex_is_scoped_to_the_thread(self):
+        first, second = self.items("3mbuild")["rexJobs"]
+        self.assertNotIn("rexJobs", self.items("3mkeep"))
+        target = dict(agent="scout", thread="3mbuild", job=first["job"])
+        self.request("thread.openRex", code=405, **target)
+        self.request("thread.openRex", post=True, code=404, **{**target, "thread": "3mkeep"})
+        self.request("thread.openRex", post=True, code=404, **{**target, "agent": "void"})
+        opened = self.request("thread.openRex", post=True, **target)
+        self.assertEqual(opened["computer"], first["computer"])
+        self.assertIn(opened["session"], opened["message"])
+        error = self.request("thread.openRex", post=True, code=409, **{**target, "job": second["job"]})
+        self.assertEqual(error["message"], "Reconnect lab to open this log.")
+
     def test_rejoin_and_finish_without_polling(self):
         sent = self.send(images=[{"data": "AA==", "mimeType": "image/png"}])
         key, run = sent["thread"], sent["run"]

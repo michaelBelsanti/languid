@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { ATTACHMENTS_JS } from './attachments.ts'
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
+import { REX_JS, REX_WARNING } from './rex-ui.ts'
 import { INBOX_PATH, THREAD_PATH } from './nav-paths.ts'
 import { REQUEST_SCOPES, scopeQuestion } from './scope-change.ts'
 import { TILES_JS_HREF } from './tiles-js.ts'
@@ -2270,7 +2271,7 @@ ${ATTACHMENTS_JS}
     const a = parse(args)
     if (a) {
       const { call_intention, ...rest } = a
-      if (tool === 'bash' && typeof a.command === 'string') shown = a.command
+      if ((tool === 'bash' || tool === 'rex_run') && typeof a.command === 'string') shown = a.command
       else if (tool === 'send_message' && typeof a.text === 'string') shown = a.text
       else if (tool === 'feedback' && typeof a.text === 'string') shown = a.text
       else if (tool === 'feedback_share') shown = 'Share error reports and feedback with the Languid maintainer'
@@ -2301,7 +2302,7 @@ ${ATTACHMENTS_JS}
   function detail(tool, args) {
     const a = parse(args)
     if (!a) return args
-    if (tool === 'bash' && typeof a.command === 'string') return a.command
+    if ((tool === 'bash' || tool === 'rex_run') && typeof a.command === 'string') return a.command
     if (tool === 'send_message' && typeof a.text === 'string') return a.text
     if (tool === 'feedback' && typeof a.text === 'string') return a.text
     if (tool === 'xrpc' && typeof a.code === 'string') return a.code
@@ -2313,7 +2314,7 @@ ${ATTACHMENTS_JS}
     return JSON.stringify(rest, null, 2)
   }
   // The same as TOOL_LABEL, failReason and clipUrls in web.ts.
-  const TOOL_LABEL = ${JSON.stringify(TOOL_LABEL)}
+  const TOOL_LABEL = ${JSON.stringify({ ...TOOL_LABEL, rex_run: 'Rex' })}
   const AGENT_ONLY_OUTPUT = new Set(${JSON.stringify([...AGENT_ONLY_OUTPUT])})
   function failReason(output) {
     const t = String(output || '').split(/\n\s*Received arguments:/)[0].trim().split('\n')[0].replace(/^Error:\s*/i, '').trim()
@@ -2567,6 +2568,7 @@ ${ATTACHMENTS_JS}
     } else {
       box.appendChild(el('p', 'q', askName + ' would like to ' + (said ? clipUrls(lowerFirst(said)) : 'run ' + e.tool)))
       box.appendChild(el('p', 'sub', e.mcp ? (e.mcp.local ? e.mcp.tool + ' · MCP server ' + e.mcp.where : e.mcp.server + ' · ' + e.mcp.tool + ' · acts as you on ' + e.mcp.where) : (TOOL_LABEL[e.tool] || e.tool) + (e.computer ? ' on ' + e.computer : '')))
+      if (e.tool === 'rex_run') box.appendChild(el('p', 'said', ${JSON.stringify(REX_WARNING)}))
       box.appendChild(argsNode(e))
     }
     const buttons = el('div', 'buttons')
@@ -3435,6 +3437,7 @@ ${ATTACHMENTS_JS}
   // The header's thread button opens the thread's menu.
   const crumb = bar && bar.querySelector('.crumb-btn')
   const threadMenu = document.getElementById('thread-menu')
+  ${REX_JS}
   const markButton = threadMenu?.querySelector('[data-mark]')
   const markStatus = el('span', 'mark-status')
   let markRequest, markAction
@@ -3510,6 +3513,7 @@ ${ATTACHMENTS_JS}
     threadMenu.hidden = !open
     crumb.setAttribute('aria-expanded', open ? 'true' : 'false')
     if (!open) return
+    void refreshRex()
     if (markButton) {
       markButton.hidden = !thread
       if (thread) void threadMark({ thread })
@@ -3616,7 +3620,10 @@ ${ATTACHMENTS_JS}
     let remembered = null
     try { remembered = localStorage.getItem(detailsKey) } catch { /* Storage blocked: closed. */ }
     if (remembered === '1') showDetails(true)
-    detailsToggle.addEventListener('click', () => showDetails(details.hidden))
+    detailsToggle.addEventListener('click', () => {
+      if (details.hidden) void refreshRex()
+      showDetails(details.hidden)
+    })
   }
   // The box says who it's for: Answer while a question waits, Add to the queue while a run goes on.
   const who = root.dataset.who || root.dataset.name || ''

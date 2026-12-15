@@ -6,12 +6,15 @@ import { COPY_INNER, DOCS_JS_HREF, esc, toast, page, type Page } from './web.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CHEVRON, dots, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
+import { SANDBOX_COMPUTER_NAME } from './meter.ts'
 import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
 
 export interface ComputerRow {
   name: string
   /** Its runner is connected now. */
   online: boolean
+  /** Only a connected runner on a supported system reports this. */
+  rex?: 'ready' | 'off' | 'missing'
   lastSeenAt?: string
   registeredAt?: string
   /** It has a runner token. False: only agents' records name it (removed, or never joined). */
@@ -61,6 +64,7 @@ export interface Invite {
 
 export interface ComputerView {
   computer: ComputerRow
+  viewer?: string
   agents: string[]
   handles?: Record<string, string>
   names?: Record<string, string>
@@ -207,13 +211,40 @@ function tokensSection(tokens: JoinToken[], zone: string): string {
   return section('Reusable join codes', `<ul class="k-list">${rows}</ul>`)
 }
 
+const REX_GUIDE = '/docs/computers#open-a-job-in-rex'
+
+function rexStatus(c: ComputerRow): string {
+  if (!c.online || !c.registered || c.legacy || c.name === SANDBOX_COMPUTER_NAME) return ''
+  return c.rex === 'ready' ? 'Rex on' : c.rex === 'off' ? 'Rex off' : c.rex === 'missing' ? 'Rex not found' : ''
+}
+
+function rexRow(c: ComputerRow, viewer?: string): string {
+  if (!c.registered || c.legacy || c.name === SANDBOX_COMPUTER_NAME || /cloud sandbox/i.test(c.os ?? '')) return ''
+  const guide = `<a class="k-note" href="${REX_GUIDE}">Rex setup</a>`
+  if (!c.rex && c.os && !/^(Darwin|Linux)\b/i.test(c.os)) return '<span>Mac and Linux only</span>'
+  if (!c.online) return `<span>Check when online</span>${guide}`
+  if (!c.rex) return `<span>Unavailable</span><a class="k-note" href="/docs/commands#update-languid">Update Languid</a>${guide}`
+  if (c.rex === 'missing') {
+    const linux = /^Linux\b/i.test(c.os ?? '')
+    return `<span>Rex command not found</span><a class="k-note" href="https://www.superlogical.com/rex/docs/${linux ? 'linux/' : ''}installation">${linux ? 'Personal Linux server (<code>--user</code>)' : 'Install Rex'}</a>${guide}`
+  }
+  const on = c.rex === 'ready'
+  const risk = on ? 'Turning Rex off leaves existing sessions open.' : 'Anyone with access to this Rex server can see live sessions and type in them. Each interactive command needs your approval.'
+  return (
+    tag(on ? 'On' : 'Off', on ? 'on' : 'off') +
+    `<form method="post" action="/computers">${hidden('action', 'rex')}${hidden('name', c.name)}${hidden('viewer', viewer ?? '')}${hidden('enabled', on ? '0' : '1')}` +
+    `<button aria-describedby="rex-risk">Turn ${on ? 'off' : 'on'} Rex</button></form>${guide}` +
+    `<span class="k-note" id="rex-risk">${risk}</span>`
+  )
+}
+
 export function computersPage(v: ComputersView): Page {
   const zone = v.zone ?? 'UTC'
   const none = v.computers.length === 0
   const list = `<ul class="k-list">${v.computers
     .map((c) => {
       const meta = lastSeen(c, zone)
-      const sub = [osLabel(c.os), worksFor(c, v.names), labelText(c.labels)].filter(Boolean).join(' · ')
+      const sub = [rexStatus(c), osLabel(c.os), worksFor(c, v.names), labelText(c.labels)].filter(Boolean).join(' · ')
       return (
         `<li><a class="k-row" href="${href(c.name)}"><span class="k-av" aria-hidden="true">${osIcon(c.os)}</span><span class="k-main"><span class="k-title">${esc(c.name)}</span><span class="k-sub">${esc(sub)}</span></span>` +
         `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${stateTag(c)}${CHEVRON}</a></li>`
@@ -251,7 +282,8 @@ export function computersPage(v: ComputersView): Page {
       CSS +
       `<div class="k-head"><div><h1>Computers</h1></div><div class="k-acts"><a class="cm-docs" href="/docs/computers">Docs</a></div></div>` +
       toast(v.notice) +
-      (none ? section('Add a computer', add) : section('Your computers', list) + section('Add a computer', add)) +
+      (none ? '' : section('Your computers', list)) +
+      section('Add a computer', add, `<a href="${REX_GUIDE}">Set up Rex</a>`) +
       tokensSection(v.tokens ?? [], zone) +
       cloud +
       `<script src="${DOCS_JS_HREF}" defer></script>`,
@@ -267,6 +299,8 @@ export function computerPage(v: ComputerView): Page {
   const rows: [string, string][] = [['Status', `<span>${esc(status)}</span>`]]
   if (!c.online && c.registered) rows.push(['Last seen', `<span>${c.lastSeenAt ? esc(shortWhen(c.lastSeenAt, zone)) : 'Not since Languid last restarted'}</span>`])
   if (c.os) rows.push(['System', `<span>${esc(osLabel(c.os))}</span><span class="k-note">${esc(c.os)}</span>`])
+  const rex = rexRow(c, v.viewer)
+  if (rex) rows.push(['Rex', rex])
   if (c.hostname && c.hostname !== c.name) rows.push(['Hostname', `<span>${esc(c.hostname)}</span>`])
   if (c.registeredAt) rows.push(['Joined', `<span>${esc(shortWhen(c.registeredAt, zone))}</span>`])
   if (c.labels && Object.keys(c.labels).length) rows.push(['Labels', `<span>${esc(labelText(c.labels))}</span>`])
