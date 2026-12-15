@@ -49,6 +49,24 @@ test('a 429 is remembered for the account until the wait it asked for, with the 
   assert.equal(pdsLimit(did), undefined)
 })
 
+test('a late success cannot clear a refusal received while the write was in flight', async () => {
+  const did = 'did:plc:concurrent'
+  const refuse = () => assert.rejects(withRateLimitPatience(async () => { throw limited(60_000) }, { did, patienceMs: 0 }), /RateLimitExceeded/)
+  for (const alreadyLimited of [false, true]) {
+    if (alreadyLimited) await refuse()
+    let finish!: () => void
+    const pending = withRateLimitPatience(() => new Promise<void>(resolve => { finish = resolve }), { did })
+    await refuse()
+    const latest = pdsLimit(did)
+    assert.ok(latest)
+    finish()
+    await pending
+    assert.equal(pdsLimit(did), latest)
+    await withRateLimitPatience(async () => 'ok', { did })
+    assert.equal(pdsLimit(did), undefined)
+  }
+})
+
 test('an idempotent write is tried again when the connection drops; any other write, and other failures, are not', async () => {
   const sleep = async () => undefined
   const dropped = () => Object.assign(new Error('UND_ERR_SOCKET error'), { code: 'UND_ERR_SOCKET' })

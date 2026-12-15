@@ -94,9 +94,12 @@ export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patien
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
   let waited = 0
   for (let n = 0; ; n++) {
+    // A late success (e.g. storing the previous run) cannot clear a newer 429.
+    // Only a write attempted after that refusal is evidence the PDS accepts writes again.
+    const prior = o.did && limited.get(o.did)
     try {
       const out = await fn()
-      if (o.did) notePdsLimit(o.did)
+      if (o.did && prior && limited.get(o.did) === prior) notePdsLimit(o.did)
       return out
     } catch (e) {
       // A write that lands the same however often it's made (putRecord, deleteRecord) is tried again when the
