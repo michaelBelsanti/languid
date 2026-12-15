@@ -191,6 +191,7 @@
             "#scriptCheck",
             "#judgeCheck",
             "#answerCheck",
+            "#execCheck",
             "#styleCheck"
           ]
         }
@@ -377,6 +378,38 @@
         "tolerance": {
           "type": "string",
           "maxLength": 32
+        }
+      }
+    },
+    "execCheck": {
+      "type": "object",
+      "description": "The reply's code, run with these tests on one of the agent's connected computers (confined to a scratch directory, no network, a timeout; Modal when the installation turns that on), never on the service. The code is every fenced block tagged with the language (else every untagged block), leaving out REPL transcripts. The program is `setup`, then the code, then `tests`; it passes when it exits 0 and reaches the end of the tests. With nowhere to run it, the check is unscored. Imported coding packs grade with it (src/exec-check.ts, src/eval-import.ts).",
+      "required": [
+        "language",
+        "tests"
+      ],
+      "properties": {
+        "language": {
+          "type": "string",
+          "knownValues": [
+            "julia"
+          ]
+        },
+        "tests": {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "Run after the code; fails by throwing (@assert, @test, @testset) or exiting non-zero."
+        },
+        "setup": {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "Run before the code, such as `using Test`."
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300,
+          "default": 60
         }
       }
     },

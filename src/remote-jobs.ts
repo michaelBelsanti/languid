@@ -55,6 +55,8 @@ export interface JobHost {
   read?: (nsid: string, params: Record<string, unknown>) => Promise<unknown>
   /** A model call on the worker is being retried (a rate limit slows the run's other trials down). */
   onRetry?: (error: string) => void
+  /** Runs an execCheck's code on one of the agent's computers (src/exec-check.ts), never on the worker. */
+  exec?: (req: import('./exec-check.ts').ExecRequest) => Promise<import('./exec-check.ts').ExecResult>
 }
 
 export interface Job {
@@ -429,6 +431,12 @@ export async function serveJobCall(host: JobHost, op: string, args: unknown): Pr
   if (op === 'retry') {
     host.onRetry?.(String(a.error ?? '').slice(0, 2000))
     return {}
+  }
+  if (op === 'exec') {
+    if (!host.exec) throw new Error('this job runs no code')
+    const req = (await import('./exec-check.ts')).checkRequest(a)
+    if (typeof req === 'string') throw new Error(req)
+    return host.exec(req)
   }
   if (op === 'read') {
     if (!host.read) throw new Error('this job reads nothing')

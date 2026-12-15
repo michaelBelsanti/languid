@@ -54,6 +54,7 @@ export const ENV = {
   LANGUID_DEFAULT_MODEL: { kind: 'text' },
   LANGUID_DRAIN_MS: { kind: 'number' },
   LANGUID_EVAL_JUDGE: { kind: 'text' },
+  LANGUID_EXEC_MODAL: { kind: 'flag' },
   LANGUID_FAIR_USE_STEPS: { kind: 'number' },
   LANGUID_FREE_HOSTED_AGENTS: { kind: 'number' },
   LANGUID_GROUPS: { kind: 'flag' },

@@ -82,6 +82,7 @@ import { approvalOf, moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
+import { setExecPools } from './exec-check.ts'
 import { openRex, rexJobs } from './rex-service.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, extraScope, FILES_SPACE_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
@@ -1466,6 +1467,8 @@ export function createService(opts: ServeOptions) {
   }
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   const hub = new RunnerHub(() => peekState().runners)
+  // Code checks (execCheck) run on the agent's own connected computers, never here (src/exec-check.ts).
+  setExecPools((owner) => hub.forOwner(owner, (r) => r.owner ?? installOwner(peekState())))
   const wakeupAbort = new AbortController()
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
   let approvalTimer: ReturnType<typeof setInterval> | undefined

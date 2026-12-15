@@ -9,6 +9,7 @@ import path from 'node:path'
 import type { DecisionJudge } from './decision-judge.ts'
 import { judgeByDecision } from './decision-judge.ts'
 import { gradeAnswer } from './eval-answer.ts'
+import { execRunnerFor, type ExecRunner, gradeExec } from './exec-check.ts'
 import { gradeCall, gradeRecord, READ_ONLY_POLICY, scoreScript, sendsIn, type CallSeen, type CallView, type EvalCase, type Graded, type RunView, type Snapshot } from './evals.ts'
 import { NSID } from './records.ts'
 import type { AgentStore } from './store.ts'
@@ -54,7 +55,7 @@ export interface ExampleVerdict {
   problem?: string
 }
 
-const CODE_KINDS = new Set(['scriptCheck', 'callCheck', 'recordCheck', 'answerCheck'])
+const CODE_KINDS = new Set(['scriptCheck', 'callCheck', 'recordCheck', 'answerCheck', 'execCheck'])
 const kindOf = (g: { $type: string }) => g.$type.replace(`${DEFS}#`, '')
 
 /** A case's gates (non-advisory checks) that need no model. */
@@ -121,8 +122,15 @@ function judgeText(c: EvalCase, i: number, s: ExampleStep): string {
   return lines.join('\n')
 }
 
-/** Grade every check of a case over one example. judgeChecks are skipped unless a judge is given. */
-export async function gradeExample(c: EvalCase, ex: Example, judge?: DecisionJudge): Promise<ExampleCheck[]> {
+/** Code checks in examples run here, confined (src/exec-check.ts): these are developer commands, never the service. */
+let localExec: ExecRunner | undefined
+const execHere = () => (localExec ??= execRunnerFor({ owner: '', computers: [] }))
+
+/**
+ * Grade every check of a case over one example. judgeChecks are skipped unless a judge is given; execChecks run on
+ * `exec`, by default this computer (confined, with Julia installed).
+ */
+export async function gradeExample(c: EvalCase, ex: Example, judge?: DecisionJudge, exec?: ExecRunner): Promise<ExampleCheck[]> {
   const out: ExampleCheck[] = []
   let records: Snapshot = new Map((c.seed ?? []).map((r) => [`${r.collection}/${r.rkey}`, { cid: 'bafyseed', value: r.value }]))
   for (let i = 0; i < ex.steps.length && i < c.steps.length; i++) {
@@ -138,6 +146,7 @@ export async function gradeExample(c: EvalCase, ex: Example, judge?: DecisionJud
       else if (kind === 'callCheck') g = gradeCall(k.grader, seen)
       else if (kind === 'recordCheck') g = gradeRecord(k.grader, records, before)
       else if (kind === 'answerCheck') g = gradeAnswer(k.grader, view.reply)
+      else if (kind === 'execCheck') g = await gradeExec(k.grader, view.reply, exec ?? execHere())
       else if (kind === 'judgeCheck' && judge) g = await judgeByDecision(judge, String(k.grader.rubric ?? ''), judgeText(c, i, s))
       else g = { verdict: 'skipped', reason: kind === 'judgeCheck' ? 'judge checks run with --judge' : kind === 'styleCheck' ? "style checks run in trials, against the agent's profile" : `unknown check ${kind}` }
       out.push({ id: k.id, step: i, kind, advisory: !!k.advisory, verdict: g.verdict, ...(g.reason ? { reason: g.reason } : {}) })
@@ -189,7 +198,7 @@ export function readExamples(file: string): ExampleFile {
 }
 
 /** Check one case against its examples file. */
-export async function validateCase(name: string, c: EvalCase, examplesDir: string, judge?: DecisionJudge): Promise<CaseReport> {
+export async function validateCase(name: string, c: EvalCase, examplesDir: string, judge?: DecisionJudge, exec?: ExecRunner): Promise<CaseReport> {
   const file = path.join(examplesDir, `${name}.json`)
   const gates = codeGates(c)
   const report: CaseReport = { name, verdicts: [], problems: [] }
@@ -208,7 +217,7 @@ export async function validateCase(name: string, c: EvalCase, examplesDir: strin
   if (gates.length && !ex.bad.length) report.problems.push('no bad example')
   for (const label of ['good', 'bad'] as const) {
     for (const [index, e] of ex[label].entries()) {
-      const checks = await gradeExample(c, e, judge)
+      const checks = await gradeExample(c, e, judge, exec)
       report.verdicts.push({ label, index, why: e.why, checks, ...judgeExample(label, c, e, checks) })
     }
   }

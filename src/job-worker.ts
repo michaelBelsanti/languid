@@ -47,6 +47,8 @@ export interface TrialPayload {
   models: Model<Api>[]
   /** The agent's style profile (src/style-profile.ts), for styleChecks. */
   style?: StyleProfile
+  /** The service runs execChecks' code on the agent's computers: ask it with an `exec` call. */
+  exec?: boolean
 }
 
 /** A score job: one replay of one episode on one model. */
@@ -165,7 +167,8 @@ export async function runTrialJob(p: TrialPayload, call: Call): Promise<TrialOut
   let judge: Model<Api> | { spec: string; askAll: (q: string[], step: string) => Promise<('yes' | 'no' | 'unclear')[]> } | undefined
   if (p.judge && 'decision' in p.judge) judge = { spec: p.judge.decision, askAll: async (questions, step) => (await call('judge', { questions, step })) as ('yes' | 'no' | 'unclear')[] }
   else if (p.judge) judge = models.getModel(p.judge.model.provider as never, p.judge.model.id as never)
-  return runTrial(h, p.case, { ...(judge ? { judge } : {}), untrustedScripts: p.untrustedScripts === true, overrideModel: p.overrideModel === true, ...(p.style ? { style: p.style } : {}) })
+  const exec = p.exec ? async (req: import('./exec-check.ts').ExecRequest) => (await call('exec', req)) as import('./exec-check.ts').ExecResult : undefined
+  return runTrial(h, p.case, { ...(judge ? { judge } : {}), untrustedScripts: p.untrustedScripts === true, overrideModel: p.overrideModel === true, ...(p.style ? { style: p.style } : {}), ...(exec ? { exec } : {}) })
 }
 
 /** Run one replay of one episode. */

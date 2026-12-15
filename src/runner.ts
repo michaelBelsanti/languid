@@ -78,6 +78,8 @@ export async function execute(
     const dir = tool === 'rex_run' ? await workingDir(cwd) : os.homedir()
     return runRex(jobs, { tool, args, origin }, dir, signal)
   }
+  // A code check's program (src/exec-check.ts), from the service: run confined to a scratch directory, no network.
+  if (tool === 'exec_check') return (await import('./exec-check.ts')).execTool(args ?? {}, signal)
   // A tool of a server in this computer's ~/.languid/mcp.json: the job names the server, never a command.
   if (tool === 'mcp_call') return localMcp().call(args?.server, args?.tool, args?.arguments, signal)
   if (DESKTOP_TOOLS.has(tool)) {

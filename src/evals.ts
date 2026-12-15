@@ -6,6 +6,7 @@
 // Grading runs over an AgentStore, so the tests can grade records without a model.
 
 import { gradeAnswer } from './eval-answer.ts'
+import { execRunnerFor, type ExecRunner, gradeExec } from './exec-check.ts'
 import type { CaseSource } from './eval-import.ts'
 import { evalRun, withEvalRun } from './eval-guard.ts'
 import { toAtif, type AtifTrajectory } from './atif.ts'
@@ -518,6 +519,8 @@ export interface TrialOptions {
   realSpace?: boolean
   /** The agent's style profile (src/style-store.ts), for styleChecks. */
   style?: StyleProfile
+  /** Where execChecks run the reply's code (src/exec-check.ts): never this process. Without it they're unscored. */
+  exec?: ExecRunner
 }
 
 export const TRIAL_NOT_IN_MEMORY = "a trial runs only on an in-memory copy of the agent, never with a real session"
@@ -754,6 +757,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
         else if (kind === 'scriptCheck') g = opts.untrustedScripts ? unscored('scripts from untrusted cases are not run') : await gradeScript(k.grader, h, run)
         else if (kind === 'judgeCheck') g = await gradeJudge(k.grader, h, opts.judge, run, after)
         else if (kind === 'answerCheck') g = gradeAnswer(k.grader, run.reply)
+        else if (kind === 'execCheck') g = await gradeExec(k.grader, run.reply, opts.exec)
         else if (kind === 'styleCheck') g = gradeStyle(k.grader, opts.style, seen, run.reply)
         else if (kind === 'codeCheck') g = await gradeCode(k.grader, seen, run.reply)
         else g = unscored(`unknown grader ${k.grader.$type}`)
@@ -1345,6 +1349,8 @@ export interface EvalOptions {
   sink?: SpaceRepo
   /** Where trials run: job workers (the service's queue when unset), or false for this process only. */
   jobs?: RemoteJobs | false
+  /** Where execChecks run. Default: the agent's connected computers, then Modal if it's turned on (src/exec-check.ts). */
+  exec?: ExecRunner
   /** Resume an existing run record by key, skipping already-recorded (case, trial) results. */
   resumeRunKey?: string
   /** Abort remaining unstarted trials on service shutdown. */
@@ -1372,6 +1378,8 @@ interface RemoteTrialInput {
   slowDown: (why: string) => void
   /** The agent's style profile, when a case has a styleCheck. */
   style?: StyleProfile
+  /** Where its execChecks run, when a case has one. */
+  exec?: ExecRunner
 }
 
 /**
@@ -1430,6 +1438,7 @@ export function trialJob(i: RemoteTrialInput): { payload: TrialPayload; host: Jo
     ...(i.judge ? { judge: 'askAll' in i.judge ? { decision: i.judgeSpec ?? i.judge.spec } : { model: { provider: i.judge.provider, id: i.judge.id } } } : {}),
     models,
     ...(i.style ? { style: i.style } : {}),
+    ...(i.exec ? { exec: true } : {}),
   }
   const judge = i.judge
   const host: JobHost = {
@@ -1442,6 +1451,7 @@ export function trialJob(i: RemoteTrialInput): { payload: TrialPayload; host: Jo
     onRetry: (error) => {
       if (isRateLimit(error)) i.slowDown(error)
     },
+    ...(i.exec ? { exec: i.exec } : {}),
   }
   return { payload, host }
 }
@@ -1618,6 +1628,10 @@ async function evalAgentNow(state: State, entry: AgentEntry, all: CaseRef[], act
       })
     : undefined
 
+  // Where code checks run: the agent's connected computers (src/exec-check.ts), never this process on the service.
+  const wantsExec = cases.some((c) => c.value.steps.some((s) => (s.checks ?? []).some((k) => k.grader.$type === `${DEFS}#execCheck`)))
+  const exec = wantsExec ? opts.exec ?? execRunnerFor({ owner: entry.owner, computers: (await new SpaceRepo(actors.agent, entry.space).list(NSID.computer).catch((e: unknown) => (console.error(`evals: ${entry.name}'s computers not read, its code checks may be unscored: ${e instanceof Error ? e.message : e}`), []))).map((r) => r.rkey) }) : undefined
+
   const visible = cases.filter((c) => c.author !== 'holdout')
   const held = cases.filter((c) => c.author === 'holdout')
   const holdoutRepo = held.length ? new SpaceRepo(actors.authority, holdoutSpace(entry)) : undefined
@@ -1687,7 +1701,7 @@ async function evalAgentNow(state: State, entry: AgentEntry, all: CaseRef[], act
       if (jobs?.available()) {
         try {
           forked ??= forkedOf(actors.agent, entry)
-          outcome = await remoteTrial(jobs, { state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown, style })
+          outcome = await remoteTrial(jobs, { state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown, style, ...(exec ? { exec } : {}) })
         } catch (e: unknown) {
           outcome = { status: 'error', error: show(e instanceof Error ? e.message : String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         }
@@ -1698,7 +1712,7 @@ async function evalAgentNow(state: State, entry: AgentEntry, all: CaseRef[], act
         // Here too on an in-memory copy, never a scratch space with the agent's own session.
         try {
           forked ??= forkedOf(actors.agent, entry)
-          outcome = await memoryTrial({ state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown, style })
+          outcome = await memoryTrial({ state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown, style, ...(exec ? { exec } : {}) })
         } catch (e: unknown) {
           outcome = { status: 'error', error: show(e instanceof Error ? e.message : String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         }
