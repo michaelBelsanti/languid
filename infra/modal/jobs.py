@@ -6,7 +6,8 @@
 # and exits after a minute idle. Nothing stays warm: no min containers, no GPUs.
 #
 # Deploy:  modal deploy infra/modal/jobs.py
-# Secret:  `languid-steps` (LANGUID_STEP_HOST, LANGUID_STEP_SECRET), shared with infra/modal/steps.py.
+# Secret:  `languid-steps` (LANGUID_STEP_HOST), shared with infra/modal/steps.py. Each spawn passes the worker its own
+#          short-lived token (src/worker-token.ts).
 # Smoke:   modal run infra/modal/jobs.py::smoke   (one trial on a stand-in model, no service)
 
 import os
@@ -60,9 +61,10 @@ app = modal.App("languid-jobs")
     max_containers=3,
     scaledown_window=2,
 )
-def work(host: str = ""):
-    """One worker until idle. `host` overrides LANGUID_STEP_HOST, for testing against another service."""
-    env = {**os.environ, "LANGUID_HOME": "/tmp/languid", **({"LANGUID_STEP_HOST": host} if host else {})}
+def work(host: str = "", token: str = ""):
+    """One worker until idle. `host` overrides LANGUID_STEP_HOST, for testing against another service; `token` is
+    the worker's own token from the service that spawned it."""
+    env = {**os.environ, "LANGUID_HOME": "/tmp/languid", **({"LANGUID_STEP_HOST": host} if host else {}), **({"LANGUID_WORKER_TOKEN": token} if token else {})}
     subprocess.run(["node", "src/job-worker.ts"], check=True, env=env)
 
 

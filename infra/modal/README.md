@@ -46,7 +46,7 @@ fly secrets unset LANGUID_INKLING_BASE_URL LANGUID_INKLING_API_KEY -a languid-ni
 `steps.py`, app `languid-steps`: the remote step workers ([../../docs/work.md](../../docs/work.md#remote-steps)). CPU only (0.125 core, 512 MiB), at most 4 containers, none kept warm. The service spawns `work` when an agent step is waiting; each worker exits after two idle minutes.
 
 ```sh
-just secrets modal                        # the Modal secret languid-steps (LANGUID_STEP_SECRET, LANGUID_STEP_HOST)
+just secrets modal                        # the Modal secret languid-steps (LANGUID_STEP_HOST only; workers get a token per spawn)
 modal deploy infra/modal/steps.py         # after changing src/step.ts or src/step-worker.ts
 modal run infra/modal/steps.py::smoke     # one model-free step through the image
 ```

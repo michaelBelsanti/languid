@@ -17,7 +17,7 @@ const { workJobs, runScoreJob } = await import('../src/job-worker.ts')
 const { smokeHost, smokePayload, SMOKE_MODEL, SMOKE_SPACE } = await import('../src/job-smoke.ts')
 const { remoteTrial, trialOutcomeOf } = await import('../src/evals.ts')
 const { remoteEpisodes, episodeResultOf } = await import('../src/train-eval.ts')
-const { workerAuthorized } = await import('../src/remote-steps.ts')
+const { mintWorkerToken, workerTokenValid } = await import('../src/worker-token.ts')
 
 const SECRET = 'job-secret'
 const noSpawn = async () => undefined
@@ -112,7 +112,7 @@ test('a trial runs on a worker over HTTP, its model calls answered here, and onl
   const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET })
   const server = http.createServer(async (req, res) => {
     const send = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-    if (!workerAuthorized(req.headers.authorization, SECRET)) return send(401, {})
+    if (!workerTokenValid(req.headers.authorization, SECRET, 'job')) return send(401, {})
     let body = ''
     for await (const c of req) body += c
     const [status, out] = await jobRequest(jobs, String(req.url).replace('/xrpc/ai.languid.job.', ''), JSON.parse(body))
@@ -140,7 +140,7 @@ test('a trial runs on a worker over HTTP, its model calls answered here, and onl
       },
     }) as Models
     const p = smokePayload()
-    const worker = workJobs({ host, secret: SECRET, idleMs: 300, log: () => undefined })
+    const worker = workJobs({ host, secret: mintWorkerToken(SECRET, 'job'), idleMs: 300, log: () => undefined })
     const outcome = await remoteTrial(jobs, {
       state: { pds: p.pds, agents: {}, runners: {} } as never,
       entry: { ...p.entry, space: 'at://did:plc:smokeowner/space/ai.languid.space.agent/smoke', agent: { ...p.entry.agent, password: 'secret-password' } },

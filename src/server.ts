@@ -135,7 +135,8 @@ import { HostStore, hostStore, useHostStore } from './host-store.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
 import { applyStripeEvent, applySubscription, cancelNow, COMP, compExpired, grantCredit, isComp, plansOpen, createSubscriptionCheckout, customerOf, duplicateVolume, hasVolume, isActive, PLANS, volumeMeasureDue, setSeats, stripeConfig, supportAgentAccounts, volumeExpired, type BillingEntry, type Subscription } from './billing.ts'
-import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
+import { POLL_MS, RemoteSteps, spawnModalStepWorker } from './remote-steps.ts'
+import { mintWorkerToken, workerTokenValid } from './worker-token.ts'
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -990,12 +991,12 @@ export function createService(opts: ServeOptions) {
   // in-process call as the fallback. LANGUID_REMOTE_STEPS unset (the default): everything runs here.
   const stepSecret = opts.stepSecret ?? getEnv('LANGUID_STEP_SECRET')
   const remoteSteps: RemoteSteps | undefined =
-    opts.remoteSteps ?? (getEnv('LANGUID_REMOTE_STEPS') === 'modal' && stepSecret && modalConfigured() ? new RemoteSteps({ spawn: spawnModalStepWorker(), log }) : undefined)
+    opts.remoteSteps ?? (getEnv('LANGUID_REMOTE_STEPS') === 'modal' && stepSecret && modalConfigured() ? new RemoteSteps({ spawn: spawnModalStepWorker(() => mintWorkerToken(stepSecret as string, 'step')), log }) : undefined)
   if (remoteSteps) log('remote steps: on (Modal)')
   // Remote jobs (remote-jobs.ts): eval trials and episode replays on Modal job workers, on in-memory copies of the
   // agent. On with remote steps; LANGUID_REMOTE_JOBS=off keeps them here. They run here when no worker takes them.
   const remoteJobsQueue: RemoteJobs | undefined =
-    opts.remoteJobs ?? (remoteSteps && stepSecret && getEnv('LANGUID_REMOTE_JOBS') !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(), secret: stepSecret, log, ...(getEnv('FLY_IMAGE_REF') ? { version: languidVersion() } : {}) }) : undefined)
+    opts.remoteJobs ?? (remoteSteps && stepSecret && getEnv('LANGUID_REMOTE_JOBS') !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(() => mintWorkerToken(stepSecret as string, 'job')), secret: stepSecret, log, ...(getEnv('FLY_IMAGE_REF') ? { version: languidVersion() } : {}) }) : undefined)
   if (remoteJobsQueue) {
     setRemoteJobs(remoteJobsQueue)
     log('remote jobs: on (Modal)')
@@ -9970,7 +9971,7 @@ export function createService(opts: ServeOptions) {
   const JOB_PATHS = new Set(JOB_METHODS.map((m) => `/xrpc/ai.languid.job.${m}`))
   /** Job workers (remote-jobs.ts, job-worker.ts): claim a trial or a replay, call back under its lease, post the result. */
   async function jobWorkerRequest(method: string, req: http.IncomingMessage, send: (status: number, body: unknown) => void, ip: string) {
-    if (!remoteJobsQueue || !workerAuthorized(req.headers.authorization, stepSecret)) {
+    if (!remoteJobsQueue || !workerTokenValid(req.headers.authorization, stepSecret, 'job')) {
       if (req.headers.authorization) limit('authFailures', ip)
       return send(401, { error: 'AuthRequired', message: 'unknown worker secret' })
     }
@@ -9996,7 +9997,7 @@ export function createService(opts: ServeOptions) {
   const STEP_METHODS = new Set(['claim', 'events', 'complete'].map((m) => `/xrpc/ai.languid.step.${m}`))
   /** Remote step workers (remote-steps.ts, step-worker.ts): claim a step, post its reply. Shared-secret auth. */
   async function stepWorkerRequest(nsid: string, req: http.IncomingMessage, send: (status: number, body: unknown) => void, ip: string) {
-    if (!remoteSteps || !workerAuthorized(req.headers.authorization, stepSecret)) {
+    if (!remoteSteps || !workerTokenValid(req.headers.authorization, stepSecret, 'step')) {
       if (req.headers.authorization) limit('authFailures', ip)
       return send(401, { error: 'AuthRequired', message: 'unknown worker secret' })
     }

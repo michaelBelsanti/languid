@@ -138,6 +138,7 @@ export const ENV = {
   LANGUID_STEP_IDLE_MS: { kind: 'number' },
   LANGUID_STEP_SECRET: { kind: 'secret' },
   LANGUID_STEP_SEND_PATIENCE_MS: { kind: 'number' },
+  LANGUID_WORKER_TOKEN: { kind: 'secret' },
   LANGUID_STORE_IDLE_MS: { kind: 'number' },
   LANGUID_TANGLED_API: { kind: 'url' },
   LANGUID_TANGLED_JETSTREAM: { kind: 'list' },

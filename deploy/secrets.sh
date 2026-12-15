@@ -145,10 +145,11 @@ modal_push() {
     echo "set Modal secret inkling-api-key from $source: INKLING_API_KEY"
   fi
   if [ -n "$step" ]; then
-    # Remote step workers (infra/modal/steps.py) call back to the service here.
-    (umask 077; printf '%s' "${step#*=}" | jq -R --arg host "${LANGUID_STEP_HOST:-https://languid.ai}" '{LANGUID_STEP_SECRET: ., LANGUID_STEP_HOST: $host}' > "$tmp/steps.json")
+    # Remote step and job workers (infra/modal/steps.py, jobs.py) call back to the service here. They get no secret:
+    # each spawn hands its worker a short-lived token (src/worker-token.ts), and LANGUID_STEP_SECRET stays on the host.
+    (umask 077; jq -n --arg host "${LANGUID_STEP_HOST:-https://languid.ai}" '{LANGUID_STEP_HOST: $host}' > "$tmp/steps.json")
     "$modal" secret create languid-steps --from-json "$tmp/steps.json" --force >/dev/null
-    echo "set Modal secret languid-steps from $source: LANGUID_STEP_SECRET, LANGUID_STEP_HOST"
+    echo "set Modal secret languid-steps: LANGUID_STEP_HOST"
   fi
 }
 

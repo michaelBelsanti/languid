@@ -396,13 +396,14 @@ export function failed(model: Model<Api>, e: unknown): AssistantMessage {
 export const MODAL_STEPS_APP = 'languid-steps'
 export const MODAL_STEPS_FUNCTION = 'work'
 
-/** Spawns one step worker on Modal per call. Needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET. */
-export function spawnModalStepWorker(): () => Promise<void> {
+/** Spawns one step worker on Modal per call, with a token of its own (`token`). Needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET. */
+export function spawnModalStepWorker(token: () => string): () => Promise<void> {
   let fn: Promise<{ spawn(args?: unknown[]): Promise<unknown> }> | undefined
   return async () => {
     fn ??= import('modal').then(({ ModalClient }) => new ModalClient().functions.fromName(MODAL_STEPS_APP, MODAL_STEPS_FUNCTION))
     try {
-      await (await fn).spawn([])
+      // work(host, token): an empty host keeps the worker's LANGUID_STEP_HOST.
+      await (await fn).spawn(['', token()])
     } catch (e) {
       fn = undefined
       throw e
@@ -410,11 +411,3 @@ export function spawnModalStepWorker(): () => Promise<void> {
   }
 }
 
-/** The bearer secret workers present, compared in constant time. */
-export function workerAuthorized(header: string | undefined, secret: string | undefined): boolean {
-  if (!secret) return false
-  const token = (header ?? '').replace(/^Bearer /, '')
-  const a = Buffer.from(token)
-  const b = Buffer.from(secret)
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
-}

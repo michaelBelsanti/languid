@@ -5,7 +5,9 @@
 // the result goes back in `complete`, for the service to write.
 //
 // Run: node src/job-worker.ts. It stops once it has had nothing to do for IDLE_MS, so the container scales to zero.
-// Env: LANGUID_STEP_HOST (the service's origin), LANGUID_STEP_SECRET (the shared worker secret).
+// Env: LANGUID_STEP_HOST (the service's origin), LANGUID_WORKER_TOKEN (this worker's own token, minted by the
+// service when it spawned it; worker-token.ts). LANGUID_STEP_SECRET is read only when there is no token, from an
+// older service.
 
 import type { StyleProfile } from './style-profile.ts'
 import crypto from 'node:crypto'
@@ -286,9 +288,9 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
 
 if (import.meta.main) {
   const host = getEnv('LANGUID_STEP_HOST')
-  const secret = getEnv('LANGUID_STEP_SECRET')
+  const secret = getEnv('LANGUID_WORKER_TOKEN') ?? getEnv('LANGUID_STEP_SECRET')
   if (!host || !secret) {
-    console.error('LANGUID_STEP_HOST and LANGUID_STEP_SECRET are required')
+    console.error('LANGUID_STEP_HOST and LANGUID_WORKER_TOKEN are required')
     process.exit(2)
   }
   await workJobs({ host: host.replace(/\/+$/, ''), secret })

@@ -101,7 +101,7 @@ and writes the reply. Tool calls never go to these workers.
 
 - **Claim and complete.** The worker (`src/step-worker.ts`) long-polls `ai.languid.step.claim`, which
   leases the oldest waiting step to it (`src/leases.ts`), runs `advance()` on it and posts the reply to
-  `ai.languid.step.complete`. All three calls take the shared `LANGUID_STEP_SECRET` as a bearer token.
+  `ai.languid.step.complete`. All three calls take the worker's own token as a bearer: the service signs one with `LANGUID_STEP_SECRET` for each worker it spawns and passes it as the spawn's argument (`src/worker-token.ts`). It names the kind (step or job) and expires 35 minutes on, a little past the longest a worker runs; the secret itself never leaves the service (decided 2026-12-15, after a review found one static secret on Modal handed out every model key).
 - **Streaming.** A `now` step's events (text and thinking deltas, without the running message) go back
   in batches every 100 ms on `ai.languid.step.events`, so chat streams as before. When the owner
   stops a reply, the service drops the lease, the next batch is refused and the worker stops the call.

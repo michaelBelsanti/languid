@@ -376,12 +376,13 @@ export const MODAL_JOBS_APP = 'languid-jobs'
 export const MODAL_JOBS_FUNCTION = 'work'
 
 /** Spawns one job worker on Modal per call. Needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET. */
-export function spawnModalJobWorker(): () => Promise<void> {
+export function spawnModalJobWorker(token: () => string): () => Promise<void> {
   let fn: Promise<{ spawn(args?: unknown[]): Promise<unknown> }> | undefined
   return async () => {
     fn ??= import('modal').then(({ ModalClient }) => new ModalClient().functions.fromName(MODAL_JOBS_APP, MODAL_JOBS_FUNCTION))
     try {
-      await (await fn).spawn([])
+      // work(host, token): an empty host keeps the worker's LANGUID_STEP_HOST.
+      await (await fn).spawn(['', token()])
     } catch (e) {
       fn = undefined
       throw e

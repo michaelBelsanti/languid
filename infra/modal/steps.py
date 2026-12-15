@@ -7,7 +7,8 @@
 # The worker is TypeScript; Modal Functions are Python, so this is a thin shim around `node`.
 #
 # Deploy:  modal deploy infra/modal/steps.py
-# Secret:  `languid-steps` with LANGUID_STEP_HOST and LANGUID_STEP_SECRET (`just secrets modal`).
+# Secret:  `languid-steps` with LANGUID_STEP_HOST (`just secrets modal`). Each spawn passes the worker its own
+#          short-lived token (src/worker-token.ts); the service's LANGUID_STEP_SECRET never leaves it.
 # Smoke:   modal run infra/modal/steps.py::smoke   (one model-free step through the image, no service)
 
 import os
@@ -38,6 +39,7 @@ image = (
     )
     .add_local_file(ROOT / "src/step.ts", "/app/src/step.ts")
     .add_local_file(ROOT / "src/step-worker.ts", "/app/src/step-worker.ts")
+    .add_local_file(ROOT / "src/config.ts", "/app/src/config.ts")
 )
 
 app = modal.App("languid-steps")
@@ -52,9 +54,10 @@ app = modal.App("languid-steps")
     max_containers=4,
     scaledown_window=2,
 )
-def work(host: str = ""):
-    """One worker until idle. `host` overrides LANGUID_STEP_HOST, for testing against another service."""
-    env = {**os.environ, **({"LANGUID_STEP_HOST": host} if host else {})}
+def work(host: str = "", token: str = ""):
+    """One worker until idle. `host` overrides LANGUID_STEP_HOST, for testing against another service; `token` is
+    the worker's own token from the service that spawned it."""
+    env = {**os.environ, **({"LANGUID_STEP_HOST": host} if host else {}), **({"LANGUID_WORKER_TOKEN": token} if token else {})}
     subprocess.run(["node", "src/step-worker.ts"], check=True, env=env)
 
 

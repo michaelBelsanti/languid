@@ -3,7 +3,8 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { createAssistantMessageEventStream, type AssistantMessage, type AssistantMessageEvent, type Models } from '@earendil-works/pi-ai'
-import { REMOTE_OK, RemoteSteps, workerAuthorized } from '../src/remote-steps.ts'
+import { REMOTE_OK, RemoteSteps } from '../src/remote-steps.ts'
+import { mintWorkerToken, workerTokenValid } from '../src/worker-token.ts'
 import { advance, directLane } from '../src/step.ts'
 import { work } from '../src/step-worker.ts'
 import { waitFor } from './wait.ts'
@@ -56,7 +57,7 @@ async function serve(steps: RemoteSteps, secret: string, o: { dropEvents?: numbe
       return req.socket.destroy()
     }
     const send = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-    if (!workerAuthorized(req.headers.authorization, secret)) return send(401, {})
+    if (!workerTokenValid(req.headers.authorization, secret, 'step')) return send(401, {})
     let body = ''
     for await (const c of req) body += c
     const input = JSON.parse(body)
@@ -80,7 +81,7 @@ test('a marked step runs on a spawned worker with the resolved auth; unmarked ca
   const workers: Promise<number>[] = []
   const steps = new RemoteSteps({
     spawn: async () => {
-      workers.push(work({ host, secret, idleMs: 0, log: () => undefined, stream: ((model: unknown, _ctx: unknown, options: Record<string, unknown>) => {
+      workers.push(work({ host, secret: mintWorkerToken(secret, 'step'), idleMs: 0, log: () => undefined, stream: ((model: unknown, _ctx: unknown, options: Record<string, unknown>) => {
         seen.push({ model, options })
         return fakeStream(reply('remote', { toolCalls: undefined }))
       }) as unknown as Stream }))
@@ -117,7 +118,7 @@ test('a model error from the worker comes back as a StepError carrying the faile
   let host = ''
   const steps = new RemoteSteps({
     spawn: async () => {
-      void work({ host, secret, idleMs: 0, log: () => undefined, stream: (() => fakeStream(reply('', { stopReason: 'error', errorMessage: 'rate limited' }))) as unknown as Stream })
+      void work({ host, secret: mintWorkerToken(secret, 'step'), idleMs: 0, log: () => undefined, stream: (() => fakeStream(reply('', { stopReason: 'error', errorMessage: 'rate limited' }))) as unknown as Stream })
     },
   })
   const s = await serve(steps, secret)
@@ -193,11 +194,18 @@ test('an aborted step leaves the queue and its caller sees an abort', async () =
   assert.equal(steps.status().queued, 0)
 })
 
-test('worker auth needs the exact secret', () => {
-  assert.equal(workerAuthorized('Bearer abc', 'abc'), true)
-  assert.equal(workerAuthorized('Bearer abd', 'abc'), false)
-  assert.equal(workerAuthorized('Bearer abc', undefined), false)
-  assert.equal(workerAuthorized(undefined, 'abc'), false)
+test('a worker token holds only for its kind, with its secret, unchanged and before its expiry', () => {
+  const t = mintWorkerToken('abc', 'step', 1_000, 60_000)
+  assert.equal(workerTokenValid(`Bearer ${t}`, 'abc', 'step', 2_000), true)
+  assert.equal(workerTokenValid(`Bearer ${t}`, 'abc', 'job', 2_000), false, 'a step token claims no jobs')
+  assert.equal(workerTokenValid(`Bearer ${t}`, 'abd', 'step', 2_000), false, 'another secret')
+  assert.equal(workerTokenValid(`Bearer ${t}`, 'abc', 'step', 61_000), false, 'expired')
+  assert.equal(workerTokenValid(`Bearer ${t}x`, 'abc', 'step', 2_000), false, 'changed')
+  assert.equal(workerTokenValid(`Bearer ${t}`, undefined, 'step', 2_000), false)
+  assert.equal(workerTokenValid(undefined, 'abc', 'step', 2_000), false)
+  // The secret itself no longer gets a worker in.
+  assert.equal(workerTokenValid('Bearer abc', 'abc', 'step', 2_000), false)
+  assert.notEqual(mintWorkerToken('abc', 'step'), mintWorkerToken('abc', 'step'), 'one per worker')
 })
 
 test("the Modal worker image pins the service's pi version", async () => {
@@ -205,6 +213,16 @@ test("the Modal worker image pins the service's pi version", async () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const py = fs.readFileSync(new URL('../infra/modal/steps.py', import.meta.url), 'utf8')
   assert.equal(py.match(/^PI_AI = "([^"]+)"/m)?.[1], pkg.dependencies['@earendil-works/pi-ai'])
+})
+
+test('the Modal worker image has every file the step worker imports at run time', async () => {
+  const fs = await import('node:fs')
+  const py = fs.readFileSync(new URL('../infra/modal/steps.py', import.meta.url), 'utf8')
+  const shipped = new Set([...py.matchAll(/add_local_file\(ROOT \/ "src\/([^"]+)"/g)].map((m) => m[1]))
+  for (const file of ['step-worker.ts', ...shipped]) {
+    const src = fs.readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    for (const m of src.matchAll(/^import (?!type )[^'\n]*from '\.\/([^']+)'/gm)) assert.ok(shipped.has(m[1]), `${file} imports ./${m[1]}, which steps.py doesn't add`)
+  }
 })
 
 /** A model call that streams `words` as text deltas, one every `gapMs`, then finishes. */
@@ -244,7 +262,7 @@ test('a `now` step goes to a polling worker and streams its text back as it come
   const secret = 'x'
   const steps = new RemoteSteps({ spawn: async () => undefined })
   const s = await serve(steps, secret)
-  const worker = work({ host: s.host, secret, idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
+  const worker = work({ host: s.host, secret: mintWorkerToken(secret, 'step'), idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
   try {
     // Wait until the worker is polling.
     await waitFor(() => steps.status().workers, { label: 'steps.status().workers' })
@@ -274,7 +292,7 @@ test('stopping a streamed step stops the call on the worker', async () => {
   let aborted = false
   const worker = work({
     host: s.host,
-    secret,
+    secret: mintWorkerToken(secret, 'step'),
     idleMs: 0,
     log: () => undefined,
     stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => {
@@ -317,7 +335,7 @@ test("a streamed step's events that don't get through once are sent again, and t
   const secret = 'x'
   const steps = new RemoteSteps({ spawn: async () => undefined })
   const s = await serve(steps, secret, { dropEvents: 1 })
-  const worker = work({ host: s.host, secret, idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
+  const worker = work({ host: s.host, secret: mintWorkerToken(secret, 'step'), idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
   try {
     await waitFor(() => steps.status().workers, { label: 'steps.status().workers' })
     await new Promise((r) => setTimeout(r, 20))
