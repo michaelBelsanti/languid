@@ -69,6 +69,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { CustomEndpoints, EndpointError, type EndpointView, formatOf, isCustomProvider, isTuned, localCustomCalls, TEXT_ONLY_AGENT, tunedFor } from './custom-endpoints.ts'
+import { stallGuard } from './stall-guard.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
@@ -1093,7 +1094,8 @@ export function createService(opts: ServeOptions) {
     // The owner's own ChatGPT runtime lists no speed models of its own: add them (codex-speeds.ts).
     const models = codexSpeeds(withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did)))
     // Everyone else is offered only the models they may run (LANGUID_GUEST_MODELS, or their own connections).
-    return authStreaks.watch(new Proxy(models, {
+    // A stream that goes quiet ends with an error instead of hanging its run or pi (src/stall-guard.ts).
+    return authStreaks.watch(stallGuard(new Proxy(models, {
       get(target, prop) {
         const v = Reflect.get(target, prop, target)
         if (prop !== 'getAvailable' || typeof v !== 'function') return v
@@ -1104,7 +1106,7 @@ export function createService(opts: ServeOptions) {
           return naturalDesc(list.filter((m) => ownerFunded(did, m) || onLanguidKeys(m)))
         }
       },
-    }), did)
+    })), did)
   }
   const stores = new Map<string, Promise<Harness>>()
   /** The stores that have loaded, for what must be read without waiting (the sidebar's Inbox count). */

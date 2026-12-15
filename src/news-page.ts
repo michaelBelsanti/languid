@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 564, date: '2026-12-15', title: 'A reply that stalls stops', body: 'If the model stops sending partway through a reply, Languid now stops waiting after 2 minutes, or after 10 if it is still thinking, and says so. Send your message again to retry. Before, the chat could stay on working until you pressed Esc. When your agent asks for only part of a memory file, a range that runs past the end now shows to the last line instead of failing.', href: '/docs/agents#threads' },
   { n: 563, date: '2026-12-15', title: 'Messenger layout', body: 'Turn on Messenger layout in Settings → Layout to see all your agents in a column beside the menu on the left, newest first, each with its last message. Choose an agent to open its chat, or type in Search to find one by name.', href: '/settings/layout' },
   { n: 562, date: '2026-12-15', title: 'Simpler step counts in Desktop', body: 'In Languid Desktop 0.0.13, the line above an agent’s steps shows only how many steps it took, not how many didn’t work. Open the steps to see any that failed.', href: '/docs/desktop' },
   { n: 561, date: '2026-12-15', title: 'Show names beside the icons on the left', body: 'Choose the panel icon above Settings to show labels. Choose Hide labels to go back to icons alone. Your browser remembers your choice.', href: '/docs/agents#use-the-browser-chat' },
