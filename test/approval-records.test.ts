@@ -13,7 +13,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
-import { waitFor } from './wait.ts'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -271,7 +271,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
       assert.equal((await get('allowed')).value.text, 'allowed')
       await absent('denied')
       return false
-    }, AbortSignal.timeout(10_000))
+    }, AbortSignal.timeout(scaled(10_000)))
     assert.equal(seen.length, 2)
     assert.equal(new Set(seen).size, 2)
     assert.equal(result.isError, true)
@@ -301,7 +301,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
       assert.equal(answer.status, 303)
       assert.match(answer.headers.get('location')!, /^\/inbox\?done=Allowed/)
       return undefined
-    }, AbortSignal.timeout(10_000))
+    }, AbortSignal.timeout(scaled(10_000)))
     assert.equal(inboxResult.isError, false)
     assert.equal((await get('from-inbox')).value.text, 'from-inbox')
 
@@ -312,7 +312,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
       cancelledRequest = q.request
       stop.abort()
       return true
-    }, AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])), { name: 'AbortError' })
+    }, AbortSignal.any([stop.signal, AbortSignal.timeout(scaled(10_000))])), { name: 'AbortError' })
     assert.ok(cancelledRequest)
     await waitFor(async () => !(await client.listApprovals(thread)).length, { label: 'no open approvals', everyMs: 10 })
     assert.deepEqual(await client.listApprovals(thread), [])

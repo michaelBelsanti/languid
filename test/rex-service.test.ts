@@ -79,7 +79,7 @@ test('real service: permission under Allow all, thread-bound Open, no client-sup
   await c.setModel(faux.provider.id, faux.getModel().id)
   const joined = await register(url, (await c.inviteComputer([entry.name], 5)).code, 'box')
   const post = async (method: string, body: object) => {
-    const r = await fetch(`${url}/xrpc/ai.languid.runner.${method}`, { method: 'POST', signal: AbortSignal.any([done.signal, AbortSignal.timeout(9000)]), headers: { authorization: `Bearer ${joined.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const r = await fetch(`${url}/xrpc/ai.languid.runner.${method}`, { method: 'POST', signal: AbortSignal.any([done.signal, AbortSignal.timeout(scaled(9000))]), headers: { authorization: `Bearer ${joined.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
     assert.equal(r.status, 200)
     return r.json() as Promise<PollResponse>
   }
