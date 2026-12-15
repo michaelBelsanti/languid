@@ -44,7 +44,8 @@ PDS_JWT_SECRET=$(hex)
 PDS_ADMIN_PASSWORD=$(hex)
 PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=$(hex)
 PDS_CRAWLERS=
-LOG_ENABLED=false
+LOG_ENABLED=true
+LOG_LEVEL=error
 EOF
 cat > .dev/stack.env <<EOF
 LANGUID_DEV_SLOT=0
@@ -103,5 +104,10 @@ LANGUID_REQUIRE_STACK=1 npm test -- "--shard=$shard" || status=$?
 # How long the PDS and PLC spent on CPU: near the stack pool's wall time means the PDS is the bottleneck.
 cpu() { awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" '{printf "%.0fs", ($14 + $15) / hz}' "/proc/$1/stat" 2>/dev/null || echo '?'; }
 echo "PDS CPU $(cpu $pds_pid), PLC CPU $(cpu $plc_pid), load $(cut -d' ' -f1-3 /proc/loadavg)"
-[[ $status -eq 0 ]] || exit $status
+if [[ $status -ne 0 ]]; then
+  # The PDS's own errors (LOG_LEVEL=error), for a test that saw a 500 from it.
+  echo "== PDS errors"; grep -E '"level":(50|60)' .dev/pds.log | tail -n 20 | cut -c1-1500 || echo 'none'
+  echo "== PLC log"; tail -n 20 .dev/plc.log || true
+  exit $status
+fi
 step 'done'
