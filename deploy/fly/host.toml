@@ -19,9 +19,10 @@ kill_timeout = "45s"
 [env]
   LANGUID_ROLE = "host"
   # V8 sizes the heap from the machine's RAM (494 MB on 1 GB), and the host aborted (exit 134) when it
-  # ran out on 2026-11-29. On 2 GB, 1536 MB leaves ~500 MB for buffers and the kernel;
-  # /admin/logs?kind=stall shows "memory:" when the heap nears it.
-  NODE_OPTIONS = "--max-old-space-size=1536"
+  # ran out on 2026-11-29. On 2 GB, 1024 MB leaves room for the rest of the process, buffers and the kernel: at 1536,
+  # V8 let garbage pile up toward the cap and the machine ran out of memory first (2026-12-15). A heap that truly
+  # fills ends the process, which Fly restarts. /admin/logs?kind=stall shows "memory:" when the heap nears it.
+  NODE_OPTIONS = "--max-old-space-size=1024"
   # Agent stores kept in memory (src/server.ts evictIdleStores; defaults 64 and 30 min). On 2026-12-15 the heap held
   # ~700 MB, mostly loaded stores of 74 agents, and the machine ran out of memory: fewer, and evicted sooner.
   LANGUID_MAX_LOADED_STORES = "24"
