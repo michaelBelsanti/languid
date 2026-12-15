@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AssistantMessage, AssistantMessageEvent, Models } from '@earendil-works/pi-ai'
+import type { Api, AssistantMessage, AssistantMessageEvent, Context, Model, Models } from '@earendil-works/pi-ai'
 import { stallGuard, stallMessage } from '../src/stall-guard.ts'
 
-const model = { api: 'openai-codex-responses', provider: 'openai-codex', id: 'gpt-6.3-astra' } as any
+const model = { api: 'openai-codex-responses', provider: 'openai-codex', id: 'gpt-6.3-astra' } as unknown as Model<Api>
+const ctx = { messages: [] } as unknown as Context
+const ev = (e: object) => e as AssistantMessageEvent
 const msg = (content: AssistantMessage['content'] = []): AssistantMessage =>
   ({ role: 'assistant', content, api: model.api, provider: model.provider, model: model.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'stop', timestamp: Date.now() }) as AssistantMessage
 
@@ -25,9 +27,9 @@ function fake(events: AssistantMessageEvent[], opts: { gapMs?: number; hang?: bo
 
 test('a stream that goes quiet mid tool call ends with an error and aborts the upstream call (2026-12-15 pi hang)', async () => {
   const seen: { signal?: AbortSignal } = {}
-  const partial = msg([{ type: 'toolCall', id: 'c1', name: 'memory', arguments: {} } as any])
-  const models = stallGuard(fake([{ type: 'start', partial: msg() }, { type: 'toolcall_start', contentIndex: 0, partial } as any], { hang: true, seen }), { outputMs: 40, thinkMs: 5_000 })
-  const s = models.streamSimple(model, { messages: [] } as any, {})
+  const partial = msg([{ type: 'toolCall', id: 'c1', name: 'memory', arguments: {} }])
+  const models = stallGuard(fake([{ type: 'start', partial: msg() }, ev({ type: 'toolcall_start', contentIndex: 0, partial })], { hang: true, seen }), { outputMs: 40, thinkMs: 5_000 })
+  const s = models.streamSimple(model, ctx, {})
   const types: string[] = []
   for await (const e of s) types.push(e.type)
   const r = await s.result()
@@ -40,8 +42,8 @@ test('a stream that goes quiet mid tool call ends with an error and aborts the u
 
 test('before the reply starts, a long think gets the longer limit; a stream that keeps going is untouched', async () => {
   const done = msg([{ type: 'text', text: 'hi' }])
-  const models = stallGuard(fake([{ type: 'start', partial: msg() }, { type: 'thinking_delta', contentIndex: 0, delta: '…', partial: msg() } as any, { type: 'done', reason: 'stop', message: done }], { gapMs: 60 }), { outputMs: 20, thinkMs: 500 })
-  const r = await models.streamSimple(model, { messages: [] } as any, {}).result()
+  const models = stallGuard(fake([{ type: 'start', partial: msg() }, ev({ type: 'thinking_delta', contentIndex: 0, delta: '…', partial: msg() }), { type: 'done', reason: 'stop', message: done }], { gapMs: 60 }), { outputMs: 20, thinkMs: 500 })
+  const r = await models.streamSimple(model, ctx, {}).result()
   assert.equal(r.stopReason, 'stop')
   assert.equal(r.content[0]?.type, 'text')
 })
@@ -49,11 +51,10 @@ test('before the reply starts, a long think gets the longer limit; a stream that
 test('the caller aborting still aborts the call, and other methods pass through', async () => {
   const ctl = new AbortController()
   const seen: { signal?: AbortSignal } = {}
-  const base = fake([{ type: 'start', partial: msg() }], { hang: true, seen }) as any
-  base.getAvailable = async () => ['x']
-  const models = stallGuard(base as Models, { outputMs: 5_000, thinkMs: 5_000 })
-  assert.deepEqual(await (models as any).getAvailable(), ['x'])
-  const s = models.streamSimple(model, { messages: [] } as any, { signal: ctl.signal })
+  const base = Object.assign(fake([{ type: 'start', partial: msg() }], { hang: true, seen }), { getAvailable: async () => ['x'] })
+  const models = stallGuard(base, { outputMs: 5_000, thinkMs: 5_000 })
+  assert.deepEqual(await models.getAvailable(), ['x'])
+  const s = models.streamSimple(model, ctx, { signal: ctl.signal })
   setTimeout(() => ctl.abort(), 20)
   const r = await s.result()
   assert.equal(r.stopReason, 'aborted')
