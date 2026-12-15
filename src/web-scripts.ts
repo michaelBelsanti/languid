@@ -569,6 +569,13 @@ export const NAV_JS = String.raw`(() => {
     history.replaceState(history.state, '', here.pathname + (here.searchParams.toString() ? '?' + here.searchParams : '') + here.hash)
     openFind()
   }
+  // The Messenger column's search: rows whose name or handle has what's typed (the column comes after this script, so delegated).
+  document.addEventListener('input', (e) => {
+    const box = e.target
+    if (!(box instanceof HTMLInputElement) || !box.closest('.msgr .m-find')) return
+    const q = box.value.trim().toLowerCase()
+    for (const r of document.querySelectorAll('.msgr .m-row')) r.hidden = !!q && !(r.dataset.name || '').includes(q)
+  })
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 

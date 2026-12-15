@@ -1575,7 +1575,30 @@ const STYLE = [
     'body.rt form.composer .send{height:40px;margin:2px 2px 2px 0}' +
     'body.rt .rt-details{top:0;width:min(20rem,90vw);z-index:35;padding-top:calc(16px + env(safe-area-inset-top))}' +
     '}',
-  '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin{animation:none}}',
+  // The Messenger column (web.ts messengerColumn): fixed beside the rail on a computer, the page moved over by its width; none on a phone.
+  '.msgr{display:none}',
+  '@media(min-width:48rem){' +
+    'body:is(.rt,.app):has(.msgr){--list-width:17rem}' +
+    'body.rt:has(.msgr),body.app:has(.msgr){padding-left:calc(var(--rail-width) + var(--list-width))}' +
+    '.msgr{position:fixed;top:0;bottom:0;left:var(--rail-width);z-index:25;width:var(--list-width);box-sizing:border-box;display:flex;flex-direction:column;border-right:1px solid var(--hair);background:var(--bg)}' +
+    '.msgr .m-head{display:flex;align-items:center;gap:var(--s-2);padding:18px var(--s-4) var(--s-2) 18px}' +
+    `.msgr .m-head h2{flex:1;margin:0;font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);line-height:32px;color:var(--fg)}` +
+    '.msgr .m-new{width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--fg);transition:background var(--fast)}' +
+    '.msgr .m-new:hover{background:var(--tint)}.msgr .m-new svg{width:18px;height:18px}' +
+    '.msgr .m-find{display:flex;align-items:center;gap:var(--s-2);height:32px;margin:2px var(--s-4) var(--s-2);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);color:var(--muted)}' +
+    '.msgr .m-find:focus-within{border-color:var(--muted)}.msgr .m-find svg{flex:none;width:15px;height:15px}' +
+    '.msgr .m-find input{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);outline:none;box-shadow:none}' +
+    '.msgr .m-find input::-webkit-search-cancel-button{display:none}' +
+    '.msgr .m-rows{flex:1;overflow-y:auto;padding:0 var(--s-2) var(--s-2);scrollbar-width:thin}' +
+    '.msgr .m-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px var(--s-2);border-radius:14px;color:var(--fg);text-decoration:none;transition:background var(--fast)}' +
+    '.msgr .m-row:hover{background:var(--tint)}.msgr .m-row[aria-current]{background:var(--tint2)}.msgr .m-row[hidden]{display:none}' +
+    `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;border:1.5px solid var(--fg);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1}` +
+    '.msgr .m-nm{font-size:.9375rem;font-weight:var(--w-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.msgr .m-t{justify-self:end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px}' +
+    '.msgr .m-spin{animation:rtspin 1s linear infinite}' +
+    '.msgr .m-pv{grid-column:2/4;font-size:.8125rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msgr .m-row.wait .m-pv{color:var(--fg)}' +
+    '}',
+  '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin,.msgr .m-spin{animation:none}}',
 ].join('')
 
 /**
@@ -1633,6 +1656,12 @@ export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_
 
 /** Where the server puts the signed-in owner's rail (see appRail) as it sends an app page or the chat. */
 export const APP_RAIL = '<!--languid:app-rail-->'
+
+/** Where the server puts the Messenger column (see messengerColumn) beside the rail, for an owner who turned it on; else nothing. */
+export const APP_LIST = '<!--languid:app-list-->'
+
+/** A plain arc that turns: a running agent in the Messenger column. */
+export const MSGR_ARC = '<svg class="m-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="Running"><path d="M12 4a8 8 0 0 1 8 8"/></svg>'
 
 /** Where the server puts the agent switcher (see agentSwitch) in an agent page's header, or nothing on other pages. */
 export const APP_AGENT = '<!--languid:app-agent-->'

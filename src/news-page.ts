@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 563, date: '2026-12-15', title: 'Messenger layout', body: 'Turn on Messenger layout in Settings → Layout to see all your agents in a column beside the menu on the left, newest first, each with its last message. Choose an agent to open its chat, or type in Search to find one by name.', href: '/settings/layout' },
   { n: 562, date: '2026-12-15', title: 'Simpler step counts in Desktop', body: 'In Languid Desktop 0.0.13, the line above an agent’s steps shows only how many steps it took, not how many didn’t work. Open the steps to see any that failed.', href: '/docs/desktop' },
   { n: 561, date: '2026-12-15', title: 'Show names beside the icons on the left', body: 'Choose the panel icon above Settings to show labels. Choose Hide labels to go back to icons alone. Your browser remembers your choice.', href: '/docs/agents#use-the-browser-chat' },
   { n: 560, date: '2026-12-15', title: 'A quieter activity list on Home', body: 'Rows on Home no longer each show a shell. A finished thread shows only its time and title. A small dot marks one that is running, the Inbox icon one that needs you, and an X one that failed.', href: '/docs' },

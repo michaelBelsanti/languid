@@ -16,6 +16,7 @@ import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrp
 import {
   AGENT_ONLY_OUTPUT,
   APP_AGENT,
+  APP_LIST,
   APP_RAIL,
   ICON_ARCHIVE,
   ICON_CARET,
@@ -1036,7 +1037,7 @@ export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
   const base = agentBase(v.agent)
   // The rail (appRail), which the server fills in; the threads are a palette away (⌘K), not a list down the side.
-  const panel = `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>`
+  const panel = `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>${APP_LIST}`
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
   // in place of the agent heading, so the name and the memory line aren't said twice.

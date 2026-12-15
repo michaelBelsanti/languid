@@ -1771,7 +1771,7 @@ export class AgentStore {
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
   }
 
-  private recentMemo?: { key: string; list: { rkey: string; name: string }[] }
+  private recentMemo?: { key: string; list: { rkey: string; name: string }[]; latest?: { at: string; text: string; you: boolean } }
 
   /**
    * The n most recently active listed threads, names only, for the app's nav on every page view (the phone drawer's Recent).
@@ -1780,8 +1780,32 @@ export class AgentStore {
   recentThreads(n = 6): { rkey: string; name: string }[] {
     let key = `${n}|${this.messages.length}|${this.messages.at(-1)?.cid ?? ''}|${this.recordsOf(NSID.wakeup).length}|${this.threads.length}`
     for (const t of this.threads) key += `|${t.cid ?? t.rkey}`
-    if (this.recentMemo?.key !== key) this.recentMemo = { key, list: this.threadList().slice(0, n).map((t) => ({ rkey: t.rkey, name: t.name })) }
+    if (this.recentMemo?.key !== key) {
+      const list = this.threadList()
+      this.recentMemo = { key, list: list.slice(0, n).map((t) => ({ rkey: t.rkey, name: t.name })), latest: this.latestOf(list[0]?.rkey, list[0]?.updatedAt) }
+    }
     return this.recentMemo.list
+  }
+
+  /**
+   * The newest listed thread's last words, for the Messenger column (Cameron, 2026-12-15): when, its text on one line, and
+   * whether the owner wrote it. Kept with recentThreads, so a page view reads nothing new. Undefined with no threads.
+   */
+  latestMessage(): { at: string; text: string; you: boolean } | undefined {
+    this.recentThreads()
+    return this.recentMemo?.latest
+  }
+
+  private latestOf(rkey: string | undefined, at: string | undefined): { at: string; text: string; you: boolean } | undefined {
+    if (!rkey || !at) return undefined
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i].value
+      if (m.thread !== rkey) continue
+      const text = m.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim()
+      if (!text) continue
+      return { at: m.createdAt, text: text.slice(0, 160), you: m.role === 'user' && m.author === this.entry?.owner }
+    }
+    return { at, text: '', you: false }
   }
 
   /** A thread's name as lists show it (an owner's name, else its first words); undefined for a thread with neither. */

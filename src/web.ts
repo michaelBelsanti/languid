@@ -5,6 +5,7 @@ import { SETUP_STEP_LABEL, type SetupStep } from './home-page.ts'
 import {
   AGENT_TABS,
   APP_AGENT,
+  APP_LIST,
   APP_RAIL,
   DESCRIPTION,
   FAVICON_HREF,
@@ -41,6 +42,8 @@ import {
   headers,
   ICON_GROUP,
   ICON_INBOX,
+  ICON_SEARCH,
+  MSGR_ARC,
   initialOf,
   isSettingsPath,
   agentSelfLabel,
@@ -50,6 +53,8 @@ import {
   type RailView,
 } from './web-assets.ts'
 import { FORMS_JS_HREF, NAV_JS_HREF } from './web-scripts.ts'
+import { ago } from './chat-page.ts'
+import type { AgentState } from './web-assets.ts'
 
 export {
   AGENT_COOKIE,
@@ -57,6 +62,7 @@ export {
   AGENT_ONLY_OUTPUT,
   AGENT_TABS,
   APP_AGENT,
+  APP_LIST,
   APP_ICON,
   APP_RAIL,
   COLOR_SCHEME_HINT,
@@ -258,6 +264,45 @@ function recentThreads(list: RailView['recent']): string {
   )
 }
 
+/** One agent as the Messenger column lists it. `at` and `text` are its newest thread's last message; absent when its store isn't loaded. */
+export interface MessengerRow {
+  name: string
+  label: string
+  handle: string
+  state?: AgentState
+  at?: string
+  text?: string
+  you?: boolean
+}
+
+/** The rows newest first; agents with nothing known (store not loaded) last, in the order given. */
+export function messengerOrder(rows: MessengerRow[]): MessengerRow[] {
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => (b.r.at ?? '').localeCompare(a.r.at ?? '') || a.i - b.i).map((x) => x.r)
+}
+
+/**
+ * The Messenger column (Cameron, 2026-12-15: "like Grok Bot … talk to lots of agents easily"; a toggle in Settings → Layout):
+ * beside the rail, every agent of the owner's, newest activity first, each with an initial, its name, a short time and its
+ * last message on one line. Running: an arc in place of the time; waiting on the owner: the Inbox mark, and the line in ink.
+ * A search field filters by name (NAV_JS). Hidden on a phone, where the drawer stays.
+ */
+export function messengerColumn(rows: MessengerRow[], o: { current?: string; now?: number } = {}): string {
+  const row = (r: MessengerRow) => {
+    const side = r.state === 'running' ? MSGR_ARC : r.state === 'waiting' ? ICON_INBOX.replace('aria-hidden="true"', 'role="img" aria-label="Waiting for approval"') : r.at ? esc(ago(r.at, o.now)) : ''
+    const line = r.text ? `${r.you ? 'You: ' : ''}${r.text}` : r.handle
+    const cls = ['m-row', r.state === 'waiting' ? 'wait' : ''].filter(Boolean).join(' ')
+    return (
+      `<a class="${cls}" href="${esc(agentBase(r.name))}" data-name="${esc(r.label.toLowerCase())} ${esc(r.handle.toLowerCase())}" data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
+      `<span class="m-av" aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>`
+    )
+  }
+  return (
+    `<section class="msgr" aria-label="Agents"><div class="m-head"><h2>Agents</h2><a class="m-new" href="/agents/new" title="New agent" aria-label="New agent">${NAV_PLUS}</a></div>` +
+    `<label class="m-find">${ICON_SEARCH}<input type="search" placeholder="Search" aria-label="Search agents" autocomplete="off" spellcheck="false"></label>` +
+    `<nav class="m-rows" aria-label="Agents">${messengerOrder(rows).map(row).join('')}</nav></section>`
+  )
+}
+
 /** Which agent a page is about: the one whose page it is, else the one the rail's links go to. */
 const currentOf = (v: RailView) => v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
 
@@ -286,7 +331,7 @@ type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean
 function settingsGroups(o: { admin?: boolean; news?: boolean }): [string, SettingsLink[]][] {
   const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
   return [
-    ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications')]],
+    ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications'), l('/settings/layout', 'Layout')]],
     ['Connections', [...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : []), l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/settings/apps', 'Apps'), l('/settings/api-keys', 'API keys'), l('/analytics', 'Languid Analytics')]],
     ['Money', [l('/usage', 'Usage'), l('/billing', 'Billing')]],
     ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), l('/docs', 'Docs', { ext: true }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
@@ -402,7 +447,7 @@ export function page(
       body:
         head +
         `<body class="app"><input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
-        `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>` +
+        `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>${APP_LIST}` +
         `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
         `<div class="app-body"><header class="app-top${dup ? ' titled' : ''}"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
         `<div class="top-crumb">${APP_AGENT}<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b></div>` +

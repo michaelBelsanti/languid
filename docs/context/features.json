@@ -49,6 +49,7 @@
     {"name":"desktop-files-item","route":"/desktop/files/{id}","module":"src/routes/install.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"android-languid-apk","route":"/android/languid.apk","module":"src/routes/install.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"client-release-json","route":"/client-release.json","module":"src/routes/install.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
+    {"name":"settings-layout","route":"/settings/layout","module":"src/routes/layout.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"notifications","route":"/notifications","module":"src/routes/notifications.ts","seed":"owner","test":"test/notifications-page.test.ts"},
     {"name":"notifications-item","route":"/notifications/{id}","module":"src/routes/notifications.ts","seed":"owner","test":"test/notifications-page.test.ts"},
     {"name":"settings-email-confirm","route":"/settings/email/confirm","module":"src/routes/notify.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},

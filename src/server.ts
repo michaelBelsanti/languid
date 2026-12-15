@@ -148,7 +148,7 @@ import { servicesSummary } from './services-summary.ts'
 import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
 import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
-import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_LIST, APP_AGENT, agentSwitch, appRail, messengerColumn, agentSelfLabel, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { type AboutState } from './about-page.ts'
 import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, isLoopback, RateLimiter, type LimitOptions } from './limits.ts'
@@ -243,6 +243,7 @@ import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
+import { layoutRoutes } from './routes/layout.ts'
 import { blueskyRoutes } from './routes/bluesky.ts'
 import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.ts'
 import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
@@ -10749,6 +10750,7 @@ export function createService(opts: ServeOptions) {
       const who = webSession(req.headers.cookie)
       let nav = ''
       let switcher = ''
+      let list = ''
       if (who) {
         const state = reads.view()
         const names = agentsOf(state, who.did)
@@ -10808,6 +10810,17 @@ export function createService(opts: ServeOptions) {
         // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
         // account pages (Inbox, Settings) are no one agent's.
         if ((here && names.includes(here)) || path === '/') switcher = agentSwitch(railView)
+        // The Messenger column, for an owner who turned it on (Settings → Layout): every agent, newest activity first, from
+        // loaded stores only (no PDS read on a page view); an agent whose store isn't loaded shows its handle and sorts last.
+        if (reads.preferences(who.did)?.messenger === true) {
+          list = messengerColumn(
+            agents.map((a) => {
+              const latest = loadedStores.get(a.name)?.latestMessage()
+              return { name: a.name, label: a.you ? a.handle : agentSelfLabel(a), handle: a.handle, state: a.state, ...(latest ? { at: latest.at, text: latest.text, you: latest.you } : {}) }
+            }),
+            { current: here && names.includes(here) ? here : undefined },
+          )
+        }
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
         if (head && here && names.includes(here)) {
@@ -10821,7 +10834,7 @@ export function createService(opts: ServeOptions) {
           switcher = switcher.replace('<details class="switch agent-switch"', '<details class="switch agent-switch" data-usage')
         }
       }
-      body = body.replace(APP_RAIL, () => nav).replace(APP_AGENT, () => switcher)
+      body = body.replace(APP_RAIL, () => nav).replace(APP_LIST, () => list).replace(APP_AGENT, () => switcher)
     }
     const timing = serverTiming()
     const hdrs = {
@@ -14920,6 +14933,7 @@ export function createService(opts: ServeOptions) {
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
+    ...layoutRoutes(pageCtx),
     ...blueskyRoutes(pageCtx, { store, withLock }),
     ...bskyClientRoutes(pageCtx, { ...bskyDeps, service: bskyService }),
     ...tangledRoutes(pageCtx, {

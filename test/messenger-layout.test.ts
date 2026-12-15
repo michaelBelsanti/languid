@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import type http from 'node:http'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+import { layoutPage, LAYOUT_PATH } from '../src/layout-page.ts'
+import { NSID } from '../src/records.ts'
+import { layoutRoutes } from '../src/routes/layout.ts'
+import type { PageCtx } from '../src/routes/ctx.ts'
+import { AgentStore } from '../src/store.ts'
+import { APP_LIST, APP_RAIL, appRail, CHAT_JS, chatPage, FONT_FILES, messengerColumn, messengerOrder, NAV_JS, NAV_JS_HREF, settingsNav, STYLE_CSS, STYLE_HREF } from '../src/web.ts'
+
+// The Messenger layout (Cameron, 2026-12-15: "an interface … like Grok Bot … talk to lots of agents easily", "a toggle in the settings").
+
+const NOW = Date.parse('2026-12-15T12:00:00Z')
+const rows = [
+  { name: 'larry', label: 'Larry', handle: 'larry.test', at: '2026-12-01T10:00:00Z', text: 'Done. The repo now builds on Windows.' },
+  { name: 'void', label: 'Void', handle: 'void.test', at: '2026-12-15T11:58:00Z', text: 'It continues the earlier post.' },
+  { name: 'cold', label: 'Cold', handle: 'cold.test' },
+  { name: 'scout', label: 'Scout', handle: 'scout.test', state: 'running' as const, at: '2026-12-15T11:00:00Z', text: 'Reading three pages' },
+  { name: 'blip', label: 'Blip', handle: 'blip.test', state: 'waiting' as const, at: '2026-12-15T09:00:00Z', text: 'post the launch thread', you: true },
+]
+
+test('the column lists agents newest first, unloaded ones last, with initial, time and last message', () => {
+  assert.deepEqual(messengerOrder(rows).map((r) => r.name), ['void', 'scout', 'blip', 'larry', 'cold'])
+  const html = messengerColumn(rows, { current: 'void', now: NOW })
+  assert.match(html, /^<section class="msgr" aria-label="Agents"><div class="m-head"><h2>Agents<\/h2><a class="m-new" href="\/agents\/new" title="New agent"/)
+  assert.match(html, /<input type="search" placeholder="Search"/)
+  const names = [...html.matchAll(/<span class="m-nm">([^<]*)<\/span>/g)].map((m) => m[1])
+  assert.deepEqual(names, ['Void', 'Scout', 'Blip', 'Larry', 'Cold'])
+  // The open agent is marked, and only it.
+  assert.equal(html.match(/aria-current/g)?.length, 1)
+  assert.match(html, /<a class="m-row" href="\/agents\/void"[^>]*aria-current="page"><span class="m-av" aria-hidden="true">V<\/span>/)
+  assert.match(html, /<span class="m-t">2m<\/span><span class="m-pv">It continues the earlier post\.<\/span>/)
+  // Running: an arc for the time. Waiting: the Inbox mark, the row marked so its line is in ink, and "You:" for the owner's words.
+  assert.match(html, /<span class="m-nm">Scout<\/span><span class="m-t"><svg class="m-spin"[^>]*aria-label="Running"/)
+  assert.match(html, /<a class="m-row wait" href="\/agents\/blip"[^]*?aria-label="Waiting for approval"[^]*?<span class="m-pv">You: post the launch thread<\/span>/)
+  // Older than a week: the date. Not loaded: the handle and no time.
+  assert.match(html, /<span class="m-t">Dec 1<\/span>/)
+  assert.match(html, /<span class="m-nm">Cold<\/span><span class="m-t"><\/span><span class="m-pv">cold\.test<\/span>/)
+  // Searchable by name and handle; names escaped.
+  assert.match(html, /data-name="void void\.test"/)
+  assert.match(messengerColumn([{ name: 'x', label: '<b>', handle: 'x.test', text: '<i>' }]), /&#60;b&#62;[^]*&#60;i&#62;/)
+})
+
+test('latestMessage is the newest thread\'s last words, the owner\'s marked, kept with recentThreads', () => {
+  const store = Object.create(AgentStore.prototype) as AgentStore
+  Object.assign(store, { otherRecords: new Map(), entry: { owner: 'did:plc:me' } })
+  const thread = (rkey: string) => ({ collection: NSID.thread, rkey, uri: `at://x/${NSID.thread}/${rkey}`, cid: `t${rkey}`, value: { createdAt: '2026-11-01T00:00:00Z', title: rkey, named: true } })
+  const msg = (rkey: string, th: string, at: string, role: 'user' | 'assistant', text: string, author = 'did:plc:me') => ({ collection: NSID.message, rkey, uri: `at://x/m/${rkey}`, cid: `m${rkey}`, value: { thread: th, role, author, parts: [{ type: 'text', text }], createdAt: at } })
+  Object.assign(store, { threads: [thread('a'), thread('b')], messages: [msg('1', 'a', '2026-11-20T00:00:00Z', 'user', 'hi'), msg('2', 'b', '2026-11-21T00:00:00Z', 'assistant', 'Hello\n  there')] })
+  assert.deepEqual(store.latestMessage(), { at: '2026-11-21T00:00:00Z', text: 'Hello there', you: false })
+  store.messages.push(msg('3', 'a', '2026-11-22T00:00:00Z', 'user', 'Ship it') as AgentStore['messages'][number])
+  assert.deepEqual(store.latestMessage(), { at: '2026-11-22T00:00:00Z', text: 'Ship it', you: true })
+  // A guest's words aren't the owner's.
+  store.messages.push(msg('4', 'b', '2026-11-23T00:00:00Z', 'user', 'from discord', 'did:plc:guest') as AgentStore['messages'][number])
+  assert.deepEqual(store.latestMessage(), { at: '2026-11-23T00:00:00Z', text: 'from discord', you: false })
+  Object.assign(store, { threads: [], messages: [] })
+  assert.equal(store.latestMessage(), undefined)
+})
+
+test('Layout is in Settings under Account; the switch is off by default and the POST flips it for that owner only', async () => {
+  assert.match(settingsNav('/settings/layout'), /<h2>Account<\/h2>[^]*<a href="\/settings\/layout" aria-current="page">Layout<\/a>[^]*<h2>Connections/)
+  const off = String(layoutPage({ messenger: false }).body)
+  assert.match(off, /role="switch" aria-checked="false" aria-label="Messenger layout"/)
+  assert.match(off, /name="messenger" value="on"/)
+  assert.match(String(layoutPage({ messenger: true }).body), /aria-checked="true"[^]*?<span class="lbl">On/)
+
+  const state: { preferences?: Record<string, { messenger?: boolean }> } = {}
+  let redirected = ''
+  let shown = ''
+  const ctx = {
+    reads: { preferences: (did: string) => state.preferences?.[did] },
+    readState: () => state,
+    readText: async (req: { body: string }) => req.body,
+    signedInPage: () => ({ did: 'did:plc:me', handle: 'me.test' }),
+    writePage: (_req: unknown, _res: unknown, p: { body: string }) => { shown = String(p.body) },
+    seeOther: (_res: unknown, to: string) => { redirected = to },
+    log: () => undefined,
+    logins: { sameOrigin: (o?: string) => o === 'https://here.test' },
+  } as unknown as PageCtx
+  const route = layoutRoutes(ctx)[0]
+  const url = new URL(`https://here.test${LAYOUT_PATH}`)
+  assert.ok(route.match(url, { method: 'GET' } as http.IncomingMessage))
+  const call = (method: string, body = '', origin = 'https://here.test') =>
+    route.handle(url, { method, body, headers: { origin } } as unknown as http.IncomingMessage, {} as http.ServerResponse, '1.1.1.1')
+  await call('GET')
+  assert.match(shown, /aria-checked="false"/)
+  await call('POST', 'messenger=on', 'https://evil.test')
+  assert.equal(state.preferences?.['did:plc:me']?.messenger, undefined, 'a cross-site POST changes nothing')
+  await call('POST', 'messenger=on')
+  assert.equal(state.preferences?.['did:plc:me']?.messenger, true)
+  assert.equal(redirected, LAYOUT_PATH)
+  await call('GET')
+  assert.match(shown, /aria-checked="true"/)
+  await call('POST', 'messenger=off')
+  assert.deepEqual(state.preferences?.['did:plc:me'], {})
+})
+
+test('both app shells have the column slot right after the rail', () => {
+  const chat = String(chatPage({ agent: 'void', handle: 'void.test', model: 'test/model', models: [], computers: [], threads: [], items: [], hidden: 0 }).body)
+  assert.ok(chat.includes(`${APP_RAIL}</aside>${APP_LIST}`))
+})
+
+// Run with CHROME=/path/to/chromium node --test test/messenger-layout.test.ts.
+test('on a computer the column sits beside the rail and moves the chat over; on a phone it is hidden', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const view = chatPage({ agent: 'void', handle: 'void.test', model: 'test/model', models: [], computers: [], thread: 'a', threads: [], items: [{ role: 'user', text: 'hi', at: '2026-12-15T11:58:00Z' }], hidden: 0 })
+  const rail = appRail({ handle: 'me.test', agents: rows.map((r) => ({ name: r.name, handle: r.handle })), path: '/agents/void' })
+  const html = String(view.body).replace(APP_RAIL, () => rail).replace(APP_LIST, () => messengerColumn(rows, { current: 'void', now: NOW }))
+  for (const size of [{ width: 1280, height: 800, mobile: false }, { width: 390, height: 844, mobile: true }]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, isMobile: size.mobile, colorScheme: scheme })
+      await page.route('http://chat.test/**', async (route) => {
+        const path = new URL(route.request().url()).pathname
+        if (path === STYLE_HREF.split('?')[0]) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
+        if (path === '/agents/void') return route.fulfill({ contentType: 'text/html', body: html })
+        if (path === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
+        if (path === NAV_JS_HREF.split('?')[0]) return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
+        const font = FONT_FILES[path]
+        if (font) return route.fulfill({ contentType: font.type, body: font.data })
+        return route.fulfill({ status: 404 })
+      })
+      await page.goto('http://chat.test/agents/void')
+      const where = `${size.width} ${scheme}`
+      if (size.mobile) {
+        assert.equal(await page.locator('.msgr').isVisible(), false, `hidden on a phone (${where})`)
+        await page.close()
+        continue
+      }
+      const m = await page.evaluate(() => {
+        const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+        const cs = (s: string) => getComputedStyle(document.querySelector(s)!)
+        return { rail: r('.app-nav.rail'), list: r('.msgr'), composer: r('form.composer'), row: r('.m-row'), cur: cs('.m-row[aria-current]').backgroundColor, other: cs('.m-row:not([aria-current])').backgroundColor, scroll: document.documentElement.scrollWidth - innerWidth }
+      })
+      assert.equal(m.list.left, m.rail.right, `beside the rail (${where})`)
+      assert.equal(m.list.width, 272, `272px wide (${where})`)
+      assert.ok(m.composer.left >= m.list.right, `the chat starts after the column (${where})`)
+      assert.notEqual(m.cur, m.other, `the open agent is tinted (${where})`)
+      assert.ok(m.scroll <= 0, `no sideways scroll (${where})`)
+      await page.fill('.m-find input', 'sco')
+      assert.deepEqual(await page.locator('.m-row:visible .m-nm').allTextContents(), ['Scout'], 'search filters by name')
+      await page.fill('.m-find input', 'larry.test')
+      assert.deepEqual(await page.locator('.m-row:visible .m-nm').allTextContents(), ['Larry'], 'and by handle')
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${scheme}.png` })
+      await page.close()
+    }
+  }
+})
