@@ -50,14 +50,14 @@ if (!target) {
   process.exit(1)
 }
 
-type Feature = { name: string; route: string; module: string; seed: string; test: string }
+type Feature = { name: string; route: string; query?: string; module: string; seed: string; test: string }
 const features: Feature[] = JSON.parse(fs.readFileSync(path.join(root, 'docs/context/features.json'), 'utf8')).features
 const feature = target.startsWith('/') ? undefined : features.find((f) => f.name === target)
 if (!target.startsWith('/') && !feature) {
   console.error(`no feature named ${target}. Features: ${features.map((f) => f.name).join(', ')}`)
   process.exit(1)
 }
-const route = feature?.route ?? target
+const route = feature ? feature.route + (feature.query ? `?${feature.query}` : '') : target
 const seedName = (opt('--seed') ?? feature?.seed ?? 'thread') as 'owner' | 'thread' | 'approval'
 if (!['owner', 'thread', 'approval'].includes(seedName)) {
   console.error(`--seed is owner, thread or approval, not ${seedName}`)

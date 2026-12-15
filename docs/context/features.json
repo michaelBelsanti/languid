@@ -8,6 +8,7 @@
     {"name":"routines","route":"/agents/{agent}/routines","module":"src/machines-page.ts","seed":"owner","test":"test/routines-page.test.ts"},
     {"name":"admin-control","route":"/admin/control","module":"src/routes/admin-control.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"admin-email","route":"/admin/email","module":"src/routes/admin-email.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
+    {"name":"admin-lifecycle","route":"/admin/lifecycle","query":"agent={agent}&thread={thread}","module":"src/routes/admin-lifecycle.ts","seed":"approval","test":"test/lifecycle-page.test.ts"},
     {"name":"errors","route":"/errors","module":"src/routes/admin-ops.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"admin-system","route":"/admin/system","module":"src/routes/admin-ops.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"admin-logs","route":"/admin/logs","module":"src/routes/admin-ops.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},

@@ -10,7 +10,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export type Feature = { name: string; route: string; module: string; seed: 'owner' | 'thread' | 'approval'; test: string }
+/** query: kept by hand, added to the route by `just see` ({agent} and {thread} filled in). */
+export type Feature = { name: string; route: string; query?: string; module: string; seed: 'owner' | 'thread' | 'approval'; test: string }
 
 const root = path.resolve(import.meta.dirname, '..')
 const file = path.join(root, 'docs/context/features.json')
@@ -69,7 +70,7 @@ export function features(kept: Feature[] = []): Feature[] {
     const base = r.file.replace(/\.ts$/, '')
     const guess = [`test/${base}-page.test.ts`, `test/${base}.test.ts`, `test/${base}-routes.test.ts`].find((t) => fs.existsSync(path.join(root, t))) ?? 'test/routes-dispatch.test.ts'
     const prev = old.get(name)
-    out.push({ name, route: r.prefix ? `${r.path}{id}` : r.path, module: `src/routes/${r.file}`, seed: prev?.seed ?? 'owner', test: prev?.test ?? guess })
+    out.push({ name, route: r.prefix ? `${r.path}{id}` : r.path, ...(prev?.query ? { query: prev.query } : {}), module: `src/routes/${r.file}`, seed: prev?.seed ?? 'owner', test: prev?.test ?? guess })
   }
   return out
 }

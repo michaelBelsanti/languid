@@ -20,6 +20,8 @@ Over the thread's messages since its latest summary, skipping failed replies:
 | `parked` | a reply with calls waiting on the owner's answer | nothing until the owner answers |
 | `wakeup` | none, or a finished reply, and a wakeup no reply names | a routine or schedule run |
 
+The moves between these kinds, each caused by one record write, are the table in `src/run-lifecycle.ts` (`TRANSITIONS`), drawn as a statechart at `/admin/lifecycle` with a thread's records replayed through it. `test/run-lifecycle.property.test.ts` drives random histories (restarts, expiring asks, failed replies, wakeups, worker leases, repeated tool failures) through `unfinished()` and fails on a move the table lacks; change the table and the rule together.
+
 Each verdict carries its `head`, the newest record it rests on. A newer record means it must be
 worked out again. Routine and schedule runs have latency `soon`; everything else is `now`.
 

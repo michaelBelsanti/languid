@@ -175,7 +175,8 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
-import { indexAgent, WorkIndex } from './work-index.ts'
+import { harnessRecords, indexAgent, WorkIndex } from './work-index.ts'
+import { adminLifecycleRoutes } from './routes/admin-lifecycle.ts'
 import { FileIndex, PassageIndexer } from './file-index.ts'
 import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
@@ -15027,6 +15028,12 @@ export function createService(opts: ServeOptions) {
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
     ...adminEmailRoutes(pageCtx, { accountMail: accountMailDeps, serviceOrigin }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
+    ...adminLifecycleRoutes(pageCtx, {
+      recordsOf: async (name) => {
+        const entry = reads.agent(name) ?? reads.agents().find((e) => e.agent.handle === name)
+        return entry ? harnessRecords(await store(entry.name, null)) : undefined
+      },
+    }),
     ...analyticsRoutes(pageCtx, { analytics, traffic }),
     ...productAnalyticsRoutes(pageCtx, {
       projects,
