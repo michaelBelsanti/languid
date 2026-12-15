@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto'
 // Minimal fetch-based XRPC client. No generated lexicon types: the Spaces
 // alpha endpoints are not in a published @atproto/api yet.
 
@@ -160,6 +161,28 @@ export interface SessionData {
   refreshJwt: string
 }
 
+/**
+ * How long a password login is reused by a later Session.reuse for the same account: the PDS
+ * checks a password with scrypt, about a third of a second of its CPU, and a store load, a migration or a test
+ * signed the same account in again and again (28 times in one test file, 10 of its 16 seconds, 2026-12-15).
+ *
+ * Only for accounts whose password only Languid holds and changes (agents, the ops and training accounts, an
+ * owner made on this PDS), through Session.reuse in src/manager.ts. Session.login, which every sign-in and every
+ * check of a credential uses, never reuses: a password changed or an app password revoked elsewhere must fail there. Per process and bounded. Keyed by an HMAC of service, identifier and password under a secret made at start, so
+ * no password is kept; a different password is a different key, and two accounts never share an entry. An entry
+ * goes when its account's password is set (setAccountPassword calls forgetLogins), when a session from it fails
+ * to refresh, and after LOGIN_REUSE_MS.
+ */
+const LOGIN_REUSE_MS = 5 * 60_000
+const LOGIN_MAX = 256
+const loginSecret = randomBytes(32)
+const logins = new Map<string, { at: number; did?: string; data: Promise<SessionData> }>()
+
+/** Forget reusable logins for an account: its password changed, or its sign-ins were ended. */
+export function forgetLogins(did: string) {
+  for (const [k, v] of logins) if (v.did === did) logins.delete(k)
+}
+
 /** A password session against a PDS, with transparent token refresh. */
 export class Session implements AgentSession {
   service: string
@@ -174,18 +197,56 @@ export class Session implements AgentSession {
     return this.data.did
   }
 
+  /** A fresh password sign-in, always asked of the PDS: the only way to find out whether a credential is valid. */
   static async login(service: string, identifier: string, password: string) {
-    const data = await xrpc<SessionData>(service, 'com.atproto.server.createSession', {
-      body: { identifier, password },
-    })
-    return new Session(service, data)
+    return new Session(service, await xrpc<SessionData>(service, 'com.atproto.server.createSession', { body: { identifier, password } }))
+  }
+
+  /**
+   * A session for an account whose password only Languid holds and changes, to act as it: a login made in the last
+   * few minutes with the same password is reused (LOGIN_REUSE_MS). Never for checking a credential; that's login().
+   * test/session-login-cache.test.ts keeps its callers to src/manager.ts.
+   */
+  static async reuse(service: string, identifier: string, password: string) {
+    const key = createHmac('sha256', loginSecret).update(`${service}\n${identifier}\n${password}`).digest('base64url')
+    const now = Date.now()
+    for (const [k, v] of logins) if (now - v.at >= LOGIN_REUSE_MS) logins.delete(k)
+    let hit = logins.get(key)
+    if (!hit) {
+      while (logins.size >= LOGIN_MAX) logins.delete(logins.keys().next().value as string)
+      const entry: { at: number; did?: string; data: Promise<SessionData> } = {
+        at: now,
+        data: xrpc<SessionData>(service, 'com.atproto.server.createSession', { body: { identifier, password } }),
+      }
+      hit = entry
+      logins.set(key, entry)
+    }
+    const entry = hit
+    const data = await entry.data.then(
+      (d) => {
+        entry.did = d.did
+        return d
+      },
+      (e: unknown) => {
+        // A failed login isn't reused: the next call asks the PDS again.
+        if (logins.get(key) === entry) logins.delete(key)
+        throw e
+      },
+    )
+    return new Session(service, { ...data })
   }
 
   private async refresh() {
-    this.data = await xrpc<SessionData>(this.service, 'com.atproto.server.refreshSession', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${this.data.refreshJwt}` },
-    })
+    try {
+      this.data = await xrpc<SessionData>(this.service, 'com.atproto.server.refreshSession', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.data.refreshJwt}` },
+      })
+    } catch (e) {
+      // Its sign-in ended (a password set, a revoked token): no later login reuses it.
+      forgetLogins(this.data.did)
+      throw e
+    }
   }
 
   /** A call with an access token, refreshed once if it has expired. */

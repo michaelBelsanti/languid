@@ -14,7 +14,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { refusesPasswordSessions, Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { forgetLogins, refusesPasswordSessions, Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { handleDid } from './atproto/identity.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, personaMemory, type AgentConfig, type Block } from './records.ts'
@@ -58,6 +58,7 @@ export async function setAccountPassword(pds: string, did: string, password: str
     signal: AbortSignal.timeout(15_000),
   })
   if (!res.ok) throw new XrpcError('com.atproto.admin.updateAccountPassword', res.status)
+  forgetLogins(did)
 }
 
 /** The PDS's handle suffix, the first one it offers: ".test" on the dev PDS, ".languid.ai" hosted. */
@@ -106,6 +107,7 @@ export async function findOrphans(state: State): Promise<{ did: string; handle: 
 
 export async function deleteAccount(pds: string, did: string) {
   await xrpc(pds, 'com.atproto.admin.deleteAccount', { body: { did }, headers: adminAuth() })
+  forgetLogins(did)
 }
 
 /** How long a deleted agent can be restored before its account is deleted for good. */
@@ -124,8 +126,9 @@ export async function deactivateAgent(state: State, name: string, at = new Date(
   const purgeAfter = new Date(at.getTime() + DELETE_GRACE_DAYS * 86400000)
   // A self agent's account is the owner's own: deleting the agent leaves it alone.
   if (!entry.self) {
-    const session = await Session.login(state.pds, entry.agent.did, entry.agent.password)
+    const session = await Session.reuse(state.pds, entry.agent.did, entry.agent.password)
     await session.call('com.atproto.server.deactivateAccount', { body: { deleteAfter: purgeAfter.toISOString() } })
+    forgetLogins(entry.agent.did)
   }
   updateState(state, (s) => {
     const e = s.agents[name]
@@ -144,7 +147,7 @@ export async function restoreAgent(state: State, name: string) {
   if (state.agents[name]) throw new Error(`an agent named "${name}" exists`)
   if (gone.self && Object.values(state.agents).some((a) => a.self && a.agent.did === gone.agent.did)) throw new Error(`${gone.agent.handle} already runs as another agent`)
   if (!gone.self) {
-    const session = await Session.login(state.pds, gone.agent.did, gone.agent.password)
+    const session = await Session.reuse(state.pds, gone.agent.did, gone.agent.password)
     await session.call('com.atproto.server.activateAccount', { method: 'POST' })
   }
   updateState(state, (s) => {
@@ -196,7 +199,7 @@ export function checkHandle(handle: string) {
 /** Change an account's handle on its PDS (and so in its DID document). */
 export async function moveHandle(pds: string, account: Account, handle: string, opts: { reserved?: boolean } = {}) {
   if (!opts.reserved) checkHandle(handle)
-  const session = await Session.login(pds, account.did, account.password)
+  const session = await Session.reuse(pds, account.did, account.password)
   await session.call('com.atproto.identity.updateHandle', { body: { handle } })
   account.handle = handle
 }
@@ -422,7 +425,7 @@ export async function installationAuthority(state: StateView): Promise<Authority
   const owner = state.owner
   if (!owner) throw new Error('no owner account yet; create one first with: languid init')
   if (owner.password) {
-    const session = await Session.login(state.pds, owner.did, owner.password)
+    const session = await Session.reuse(state.pds, owner.did, owner.password)
     return { did: owner.did, call: (nsid, opts) => session.call(nsid, opts) }
   }
   if (!ownerSignIn) throw new Error(ownerSignsInWithOAuth(owner))
@@ -450,7 +453,7 @@ export async function opsAuthority(read: () => State, save: (s: State) => void =
     })
     account = await opsMaking
   }
-  const session = await Session.login(read().pds, account.did, account.password)
+  const session = await Session.reuse(read().pds, account.did, account.password)
   return { did: account.did, call: (nsid, opts) => session.call(nsid, opts) }
 }
 
@@ -472,7 +475,7 @@ export async function trainingAuthority(read: () => State, save: (s: State) => v
     })
     account = await trainingMaking
   }
-  const session = await Session.login(read().pds, account.did, account.password)
+  const session = await Session.reuse(read().pds, account.did, account.password)
   return { did: account.did, call: (nsid, opts) => session.call(nsid, opts) }
 }
 
@@ -646,7 +649,7 @@ export async function createAgent(
   let agentSession: Session
   try {
     space = await openAgentSpace(authority, name, [owner.did, agent.did])
-    agentSession = await Session.login(state.pds, agent.did, agent.password)
+    agentSession = await Session.reuse(state.pds, agent.did, agent.password)
     // A PDS whose Spaces take only OAuth (vlpds) refuses the agent's password session: find out before the agent is saved.
     await agentSession.call('com.atproto.space.getSpace', { params: { space } }).catch((e: unknown) => {
       if (refusesPasswordSessions(e)) throw new Error(oauthOnlyAgentPds(state.pds, e as XrpcError))
@@ -674,7 +677,7 @@ export async function createAgent(
   // The owner's half of the link goes in the owner's public repo. Only the installation owner's:
   // a signed-in owner grants nothing on their repo.
   if (local && state.owner?.password) {
-    const ownerSession = await Session.login(state.pds, state.owner.did, state.owner.password)
+    const ownerSession = await Session.reuse(state.pds, state.owner.did, state.owner.password)
     await putPublic(ownerSession, NSID.agentLink, agent.did, { agent: agent.did, createdAt: t })
   }
 
@@ -785,13 +788,13 @@ export async function adoptOpsAgent(state: State, opts: { model: { provider: str
   const authority = await installationAuthority(state)
   const space = await openAgentSpace(authority, OPS_AGENT, [owner.did, ops.did])
 
-  const agentSession = await Session.login(state.pds, ops.did, ops.password)
+  const agentSession = await Session.reuse(state.pds, ops.did, ops.password)
   const t = now()
   const putPublic = (s: Session, collection: string, rkey: string, record: object) =>
     s.call('com.atproto.repo.putRecord', { body: { repo: s.did, collection, rkey, record: { $type: collection, ...record } } })
   await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
   if (owner.password) {
-    const ownerSession = await Session.login(state.pds, owner.did, owner.password)
+    const ownerSession = await Session.reuse(state.pds, owner.did, owner.password)
     await putPublic(ownerSession, NSID.agentLink, ops.did, { agent: ops.did, createdAt: t })
   }
 
@@ -886,7 +889,7 @@ export async function agentSession(state: StateView, entry: AgentView): Promise<
     return selfAgentSession(entry.agent.did)
   }
   // By DID: a handle can change under a running store (settings), and the DID can't.
-  return Session.login(state.pds, entry.agent.did, entry.agent.password)
+  return Session.reuse(state.pds, entry.agent.did, entry.agent.password)
 }
 
 /** An agent's name for an account that runs itself as one: its handle with dashes for dots, cut to fit (cameron.stream: cameron-stream). */
