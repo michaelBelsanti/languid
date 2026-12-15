@@ -292,6 +292,56 @@ node src/cli.ts serve
 
 Languid keeps its state in `~/.languid`, or in `LANGUID_HOME`. Run `serve` under systemd or launchd to keep it running.
 
+## Run it on Fly.io
+
+One small always-on machine on [Fly.io](https://fly.io), with a 1 GB volume for Languid's own state, costs about $3.50 a month. Your agents' memory and chats stay on your PDS. You need [flyctl](https://fly.io/docs/flyctl/install/), signed in with `fly auth login`, and a checkout of Languid. Fly builds the image from your checkout, so you don't need Docker.
+
+```sh
+git clone https://tangled.org/cameron.stream/languid && cd languid
+fly apps create your-languid
+fly volumes create languid_data --size 1 --region sjc -a your-languid -y
+fly secrets set -a your-languid --stage \
+  LANGUID_URL=https://your-languid.fly.dev \
+  LANGUID_PDS=https://pds.example.com \
+  LANGUID_PDS_ADMIN_PASSWORD=... \
+  OPENROUTER_API_KEY=... \
+  LANGUID_SECRET_KEY=$(openssl rand -base64 32) \
+  LANGUID_SERVER_TOKEN=$(openssl rand -hex 32)
+fly deploy . -a your-languid --config deploy/selfhost/fly.toml --ha=false
+```
+
+Use your own app name in place of `your-languid`, and your PDS's address. [`deploy/selfhost/fly.toml`](https://tangled.org/cameron.stream/languid/blob/main/deploy/selfhost/fly.toml) needs no changes: the app name comes from `-a`, and everything that differs per install is a secret. Back up `LANGUID_SECRET_KEY` somewhere private: it decrypts every key Languid saves.
+
+Then make yourself the owner, and open `https://your-languid.fly.dev` to sign in:
+
+```sh
+fly ssh console -a your-languid -C "languid init --existing you.example.com"
+```
+
+New agents start on DeepSeek V4 Flash through OpenRouter, on your key. To keep sign-ins working longer than about two weeks, add a signing key once, with Node 22 on your own computer: `fly secrets set -a your-languid LANGUID_OAUTH_KEYS="$(node scripts/oauth-key.ts </dev/null)"`.
+
+**Upgrade** with `git pull` and the same `fly deploy` command. **Follow the log** with `fly logs -a your-languid`. Run any [server command](site/server-commands.md) with `fly ssh console -a your-languid -C "languid …"`.
+
+**From the published image instead of a build.** After `docker login atcr.io`, run `docker pull atcr.io/languid.ai/languid:latest`, then deploy with `--image atcr.io/languid.ai/languid:latest --local-only` added. Fly can't sign in to ATCR itself, so this sends the image from your computer.
+
+**More memory.** 512 MB holds a few agents. With more, set `memory = "1gb"` in the file's `[[vm]]`, `NODE_OPTIONS = "--max-old-space-size=700"` and `LANGUID_MAX_LOADED_STORES = "24"`, about $6 a month.
+
+### Your PDS's rate limits
+
+Languid makes many requests to your PDS from one address, for every agent and owner. A PDS limits requests per address only with `PDS_RATE_LIMITS_ENABLED=true` in the PDS's own settings, and is off without it. If yours is on, keep it on and let Languid past it: set the same random value as `PDS_RATE_LIMIT_BYPASS_KEY` on the PDS and as the secret `LANGUID_PDS_RATE_LIMIT_BYPASS_KEY` here. Languid sends it only to your PDS.
+
+`LANGUID_RATE_LIMITS=off` is a different setting: it turns off Languid's own limits on requests to Languid.
+
+### Connect a server for your agents' tools
+
+To let your agents run commands on a server you already have, such as a VPS, make a join code on `/computers`, then run this on the server, with your address and code:
+
+```sh
+curl -fsSL https://your-languid.fly.dev/install | sh -s -- --join <code>
+```
+
+The runner starts at boot ([Connect many computers with one code](site/computers.md#connect-many-computers-with-one-code)). On a computer where you sign in to the CLI yourself, `languid computer setup` does the same. To open your agents' jobs in Rex there, run `languid computer rex on` on that server ([Open a job in Rex](site/computers.md#open-a-job-in-rex)).
+
 ## Settings
 
 Besides the ones above, all optional, in `selfhost/languid.env`:
@@ -310,4 +360,4 @@ Besides the ones above, all optional, in `selfhost/languid.env`:
 
 ## Other ways to host
 
-[Host on Fly.io](hosting.md) is how languid.ai itself runs, with more moving parts: separate computers that run agents' tools, Tailscale between them, and Stripe billing. You don't need any of it to run Languid for yourself.
+[Run it on Fly.io](#run-it-on-fly-io) is the smallest hosted setup. [Host on Fly.io](hosting.md) is how languid.ai itself runs, with more moving parts: separate computers that run agents' tools, Tailscale between them, and Stripe billing. You don't need any of it to run Languid for yourself.

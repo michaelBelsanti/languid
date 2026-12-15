@@ -1,0 +1,59 @@
+# Your own Languid on Fly.io, against a PDS you already run (docs/self-hosting.md, "Run it on Fly.io").
+# One always-on shared-cpu-1x machine with 512 MB and a 1 GB volume: about $3.50 a month. Use it as it is: your
+# app's name goes on the command line (-a), and its address, PDS and keys are Fly secrets, so nothing here changes.
+#
+#   fly apps create your-languid
+#   fly volumes create languid_data --size 1 --region sjc -a your-languid -y
+#   fly secrets set -a your-languid --stage LANGUID_URL=https://your-languid.fly.dev LANGUID_PDS=https://pds.example.com \
+#     LANGUID_PDS_ADMIN_PASSWORD=... OPENROUTER_API_KEY=... \
+#     LANGUID_SECRET_KEY=$(openssl rand -base64 32) LANGUID_SERVER_TOKEN=$(openssl rand -hex 32)
+#   fly deploy . -a your-languid --config deploy/selfhost/fly.toml --ha=false
+#
+# Fly's builder builds deploy/selfhost/Dockerfile from this checkout, so you need no Docker of your own.
+app = "your-languid"
+primary_region = "sjc"
+# A deploy stops the machine with SIGTERM: Languid lets the runs going finish first, then saves its state.
+kill_signal = "SIGTERM"
+kill_timeout = "45s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  LANGUID_HOME = "/data/languid"
+  # The model new agents start on: OpenRouter, on the OPENROUTER_API_KEY secret.
+  LANGUID_DEFAULT_MODEL = "openrouter/deepseek/deepseek-v4-flash"
+  # Fly's proxy puts the visitor's address here.
+  LANGUID_CLIENT_IP_HEADER = "fly-client-ip"
+  # Room for the rest of the process on 512 MB, and fewer agents kept in memory. Raise both with the machine's memory
+  # (1 GB: 700 and 24).
+  NODE_OPTIONS = "--max-old-space-size=320"
+  LANGUID_MAX_LOADED_STORES = "8"
+
+[http_service]
+  internal_port = 2590
+  force_https = true
+  # Routines, listeners and runs live in this one machine: never stop it.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 400
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/xrpc/_health"
+    timeout = "5s"
+
+[mounts]
+  source = "languid_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

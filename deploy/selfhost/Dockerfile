@@ -1,5 +1,6 @@
 # The Languid service for self-hosting: the same app as deploy/fly/Dockerfile, without Tailscale.
 # Published to atcr.io/languid.ai/languid by each `just deploy-host` (and `just publish-image`); selfhost/install.sh runs it against a PDS you already run.
+# deploy/selfhost/fly.toml builds and runs it on Fly.io (docs/self-hosting.md, "Run it on Fly.io").
 # Settings come from the environment (selfhost/languid.env); data lives in /var/lib/languid.
 FROM node:22-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ripgrep fd-find git \
