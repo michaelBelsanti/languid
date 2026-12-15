@@ -38,7 +38,7 @@ test('the profiler reports a blocked loop and keeps the profile', async () => {
   await sleep(600)
   p.stop()
   assert.equal(reports.length, 1, reports.join('\n'))
-  assert.match(reports[0], /the event loop was busy for 0\.\ds: .*stall-profile\.test\.ts/)
+  assert.match(reports[0], /the event loop was busy for 0\.\ds: burnCpu .*wait\.ts/)
   assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.cpuprofile')).length, 1)
   fs.rmSync(dir, { recursive: true })
 })

@@ -2,6 +2,7 @@
 // at appropriate concurrencies without starving pure unit tests behind the Docker PDS.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -60,6 +61,24 @@ function isStackTest(rel: string): boolean {
   const src = fs.readFileSync(path.join(ROOT, rel), 'utf8')
   return /skipWithoutStack|LANGUID_PDS|dev PDS/.test(src)
 }
+
+/**
+ * How many CPUs this process may really use: a container's cgroup quota (cpu.max, or cfs_quota_us on cgroup v1),
+ * which nproc and os.availableParallelism() don't see, else the CPUs it can run on. Tangled CI's runner shows
+ * 20 CPUs, but at 5 stack and 8 unit files at once every test ran about 4 times slower (2026-12-15).
+ */
+function cpuBudget(): { cpus: number; from: string } {
+  const read = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '')
+  const quota = (q: number, p: number) => (q > 0 && p > 0 ? Math.max(1, Math.floor(q / p)) : undefined)
+  const [q2, p2] = read('/sys/fs/cgroup/cpu.max').split(/\s+/)
+  const v2 = q2 && q2 !== 'max' ? quota(Number(q2), Number(p2)) : undefined
+  if (v2) return { cpus: v2, from: 'cgroup cpu.max' }
+  const v1 = quota(Number(read('/sys/fs/cgroup/cpu/cpu.cfs_quota_us')), Number(read('/sys/fs/cgroup/cpu/cpu.cfs_period_us')))
+  if (v1) return { cpus: v1, from: 'cgroup cfs quota' }
+  return { cpus: os.availableParallelism(), from: 'available CPUs' }
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 
 function poolConcurrency(envName: string, fallback: number): number {
   const raw = Number(process.env[envName])
@@ -126,9 +145,12 @@ async function main() {
     process.exit(res.code)
   }
 
-  const unitConc = poolConcurrency('LANGUID_UNIT_CONCURRENCY', 8)
-  const stackConc = poolConcurrency('LANGUID_STACK_CONCURRENCY', 5)
-  console.log(`running ${unit.length} unit files (concurrency ${unitConc}) + ${stack.length} stack files (concurrency ${stackConc})`)
+  // Both pools share the CPUs with the dev PDS: about a third to stack files (each boots a service and drives the
+  // PDS), the rest to unit files, one left for the PDS.
+  const budget = cpuBudget()
+  const stackConc = poolConcurrency('LANGUID_STACK_CONCURRENCY', clamp(Math.floor(budget.cpus / 3), 2, 5))
+  const unitConc = poolConcurrency('LANGUID_UNIT_CONCURRENCY', clamp(budget.cpus - stackConc - 1, 2, 8))
+  console.log(`running ${unit.length} unit files (concurrency ${unitConc}) + ${stack.length} stack files (concurrency ${stackConc}) on ${budget.cpus} CPUs (${budget.from})`)
 
   const [unitRes, stackRes] = await Promise.all([
     spawnPool('unit', unit, unitConc, true),

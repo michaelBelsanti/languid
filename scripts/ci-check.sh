@@ -17,7 +17,7 @@ pds_port=${CI_PDS_PORT:-2583}
 plc_port=${CI_PLC_PORT:-2582}
 step() { printf '\n== %s (%ss)\n' "$1" "$SECONDS"; }
 
-echo "runner: $(nproc) CPUs, $(awk '/MemTotal/{printf "%.1f GB", $2/1048576}' /proc/meminfo) memory, load $(cut -d' ' -f1-3 /proc/loadavg)"
+echo "runner: $(nproc) CPUs, quota $(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo none), $(awk '/MemTotal/{printf "%.1f GB", $2/1048576}' /proc/meminfo) memory, load $(cut -d' ' -f1-3 /proc/loadavg)"
 step 'PDS image'
 root=${CI_PDS_ROOT:-$repo/.dev/pds-image}
 if [[ ! -x $root/usr/local/bin/node ]]; then
@@ -82,12 +82,14 @@ step 'test'
 # Chrome doesn't starve the stack tests of CPU (with them here, a stack test took 6 minutes and the run hit
 # Tangled's 15-minute limit, 2026-12-15).
 unset CHROME
-# Waits are by time now (test/wait.ts, scaled below), so the stack pool runs 5 files at once like a workstation;
-# at 5 with waits counted in tries, a different stack test missed its wait each run (2026-12-13).
+# How many files run at once: run-tests.ts sizes it from the CPU quota (cpuBudget), but this runner is shared and
+# its load comes from other jobs too (load 18 before our tests began, 2026-12-15), so CI keeps the stack pool at 3,
+# where it ran in 317 s on a quiet runner and 744 s at 5 on a busy one.
+export LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-3}
 # Waits (test/wait.ts) and test timeouts stretch by this much here: the runner is several times slower than a workstation.
 export LANGUID_TEST_TIME_SCALE=${LANGUID_TEST_TIME_SCALE:-4}
 status=0
-LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-5} LANGUID_REQUIRE_STACK=1 npm test || status=$?
+LANGUID_REQUIRE_STACK=1 npm test || status=$?
 # How long the PDS and PLC spent on CPU: near the stack pool's wall time means the PDS is the bottleneck.
 cpu() { awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" '{printf "%.0fs", ($14 + $15) / hz}' "/proc/$1/stat" 2>/dev/null || echo '?'; }
 echo "PDS CPU $(cpu $pds_pid), PLC CPU $(cpu $plc_pid), load $(cut -d' ' -f1-3 /proc/loadavg)"
