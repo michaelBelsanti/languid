@@ -142,7 +142,51 @@ Some models write their tool calls as text, such as Qwen's `<tool_call>` blocks.
 
 **The model new agents start on** is `LANGUID_DEFAULT_MODEL=provider/model`. The installer sets it from your choice.
 
-Everyone who signs in can also connect their own ChatGPT, Grok, Claude or OpenRouter account in [Settings → Models](/settings/models). To let them add a model server on your network there, set `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`. Leave it off if people you don't trust have accounts.
+Everyone who signs in can also connect their own ChatGPT, Grok, Claude or OpenRouter account in [Settings → Models](/settings/models). They can add a model server on your tailnet there ([Reach private and Tailscale services](#reach-private-and-tailscale-services)). To let them add one at any address, set `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`. Leave it off if people you don't trust have accounts.
+
+## Reach private and Tailscale services
+
+Agents, tool servers and model servers can reach your tailnet: names under `.ts.net` and Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`). They can use `http://` there. Other private addresses, such as `192.168.1.5` or `nas.local`, are refused, and the error names the setting that allows them.
+
+To choose what Languid can reach, set `LANGUID_PRIVATE_HOSTS` in `selfhost/languid.env` to a comma-separated list, then run `./selfhost/install.sh` again. The list replaces the tailnet default, so keep `*.ts.net` in it if you still want your tailnet.
+
+```sh
+LANGUID_PRIVATE_HOSTS=*.ts.net,100.64.0.0/10,nas.local,192.168.1.0/24
+```
+
+| Entry | Allows |
+|---|---|
+| `nas.local` | that name |
+| `*.home.arpa` | every name under `home.arpa` |
+| `192.168.1.0/24`, `fd00::/8` | addresses in that range |
+| `10.0.0.7` | that address |
+| `*` | every private address and local name, including your cloud's metadata service |
+| `none` | nothing, not even your tailnet |
+
+People who sign in to your install and the people who message its agents can reach the same hosts, so list only what you'd let them use. The `services:` line in `docker logs languid` shows the list Languid read.
+
+**Resolve tailnet names.** Languid looks names up from inside its container. If `nas.tail1234.ts.net` doesn't resolve, use its `100.x` address, run `./selfhost/install.sh --host-network` on a computer that runs Tailscale, or run Languid in a Tailscale container's network, which also puts Languid on your tailnet as `languid`:
+
+```yaml
+services:
+  tailscale:
+    image: tailscale/tailscale
+    hostname: languid
+    environment:
+      TS_AUTHKEY: tskey-auth-...
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+    devices: [/dev/net/tun]
+    cap_add: [NET_ADMIN]
+    dns: [100.100.100.100]
+    volumes: [tailscale:/var/lib/tailscale]
+  languid:
+    image: atcr.io/languid.ai/languid
+    network_mode: service:tailscale
+    env_file: selfhost/languid.env
+    volumes: [languid_data:/var/lib/languid]
+volumes: { tailscale: {}, languid_data: {} }
+```
 
 ## Let other people sign in
 
@@ -261,6 +305,7 @@ Besides the ones above, all optional, in `selfhost/languid.env`:
 | `LANGUID_CLIENT_IP_HEADER` | The header your proxy puts the visitor's address in, such as `x-forwarded-for`. The installer sets it for HTTPS addresses. |
 | `LANGUID_RATE_LIMITS` | `off` turns off the per-address limits on requests. |
 | `LANGUID_NO_UPDATE_CHECK` | `1` stops the CLI from checking for updates. |
+| `LANGUID_PRIVATE_HOSTS` | Private hosts agents, tool servers and model servers can reach. Your tailnet unless you set it ([Reach private and Tailscale services](#reach-private-and-tailscale-services)). |
 | `LANGUID_PLC` | Your own PLC directory, such as `http://127.0.0.1:2582` ([A PDS on a private PLC directory](#a-pds-on-a-private-plc-directory)). The installer's `--plc` sets it. |
 
 ## Other ways to host

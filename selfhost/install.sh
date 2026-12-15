@@ -133,6 +133,8 @@ To use Languid from another computer, keep http://127.0.0.1:2590 and open an SSH
       echo "# LANGUID_OPENAI_API_KEY="
     fi
     [ -n "$default_model" ] && echo "LANGUID_DEFAULT_MODEL=$default_model"
+    echo "# Private hosts agents and servers may reach; unset means your tailnet. E.g. *.ts.net,nas.local,192.168.1.0/24 (docs/self-hosting.md)."
+    echo "# LANGUID_PRIVATE_HOSTS="
     true
   } > languid.env
   umask 022

@@ -235,7 +235,7 @@ Some addresses for the OpenAI format:
 | Groq | `https://api.groq.com/openai` |
 | co/core | `https://cocore.dev` |
 
-On languid.ai, the address must start with `https://` and reach a public internet address. A self-hosted Languid can allow `http://` and addresses on your own network with `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`.
+On languid.ai, the address must start with `https://` and reach a public internet address. A self-hosted Languid also reaches your tailnet, over `http://` too, and the hosts in `LANGUID_PRIVATE_HOSTS` ([Reach private and Tailscale services](/docs/self-host#reach-private-and-tailscale-services)).
 
 ### Connect a model on Modal
 
