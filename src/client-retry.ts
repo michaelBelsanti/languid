@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { writeFileAtomic } from './durable.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export const ATTEMPT_HEADER = 'languid-attempt'
 export const RETRIED_HEADER = 'languid-retried'
@@ -161,12 +162,12 @@ let cli: RetryLedger | null | undefined
  */
 export function cliLedger(): RetryLedger | undefined {
   if (cli !== undefined) return cli ?? undefined
-  const kind = process.env.LANGUID_CLIENT_KIND
+  const kind = getEnv('LANGUID_CLIENT_KIND')
   if (!kind || !/^[a-z][a-z0-9-]{0,19}$/.test(kind)) {
     cli = null
     return undefined
   }
-  const home = process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')
-  cli = new RetryLedger(clientLabel(kind, process.env.LANGUID_CLIENT_VERSION), { file: path.join(home, 'retries.json') })
+  const home = getEnv('LANGUID_HOME') ?? path.join(os.homedir(), '.languid')
+  cli = new RetryLedger(clientLabel(kind, getEnv('LANGUID_CLIENT_VERSION')), { file: path.join(home, 'retries.json') })
   return cli
 }

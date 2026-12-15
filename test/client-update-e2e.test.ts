@@ -17,7 +17,7 @@ test('explicit updater installs a verified version and preserves managed install
   const service = `http://127.0.0.1:${(server.address() as any).port}`
   try {
     for (const d of [path.join(app, 'scripts'), path.join(source, 'src'), path.join(source, 'scripts'), mocks, bin]) fs.mkdirSync(d, { recursive: true })
-    for (const name of ['cli.ts', 'client-update.ts', 'client-release.ts', 'dropped.ts']) fs.copyFileSync(new URL('../src/' + name, import.meta.url), path.join(source, 'src', name))
+    for (const name of ['cli.ts', 'client-update.ts', 'client-release.ts', 'dropped.ts', 'config.ts']) fs.copyFileSync(new URL('../src/' + name, import.meta.url), path.join(source, 'src', name))
     const installer = fs.readFileSync(new URL('../scripts/install.sh', import.meta.url), 'utf8')
     fs.writeFileSync(path.join(app, 'scripts/install.sh'), installer); fs.writeFileSync(path.join(source, 'scripts/install.sh'), installer)
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ type: 'module', packageManager: 'pnpm@10.20.0' }))

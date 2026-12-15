@@ -48,6 +48,7 @@ import { gradingOnly } from './grading.ts'
 import { gradersOfCases, readAsNew, storedGraders, withGraders, withGradersOf, type GraderRec, type GraderRef } from './graders.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 import { dropped } from './dropped.ts'
+import { getEnv, processEnv } from './config.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -529,7 +530,7 @@ export const TRIAL_NOT_IN_MEMORY = "a trial runs only on an in-memory copy of th
  * Trials are paused on the hosted service (2026-12-10: eval trials looked to be posting to Bluesky for real) until
  * LANGUID_TRIALS=on. A laptop, a self-host and the tests run them as before.
  */
-export const trialsPaused = (env: NodeJS.ProcessEnv = process.env) => !!env.FLY_APP_NAME && env.LANGUID_TRIALS !== 'on'
+export const trialsPaused = (env: NodeJS.ProcessEnv = processEnv()) => !!env.FLY_APP_NAME && env.LANGUID_TRIALS !== 'on'
 export const TRIALS_PAUSED = 'Trials are paused on this service while a leak is fixed.'
 
 export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {}): Promise<TrialOutcome> {
@@ -537,7 +538,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
   // A trial runs only on an in-memory copy (src/memory-space.ts): with any real session it could post, write the agent's
   // repo or send to a channel, whatever its policy allows (Cameron, 2026-12-10: "evals are JUST EVALS"). Tests against a
   // dev stack may say otherwise; the hosted service never.
-  if (!isMemorySpace(h.session) && !(opts.realSpace === true && !process.env.FLY_APP_NAME)) throw new Error(TRIAL_NOT_IN_MEMORY)
+  if (!isMemorySpace(h.session) && !(opts.realSpace === true && !getEnv('FLY_APP_NAME'))) throw new Error(TRIAL_NOT_IN_MEMORY)
   // A trial is an eval run, whoever started it: nothing it does may leave its scratch space (src/eval-guard.ts).
   if (!evalRun()) return withEvalRun({ kind: 'trial', agent: h.entry.name }, () => runTrial(h, c, opts))
   const t0 = Date.now()
@@ -1152,7 +1153,7 @@ export function harnessVersion(): string {
   const root = path.resolve(import.meta.dirname, '..')
   const git = (...a: string[]) => spawnSync('git', a, { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? ''
   const sha = git('rev-parse', 'HEAD')
-  return sha ? `${sha}${git('status', '--porcelain') ? '-dirty' : ''}` : (process.env.LANGUID_VERSION ?? 'unknown')
+  return sha ? `${sha}${git('status', '--porcelain') ? '-dirty' : ''}` : (getEnv('LANGUID_VERSION') ?? 'unknown')
 }
 
 export const splitModel = (spec: string) => {
@@ -1473,7 +1474,7 @@ export type JudgeSource = 'run' | 'agent' | 'host' | 'decision' | 'own'
 export type JudgeConfig = { provider?: string; model?: string; evals?: { judge?: string } }
 
 /** The installation's judge for agents without their own: `languid eval judge --default`, else LANGUID_EVAL_JUDGE. */
-export function hostJudge(state: StateView, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function hostJudge(state: StateView, env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   return state.evalJudge || env.LANGUID_EVAL_JUDGE?.trim() || undefined
 }
 

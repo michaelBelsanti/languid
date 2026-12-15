@@ -6,6 +6,7 @@
 
 import { installedClient } from './client-update.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export interface CliFailure {
   name?: string
@@ -16,7 +17,7 @@ export interface CliFailure {
 }
 
 export async function reportCliFailure(f: CliFailure, server: { url?: string; token?: string }): Promise<void> {
-  if (process.env.LANGUID_TELEMETRY === 'off' || !server.url || !server.token) return
+  if (getEnv('LANGUID_TELEMETRY') === 'off' || !server.url || !server.token) return
   const installed = installedClient()
   const body = {
     message: f.message.slice(0, 1000),
@@ -43,7 +44,7 @@ export async function stateServer(): Promise<{ url?: string; token?: string }> {
   try {
     const { loadState } = await import('./state.ts')
     const state = loadState()
-    return { url: process.env.LANGUID_SERVER ?? state.server?.url, token: process.env.LANGUID_SERVER_TOKEN ?? state.server?.token }
+    return { url: getEnv('LANGUID_SERVER') ?? state.server?.url, token: getEnv('LANGUID_SERVER_TOKEN') ?? state.server?.token }
   } catch {
     return {}
   }

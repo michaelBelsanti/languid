@@ -22,6 +22,7 @@ import type { RunResponse, ToolContent } from './runner.ts'
 import { writeFileAtomic } from './durable.ts'
 import { dropped } from './dropped.ts'
 import { noop } from './noop.ts'
+import { processEnv } from './config.ts'
 
 export interface LocalServerEntry {
   command?: string
@@ -251,7 +252,7 @@ export interface ImportSource {
 }
 
 /** Where other apps keep their MCP servers on this computer. */
-export function importFiles(homeDir = os.homedir(), platform = process.platform, env = process.env): { app: string; file: string; key: string }[] {
+export function importFiles(homeDir = os.homedir(), platform = process.platform, env = processEnv()): { app: string; file: string; key: string }[] {
   const appData = platform === 'win32' ? (env.APPDATA ?? path.join(homeDir, 'AppData', 'Roaming')) : platform === 'darwin' ? path.join(homeDir, 'Library', 'Application Support') : path.join(homeDir, '.config')
   return [
     { app: 'Claude Desktop', file: path.join(appData, 'Claude', 'claude_desktop_config.json'), key: 'mcpServers' },

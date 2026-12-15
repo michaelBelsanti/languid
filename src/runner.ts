@@ -20,6 +20,7 @@ import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
 import { hideSecretLines, readProblem } from './sensitive-paths.ts'
 import { rexStatus, runRex } from './rex.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export interface RunRequest {
   tool: string
@@ -194,7 +195,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
   const running = new Map<string, AbortController>()
   const jobs = opts.jobs ?? jobManager()
   // Tries the service didn't answer are reported on the next one that gets through (src/client-retry.ts).
-  const ledger = new RetryLedger(clientLabel('runner', process.env.LANGUID_CLIENT_VERSION || undefined))
+  const ledger = new RetryLedger(clientLabel('runner', getEnv('LANGUID_CLIENT_VERSION') || undefined))
   const post = (nsid: string, body: unknown, timeoutMs: number) =>
     tracked(
       ledger,

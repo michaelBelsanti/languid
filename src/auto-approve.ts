@@ -25,6 +25,7 @@ import { isMcpName } from './mcp-config.ts'
 import type { StateView } from './state-access.ts'
 import { SECRET_PATH_WORD } from './sensitive-paths.ts'
 import { dequote, spellings, unwrapCommand } from './shell-words.ts'
+import { processEnv } from './config.ts'
 
 /**
  * The classifier, as usage shows it: TypeSafe's Jev on OpenRouter's Decisions API. It replaced Tev1 4B,
@@ -250,14 +251,14 @@ export interface ReviewDeps {
 export const DECISION_MODELS: ReadonlySet<string> = new Set([AUTO_MODEL, ...RETIRED_DECISION_MODELS])
 
 /** The operator's own OpenAI-compatible server for yes/no checks (Auto approvals, eval judges), if set. */
-export function ownDecisionServer(env: NodeJS.ProcessEnv = process.env): { url: string; model: string; key?: string } | undefined {
+export function ownDecisionServer(env: NodeJS.ProcessEnv = processEnv()): { url: string; model: string; key?: string } | undefined {
   const base = env.LANGUID_DECISION_URL?.trim().replace(/\/+$/, '')
   const model = env.LANGUID_DECISION_MODEL?.trim()
   return base && model ? { url: `${base}/chat/completions`, model, key: env.LANGUID_DECISION_API_KEY?.trim() || undefined } : undefined
 }
 
 /** Languid's key for decision models, if this service has one; 'own' for the operator's own server. */
-export const decisionKey = (env: NodeJS.ProcessEnv = process.env) => (ownDecisionServer(env) ? 'own' : env.OPENROUTER_API_KEY?.trim() || undefined)
+export const decisionKey = (env: NodeJS.ProcessEnv = processEnv()) => (ownDecisionServer(env) ? 'own' : env.OPENROUTER_API_KEY?.trim() || undefined)
 
 /** A chat model's reply as yes, no, or unclear (anything else, which never approves). */
 export function parseYesNo(text: unknown): Answer {
@@ -302,7 +303,7 @@ export async function askDecision<K extends string>(
   questions: Record<K, DecisionQuestion>,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = processEnv(),
 ): Promise<{ answers: Record<K, Answer>; input: number; output: number }> {
   const own = ownDecisionServer(env)
   if (own) return askOwn(own, state, questions, signal, fetchImpl)
@@ -340,7 +341,7 @@ export async function review(call: { tool: string; argumentsJson: string; reques
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), deps.timeoutMs ?? TIMEOUT_MS)
   try {
-    const r = await askDecision(key, state, questions as Record<string, DecisionQuestion>, ctrl.signal, deps.fetch ?? fetch, deps.env ?? process.env)
+    const r = await askDecision(key, state, questions as Record<string, DecisionQuestion>, ctrl.signal, deps.fetch ?? fetch, deps.env ?? processEnv())
     const { covered } = r.answers
     const reversible: Answer = questions.reversible ? r.answers.reversible : 'yes'
     const decision = reversible === 'yes' && covered === 'yes' ? 'approved' : 'inbox'
@@ -357,7 +358,7 @@ export async function review(call: { tool: string; argumentsJson: string; reques
 // ---- credit
 
 /** Why `did` gets no classifier: their credit is used up. Undefined when they may have it. */
-export function autoRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function autoRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   if (ownDecisionServer(env)) return undefined
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0 ? 'Auto needs credit; add more on Billing' : undefined

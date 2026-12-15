@@ -10,6 +10,7 @@
 // Each is replaced whole. A false positive costs a log line's readability; a miss costs a key.
 
 import util from 'node:util'
+import { processEnv } from './config.ts'
 
 const SHAPES: [RegExp, string][] = [
   // PEM private keys, whole block.
@@ -53,9 +54,9 @@ let known: { values: string[]; env: NodeJS.ProcessEnv } | undefined
 
 /** This process's own secret values, longest first, read from the environment (refreshed when it changes). */
 function secretValues(): string[] {
-  if (known && known.env === process.env) return known.values
+  if (known && known.env === processEnv()) return known.values
   const values = new Set<string>()
-  for (const [name, v] of Object.entries(process.env)) {
+  for (const [name, v] of Object.entries(processEnv())) {
     if (!v || v.length < 12 || !SECRET_NAME.test(name) || NOT_SECRET_VALUE.test(v)) continue
     values.add(v)
     // JSON-escaped and URL-encoded forms land in logs too.
@@ -64,7 +65,7 @@ function secretValues(): string[] {
     const enc = encodeURIComponent(v)
     if (enc !== v) values.add(enc)
   }
-  known = { values: [...values].sort((a, b) => b.length - a.length), env: process.env }
+  known = { values: [...values].sort((a, b) => b.length - a.length), env: processEnv() }
   return known.values
 }
 

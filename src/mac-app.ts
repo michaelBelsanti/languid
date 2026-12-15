@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { getEnv } from './config.ts'
 
 export const BUNDLE_ID = 'ai.languid.app'
 
@@ -67,7 +68,7 @@ export function ensureMacApp(root: string): { executable: string; built: boolean
   const source = fs.readFileSync(path.join(root, 'mac/Languid.swift'))
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version ?? '0'
   const snail = snailPaths(root)
-  const identity = process.env.LANGUID_SIGN_IDENTITY || '-'
+  const identity = getEnv('LANGUID_SIGN_IDENTITY') || '-'
   const hash = crypto.createHash('sha256').update(source).update(JSON.stringify([version, snail, identity])).digest('hex').slice(0, 16)
   const app = appPath()
   const executable = path.join(app, 'Contents/MacOS/Languid')

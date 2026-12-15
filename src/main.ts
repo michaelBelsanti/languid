@@ -44,6 +44,7 @@ import { openReadOnlyMeters } from './host-store.ts'
 import { piCommand, piExtensionArgs } from './pi-themes.ts'
 import { dropped } from './dropped.ts'
 import { noop } from './noop.ts'
+import { checkEnv, getEnv, processEnv, setEnv } from './config.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -243,8 +244,8 @@ function requireAgent(state: ReturnType<typeof loadState>, name: string | undefi
 function activeServer(state: ReturnType<typeof loadState>): { url?: string; token?: string } {
   if (asLogin) return { url: asLogin.url, token: asLogin.token }
   return {
-    url: process.env.LANGUID_SERVER ?? state.server?.url,
-    token: process.env.LANGUID_SERVER_TOKEN ?? state.server?.token,
+    url: getEnv('LANGUID_SERVER') ?? state.server?.url,
+    token: getEnv('LANGUID_SERVER_TOKEN') ?? state.server?.token,
   }
 }
 
@@ -477,7 +478,7 @@ async function acpCommand(arg: string | undefined) {
     })
     throw new UsageError(`an ACP app starts this command itself${known ? yourHandles(known) : ''}`, 'acp')
   }
-  const preferred = fixed ?? (process.env.LANGUID_AGENT?.trim() || undefined)
+  const preferred = fixed ?? (getEnv('LANGUID_AGENT')?.trim() || undefined)
   const signedIn = () => {
     // Read the sign-in again each time: `languid login` may have run since this process started.
     const fresh = loadState()
@@ -640,7 +641,7 @@ async function ensureAgentForSetup(state: ReturnType<typeof loadState>, service:
 
 /** The owner's password: LANGUID_OWNER_PASSWORD (or its old name LANGUID_OWNER_APP_PASSWORD), else asked for without echo, else read from a pipe. */
 async function readAppPassword(prompt: string): Promise<string> {
-  const fromEnv = process.env.LANGUID_OWNER_PASSWORD || process.env.LANGUID_OWNER_APP_PASSWORD
+  const fromEnv = getEnv('LANGUID_OWNER_PASSWORD') || getEnv('LANGUID_OWNER_APP_PASSWORD')
   if (fromEnv) return fromEnv.trim()
   if (!process.stdin.isTTY) {
     let text = ''
@@ -712,9 +713,9 @@ function runAs(name: string) {
   asLogin = findLogin(loadState(), name)
   // Export only the non-secret account selector and service URL so child processes (pi) resolve
   // the token from state.json instead of inheriting a raw bearer token in their environment.
-  process.env.LANGUID_AS = asLogin.did
-  process.env.LANGUID_SERVER = asLogin.url
-  delete process.env.LANGUID_SERVER_TOKEN
+  setEnv('LANGUID_AS', asLogin.did)
+  setEnv('LANGUID_SERVER', asLogin.url)
+  setEnv('LANGUID_SERVER_TOKEN', undefined)
 }
 
 /** Whether a saved sign-in still works: the service answers 401 once it has lapsed. */
@@ -850,7 +851,7 @@ async function chatCommand(args: string[]) {
   const pkg = path.join(ROOT, 'packages/pi-languid')
   const pi = piCommand(pkg)
   if (!pi) throw new Error(`pi is not installed in ${pkg}; run pnpm install in ${ROOT}`)
-  const childEnv: NodeJS.ProcessEnv = { ...process.env }
+  const childEnv: NodeJS.ProcessEnv = { ...processEnv() }
   // Languid pins pi and has its own client update notice; pi's "run pi update" banner would point at the wrong updater.
   childEnv.PI_SKIP_VERSION_CHECK ??= '1'
   if (asLogin) {
@@ -909,7 +910,7 @@ function takeAgentFlag(args: string[]): { agent?: string; rest: string[] } {
 
 /** Whether agents are looked up across the accounts signed in here: a signed-in client, not an installation or a raw token. */
 function crossAccount(state: ReturnType<typeof loadState>): boolean {
-  return !state.owner && !process.env.LANGUID_SERVER_TOKEN && savedLogins(state).length > 0
+  return !state.owner && !getEnv('LANGUID_SERVER_TOKEN') && savedLogins(state).length > 0
 }
 
 /**
@@ -1057,7 +1058,7 @@ async function publishLexicon(state: ReturnType<typeof loadState>, force: boolea
 /** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
 async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined, opts: { insecureHttp?: boolean } = {}) {
   // A CLI installed from a self-hosted service (<its URL>/install) signs in there by default.
-  const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? installedClient()?.service ?? DEFAULT_SERVICE
+  const url = urlArg ?? getEnv('LANGUID_SERVER') ?? state.server?.url ?? installedClient()?.service ?? DEFAULT_SERVICE
   validateServiceUrl(url, opts)
   // No handle needed: the browser says who, from its own sign-in or by asking.
   // Without a handle, the browser asks, so `languid login` can add another account as easily as renew this one.
@@ -1079,7 +1080,7 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
   for (let link = 1; link <= LOGIN_LINKS; link++) {
     const started = await post('/oauth/login/start', handle ? { handle } : {})
     const loginUrl = validateBrowserLoginUrl(started.url, url, opts)
-    const opens = process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER
+    const opens = process.stdout.isTTY && !getEnv('LANGUID_NO_BROWSER')
     if (link === 1) console.log(c.bold(`Sign in your terminal${handle ? ` as ${handle}` : ''}`))
     else console.log(`\n${c.yellow('That link timed out. Here is a new one.')}`)
     console.log(`\n  ${c.cyan(loginUrl)}\n  Terminal code  ${c.bold(started.code)}\n`)
@@ -1444,7 +1445,7 @@ async function reportCrash(e: any) {
   const flag = argv.findIndex((a) => a === '--agent' || a.startsWith('--agent='))
   const named = flag < 0 ? undefined : argv[flag].includes('=') ? argv[flag].split('=')[1] : argv[flag + 1]
   const agent = (named?.split(',')[0] || rememberedAgent(state)) ?? ''
-  if (!agent || process.env.LANGUID_TELEMETRY === 'off') return
+  if (!agent || getEnv('LANGUID_TELEMETRY') === 'off') return
   const command = argv.find((a) => !a.startsWith('-'))
   const client = clientFromState(state, agent)
   const within = <T,>(p: Promise<T>) => Promise.race([p, new Promise<undefined>((r) => { (setTimeout(r, 4000) as any).unref?.() })])
@@ -1485,7 +1486,7 @@ async function reportCrash(e: any) {
 /** Where this computer's runners write their logs (computer setup), on each platform. */
 function runnerLogDir(): string {
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library/Logs/languid')
-  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData/Local'), 'Languid', 'Logs')
+  if (process.platform === 'win32') return path.join(getEnv('LOCALAPPDATA') ?? path.join(os.homedir(), 'AppData/Local'), 'Languid', 'Logs')
   return linuxLogDir()
 }
 
@@ -1538,7 +1539,7 @@ async function reportCommand(state: ReturnType<typeof loadState>, rest: string[]
       logs = a === 'y' || a === 'yes'
     }
     const login = currentLogin(state)
-    const service = login?.url ?? process.env.LANGUID_SERVER ?? installedClient()?.service ?? DEFAULT_SERVICE
+    const service = login?.url ?? getEnv('LANGUID_SERVER') ?? installedClient()?.service ?? DEFAULT_SERVICE
     const log = logs ? recentLogs() : ''
     const sent = await sendProblemReport(
       service,
@@ -1760,7 +1761,7 @@ async function importLettaAgent(state: ReturnType<typeof loadState>, name: strin
     const { blockLabel } = await import('./letta-import.ts')
     // The key comes from the environment only, so it stays out of shell history.
     // A Letta server you run yourself (LETTA_BASE_URL) may take no key; Letta's cloud always does.
-    const key = process.env.LETTA_API_KEY ?? (process.env.LETTA_BASE_URL ? '' : undefined)
+    const key = getEnv('LETTA_API_KEY') ?? (getEnv('LETTA_BASE_URL') ? '' : undefined)
     if (key === undefined) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys); for a Letta server you run, set LETTA_BASE_URL to its address, like http://localhost:8283', 'import')
     const { pullLetta, lettaApi, LETTA_URL, pullDir } = await import('./letta-export.ts')
     // Letta Code keeps newer agents' memory in a folder on this computer (memfs): when it's here, it's the memory, and
@@ -1768,7 +1769,7 @@ async function importLettaAgent(state: ReturnType<typeof loadState>, name: strin
     const mem = await import('./letta-memfs.ts')
     memfs = mem.memfsOf(lettaId)
     const inMemfs = new Set(memfs ? mem.readMemfs(memfs).files.flatMap((f) => [f.path.replace(/\.md$/, ''), blockLabel(f.path.replace(/\.md$/, ''))]) : [])
-    const pulled = await pullLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, target, progress(), { agentName: name, dir: pullDir(home(), lettaId), restart: o.restart === true, ...(inMemfs.size ? { skipBlock: (label: string) => inMemfs.has(label) || inMemfs.has(blockLabel(label)) } : {}) })
+    const pulled = await pullLetta(lettaApi(key, getEnv('LETTA_BASE_URL') || LETTA_URL), lettaId, target, progress(), { agentName: name, dir: pullDir(home(), lettaId), restart: o.restart === true, ...(inMemfs.size ? { skipBlock: (label: string) => inMemfs.has(label) || inMemfs.has(blockLabel(label)) } : {}) })
     if (pulled.damaged) console.log(c.dim(`${plural(pulled.damaged, 'tool result')} Letta stored without output`))
     r = pulled
   } else {
@@ -1785,7 +1786,7 @@ async function importLettaAgent(state: ReturnType<typeof loadState>, name: strin
   const left = [...Object.entries(stats.skipped).map(([k, v]) => leftOut(v, k.replace(/_/g, ' '))), ...(stats.orphanResults ? [`${plural(stats.orphanResults, 'tool result')} with no call`] : [])]
   if (left.length) console.log(c.dim(`left out: ${left.join(', ')}`))
   if (memfs && lettaId) await importLettaMemory(state, name, memfs, { id: lettaId, dryRun: o.dryRun === true })
-  const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
+  const web = (getEnv('LANGUID_SERVER') ?? state.server?.url ?? '').replace(/\/$/, '')
   if (web && !o.dryRun) console.log(`see them at ${web}/agents/${encodeURIComponent(name)}, or: languid thread list ${handle} --source letta`)
 }
 
@@ -1986,8 +1987,8 @@ async function main() {
   if (as) runAs(as)
   // Requests to the service report tries it didn't answer (src/client-retry.ts); `serve` is the service.
   if (argv[0] !== 'serve') {
-    process.env.LANGUID_CLIENT_KIND ??= argv[0] === 'chat' ? 'chat' : argv[0] === 'runner' ? 'runner' : 'cli'
-    process.env.LANGUID_CLIENT_VERSION ??= languidVersion() ?? ''
+    setEnv('LANGUID_CLIENT_KIND', getEnv('LANGUID_CLIENT_KIND') ?? (argv[0] === 'chat' ? 'chat' : argv[0] === 'runner' ? 'runner' : 'cli'))
+    setEnv('LANGUID_CLIENT_VERSION', getEnv('LANGUID_CLIENT_VERSION') ?? languidVersion() ?? '')
   }
   // chat passes its options through to pi, so it is handled before languid's own option parsing.
   if (argv[0] === 'chat' && !['-h', '--help'].includes(argv[1])) return chatCommand(argv.slice(1))
@@ -2047,7 +2048,7 @@ async function main() {
         }
         // OAuth by default: the account can be on any PDS, and no password is kept. A password (--password, or
         // LANGUID_OWNER_PASSWORD) is the fallback for a PDS whose Spaces take password sign-ins.
-        const withPassword = values.password || !!(process.env.LANGUID_OWNER_PASSWORD || process.env.LANGUID_OWNER_APP_PASSWORD)
+        const withPassword = values.password || !!(getEnv('LANGUID_OWNER_PASSWORD') || getEnv('LANGUID_OWNER_APP_PASSWORD'))
         if (!withPassword) {
           const owner = await (await import('./manager.ts')).bindOwner(state, handle)
           console.log(`owner ${owner.handle} ${owner.did}`)
@@ -2061,7 +2062,7 @@ async function main() {
         console.log(c.dim('sign in with your own handle and password. next: languid agent create <name>'))
         return
       }
-      const user = (process.env.USER ?? 'owner').toLowerCase().replace(/[^a-z0-9-]/g, '')
+      const user = (getEnv('USER') ?? 'owner').toLowerCase().replace(/[^a-z0-9-]/g, '')
       const domain = await (await import('./manager.ts')).handleDomain(state.pds)
       const handle = rest[0] ?? `${user}${domain}`
       if (!handle.endsWith(domain) || !/^[a-z0-9][a-z0-9-]*$/.test(handle.slice(0, -domain.length))) {
@@ -2311,16 +2312,17 @@ async function main() {
       // --host overrides the address to listen on (--tailnet --host 0.0.0.0: everywhere, with the tailnet name).
       const host = values.host ?? (ts ? ts.ipv4 : '127.0.0.1')
       // Moving space data from a Spaces alpha PDS to the beta: only that, then a maintenance page (src/spaces-move-serve.ts).
-      if (process.env.LANGUID_SPACES_MOVE) {
-        await (await import('./spaces-move-serve.ts')).serveSpacesMove(process.env.LANGUID_SPACES_MOVE, host, port)
+      const spacesMove = getEnv('LANGUID_SPACES_MOVE')
+      if (spacesMove) {
+        await (await import('./spaces-move-serve.ts')).serveSpacesMove(spacesMove, host, port)
         return await new Promise<never>(() => undefined)
       }
-      const url = values.url ?? process.env.LANGUID_URL ?? (ts ? `http://${ts.dnsName}:${port}` : `http://${host}:${port}`)
+      const url = values.url ?? getEnv('LANGUID_URL') ?? (ts ? `http://${ts.dnsName}:${port}` : `http://${host}:${port}`)
       // What clients on this computer use: not a public URL, whose proxy refuses the installation token.
       const clientUrl = (await import('./server.ts')).localClientUrl(url, host, port, ts?.dnsName)
       // The installation's own token. A login session's token (lgs_…) in state.server is a client's, not this.
       const prior = state.server?.token.startsWith('lgs_') ? undefined : state.server?.token
-      const token = process.env.LANGUID_SERVER_TOKEN || state.serviceToken || prior || crypto.randomBytes(32).toString('base64url')
+      const token = getEnv('LANGUID_SERVER_TOKEN') || state.serviceToken || prior || crypto.randomBytes(32).toString('base64url')
       state.serviceToken = token
       // Clients on this computer use the installation token unless they signed in to this same service.
       if (!(state.login && state.server?.url === clientUrl)) {
@@ -2328,12 +2330,18 @@ async function main() {
         delete state.login
       }
       saveState(state)
+      // A malformed variable (a number, URL or flag that isn't one) stops the service here, named, rather than being read as unset later.
+      const envProblems = checkEnv()
+      if (envProblems.length) {
+        console.error(`languid serve: ${envProblems.length} environment variable(s) to fix (src/config.ts):\n  ${envProblems.join('\n  ')}`)
+        process.exit(1)
+      }
       // LANGUID_MODEL=faux:<fixture.json>: the scripted model, for dev stacks (src/faux-models.ts).
       const faux = await import('./faux-models.ts')
       const fixture = faux.fauxSpec()
       const scripted = fixture ? faux.fauxModels(faux.readFixture(fixture)) : undefined
       if (scripted) {
-        process.env.LANGUID_HOUSE_MODELS ??= `${faux.FAUX_PROVIDER}/${faux.FAUX_MODEL}`
+        setEnv('LANGUID_HOUSE_MODELS', getEnv('LANGUID_HOUSE_MODELS') ?? `${faux.FAUX_PROVIDER}/${faux.FAUX_MODEL}`)
         console.log(`scripted model from ${fixture} (${faux.FAUX_PROVIDER}/${faux.FAUX_MODEL})`)
       }
       const svc = (await import('./server.ts')).createService({
@@ -2363,7 +2371,7 @@ async function main() {
       const stop = (sig: string) => {
         if (stopping && sig === 'SIGINT') process.exit(130)
         if (stopping) return
-        const drainMs = Math.max(0, Number(process.env.LANGUID_DRAIN_MS ?? 15_000) || 0)
+        const drainMs = Math.max(0, Number(getEnv('LANGUID_DRAIN_MS') ?? 15_000) || 0)
         const bounded = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(r, ms))])
         console.log(`${sig}: stopping`)
         stopping = (async () => {
@@ -2399,7 +2407,7 @@ async function main() {
         // A self-hosted install isn't the authority: other PDSes use languid.ai's record, and its own PDS can use
         // PDS_LEXICON_AUTHORITY_DID (docs/self-hosting.md). The check only misleads there (Andy's trial, 2026-12-03).
         const authority = spaceAgentLexicon().id.split('.').slice(0, -1).reverse().join('.')
-        if (!process.env.LANGUID_SELFHOST) import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
+        if (!getEnv('LANGUID_SELFHOST')) import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
           (rows) => rows.some((r) => r.join('') === `did=${state.owner!.did}`) || console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
           () => console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
         )
@@ -3441,7 +3449,7 @@ async function main() {
       if (!values['dry-run'] && !values['no-wait']) {
         // One routine (src/import-background.ts), run by this computer's runner when one is running, else here.
         const bg = await import('./import-background.ts')
-        const web = (process.env.LANGUID_SERVER ?? state.server?.url ?? '').replace(/\/$/, '')
+        const web = (getEnv('LANGUID_SERVER') ?? state.server?.url ?? '').replace(/\/$/, '')
         const spec = { source, ...(where ? { where: fs.existsSync(where) ? path.resolve(where) : where } : {}), agent, handle, filters, ...(web ? { web } : {}) }
         if (!values.foreground && bg.importRunner()) {
           const req = bg.queueImport(spec)
@@ -3752,8 +3760,8 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
   const sub = rest[0]
   if (sub === 'join') {
     const [serviceUrl, codeArg] = rest.slice(1)
-    const envCode = process.env.LANGUID_JOIN_CODE?.trim()
-    delete process.env.LANGUID_JOIN_CODE
+    const envCode = getEnv('LANGUID_JOIN_CODE')?.trim()
+    setEnv('LANGUID_JOIN_CODE', undefined)
     const code = codeArg || envCode
     if (!serviceUrl || !code) throw new UsageError('usage: computer join <service-url> [code] (or set LANGUID_JOIN_CODE)', 'computer')
     validateServiceUrl(serviceUrl, { insecureHttp: values['insecure-http'] })
@@ -3819,7 +3827,7 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
   if (sub === 'report') {
     // The Windows tray reports its own errors, and its runners' exits, through here (windows/Languid.ps1).
     const source = rest[1] === 'tray' || rest[1] === 'setup' ? rest[1] : 'runner'
-    const env = process.env
+    const env = processEnv()
     const error = scriptError(env.LANGUID_REPORT_MESSAGE ?? '', env.LANGUID_REPORT_NAME || undefined, env.LANGUID_REPORT_STACK)
     return reportComputerError(source, error, { level: env.LANGUID_REPORT_LEVEL === 'warn' ? 'warn' : 'error' })
   }
@@ -3970,7 +3978,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     privateLog(log)
     const runner = {
       label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log,
-      path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin',
+      path: getEnv('PATH') ?? '/usr/bin:/bin:/usr/sbin:/sbin',
     }
     // Languid.app runs the runner, so macOS asks for permissions as "Languid", not "node".
     const app = ensureMacApp(ROOT)
@@ -4005,11 +4013,11 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   }
   if (process.platform === 'win32') {
     // The tray app (windows/Languid.ps1) runs every runner here as its children, like Languid.app.
-    const dir = path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData/Roaming'), 'Languid')
-    const log = path.join(process.env.LOCALAPPDATA ?? dir, 'Languid', 'Logs', names.log)
+    const dir = path.join(getEnv('APPDATA') ?? path.join(os.homedir(), 'AppData/Roaming'), 'Languid')
+    const log = path.join(getEnv('LOCALAPPDATA') ?? dir, 'Languid', 'Logs', names.log)
     fs.mkdirSync(path.join(dir, 'runners'), { recursive: true })
     fs.mkdirSync(path.dirname(log), { recursive: true })
-    const config = { label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log, path: process.env.PATH ?? '' }
+    const config = { label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log, path: getEnv('PATH') ?? '' }
     fs.writeFileSync(path.join(dir, 'runners', `${names.label}.json`), JSON.stringify(config, null, 2) + '\n')
     fs.writeFileSync(path.join(dir, 'snail.json'), JSON.stringify(snailPaths(ROOT)))
     const reg = spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Languid', '/t', 'REG_SZ', '/d', windowsTrayCommand(ROOT), '/f'], { encoding: 'utf8', windowsHide: true })
@@ -4059,8 +4067,8 @@ async function userSystemd(): Promise<boolean> {
   if (linger.status !== 0) return false
   // logind starts user@<uid>.service; wait for its bus.
   for (let i = 0; i < 40 && !fs.existsSync(`${runtime}/bus`); i++) await new Promise((r) => setTimeout(r, 250))
-  process.env.XDG_RUNTIME_DIR ??= runtime
-  process.env.DBUS_SESSION_BUS_ADDRESS ??= `unix:path=${runtime}/bus`
+  setEnv('XDG_RUNTIME_DIR', getEnv('XDG_RUNTIME_DIR') ?? runtime)
+  setEnv('DBUS_SESSION_BUS_ADDRESS', getEnv('DBUS_SESSION_BUS_ADDRESS') ?? `unix:path=${runtime}/bus`)
   return ok()
 }
 
@@ -4115,21 +4123,20 @@ function installSystemRunner(reg: { name: string; token: string; serviceUrl: str
     const shell = ['/usr/sbin/nologin', '/sbin/nologin', '/bin/false'].find((p) => fs.existsSync(p)) ?? '/bin/false'
     spawnSync('useradd', ['--system', '--create-home', '--home-dir', '/var/lib/languid', '--shell', shell, SYSTEM_USER], { stdio: 'ignore' })
   }
-  const sudoUser = process.env.SUDO_USER && process.env.SUDO_USER !== 'root' ? process.env.SUDO_USER : undefined
+  const sudoUser = getEnv('SUDO_USER') && getEnv('SUDO_USER') !== 'root' ? getEnv('SUDO_USER') : undefined
   const who = runnerUser(SYSTEM_USER) ?? (sudoUser ? runnerUser(sudoUser) : undefined) ?? { user: 'root', home: os.homedir() }
   if (who.user === 'root') {
     console.log(c.yellow(`the runner runs as root: no other user can read ${ROOT}. Agents' commands there run as root. To run it as "${SYSTEM_USER}", install Languid as root (it goes in /opt/languid) and join again.`))
   }
   const runnerHome = path.join(who.home, '.languid')
-  const before = process.env.LANGUID_HOME
-  process.env.LANGUID_HOME = runnerHome
+  const before = getEnv('LANGUID_HOME')
+  setEnv('LANGUID_HOME', runnerHome)
   try {
     const st = loadState()
     st.computer = reg
     saveState(st)
   } finally {
-    if (before === undefined) delete process.env.LANGUID_HOME
-    else process.env.LANGUID_HOME = before
+    setEnv('LANGUID_HOME', before)
   }
   if (who.user !== 'root') {
     const r = spawnSync('chown', ['-R', `${who.user}:`, runnerHome], { encoding: 'utf8' })
@@ -4156,7 +4163,7 @@ function installSystemRunner(reg: { name: string; token: string; serviceUrl: str
  * the owner, or nothing without a desktop.
  */
 async function startTray(): Promise<string | undefined> {
-  if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return
+  if (!getEnv('DISPLAY') && !getEnv('WAYLAND_DISPLAY')) return
   let bus: Bus
   try {
     bus = await Bus.connect()
@@ -4172,7 +4179,7 @@ async function startTray(): Promise<string | undefined> {
     }
     if (!(await bus.nameHasOwner(TRAY_NAME))) {
       const out = fs.openSync(privateLog(path.join(linuxLogDir(), 'tray.log')), 'a')
-      const { LANGUID_HOME: _, ...env } = process.env
+      const { LANGUID_HOME: _, ...env } = processEnv()
       spawn(exec[0], exec.slice(1), { detached: true, stdio: ['ignore', out, out], cwd: os.homedir(), env }).unref()
       fs.closeSync(out)
     }
@@ -4201,7 +4208,7 @@ export function windowsTrayCommand(root: string): string {
  */
 function startWindowsTray() {
   const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'Start-Process -FilePath wscript.exe -ArgumentList $env:LANGUID_TRAY_ARGS'], {
-    encoding: 'utf8', windowsHide: true, env: { ...process.env, LANGUID_TRAY_ARGS: `"${path.win32.join(ROOT, 'windows', 'Languid.vbs')}"` },
+    encoding: 'utf8', windowsHide: true, env: { ...processEnv(), LANGUID_TRAY_ARGS: `"${path.win32.join(ROOT, 'windows', 'Languid.vbs')}"` },
   })
   if (r.error || r.status !== 0) throw new Error(`couldn't start the Languid tray: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`)
 }
@@ -4256,7 +4263,7 @@ function readTokenFile(file: string | undefined): string | undefined {
 
 /** Serve every registration on this computer (registrations in state.ts): each account's, in one process. */
 async function runComputer(state: ReturnType<typeof loadState>) {
-  const env = process.env
+  const env = processEnv()
   const runnerToken = env.LANGUID_RUNNER_TOKEN || readTokenFile(env.LANGUID_RUNNER_TOKEN_FILE)
   delete env.LANGUID_RUNNER_TOKEN
   delete env.LANGUID_RUNNER_TOKEN_FILE
@@ -4270,7 +4277,7 @@ async function runComputer(state: ReturnType<typeof loadState>) {
   if (!regs.length) throw new Error('this computer runs tools for no account yet; run: languid computer setup')
   const stamp = () => c.dim(new Date().toISOString().slice(11, 19))
   // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
-  if (process.env.LANGUID_APP) process.stdin.on('end', () => process.exit(0)).resume()
+  if (getEnv('LANGUID_APP')) process.stdin.on('end', () => process.exit(0)).resume()
   // A crash is reported to each service's ops log (errors only, never tool calls) before the runner exits.
   const crash = async (e: unknown) => {
     console.error(e)
@@ -4371,7 +4378,7 @@ if (isCliEntry) {
     console.error(`${c.red('error:')} ${describeError(e, { service })}`)
     // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
     const bug = !isExpected(e)
-    if (process.env.LANGUID_DEBUG) console.error(e)
+    if (getEnv('LANGUID_DEBUG')) console.error(e)
     else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
     if (bug) await reportCrash(e).catch((e) => dropped('reporting a CLI crash to the service', e))
     // Every failed command reaches the service's error stream: class (or network code), message and command

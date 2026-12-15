@@ -13,6 +13,7 @@ import path from 'node:path'
 import { Bus, Variant, variant } from './dbus.ts'
 import { dropped } from './dropped.ts'
 import { noop } from './noop.ts'
+import { getEnv } from './config.ts'
 
 export const TRAY_NAME = 'ai.languid.Tray'
 const ITEM_PATH = '/StatusNotifierItem'
@@ -25,7 +26,7 @@ const EXIT_REVOKED = 3
 
 export const systemdUserDir = () => path.join(os.homedir(), '.config/systemd/user')
 export const autostartFile = () => path.join(os.homedir(), '.config/autostart/languid.desktop')
-export const linuxLogDir = () => path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local/state'), 'languid')
+export const linuxLogDir = () => path.join(getEnv('XDG_STATE_HOME') || path.join(os.homedir(), '.local/state'), 'languid')
 
 // MARK: The icon
 

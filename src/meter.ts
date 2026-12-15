@@ -18,6 +18,7 @@
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
+import { processEnv } from './config.ts'
 
 export const METER_DAYS = 90
 /** Sample an agent's storage at most this often. */
@@ -228,7 +229,7 @@ export const storageLocation = (agentPds: string | undefined, languidPds: string
 // Fair use. Runtime is free for now, within a generous daily limit per agent (Cameron, 2026-11-26).
 
 /** The daily step limit per agent, from LANGUID_FAIR_USE_STEPS; undefined (no limit) when unset or not a positive number. */
-export function fairUseLimit(env: NodeJS.ProcessEnv = process.env): number | undefined {
+export function fairUseLimit(env: NodeJS.ProcessEnv = processEnv()): number | undefined {
   const n = Number(env.LANGUID_FAIR_USE_STEPS)
   return Number.isInteger(n) && n > 0 ? n : undefined
 }

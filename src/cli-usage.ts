@@ -3,12 +3,13 @@
 // rest of the CLI (src/main.ts), which takes over a second.
 
 import { SNAIL_ROWS } from './banner.ts'
+import { processEnv } from './config.ts'
 
 /**
  * Colour on a terminal; plain text when output goes to a pipe or file, or NO_COLOR is set, so
  * `languid … | grep` and saved output carry no escape codes. FORCE_COLOR turns it back on.
  */
-export function colorOn(env: NodeJS.ProcessEnv = process.env, tty = process.stdout.isTTY): boolean {
+export function colorOn(env: NodeJS.ProcessEnv = processEnv(), tty = process.stdout.isTTY): boolean {
   if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0') return true
   if (env.NO_COLOR) return false
   return !!tty

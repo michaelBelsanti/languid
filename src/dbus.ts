@@ -7,6 +7,7 @@
 // are arrays; structs are arrays of their fields; dicts are objects (read and written) or arrays of
 // [key, value] (written); variants are Variant.
 import net from 'node:net'
+import { processEnv } from './config.ts'
 
 export class Variant {
   readonly sig: string
@@ -402,7 +403,7 @@ export interface Interface {
 }
 
 /** The session bus's socket, from DBUS_SESSION_BUS_ADDRESS (unix:path= or unix:abstract=). */
-export function sessionBusPath(env = process.env): string {
+export function sessionBusPath(env = processEnv()): string {
   const addr = env.DBUS_SESSION_BUS_ADDRESS
   if (!addr) return `/run/user/${process.getuid?.() ?? 0}/bus`
   for (const one of addr.split(';')) {

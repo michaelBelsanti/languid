@@ -10,11 +10,12 @@
 // since an agent on their own account is free. Without Stripe (self-hosting), the free count above applies.
 
 import type { StateView } from './state-access.ts'
+import { getEnv } from './config.ts'
 
 type Agent = StateView['agents'][string]
 
 /** Agents on this service's PDS an owner gets free. */
-export const FREE_HOSTED_AGENTS = Number(process.env.LANGUID_FREE_HOSTED_AGENTS ?? 5)
+export const FREE_HOSTED_AGENTS = Number(getEnv('LANGUID_FREE_HOSTED_AGENTS') ?? 5)
 
 /** Whether two PDS addresses are the same server. */
 export function sameHost(a: string, b: string): boolean {
@@ -48,7 +49,7 @@ export function hostedAgentsOf(state: Pick<StateView, 'agents' | 'pds'>, owner: 
  * LANGUID_PDS_ACCOUNTS is "closed" (Cameron, 2026-12-13: "I don't want people signing into Languid PDSs"). Accounts already
  * there keep working, people sign in with their own accounts as before, and agents run on their owner's own account.
  */
-export const pdsAccountsOpen = () => process.env.LANGUID_PDS_ACCOUNTS !== 'closed'
+export const pdsAccountsOpen = () => getEnv('LANGUID_PDS_ACCOUNTS') !== 'closed'
 
 /** Why a new agent account isn't made while pdsAccountsOpen is off. */
 export const ACCOUNTS_CLOSED = { status: 403, error: 'AgentAccountsClosed', message: 'New agent accounts on Languid are closed' } as const

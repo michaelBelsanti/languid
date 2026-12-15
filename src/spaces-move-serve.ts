@@ -21,6 +21,7 @@ import { chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { exportSpaces, importSpaces, stateInNewForm, toNewForm, type MoveActor, type Resign } from './spaces-move.ts'
 import { HostStore } from './host-store.ts'
 import { home, loadState, previousSpacesOf, saveState, type State } from './state.ts'
+import { getEnv } from './config.ts'
 
 export const moveDir = () => path.join(home(), 'spaces-move')
 
@@ -77,7 +78,7 @@ export function knownSpaces(state: State): string[] {
  * was valid in the alpha space (only those), for the agent whose space it is.
  */
 export function resignFor(state: State): Resign {
-  const secret = chatProofSecret(process.env.LANGUID_SERVER_TOKEN || state.serviceToken || '')
+  const secret = chatProofSecret(getEnv('LANGUID_SERVER_TOKEN') || state.serviceToken || '')
   const agentOf = new Map<string, string>()
   for (const e of [...Object.values(state.agents), ...Object.values(state.deletedAgents ?? {})]) agentOf.set(e.space, e.agent.did)
   return (old, next, collection, rkey) => {
@@ -90,7 +91,7 @@ export function resignFor(state: State): Resign {
 }
 
 function protocolFor(state: State): OAuthProtocol | undefined {
-  const url = process.env.LANGUID_URL
+  const url = getEnv('LANGUID_URL')
   const where = url ? oauthOrigin(url) : undefined
   if (!where || !('origin' in where)) return undefined
   return atprotoProtocol({
@@ -98,7 +99,7 @@ function protocolFor(state: State): OAuthProtocol | undefined {
     loopback: where.loopback,
     dir: `${home()}/oauth`,
     resolver: state.pds,
-    plc: process.env.LANGUID_PLC,
+    plc: getEnv('LANGUID_PLC'),
     allowHttp: state.pds.startsWith('http:'),
     keys: oauthKeysFromEnv(),
   })
@@ -138,7 +139,7 @@ export async function serveSpacesMove(mode: string, host: string, port: number) 
       log(`exported ${m.spaces.length} spaces, ${m.repos.length} repos, ${m.repos.reduce((n, r) => n + r.records, 0)} records, ${Object.keys(m.blobTypes).length} blobs; skipped ${m.skipped.length} accounts`)
       // Their spaces would be lost with the alpha's tables: don't go on unless that's decided.
       const unread = [...missed, ...m.skipped.map((x) => x.label)]
-      if (unread.length && process.env.LANGUID_SPACES_MOVE_ALLOW_SKIP !== '1') {
+      if (unread.length && getEnv('LANGUID_SPACES_MOVE_ALLOW_SKIP') !== '1') {
         throw new Error(`NOT SAFE TO MOVE THE PDS: ${unread.length} accounts couldn't be read (${unread.join(', ')}). Set LANGUID_SPACES_MOVE_ALLOW_SKIP=1 to accept losing their space data`)
       }
     } else if (mode === 'import') {

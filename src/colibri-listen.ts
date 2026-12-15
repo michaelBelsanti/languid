@@ -26,6 +26,7 @@ import type { RouteStore } from './inbound/route.ts'
 import type { InboundMessage, Outlet, RunView } from './inbound/types.ts'
 import type { ColibriSettings } from './records.ts'
 import { parseSpaceUri } from './space-uri.ts'
+import { getEnv } from './config.ts'
 
 export const SYNC = {
   subscribeEvents: 'social.colibri.beta.sync.subscribeEvents',
@@ -54,7 +55,7 @@ export const THREAD_TYPE = 'social.colibri.beta.channel.thread'
 export const isThreadRef = (ref: string | undefined) => !!ref && parseSpaceUri(ref)?.spaceType === THREAD_TYPE
 
 /** Whether agents listen on Colibri (on unless LANGUID_COLIBRI_LISTEN=0, or Colibri is off: colibriEnabled). */
-export const colibriListenEnabled = () => process.env.LANGUID_COLIBRI_LISTEN !== '0' && colibriEnabled()
+export const colibriListenEnabled = () => getEnv('LANGUID_COLIBRI_LISTEN') !== '0' && colibriEnabled()
 
 /** The parts of social.colibri.beta.notification.defs#notificationView read here. */
 export interface ColibriNotification {

@@ -23,6 +23,7 @@ import { FairUseError, fairUseLimit, fairUseRefusal, meterCall, meterStep, STEP_
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
 import { noop } from './noop.ts'
+import { getEnv, processEnv } from './config.ts'
 
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
@@ -137,7 +138,7 @@ export class BudgetError extends Error {}
  * DeepSeek model on OpenRouter). Unset or empty: any model. Their own connections (ChatGPT, API
  * keys) are never limited by it.
  */
-export function guestModels(env: NodeJS.ProcessEnv = process.env): string[] | undefined {
+export function guestModels(env: NodeJS.ProcessEnv = processEnv()): string[] | undefined {
   const list = (env.LANGUID_GUEST_MODELS ?? '').split(',').map((p) => p.trim()).filter(Boolean)
   return list.length ? list : undefined
 }
@@ -147,7 +148,7 @@ export function guestModels(env: NodeJS.ProcessEnv = process.env): string[] | un
  * comma-separated `provider/model` values, in order. Unset: the guest default model, if any. Guests
  * may always run them on the service's keys.
  */
-export function houseModels(env: NodeJS.ProcessEnv = process.env): string[] {
+export function houseModels(env: NodeJS.ProcessEnv = processEnv()): string[] {
   // An old id (model-aliases.ts) still names its model.
   const list = (env.LANGUID_HOUSE_MODELS ?? '').split(',').map((p) => canonicalModelId(p.trim())).filter(Boolean)
   if (list.length) return list
@@ -170,7 +171,7 @@ export function onLanguidKeys(model: { provider?: string; id?: string }, house =
  * at Sail's flex price plus 5%. GLM 5.3 (Cameron, 2026-12-11: Sail serves neither house model). None without the key.
  */
 export const SLOW_HOUSE = ['sail/zai-org/GLM-5.3']
-export const slowHouseModels = (env: NodeJS.ProcessEnv = process.env): string[] => (env.SAIL_API_KEY?.trim() ? SLOW_HOUSE : [])
+export const slowHouseModels = (env: NodeJS.ProcessEnv = processEnv()): string[] => (env.SAIL_API_KEY?.trim() ? SLOW_HOUSE : [])
 
 /** Whether a guest may run `model` on the service's keys. */
 export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels(), house = houseModels()): boolean {
@@ -188,7 +189,7 @@ function modelRefOf(v: string | undefined): ModelRef | undefined {
 }
 
 /** The model new agents of people other than the installation owner get when nothing else names one: LANGUID_GUEST_MODEL, as provider/model. */
-export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRef | undefined {
+export function guestDefaultModel(env: NodeJS.ProcessEnv = processEnv()): ModelRef | undefined {
   const v = env.LANGUID_GUEST_MODEL?.trim()
   return modelRefOf(v)
 }
@@ -198,7 +199,7 @@ export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRe
  * LANGUID_DEFAULT_MODEL, as provider/model. Unlike LANGUID_GUEST_MODEL it limits nothing, so a
  * self-hosted install can name a sensible default and still run any model on its keys.
  */
-export function installDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRef | undefined {
+export function installDefaultModel(env: NodeJS.ProcessEnv = processEnv()): ModelRef | undefined {
   const v = env.LANGUID_DEFAULT_MODEL?.trim()
   return modelRefOf(v)
 }
@@ -225,7 +226,7 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
  * own read, write and fsync of the whole file, the top host CPU cost left in the 2026-12-10 profiles. On the hosted
  * service a second; elsewhere (tests, laptops) 0, written at once as before. The service flushes on stop.
  */
-const meterFlushMs = () => Number(process.env.LANGUID_METER_FLUSH_MS ?? (process.env.FLY_APP_NAME ? 1000 : 0)) || 0
+const meterFlushMs = () => Number(getEnv('LANGUID_METER_FLUSH_MS') ?? (getEnv('FLY_APP_NAME') ? 1000 : 0)) || 0
 const meterQueues = new Map<(s: State) => void, { read: () => State; changes: ((s: State) => void)[]; timer?: NodeJS.Timeout }>()
 
 /** Write every meter change waiting for its flush (on stop, and in tests). */

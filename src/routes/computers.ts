@@ -12,6 +12,7 @@ import { displayNameOf } from '../state.ts'
 import type { StateView } from '../state-access.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { getEnv } from '../config.ts'
 
 type NewInvite = Omit<Invite, 'url'>
 
@@ -107,7 +108,7 @@ export function computersRoutes(ctx: PageCtx, deps: ComputersDeps): Route[] {
           return back({ text: 'Revoked. Computers can no longer join with that code.' })
         }
         if (action === 'invite') {
-          const url = process.env.LANGUID_COMPUTERS_URL ? deps.computersOrigin() : (opts.url ?? (signIn as { origin: string }).origin)
+          const url = getEnv('LANGUID_COMPUTERS_URL') ? deps.computersOrigin() : (opts.url ?? (signIn as { origin: string }).origin)
           if (form.get('reusable')) {
             let more: { reusable: true; uses?: number; labels: Labels }
             const minutes = parseTtl(form.get('ttl') ?? '7d')

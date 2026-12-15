@@ -20,6 +20,7 @@ import crypto from 'node:crypto'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
+import { getEnv, processEnv } from './config.ts'
 
 /**
  * Monthly subscriptions: a cloud sandbox, and Familiars. A Familiar is an agent with an account of its own on Languid's PDS
@@ -112,7 +113,7 @@ export const isActive = (s?: Subscription, now = Date.now()) => !!s && ['active'
  * 2026-12-13: paid plans paused). Paused, no plan checkout or seat starts, agent accounts are counted as before they were
  * paid (FREE_HOSTED_AGENTS), and given plans and subscriptions already paid keep working. Credit packs aren't plans.
  */
-export const plansOpen = () => process.env.LANGUID_PLANS !== 'paused'
+export const plansOpen = () => getEnv('LANGUID_PLANS') !== 'paused'
 
 /** Plans on sale. A volume comes with the sandbox. */
 export const forSale = (plan: Plan) => plan !== 'volume'
@@ -189,7 +190,7 @@ export type StripeConfig = { secretKey: string; webhookSecret: string; testWebho
 /** Stripe's tax code for the credit: electronically supplied services, general. */
 export const CREDIT_TAX_CODE = 'txcd_10000000'
 
-export function stripeConfig(env: NodeJS.ProcessEnv = process.env): StripeConfig | undefined {
+export function stripeConfig(env: NodeJS.ProcessEnv = processEnv()): StripeConfig | undefined {
   const secretKey = env.STRIPE_SECRET_KEY?.trim()
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim()
   const testWebhookSecret = env.STRIPE_WEBHOOK_SECRET_TEST?.trim()

@@ -8,6 +8,7 @@
 // eval), whatever key the agent's own model runs on.
 
 import { askDecision, AUTO_MODEL, AUTO_MODEL_NAME, autoRefusal, chargeCheck, DECISION_MODELS, decisionInstructions, decisionKey, ownDecisionServer, type Answer, type DecisionQuestion } from './auto-approve.ts'
+import { processEnv } from './config.ts'
 
 /** A reply against one eval or rubric item, as the judge picks: kept, broken, or not something this turn is about. */
 export type GradeAnswer = 'pass' | 'fail' | 'na' | 'unclear'
@@ -42,7 +43,7 @@ export const GRADE_CHOICES = {
 const gradeOf = (key: unknown): GradeAnswer => (key === 'pass' || key === 'fail' ? key : key === 'not_applicable' ? 'na' : 'unclear')
 
 /** Ask grading questions as choices: Decisions on OpenRouter, or the operator's own model by name. */
-export async function askGrades(key: string, step: string, questions: string[], signal: AbortSignal, fetchImpl: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env, criteria: Record<keyof typeof GRADE_CHOICES, string> = GRADE_CHOICES): Promise<{ answers: GradeAnswer[]; input: number; output: number }> {
+export async function askGrades(key: string, step: string, questions: string[], signal: AbortSignal, fetchImpl: typeof fetch = fetch, env: NodeJS.ProcessEnv = processEnv(), criteria: Record<keyof typeof GRADE_CHOICES, string> = GRADE_CHOICES): Promise<{ answers: GradeAnswer[]; input: number; output: number }> {
   const own = ownDecisionServer(env)
   if (own) {
     const answers = await Promise.all(
@@ -95,15 +96,15 @@ const MAX_QUESTION_CHARS = 2_000
 
 /** A decision model's short name: Auto's classifier by its name, also under a retired spec (it runs AUTO_MODEL). */
 /** A decision model's name where people see it: the operator's own model (LANGUID_DECISION_MODEL) when it answers instead of Jev. */
-export const decisionName = (spec: string, env: NodeJS.ProcessEnv = process.env) => (DECISION_MODELS.has(spec) ? (ownDecisionServer(env)?.model ?? AUTO_MODEL_NAME) : spec.slice(spec.indexOf('/') + 1))
+export const decisionName = (spec: string, env: NodeJS.ProcessEnv = processEnv()) => (DECISION_MODELS.has(spec) ? (ownDecisionServer(env)?.model ?? AUTO_MODEL_NAME) : spec.slice(spec.indexOf('/') + 1))
 
 export const isDecisionModel = (spec: string | undefined) => !!spec && DECISION_MODELS.has(spec)
 
 /** Whether this service can ask a decision model: it needs Languid's OpenRouter key. */
-export const decisionAvailable = (env: NodeJS.ProcessEnv = process.env) => !!decisionKey(env)
+export const decisionAvailable = (env: NodeJS.ProcessEnv = processEnv()) => !!decisionKey(env)
 
 /** Whether `did` may use a decision judge now: a key on the service, and credit left. */
-export const decisionUsable = (state: StateView, did: string, env: NodeJS.ProcessEnv = process.env) => decisionAvailable(env) && !autoRefusal(state, did)
+export const decisionUsable = (state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv()) => decisionAvailable(env) && !autoRefusal(state, did)
 
 /** A rubric's criteria: its list items (-, *, •, 1.), one each; a rubric without a list is one criterion. */
 export function rubricCriteria(rubric: string): string[] {
@@ -156,7 +157,7 @@ export function decisionJudge(
   agent: string,
   opts: { env?: NodeJS.ProcessEnv; fetch?: typeof fetch; timeoutMs?: number; persist?: (charge: (s: State) => void) => void } = {},
 ): DecisionJudge | undefined {
-  const key = decisionKey(opts.env ?? process.env)
+  const key = decisionKey(opts.env ?? processEnv())
   if (!key) return undefined
   const persist =
     opts.persist ??

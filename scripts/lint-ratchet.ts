@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { silentCatches } from './silent-catch.ts'
+import { codeOnly, silentCatches } from './silent-catch.ts'
 
 type Counts = Record<string, number>
 type Baseline = { rules: Counts; files: Record<string, Counts> }
@@ -76,6 +76,8 @@ const shipped = (f: string) =>
  * - languid/silentCatch (scripts/silent-catch.ts): an empty or comment-only catch, or a .catch that returns
  *   nothing, in shipped TypeScript, swallows a failure without a word. Use dropped('why', e) or
  *   alreadyReported from src/dropped.ts, or handle it.
+ * - languid/rawEnv: process.env in src/ outside src/config.ts, where every variable is listed with its kind and
+ *   checked when the service starts.
  * - languid/rawStackSkip: a test that skips on its own check of the dev PDS (`skip: !up && …`) skips
  *   quietly even under LANGUID_REQUIRE_STACK=1, so `just check` and CI can pass without running it.
  *   Use skipWithoutStack(up) from test/stack.ts.
@@ -86,6 +88,12 @@ const OUR_RULES: { rule: string; files: (f: string) => boolean; find: (text: str
     files: (f) => shipped(f) && f !== 'scripts/silent-catch.ts',
     find: (text) => silentCatches(text).map((c) => c.index),
     message: "a failure swallowed without a word: dropped('why', e) from src/dropped.ts, or handle it",
+  },
+  {
+    rule: 'languid/rawEnv',
+    files: (f) => /^src\/.*\.ts$/.test(f) && f !== 'src/config.ts',
+    find: (text) => [...codeOnly(text).code.matchAll(/\bprocess\.env\b/g)].map((m) => m.index),
+    message: "process.env outside src/config.ts: getEnv('NAME') (listed in ENV there), setEnv or processEnv()",
   },
   {
     rule: 'languid/rawStackSkip',

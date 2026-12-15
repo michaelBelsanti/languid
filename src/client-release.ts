@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import net from 'node:net'
+import { getEnv } from './config.ts'
 
 export interface ClientRelease { version: string; revision: string; sha256: string }
 export interface DownloadableRelease extends ClientRelease { tarball: string }
@@ -56,8 +57,8 @@ export function archiveUrl(source: string, revision: string): string {
 export function publishedClientRelease(): DownloadableRelease | undefined {
   try {
     const release = parseClientRelease(JSON.parse(fs.readFileSync(new URL('../client-release.json', import.meta.url), 'utf8')))
-    const source = releaseUrl(process.env.LANGUID_SOURCE_URL ?? 'https://tangled.org/cameron.stream/languid')
-    const tarball = releaseUrl(process.env.LANGUID_SOURCE_TARBALL ?? archiveUrl(source, release.revision))
+    const source = releaseUrl(getEnv('LANGUID_SOURCE_URL') ?? 'https://tangled.org/cameron.stream/languid')
+    const tarball = releaseUrl(getEnv('LANGUID_SOURCE_TARBALL') ?? archiveUrl(source, release.revision))
     return { ...release, tarball }
   } catch { return undefined }
 }

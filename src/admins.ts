@@ -2,7 +2,9 @@
 // LANGUID_ADMIN_DIDS (comma- or space-separated). Admins may also sign in, like invited owners.
 
 /** The DIDs LANGUID_ADMIN_DIDS grants admin, without blanks or duplicates. */
-export function adminDids(env: string | undefined = process.env.LANGUID_ADMIN_DIDS): string[] {
+import { getEnv } from './config.ts'
+
+export function adminDids(env: string | undefined = getEnv('LANGUID_ADMIN_DIDS')): string[] {
   return [...new Set((env ?? '').split(/[\s,]+/).filter((d) => d.startsWith('did:')))]
 }
 

@@ -24,6 +24,7 @@ import { linkSpans } from './bsky-post.ts'
 import { DEFAULT_QUIET, readQuiet } from './inbound/debounce.ts'
 import type { ColibriLevel, ColibriSettings, ColibriSpaceSettings } from './records.ts'
 import { dropped } from './dropped.ts'
+import { getEnv, processEnv } from './config.ts'
 
 export const COLIBRI = {
   getInvitation: 'social.colibri.beta.community.getInvitation',
@@ -43,14 +44,14 @@ export const COLIBRI = {
 } as const
 
 /** The AppView agents talk to. Its join and invitation methods forward to a community's own AppView. */
-export const colibriAppView = () => process.env.LANGUID_COLIBRI_APPVIEW || 'did:web:api.colibri.social#colibri_appview'
+export const colibriAppView = () => getEnv('LANGUID_COLIBRI_APPVIEW') || 'did:web:api.colibri.social#colibri_appview'
 
 /**
  * Whether agents are offered the Colibri tools and the listener runs: on unless LANGUID_COLIBRI=0, self-hosted installs
  * included (2026-12-12: every Space and channel starts Off, so nothing posts until an owner chooses; before, a
  * self-hosted install needed LANGUID_COLIBRI=1).
  */
-export function colibriEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+export function colibriEnabled(env: NodeJS.ProcessEnv = processEnv()): boolean {
   return env.LANGUID_COLIBRI?.trim() !== '0'
 }
 

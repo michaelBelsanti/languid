@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Report, TrainRun } from './training.ts'
+import { getEnv, processEnv } from './config.ts'
 
 export interface WorkerClient {
   trainClaim: (worker: string) => Promise<{ key?: string; run?: TrainRun }>
@@ -86,7 +87,7 @@ export function parseTrainerLine(line: string): (Report & { done?: true }) | und
 
 /** Run one claimed run to its end; answers with how it ended. */
 export async function trainOne(client: WorkerClient, key: string, run: TrainRun, log: (s: string) => void): Promise<'done' | 'failed' | 'stopped'> {
-  if (!process.env.TINKER_API_KEY) {
+  if (!getEnv('TINKER_API_KEY')) {
     await client.trainReport(key, { status: 'failed', error: 'TINKER_API_KEY is not set on the computer that trains.' })
     return 'failed'
   }
@@ -105,14 +106,14 @@ export async function trainOne(client: WorkerClient, key: string, run: TrainRun,
 }
 
 async function trainFile(client: WorkerClient, key: string, run: TrainRun, file: string, log: (s: string) => void): Promise<'done' | 'failed' | 'stopped'> {
-  const python = process.env.LANGUID_TRAIN_PYTHON || 'python3'
+  const python = getEnv('LANGUID_TRAIN_PYTHON') || 'python3'
   const args = [
     TRAINER, path.resolve(file), '--name', `${run.name}`.replace(/[^\w.-]/g, '-'), '--base', run.base,
     '--rank', String(run.settings.rank), '--batch', String(run.settings.batch), '--lr', String(run.settings.learningRate), '--epochs', String(run.settings.epochs),
     ...(run.checkEvery ? ['--save-every', String(run.checkEvery)] : []),
   ]
   log(`training ${run.name}: ${python} ${args.slice(1).join(' ')}`)
-  const child = spawn(python, args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env })
+  const child = spawn(python, args, { stdio: ['ignore', 'pipe', 'pipe'], env: processEnv() })
   let pending: Report = {}
   let lastSent = 0
   let stopped = false

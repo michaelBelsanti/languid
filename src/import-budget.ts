@@ -16,6 +16,7 @@ import path from 'node:path'
 import { writeFileAtomicQuiet } from './durable.ts'
 import { home } from './state.ts'
 import { dropped } from './dropped.ts'
+import { processEnv } from './config.ts'
 
 export const POINTS = { create: 3, update: 2, delete: 1 } as const
 
@@ -35,7 +36,7 @@ export interface BudgetLimits {
   share: number
 }
 
-export function budgetLimits(env: NodeJS.ProcessEnv = process.env): BudgetLimits {
+export function budgetLimits(env: NodeJS.ProcessEnv = processEnv()): BudgetLimits {
   return {
     hourPoints: num(env.LANGUID_IMPORT_PDS_HOUR_POINTS, 5000),
     dayPoints: num(env.LANGUID_IMPORT_PDS_DAY_POINTS, 35_000),

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { getEnv } from './config.ts'
 
 /** Private-space membership is not proof of service authorship (agent app passwords can write there). */
 export type ChatProof = (collection: string, rkey: string, value: object) => string
@@ -22,6 +23,6 @@ export function validChatProof(proof: ChatProof | undefined, collection: string,
 }
 
 /** Main deployments use their stable host secret, independently of installation token rotation. */
-export const chatProofSecret = (installationToken: string) => process.env.LANGUID_SECRET_KEY || installationToken
+export const chatProofSecret = (installationToken: string) => getEnv('LANGUID_SECRET_KEY') || installationToken
 
 export const chatAdmissionKey = (space: string, thread: string) => `${space}/${thread}`

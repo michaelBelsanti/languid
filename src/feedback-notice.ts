@@ -5,13 +5,14 @@
 
 import { createHash } from 'node:crypto'
 import type { Feedback, FeedbackReply } from './telemetry.ts'
+import { getEnv } from './config.ts'
 
 /**
  * The maintainer's own accounts besides the installation owner (LANGUID_MAINTAINER_DIDS, comma- or
  * space-separated): their agents' feedback gets no Inbox notice, since the maintainer wrote the reply.
  * Grants nothing else.
  */
-export function maintainerAccountDids(env: string | undefined = process.env.LANGUID_MAINTAINER_DIDS): string[] {
+export function maintainerAccountDids(env: string | undefined = getEnv('LANGUID_MAINTAINER_DIDS')): string[] {
   return [...new Set((env ?? '').split(/[\s,]+/).filter((d) => d.startsWith('did:')))]
 }
 

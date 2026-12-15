@@ -30,6 +30,7 @@ import {
 } from '@agentclientprotocol/sdk'
 import type { AgentInfo, ApprovalMode, LanguidClient, RunEvent, RunStatus } from './client.ts'
 import { callIntention, callSummary } from './web.ts'
+import { getEnv } from './config.ts'
 
 /** What `languid acp` asks of the service: the LanguidClient methods it uses (a fake in tests). */
 export type AcpClient = Pick<
@@ -262,7 +263,7 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
     if (typeof p !== 'string' || !p) return undefined
     const local = !!t.computer && (computer ?? t.computer) === t.computer
     if (!local) return undefined
-    return path.resolve(s.cwd, p.replace(/^~(?=$|\/)/, process.env.HOME ?? '~'))
+    return path.resolve(s.cwd, p.replace(/^~(?=$|\/)/, getEnv('HOME') ?? '~'))
   }
 
   /** A tool call as ACP shows it: its intention (or the tool and its target), kind, input and file. */

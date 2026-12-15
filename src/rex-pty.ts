@@ -10,6 +10,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { writeFileAtomic } from './durable.ts'
 import { gateText, redactSecrets } from './redact.ts'
 import { type Binding, full, isJob, openFile, pinned, privateDir, type Ref, waitJson } from './rex-files.ts'
+import { getEnv, processEnv } from './config.ts'
 
 // Process whole lines so a split token, UTF-8 sequence or terminal control
 // doesn't straddle a redaction boundary. Suppress multiline private keys too.
@@ -98,7 +99,7 @@ async function run(ref: Ref, binding: Binding) {
     }
   }
   checkTime()
-  const env = { ...process.env }
+  const env = { ...processEnv() }
   for (const key of Object.keys(env)) if (key.startsWith('LANGUID_')) delete env[key]
   status('working', 'Interactive job')
   const child = spawn('/bin/bash', ['-c', m.command], { cwd: m.cwd, env, stdio: 'inherit' })
@@ -117,10 +118,10 @@ async function main(role: string, ref: Ref) {
       privateDir(path.dirname(ref.dir)) !== path.dirname(ref.dir) || privateDir(ref.dir) !== ref.dir) throw Error('Invalid PTY job')
   // Rex 1.0.1 exports only REX_BLOCK. Its full ID identifies the pane across all
   // sessions. The runner pins the session and block together from the create reply.
-  const block = full('block', process.env.REX_BLOCK)
+  const block = full('block', getEnv('REX_BLOCK'))
   const binding = await waitJson<Binding>(path.join(ref.dir, 'rex.json'), undefined, b => b.block === block)
   const session = full('session', binding.session)
-  if ((process.env.REX_SESSION !== undefined && process.env.REX_SESSION !== session) || binding.stamp !== ref.stamp) throw Error('Mismatched terminal')
+  if ((getEnv('REX_SESSION') !== undefined && getEnv('REX_SESSION') !== session) || binding.stamp !== ref.stamp) throw Error('Mismatched terminal')
   if (role === 'view') return view(ref, binding)
   if (role === 'run') return run(ref, binding)
   throw Error('Unknown Rex action')

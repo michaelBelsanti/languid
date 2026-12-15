@@ -45,6 +45,7 @@ import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
 import { dropped } from './dropped.ts'
+import { processEnv } from './config.ts'
 
 /** Provider ids of owners' own servers start with this: `custom-3f9a1c/my-model`. */
 export const CUSTOM_PREFIX = 'custom-'
@@ -189,7 +190,7 @@ let warnedLocalOnFly = false
  * self-hosted Languid next to its model server). Never on Fly (FLY_APP_NAME set): that's the hosted
  * service, where it would let any owner reach the host's private network. There it's ignored, with a warning.
  */
-export function allowLocalUrls(env: NodeJS.ProcessEnv = process.env): boolean {
+export function allowLocalUrls(env: NodeJS.ProcessEnv = processEnv()): boolean {
   if (!/^(1|true|yes)$/i.test(env.LANGUID_ALLOW_LOCAL_MODEL_URLS ?? '')) return false
   if (!env.FLY_APP_NAME) return true
   if (!warnedLocalOnFly) {

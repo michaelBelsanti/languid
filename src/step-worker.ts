@@ -12,9 +12,10 @@ import crypto from 'node:crypto'
 import { streamSimple } from '@earendil-works/pi-ai/compat'
 import { advance, directLane, StepError } from './step.ts'
 import type { StepJob } from './remote-steps.ts'
+import { getEnv } from './config.ts'
 
 /** Idle time before the worker stops: long enough to carry a chat from one turn to the next. */
-const IDLE_MS = Number(process.env.LANGUID_STEP_IDLE_MS ?? 120_000)
+const IDLE_MS = Number(getEnv('LANGUID_STEP_IDLE_MS') ?? 120_000)
 /** How often a streamed step's events go back to the service. */
 const FLUSH_MS = 100
 /** Stop taking steps after this long, so one container never runs for hours. */
@@ -28,7 +29,7 @@ const STEP_TIMEOUT_MS = 9 * 60_000
  * LeaseGone answer stops it at once. On 2026-12-14 one failed events POST (UND_ERR_SOCKET) stopped a task's step,
  * which then waited out the 10-minute lease and failed "stopped partway through the reply".
  */
-const SEND_PATIENCE_MS = Number(process.env.LANGUID_STEP_SEND_PATIENCE_MS ?? 60_000)
+const SEND_PATIENCE_MS = Number(getEnv('LANGUID_STEP_SEND_PATIENCE_MS') ?? 60_000)
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /** The service said the lease is gone: the step runs elsewhere, so stop. Anything else may pass. */
 const leaseGone = (e: unknown) => (e as { status?: number })?.status === 409
@@ -175,8 +176,8 @@ export async function work(o: WorkerOptions): Promise<number> {
 }
 
 if (import.meta.main) {
-  const host = process.env.LANGUID_STEP_HOST
-  const secret = process.env.LANGUID_STEP_SECRET
+  const host = getEnv('LANGUID_STEP_HOST')
+  const secret = getEnv('LANGUID_STEP_SECRET')
   if (!host || !secret) {
     console.error('LANGUID_STEP_HOST and LANGUID_STEP_SECRET are required')
     process.exit(2)

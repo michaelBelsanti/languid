@@ -19,6 +19,7 @@ import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { codexSpeeds } from './codex-speeds.ts'
 import { SAIL_PROVIDER, sailProviderEntry } from './sail-models.ts'
 import { canonicalModelRef, HOUSE_UPSTREAMS, houseModelId, INKLING, isInkling } from './model-aliases.ts'
+import { processEnv } from './config.ts'
 
 /**
  * Models served by a built-in provider that pi's bundled catalog doesn't have yet, as models.json
@@ -35,7 +36,7 @@ export const EXTRA_MODELS: Record<string, Record<string, unknown>[]> = {
  * pi sends for the together provider, so every level reasoned the same (measured 2026-12-03: none 4
  * reasoning tokens, low 70 and 263, high 108 and 285, `reasoning.enabled: false` 160).
  */
-export function inklingEntry(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
+export function inklingEntry(env: NodeJS.ProcessEnv = processEnv()): Record<string, unknown> {
   const served = selfHostedInkling(env) ?? modalInkling(env)
   return {
     id: 'thinkingmachines/Inkling-2-Small',
@@ -60,7 +61,7 @@ export { canonicalModelId, canonicalModelIds, canonicalModelRef, GLM, HOUSE_UPST
  * 2026-12-10, `none` still reasoned). Z.ai's sampling: temperature 1, top_p 0.95. Text only: Modal lists
  * images, but a plain red square came back "Yellow" (2026-12-10).
  */
-export function modalProvider(env: NodeJS.ProcessEnv = process.env): { name: string; provider: Record<string, unknown> } | undefined {
+export function modalProvider(env: NodeJS.ProcessEnv = processEnv()): { name: string; provider: Record<string, unknown> } | undefined {
   const baseUrl = env.LANGUID_MODAL_GLM_URL?.trim()
   if (!baseUrl || !env.MODAL_INFERENCE_API_KEY?.trim()) return undefined
   return {
@@ -93,7 +94,7 @@ export function modalProvider(env: NodeJS.ProcessEnv = process.env): { name: str
  * LANGUID_INKLING_API_KEY are set, the house Inkling (UPSTREAM_INKLING) is served from
  * that OpenAI-compatible URL instead of Together's, and calls to it cost nobody anything (flatRate).
  */
-export function selfHostedInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: string; headers: Record<string, string>; contextWindow: number } | undefined {
+export function selfHostedInkling(env: NodeJS.ProcessEnv = processEnv()): { baseUrl: string; headers: Record<string, string>; contextWindow: number } | undefined {
   const baseUrl = env.LANGUID_INKLING_BASE_URL?.trim()
   const key = env.LANGUID_INKLING_API_KEY?.trim()
   if (!baseUrl || !key) return undefined
@@ -107,7 +108,7 @@ export function selfHostedInkling(env: NodeJS.ProcessEnv = process.env): { baseU
  * (a Modal proxy token, `wk-….ws-…`) are set, the house Inkling (UPSTREAM_INKLING) is served from Modal. Modal's price is Together's ($0.30 in, $1.00 out, $0.03 cached per million), so
  * the cost above and what owners pay stay the same. Unset either to go back to Together.
  */
-export function modalInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: string; headers: Record<string, string> } | undefined {
+export function modalInkling(env: NodeJS.ProcessEnv = processEnv()): { baseUrl: string; headers: Record<string, string> } | undefined {
   const baseUrl = env.LANGUID_MODAL_INFERENCE_URL?.trim()
   const key = env.MODAL_INFERENCE_API_KEY?.trim()
   if (!baseUrl || !key) return undefined
@@ -115,12 +116,12 @@ export function modalInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: s
 }
 
 /** Where the house Inkling is served from, for logs and diagnostics. */
-export function inklingRoute(env: NodeJS.ProcessEnv = process.env): 'self-hosted' | 'modal' | 'together' {
+export function inklingRoute(env: NodeJS.ProcessEnv = processEnv()): 'self-hosted' | 'modal' | 'together' {
   return selfHostedInkling(env) ? 'self-hosted' : modalInkling(env) ? 'modal' : 'together'
 }
 
 /** Whether calls to `model` are paid for at a flat rate (our own GPUs), so are free to whoever makes them. */
-export function flatRate(model: { provider?: string; id?: string }, env: NodeJS.ProcessEnv = process.env): boolean {
+export function flatRate(model: { provider?: string; id?: string }, env: NodeJS.ProcessEnv = processEnv()): boolean {
   return isInkling(model) && !!selfHostedInkling(env)
 }
 
@@ -131,7 +132,7 @@ export function flatRate(model: { provider?: string; id?: string }, env: NodeJS.
  * LANGUID_OPENAI_PROVIDER (the provider name, `local` by default). Its models are `local/<id>` and cost
  * nothing to meter. The key is referenced by name, so it's never written to the merged file.
  */
-export function compatibleProvider(env: NodeJS.ProcessEnv = process.env): { name: string; provider: Record<string, unknown> } | undefined {
+export function compatibleProvider(env: NodeJS.ProcessEnv = processEnv()): { name: string; provider: Record<string, unknown> } | undefined {
   const baseUrl = env.LANGUID_OPENAI_BASE_URL?.trim()
   const ids = (env.LANGUID_OPENAI_MODELS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
   if (!baseUrl || !ids.length) return undefined
@@ -153,7 +154,7 @@ export function compatibleProvider(env: NodeJS.ProcessEnv = process.env): { name
  * pi's models.json (if there is one) with EXTRA_MODELS added, written to a private temp file; the
  * owner's own entries win. Undefined when the file can't be read as JSON: then pi's file is used as is.
  */
-export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAgentDir(), 'models.json'), env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAgentDir(), 'models.json'), env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   let config: { providers?: Record<string, { models?: { id: string }[] }> } = {}
   try {
     if (fs.existsSync(source)) config = JSON.parse(fs.readFileSync(source, 'utf8'))

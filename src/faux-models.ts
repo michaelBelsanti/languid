@@ -12,6 +12,7 @@
 
 import fs from 'node:fs'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type FauxContentBlock, type JsonObject, type Models } from '@earendil-works/pi-ai'
+import { processEnv } from './config.ts'
 
 export interface FauxReply {
   text?: string
@@ -27,7 +28,7 @@ export const FAUX_PROVIDER = 'faux'
 export const FAUX_MODEL = 'faux-1'
 
 /** LANGUID_MODEL=faux:<path>: the fixture's path, or undefined when LANGUID_MODEL asks for no scripted model. */
-export function fauxSpec(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function fauxSpec(env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   const v = env.LANGUID_MODEL?.trim()
   if (!v?.startsWith('faux:')) return undefined
   if (env.FLY_APP_NAME) throw new Error('LANGUID_MODEL=faux:… is a scripted model for dev stacks; the hosted service refuses it')

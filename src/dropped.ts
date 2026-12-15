@@ -7,6 +7,8 @@
 // on /admin/logs when it stops being rare. Elsewhere (the CLI, a runner) it's only counted, and printed
 // with LANGUID_DEBUG=1. Light on purpose: no imports, cheap enough for a loop.
 
+import { getEnv } from './config.ts'
+
 type Sink = (why: string, error: unknown, countSince: number) => void
 
 const counts = new Map<string, number>()
@@ -17,7 +19,7 @@ let sink: Sink | undefined
 export function dropped(why: string, error?: unknown): undefined {
   const n = (counts.get(why) ?? 0) + 1
   counts.set(why, n)
-  if (process.env.LANGUID_DEBUG === '1') console.error(`dropped: ${why}${error === undefined ? '' : `: ${error instanceof Error ? error.message : String(error)}`}`)
+  if (getEnv('LANGUID_DEBUG') === '1') console.error(`dropped: ${why}${error === undefined ? '' : `: ${error instanceof Error ? error.message : String(error)}`}`)
   if (!sink) return undefined
   const last = told.get(why)
   const now = Date.now()

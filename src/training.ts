@@ -23,12 +23,13 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { NSID, now } from './records.ts'
 import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
 import { renamedCheck } from './episode-checks.ts'
+import { getEnv } from './config.ts'
 
 /**
  * The accounts that see Training: LANGUID_TRAINING_HANDLES, comma-separated (the hosted service's list is in
  * deploy/fly/host.toml, Cameron, 2026-12-09). Unset: nobody, until Training opens to every owner.
  */
-export const trainingHandles = (env = process.env.LANGUID_TRAINING_HANDLES) => (env ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+export const trainingHandles = (env = getEnv('LANGUID_TRAINING_HANDLES')) => (env ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
 export const trainingAllowed = (handle: string | undefined, env?: string) => !!handle && trainingHandles(env).includes(handle.toLowerCase())
 
 export const TRAINING_PATH = '/training'

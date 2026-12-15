@@ -18,6 +18,7 @@ import { writeFileAtomicQuiet } from './durable.ts'
 import { attr, DATA_NOTE, escText, iso, safeName } from './inbound/render.ts'
 import type { InboundMessage } from './inbound/types.ts'
 import { boundedId } from './safe-id.ts'
+import { getEnv } from './config.ts'
 
 export const TANGLED_NSID = {
   ticket: 'org.tangled.track.ticket',
@@ -27,14 +28,14 @@ export const TANGLED_NSID = {
 export const TANGLED_COLLECTIONS = Object.values(TANGLED_NSID)
 
 /** Tangled's AppView. */
-export const TANGLED_API = () => (process.env.LANGUID_TANGLED_API || 'https://api.tangled.org').replace(/\/+$/, '')
+export const TANGLED_API = () => (getEnv('LANGUID_TANGLED_API') || 'https://api.tangled.org').replace(/\/+$/, '')
 export const TANGLED_WEB = 'https://tangled.org'
 /** Bluesky's public Jetstream instances, tried in turn (thimble's failover). */
 export const JETSTREAMS = () =>
-  process.env.LANGUID_TANGLED_JETSTREAM
-    ? process.env.LANGUID_TANGLED_JETSTREAM.split(',').map((s) => s.trim()).filter(Boolean)
+  getEnv('LANGUID_TANGLED_JETSTREAM')
+    ? (getEnv('LANGUID_TANGLED_JETSTREAM') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
     : ['wss://jetstream2.us-east.bsky.network', 'wss://jetstream1.us-east.bsky.network', 'wss://jetstream1.us-west.bsky.network', 'wss://jetstream2.us-west.bsky.network']
-export const tangledListenEnabled = () => process.env.LANGUID_TANGLED_LISTEN !== '0'
+export const tangledListenEnabled = () => getEnv('LANGUID_TANGLED_LISTEN') !== '0'
 
 /** Who may wake the agent by mentioning it: the repo's owner and collaborators (default), anyone, or only its owner (and members). */
 export type TangledWho = 'collaborators' | 'anyone' | 'me'

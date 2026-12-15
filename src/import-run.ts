@@ -18,6 +18,7 @@ import { ended, volumeBytes, addChunk, advanceTail, afterRestart, checkItems, dr
 import { canonical } from './trace.ts'
 import { importBudget, pointsOf, type ImportBudget } from './import-budget.ts'
 import { NSID, type ImportOrigin, type Thread, type ToolCall } from './records.ts'
+import { getEnv } from './config.ts'
 
 type Rec<T> = SpaceRecord<T>
 
@@ -55,7 +56,7 @@ export const CHECK_MAX = 5000
 export const ACTIVE_PER_OWNER = 2
 /** Jobs the worker runs at once (LANGUID_IMPORT_JOBS). */
 export function maxJobs(): number {
-  const v = Number(process.env.LANGUID_IMPORT_JOBS)
+  const v = Number(getEnv('LANGUID_IMPORT_JOBS'))
   return Number.isInteger(v) && v > 0 ? v : 3
 }
 /** How often a job letting a smaller one on its account go first looks again. */
@@ -72,7 +73,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 export const rateLimited = (e: unknown) => e instanceof XrpcError && (e.status === 429 || e.error === 'RateLimitExceeded')
 
 /** Whether an agent's imports are paced: a self agent writes on the owner's own PDS; an agent account on this installation's, which takes the service's bypass key. */
-export const paced = (h: { entry: { self?: true } }) => !!h.entry.self || process.env.LANGUID_IMPORT_PACE_ALL === '1'
+export const paced = (h: { entry: { self?: true } }) => !!h.entry.self || getEnv('LANGUID_IMPORT_PACE_ALL') === '1'
 
 /** Its owner cancelled it, or its upload was abandoned: the worker stops at the next step. */
 const stopped = (j: ImportJob) => j.status === 'cancelled' || j.status === 'abandoned'

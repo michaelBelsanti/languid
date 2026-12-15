@@ -15,18 +15,19 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PINNED_MAX } from './letta-import.ts'
+import { processEnv } from './config.ts'
 
 /** The most characters a memory file holds (src/files.ts FILE_TEXT_MAX). */
 export const MEMFS_TEXT_MAX = 100_000
 /** A new memory file's limit when none is given (src/files.ts DEFAULT_FILE_LIMIT). */
 const DEFAULT_LIMIT = 5000
 
-export function lettaConfigDir(env: NodeJS.ProcessEnv = process.env): string {
+export function lettaConfigDir(env: NodeJS.ProcessEnv = processEnv()): string {
   const set = env.LETTA_CONFIG_DIR
   return set && path.isAbsolute(set) ? set : path.join(os.homedir(), '.letta')
 }
 
-export function lettaBackendDir(env: NodeJS.ProcessEnv = process.env): string {
+export function lettaBackendDir(env: NodeJS.ProcessEnv = processEnv()): string {
   return env.LETTA_LOCAL_BACKEND_DIR || path.join(lettaConfigDir(env), 'lc-local-backend')
 }
 
@@ -41,12 +42,12 @@ const isDir = (p: string) => {
 export const isLettaAgentId = (s: string | undefined): s is string => !!s && /^agent-(local-)?[0-9a-f-]{8,}$/.test(s)
 
 /** The memory folder of a Letta Code agent on this computer, if it has one. */
-export function memfsOf(agentId: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function memfsOf(agentId: string, env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   return [path.join(lettaBackendDir(env), 'memfs', agentId, 'memory'), path.join(lettaConfigDir(env), 'agents', agentId, 'memory')].find(isDir)
 }
 
 /** Every Letta Code agent on this computer with a memory folder, most recently changed first, with its name when known. */
-export function memfsAgents(env: NodeJS.ProcessEnv = process.env): { id: string; dir: string; name?: string; changed: number }[] {
+export function memfsAgents(env: NodeJS.ProcessEnv = processEnv()): { id: string; dir: string; name?: string; changed: number }[] {
   const out: { id: string; dir: string; name?: string; changed: number }[] = []
   for (const parent of [path.join(lettaBackendDir(env), 'memfs'), path.join(lettaConfigDir(env), 'agents')]) {
     let ids: string[] = []
@@ -66,7 +67,7 @@ export function memfsAgents(env: NodeJS.ProcessEnv = process.env): { id: string;
 }
 
 /** A local agent's record (name, system prompt), when Letta Code's local backend has it. */
-export function localAgent(agentId: string, env: NodeJS.ProcessEnv = process.env): { name?: string; system?: string } | undefined {
+export function localAgent(agentId: string, env: NodeJS.ProcessEnv = processEnv()): { name?: string; system?: string } | undefined {
   const file = path.join(lettaBackendDir(env), 'agents', `${Buffer.from(agentId).toString('base64url')}.json`)
   try {
     const v = JSON.parse(fs.readFileSync(file, 'utf8'))

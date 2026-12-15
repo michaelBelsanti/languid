@@ -11,12 +11,13 @@ import { publishedClientRelease } from '../client-release.ts'
 import { desktopDir, desktopRelease, isDesktopFile, isDesktopPlatform, readDesktopBuild } from '../desktop-release.ts'
 import { installScript } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { getEnv } from '../config.ts'
 
 const INSTALL_PATHS = new Set(['/install', '/install.sh', '/install.ps1'])
 export const ANDROID_APK_PATH = '/android/languid.apk'
 
 /** Where the published APK lives: LANGUID_HOME/downloads/languid.apk. */
-export function androidApkFile(home = process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')): string {
+export function androidApkFile(home = getEnv('LANGUID_HOME') ?? path.join(os.homedir(), '.languid')): string {
   return path.join(home, 'downloads', 'languid.apk')
 }
 

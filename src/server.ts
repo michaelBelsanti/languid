@@ -30,6 +30,7 @@ import { JUDGE_INPUT as JUDGE_INPUT_NOW, messageOf as messageOfEp, replyOf as re
 import { AnnotateError, annotateService } from './annotate-service.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 import { configureDropped, dropped } from './dropped.ts'
+import { getEnv, processEnv } from './config.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
@@ -371,7 +372,7 @@ const SIGN_IN_LINK_TTL_MS = 10 * 60_000
  * its pages are also served there, and one-time sign-in links (`languid admin sign-in-link`) open
  * there without an atproto sign-in. Undefined unless LANGUID_SELFHOST=1, and never on Fly.
  */
-export function lanOrigin(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function lanOrigin(env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   if (env.LANGUID_SELFHOST !== '1' || env.FLY_APP_NAME) return undefined
   const raw = env.LANGUID_LAN_URL?.trim()
   if (!raw) return undefined
@@ -389,16 +390,16 @@ const FIRST_CHAT_WINDOW_MS = 30 * 60_000
 /** How many other accounts a browser keeps signed in beside the one in use. */
 const MAX_OTHER_ACCOUNTS = 5
 /** Agents a signed-in owner may have. Each one is an account on the PDS and a DID on the PLC directory, which is permanent. */
-const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
+const MAX_AGENTS_PER_OWNER = Number(getEnv('LANGUID_MAX_AGENTS_PER_OWNER') ?? 5)
 /** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with starting credit. Off: invite-only. */
-const OPEN_SIGNIN = process.env.LANGUID_OPEN_SIGNIN === '1'
+const OPEN_SIGNIN = getEnv('LANGUID_OPEN_SIGNIN') === '1'
 /**
  * What an owner who comes in without an invite may spend to start, in US dollars: none (Cameron, 2026-12-07: open it up
  * "but not give anyone credit"), so they buy credit or connect a model before their first agent (needsCreditOrModel).
  * LANGUID_OPEN_SIGNIN_CREDIT_USD overrides.
  */
 export const OPEN_SIGNIN_CREDIT_USD = (() => {
-  const n = Number(process.env.LANGUID_OPEN_SIGNIN_CREDIT_USD ?? 0)
+  const n = Number(getEnv('LANGUID_OPEN_SIGNIN_CREDIT_USD') ?? 0)
   return Number.isFinite(n) && n >= 0 ? n : 0
 })()
 
@@ -672,7 +673,7 @@ export function createService(opts: ServeOptions) {
   /** Typed read-only accessors over peekState (src/state-access.ts): for every read that doesn't write back. */
   const reads = stateReader(peekState)
   // The service's own calls to its PDS skip that PDS's per-IP limits (src/pds-bypass.ts).
-  sendPdsBypass(reads.view().pds ?? process.env.LANGUID_PDS)
+  sendPdsBypass(reads.view().pds ?? getEnv('LANGUID_PDS'))
   /** An agent's Permissions mode: the owner's choice, else Auto while they have credit and Ask first without (approvals.ts). */
   const permissionsOf = (h: { config: { approval?: string }; entry: { owner: string } }) => approvalOf(h.config.approval, !autoRefusal(reads.view(), h.entry.owner))
   const recoverySecret = chatProofSecret(opts.token)
@@ -684,7 +685,7 @@ export function createService(opts: ServeOptions) {
     index: new GroupIndex(),
     secret: recoverySecret,
     localPds: () => reads.view().pds,
-    origin: () => process.env.LANGUID_GROUPS_NOTIFY_URL || opts.url,
+    origin: () => getEnv('LANGUID_GROUPS_NOTIFY_URL') || opts.url,
     log: (line) => log(line),
     agentByDid: (did) => {
       const a = Object.values(reads.view().agents).find((x) => x.agent.did === did)
@@ -736,7 +737,7 @@ export function createService(opts: ServeOptions) {
   }
   // Replies go only to posts that exist (src/reply-guard.ts): refusals, and checks a lookup failure skipped, go to ops.
   configureReplyGuard({
-    pds: reads.view().pds ?? process.env.LANGUID_PDS,
+    pds: reads.view().pds ?? getEnv('LANGUID_PDS'),
     report: (r) => {
       log(`reply guard: ${r.message}`)
       ops.event({ level: 'warn', kind: 'sends', message: r.message })
@@ -760,9 +761,9 @@ export function createService(opts: ServeOptions) {
     namespace: ANALYTICS_NS,
     store: () => opsSpace.open(),
     types: LANGUID_EVENTS,
-    secret: process.env.LANGUID_SECRET_KEY || opts.token,
+    secret: getEnv('LANGUID_SECRET_KEY') || opts.token,
     consent: (did) => reads.preferences(did)?.telemetry === true,
-    writer: process.env.FLY_MACHINE_ID ?? 'service',
+    writer: getEnv('FLY_MACHINE_ID') ?? 'service',
     log,
   })
   /** Unique visitors and referrer domains of the public pages, per day (src/site-traffic.ts). */
@@ -826,7 +827,7 @@ export function createService(opts: ServeOptions) {
     ops: () => opsSpace.open(),
     writer: () => opsAuthority(readState),
     ownerActor: (did) => ownerActor(did),
-    secret: process.env.LANGUID_SECRET_KEY || opts.token,
+    secret: getEnv('LANGUID_SECRET_KEY') || opts.token,
     log,
   })
   // Usage history lives in usage.sqlite, not state.json, which every model call rewrites (src/usage.ts).
@@ -984,14 +985,14 @@ export function createService(opts: ServeOptions) {
   const getModels = opts.models ?? createModels
   // Remote steps (remote-steps.ts): Machine and schedule steps' model calls on Modal workers, with the
   // in-process call as the fallback. LANGUID_REMOTE_STEPS unset (the default): everything runs here.
-  const stepSecret = opts.stepSecret ?? process.env.LANGUID_STEP_SECRET
+  const stepSecret = opts.stepSecret ?? getEnv('LANGUID_STEP_SECRET')
   const remoteSteps: RemoteSteps | undefined =
-    opts.remoteSteps ?? (process.env.LANGUID_REMOTE_STEPS === 'modal' && stepSecret && modalConfigured() ? new RemoteSteps({ spawn: spawnModalStepWorker(), log }) : undefined)
+    opts.remoteSteps ?? (getEnv('LANGUID_REMOTE_STEPS') === 'modal' && stepSecret && modalConfigured() ? new RemoteSteps({ spawn: spawnModalStepWorker(), log }) : undefined)
   if (remoteSteps) log('remote steps: on (Modal)')
   // Remote jobs (remote-jobs.ts): eval trials and episode replays on Modal job workers, on in-memory copies of the
   // agent. On with remote steps; LANGUID_REMOTE_JOBS=off keeps them here. They run here when no worker takes them.
   const remoteJobsQueue: RemoteJobs | undefined =
-    opts.remoteJobs ?? (remoteSteps && stepSecret && process.env.LANGUID_REMOTE_JOBS !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(), secret: stepSecret, log, ...(process.env.FLY_IMAGE_REF ? { version: languidVersion() } : {}) }) : undefined)
+    opts.remoteJobs ?? (remoteSteps && stepSecret && getEnv('LANGUID_REMOTE_JOBS') !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(), secret: stepSecret, log, ...(getEnv('FLY_IMAGE_REF') ? { version: languidVersion() } : {}) }) : undefined)
   if (remoteJobsQueue) {
     setRemoteJobs(remoteJobsQueue)
     log('remote jobs: on (Modal)')
@@ -1111,7 +1112,7 @@ export function createService(opts: ServeOptions) {
    * LANGUID_TELEMETRY_RECIPIENT names someone else.
    */
   async function feedbackDestination(): Promise<string | undefined> {
-    if (process.env.LANGUID_TELEMETRY_RECIPIENT) return undefined
+    if (getEnv('LANGUID_TELEMETRY_RECIPIENT')) return undefined
     if (!reads.ops()) await opsAuthority(readState)
     const account = reads.ops()
     if (account) setTelemetryRecipient(account.handle)
@@ -1380,8 +1381,8 @@ export function createService(opts: ServeOptions) {
   /** The space each store was opened on, and when each agent's store was last touched (for LRU eviction). */
   const storeSpaces = new Map<string, string>()
   const storeLastUsed = new Map<string, number>()
-  const maxLoadedStores = Math.max(1, opts.maxLoadedStores ?? (Number(process.env.LANGUID_MAX_LOADED_STORES) || 64))
-  const storeIdleMs = Math.max(0, opts.storeIdleMs ?? (Number(process.env.LANGUID_STORE_IDLE_MS) || 30 * 60_000))
+  const maxLoadedStores = Math.max(1, opts.maxLoadedStores ?? (Number(getEnv('LANGUID_MAX_LOADED_STORES')) || 64))
+  const storeIdleMs = Math.max(0, opts.storeIdleMs ?? (Number(getEnv('LANGUID_STORE_IDLE_MS')) || 30 * 60_000))
   type AgentSummary = { sleepEnabled?: boolean; updatedAt: string }
   const agentSummary = (name: string) => hostStore()?.getKv<AgentSummary>('agentSummaries', name)
   const saveAgentSummary = (name: string, patch: Partial<AgentSummary>) => {
@@ -1804,9 +1805,9 @@ export function createService(opts: ServeOptions) {
     idleRuns.add(p)
   }
   /** The header a proxy in front of the service puts the client's address in, if there is one. */
-  const clientIpHeader = ((opts.limits && opts.limits.clientIpHeader) || process.env.LANGUID_CLIENT_IP_HEADER || '').toLowerCase() || undefined
+  const clientIpHeader = ((opts.limits && opts.limits.clientIpHeader) || getEnv('LANGUID_CLIENT_IP_HEADER') || '').toLowerCase() || undefined
   const limiter =
-    opts.limits === false || (opts.limits === undefined && process.env.LANGUID_RATE_LIMITS === 'off')
+    opts.limits === false || (opts.limits === undefined && getEnv('LANGUID_RATE_LIMITS') === 'off')
       ? undefined
       : new RateLimiter({ ...opts.limits, clientIpHeader })
   /** Seconds until `key` may make a request of this kind, or 0 (and the request is counted). */
@@ -5786,7 +5787,7 @@ export function createService(opts: ServeOptions) {
   /** Bills `seconds` of transcription to `owner` under `agent`. */
   function chargeVoice(owner: string, agent: string, seconds: number, used: Pick<Transcribed, 'model' | 'cost'>) {
     const state = readState()
-    chargeTranscription(state, owner, agent, seconds, new Date(), process.env, used)
+    chargeTranscription(state, owner, agent, seconds, new Date(), processEnv(), used)
     saveState(state)
   }
   /**
@@ -5819,13 +5820,13 @@ export function createService(opts: ServeOptions) {
   // the owner's own key. Outside callers search only with providers whose `resale` is true, or on
   // the owner's own key.
   async function searchFor(owner: string, agent: string, query: string, count: number, signal?: AbortSignal, outside = false): Promise<{ provider: string; results: SearchResult[] }> {
-    const provider = searchProviderFor(reads.view(), owner, process.env, outside)
+    const provider = searchProviderFor(reads.view(), owner, processEnv(), outside)
     if (!provider && outside && providersFor(reads.view(), owner).length) throw new XrpcHttpError(403, 'SearchUnavailable', "Outside apps can search only with your own key. Add one under Web search on Model connections (/settings/models).")
     if (!provider) throw new XrpcHttpError(501, 'NotConfigured', 'web search is not set up on this service')
     const own = ownSearchKey(reads.view(), owner, provider.id)
     const refusal = own ? undefined : searchRefusal(reads.view(), owner)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: unknown) => {
+    const results = await (opts.webSearch ?? webSearch)(provider, query, count, processEnv(), fetch, signal, own).catch((e: unknown) => {
       if (e instanceof SearchError && e.status === 400) throw invalid(errMsg(e))
       log(`search for ${agent} on ${provider.backing ? `languid (${provider.backing})` : provider.id}${own ? ' (own key)' : ''} failed: ${errMsg(e)}`)
       throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} didn't accept your own key; check it under Web search on Model connections (/settings/models)` : 'the search failed; try again')
@@ -5884,14 +5885,14 @@ export function createService(opts: ServeOptions) {
    * LANGUID_COMPUTERS_URL (a self-hosted install on 127.0.0.1 whose runners are elsewhere on the
    * network, like http://192.168.1.5:2590), else the service's own address.
    */
-  const computersOrigin = () => process.env.LANGUID_COMPUTERS_URL?.trim().replace(/\/+$/, '') || lanOrigin() || serviceOrigin()
+  const computersOrigin = () => getEnv('LANGUID_COMPUTERS_URL')?.trim().replace(/\/+$/, '') || lanOrigin() || serviceOrigin()
   /**
    * One-time sign-in links for a self-hosted install (`languid admin sign-in-link`): by the hash of
    * their token, each for the installation owner or an admin, single use, SIGN_IN_LINK_TTL_MS. In
    * memory only, so a restart ends them all.
    */
   const signInLinks = new Map<string, { did: string; handle: string; expires: number }>()
-  const signInLinksOn = () => process.env.LANGUID_SELFHOST === '1' && !process.env.FLY_APP_NAME
+  const signInLinksOn = () => getEnv('LANGUID_SELFHOST') === '1' && !getEnv('FLY_APP_NAME')
   /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
   let mcpHostOnce: McpHost | undefined
   /** Connect knotless (and other apps) for hosted agents: walks waiting on their owner's approval (src/mcp-connect.ts). */
@@ -5998,7 +5999,7 @@ export function createService(opts: ServeOptions) {
     state: readState(),
     did,
     agent,
-    env: process.env,
+    env: processEnv(),
     hasDiscord: !!agent && discord.reach(agent, '').bot,
     discordDm: agent ? (text) => discord.dmOwner(agent, text) : undefined,
     telegramDm: telegram.canNotify(did, agent) ? (from, title, text) => telegram.dmOwner(did, agent, from, title, text) : undefined,
@@ -6957,7 +6958,7 @@ export function createService(opts: ServeOptions) {
       }
       const inv = inviteComputer(caller.did, names, ttlMinutes === undefined ? 15 : Number(ttlMinutes), more)
       // The service's own address, for the join command: the caller may reach it under a local one.
-      return { ...inv, ...(process.env.LANGUID_COMPUTERS_URL ? { url: computersOrigin() } : opts.url ? { url: opts.url } : {}) }
+      return { ...inv, ...(getEnv('LANGUID_COMPUTERS_URL') ? { url: computersOrigin() } : opts.url ? { url: opts.url } : {}) }
     },
     // Stop one of the owner's join codes working, by the id ai.languid.computer.tokens lists.
     'ai.languid.computer.revokeToken': async ({ id }, caller) => revokeJoinToken(caller.did, typeof id === 'string' ? id : ''),
@@ -7745,7 +7746,7 @@ export function createService(opts: ServeOptions) {
    * gate uses fixed bars (training.ts absoluteGate). An agent's evals.baseline, or LANGUID_BASELINES=on for the whole
    * service, turns them on.
    */
-  const baselinesOn = (h: Harness | undefined) => process.env.LANGUID_BASELINES === 'on' || (h?.config.evals as { baseline?: boolean } | undefined)?.baseline === true
+  const baselinesOn = (h: Harness | undefined) => getEnv('LANGUID_BASELINES') === 'on' || (h?.config.evals as { baseline?: boolean } | undefined)?.baseline === true
   /** Change an agent's stored baseline (state.json, one write path). */
   const editBaseline = (agent: string, fn: (b: import('./training.ts').Baseline | undefined) => import('./training.ts').Baseline | undefined) =>
     editTrainingState((st) => {
@@ -10345,7 +10346,7 @@ export function createService(opts: ServeOptions) {
         loopback: where.loopback,
         dir: `${home()}/oauth`,
         resolver: state.pds,
-        plc: process.env.LANGUID_PLC,
+        plc: getEnv('LANGUID_PLC'),
         allowHttp: state.pds.startsWith('http:'),
         // Signing keys make Languid a confidential client, whose sign-ins last far longer (oauth.ts oauthKeysFromEnv).
         keys: oauthKeysFromEnv(),
@@ -10354,7 +10355,7 @@ export function createService(opts: ServeOptions) {
     if (!opts.oauth) {
       // Which kind of OAuth client this is, by key ids only (never key material).
       const kids = (protocol.jwks?.().keys ?? []).map((k) => String(k.kid))
-      log(kids.length ? `oauth: confidential client, signing keys ${kids.join(', ')}` : `oauth: public client${process.env.LANGUID_OAUTH_KEYS === undefined ? '' : ` (LANGUID_OAUTH_KEYS is set, ${process.env.LANGUID_OAUTH_KEYS.length} characters, but holds no keys)`}`)
+      log(kids.length ? `oauth: confidential client, signing keys ${kids.join(', ')}` : `oauth: public client${getEnv('LANGUID_OAUTH_KEYS') === undefined ? '' : ` (LANGUID_OAUTH_KEYS is set, ${getEnv('LANGUID_OAUTH_KEYS')?.length} characters, but holds no keys)`}`)
     }
     logins = new Logins({
       protocol,
@@ -10487,7 +10488,7 @@ export function createService(opts: ServeOptions) {
   // Cloud sandboxes (sandboxes.ts): offered when Modal is configured and the service has a public URL.
   // The computer is registered when its owner subscribes, and woken by the hub when a call is sent to it.
   const sandboxes: SandboxProvider | undefined =
-    opts.sandboxes ?? (modalConfigured() && 'origin' in signIn ? new ModalSandboxes(signIn.origin, process.env.FLY_IMAGE_REF ?? 'dev', log) : undefined)
+    opts.sandboxes ?? (modalConfigured() && 'origin' in signIn ? new ModalSandboxes(signIn.origin, getEnv('FLY_IMAGE_REF') ?? 'dev', log) : undefined)
   /** Owners whose sandbox is starting right now, so two calls start one sandbox. */
   const sandboxStarting = new Map<string, Promise<void>>()
   const sandboxRunning = new Set<string>()
@@ -10968,7 +10969,7 @@ export function createService(opts: ServeOptions) {
   async function newOwnerAbout(did: string, profile: OwnerProfile | null | undefined): Promise<string | undefined> {
     let pub: { displayName?: string; description?: string } | undefined
     // Not under `node --test`: tests don't reach Bluesky.
-    if (!process.env.NODE_TEST_CONTEXT) {
+    if (!getEnv('NODE_TEST_CONTEXT')) {
       try {
         const r = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
         if (r.ok) {
@@ -12763,7 +12764,7 @@ export function createService(opts: ServeOptions) {
     agents: (owner) => reads.agentNamesOf(owner).map((name) => ({ name, label: handleOf(name) })),
     log,
     origin: () => serviceOrigin(),
-    sharedToken: () => process.env.TELEGRAM_BOT_TOKEN || undefined,
+    sharedToken: () => getEnv('TELEGRAM_BOT_TOKEN') || undefined,
     hear: (e, audio, mimeType, seconds) => transcribeHeard(e.owner, e.agent, audio, mimeType, seconds),
   })
 
@@ -13745,7 +13746,7 @@ export function createService(opts: ServeOptions) {
    * too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the initial
    * (Cameron, 2026-12-08: "they seem to disappear when I switch accounts").
    */
-  const avatars = new Avatars({ dir: path.join(home(), 'cache', 'avatars'), localPds: () => reads.view().pds, log, background: !process.env.NODE_TEST_CONTEXT })
+  const avatars = new Avatars({ dir: path.join(home(), 'cache', 'avatars'), localPds: () => reads.view().pds, log, background: !getEnv('NODE_TEST_CONTEXT') })
   const avatarOf = (did: string | undefined) => avatars.src(did)
   const avatarReady = (did: string, ms: number) => avatars.ready(did, ms)
 
@@ -15823,7 +15824,7 @@ export function createService(opts: ServeOptions) {
         void tickWakeups()
       }
       // Seal any secrets state.json still holds in plain text, now that there's a key (see secrets.ts).
-      if (process.env.LANGUID_SECRET_KEY && !opts.state) saveState(loadState())
+      if (getEnv('LANGUID_SECRET_KEY') && !opts.state) saveState(loadState())
       if (opts.discord !== false) discord.startAll()
       if (opts.telegram !== false) void telegram.startAll()
       // After boot's busy first minute (host boot stalls): sockets open one at a time from then on.
@@ -15838,7 +15839,7 @@ export function createService(opts: ServeOptions) {
         analytics.start()
         siteVisitors.start()
         void analytics.seed()
-        ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
+        ops.event({ level: 'info', kind: 'boot', message: `started${getEnv('FLY_MACHINE_ID') ? ` on ${getEnv('FLY_MACHINE_ID')}` : ''}` })
         const prior = runMarker?.start(languidVersion())
         if (prior) ops.event({ level: 'error', kind: 'crash', message: uncleanExitMessage(prior) })
         // Temporary files of writes a stop cut off between writing and renaming (src/durable.ts).
@@ -15881,7 +15882,7 @@ export function createService(opts: ServeOptions) {
         if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${errMsg(e)}`))
         // The ops agent and its Machines are the maintainer's tools for languid.ai; a self-hosted
         // install (selfhost/) doesn't get them, so nothing runs on its keys unasked.
-        if (process.env.LANGUID_SELFHOST !== '1')
+        if (getEnv('LANGUID_SELFHOST') !== '1')
           void ensureOpsAgent()
             .then(ensureMaintainerMachines)
             .catch((e) => log(`ops agent not set up: ${errMsg(e)}`))

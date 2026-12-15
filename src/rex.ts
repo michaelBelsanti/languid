@@ -10,6 +10,7 @@ import type { JobManager } from './jobs.ts'
 import { type Binding, digest, full, isJob, metadata, type Origin, privateDir, readJson, type Ref, reference, waitJson } from './rex-files.ts'
 import type { RunRequest, RunResponse } from './runner.ts'
 import { dropped } from './dropped.ts'
+import { processEnv } from './config.ts'
 
 export type RexStatus = 'missing' | 'off' | 'ready'
 const supported = process.platform === 'darwin' || process.platform === 'linux'
@@ -63,7 +64,7 @@ function api(jobs: JobManager, signal?: AbortSignal) {
     if (!cli || rexStatus(jobs) !== 'ready') throw new RexError('Rex is off or unavailable on this computer.')
     // In particular, don't inherit REX_SERVER, REX_CLIENT, REX_SESSION, runner
     // credentials or shell startup hooks. The server starts the terminal program.
-    const { HOME, PATH, USER, TMPDIR, XDG_RUNTIME_DIR, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME } = process.env
+    const { HOME, PATH, USER, TMPDIR, XDG_RUNTIME_DIR, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME } = processEnv()
     const { stdout } = await exec(cli, ['api', 'call', `session.${method}`, JSON.stringify(params)], {
       env: { HOME, PATH, USER, TMPDIR, XDG_RUNTIME_DIR, XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME },
       encoding: 'utf8', timeout: 6000, killSignal: 'SIGKILL', signal,

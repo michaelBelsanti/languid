@@ -6,6 +6,7 @@ import { colibriEnabled } from './colibri.ts'
 import { decisionKey } from './auto-approve.ts'
 import { canTranscribe } from './transcribe.ts'
 import { comailConfig } from './notify.ts'
+import { processEnv } from './config.ts'
 
 /** Provider keys pi reads by their usual names: models the service itself can call. */
 const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'MOONSHOT_API_KEY', 'ZAI_API_KEY', 'NVIDIA_API_KEY', 'TOGETHER_API_KEY']
@@ -13,7 +14,7 @@ const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY',
 const set = (env: NodeJS.ProcessEnv, ...names: string[]) => names.every((n) => !!env[n]?.trim())
 
 /** `services: models …; on: …; off: … (SETTING), …` for the boot log. */
-export function servicesSummary(env: NodeJS.ProcessEnv = process.env): string {
+export function servicesSummary(env: NodeJS.ProcessEnv = processEnv()): string {
   const models = MODEL_KEYS.filter((k) => set(env, k)).map((k) => k.replace(/_API_KEY$/, '').toLowerCase())
   if (set(env, 'LANGUID_OPENAI_BASE_URL', 'LANGUID_OPENAI_MODELS')) models.push(env.LANGUID_OPENAI_PROVIDER?.trim() || 'local')
   const services: [name: string, on: boolean, needs: string][] = [

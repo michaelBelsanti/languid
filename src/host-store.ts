@@ -13,6 +13,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ChatAdmission, State } from './state.ts'
 import type { OwnerMeter } from './meter.ts'
+import { getEnv } from './config.ts'
 
 export interface OwnerCounters {
   spentUsd: number
@@ -47,7 +48,7 @@ export class HostStore {
   constructor(file: string) {
     this.file = file
     if (file !== ':memory:') {
-      if (process.env.NODE_TEST_CONTEXT && (!process.env.LANGUID_HOME || path.resolve(path.dirname(file)) === path.resolve(os.homedir(), '.languid'))) {
+      if (getEnv('NODE_TEST_CONTEXT') && (!getEnv('LANGUID_HOME') || path.resolve(path.dirname(file)) === path.resolve(os.homedir(), '.languid'))) {
         throw new Error('tests must set LANGUID_HOME to a directory of their own before opening host.sqlite')
       }
       fs.mkdirSync(path.dirname(file), { recursive: true })

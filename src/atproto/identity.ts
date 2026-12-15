@@ -11,12 +11,13 @@ import dns from 'node:dns/promises'
 import net from 'node:net'
 import { safeFetch } from '../net-guard.ts'
 import { dropped } from '../dropped.ts'
+import { getEnv } from '../config.ts'
 
 const TIMEOUT_MS = 10_000
 const MAX_BYTES = 4 * 1024 * 1024
 
 const PUBLIC_PLC = 'https://plc.directory'
-export const PLC_URL = () => process.env.LANGUID_PLC || PUBLIC_PLC
+export const PLC_URL = () => getEnv('LANGUID_PLC') || PUBLIC_PLC
 
 export class IdentityError extends Error {}
 

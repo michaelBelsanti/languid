@@ -30,6 +30,7 @@ import type { State } from './state.ts'
 import type { FeedbackOwnerNotice } from './feedback-notice.ts'
 import type { ErrorReport, FeedbackItem, FeedbackReply, ReplyStatus, Sharing, TelemetryStatus } from './telemetry.ts'
 import type { ErrorGroup, ErrorOccurrence } from './error-stream.ts'
+import { getEnv } from './config.ts'
 
 /** An open approval request, as ai.languid.approval.list returns it. */
 /** How a style profile did on its held-out fifth (src/style-profile.ts). */
@@ -463,8 +464,8 @@ export class LanguidClient {
 
   /** A client for the service configured in local state (`languid serve` writes it). */
   static fromState(state: State, agent: string) {
-    const url = process.env.LANGUID_SERVER ?? state.server?.url
-    const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+    const url = getEnv('LANGUID_SERVER') ?? state.server?.url
+    const token = getEnv('LANGUID_SERVER_TOKEN') ?? state.server?.token
     if (!url || !token) throw new Error('not signed in; run: languid login')
     return new LanguidClient(url, token, agent)
   }

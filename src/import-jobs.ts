@@ -18,6 +18,7 @@ import { writeFileAtomic } from './durable.ts'
 import type { TranscriptSource } from './import/types.ts'
 import { home } from './state.ts'
 import { dropped } from './dropped.ts'
+import { getEnv, processEnv } from './config.ts'
 
 /** Bytes one job may upload in all (a streamed job holds only a window, so it may take more), and one transcript (read whole when it's written). */
 export const JOB_MAX_BYTES = 1024 * 1024 * 1024
@@ -206,7 +207,7 @@ export function dropChunksBefore(id: string, end: number): void {
  * (LANGUID_IMPORT_WINDOW_MB, 32).
  */
 export function streamWindow(): number {
-  const v = Number(process.env.LANGUID_IMPORT_WINDOW_MB)
+  const v = Number(getEnv('LANGUID_IMPORT_WINDOW_MB'))
   return Math.floor((Number.isFinite(v) && v > 0 ? v : 32) * 1024 * 1024)
 }
 
@@ -238,7 +239,7 @@ export function removeImportJob(id: string): void {
  */
 export function importLimits() {
   const mb = (name: string, fallback: number, zero = false) => {
-    const raw = process.env[name]
+    const raw = processEnv()[name]
     const v = raw === undefined || raw === '' ? Number.NaN : Number(raw)
     return Math.floor((Number.isFinite(v) && (v > 0 || (zero && v === 0)) ? v : fallback) * 1024 * 1024)
   }

@@ -4,12 +4,13 @@
 // Without a key (dev stacks, laptops) they stay as they are; a sealed value then can't be opened.
 
 import crypto from 'node:crypto'
+import { getEnv } from './config.ts'
 
 const PREFIX = 'enc:v1:'
 
 /** The key, or undefined when none is set. A malformed key is an error, never a silent fallback. */
 function key(): Buffer | undefined {
-  const raw = process.env.LANGUID_SECRET_KEY
+  const raw = getEnv('LANGUID_SECRET_KEY')
   if (!raw) return undefined
   const k = Buffer.from(raw, 'base64')
   if (k.length !== 32) throw new Error('LANGUID_SECRET_KEY must be 32 bytes, base64 (make one with: openssl rand -base64 32)')

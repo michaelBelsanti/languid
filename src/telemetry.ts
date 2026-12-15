@@ -29,14 +29,15 @@ import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
 import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
+import { getEnv } from './config.ts'
 
 // A self-hosted install (selfhost/) never falls back to languid.ai's: only its own ops account, once it has one.
-let defaultRecipient = process.env.LANGUID_SELFHOST === '1' ? '' : 'ops.languid.ai'
+let defaultRecipient = getEnv('LANGUID_SELFHOST') === '1' ? '' : 'ops.languid.ai'
 /** The service sets this to its ops account's handle once it knows it (another handle domain in dev). */
 export function setTelemetryRecipient(handle: string) {
   defaultRecipient = handle
 }
-export const TELEMETRY_RECIPIENT = () => process.env.LANGUID_TELEMETRY_RECIPIENT || defaultRecipient
+export const TELEMETRY_RECIPIENT = () => getEnv('LANGUID_TELEMETRY_RECIPIENT') || defaultRecipient
 
 export const SOURCES = ['cli', 'service', 'run', 'model', 'wakeup'] as const
 export type Source = (typeof SOURCES)[number]
@@ -198,7 +199,7 @@ let commit: string | undefined | null = null
 /** The deployed image, managed client release, or development checkout this process runs. */
 export function languidVersion(): string | undefined {
   if (commit !== null) return commit
-  const label = process.env.LANGUID_COMMIT || /:git-([0-9a-f]{7,40})$/.exec(process.env.FLY_IMAGE_REF ?? '')?.[1]
+  const label = getEnv('LANGUID_COMMIT') || /:git-([0-9a-f]{7,40})$/.exec(getEnv('FLY_IMAGE_REF') ?? '')?.[1]
   if (label) return (commit = label)
   const installed = installedClient()
   if (installed) return (commit = `client-${installed.version}+${installed.revision.slice(0, 12)}`)

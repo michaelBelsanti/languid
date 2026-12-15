@@ -209,6 +209,7 @@ _preflight:
     set -eu
     [ -d node_modules ] || pnpm install --frozen-lockfile --prefer-offline --silent
     npx tsc -p .
+    node scripts/env-check.ts
     node -e "import('./src/server.ts').then(() => process.exit(0), (e) => { console.error('deploy refused: the service fails to load: ' + e.message); process.exit(1) })"
 
 # Refuse to deploy anything but what's pushed: a clean checkout whose HEAD is origin/main

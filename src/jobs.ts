@@ -20,6 +20,7 @@ import path from 'node:path'
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
 import { dropped } from './dropped.ts'
+import { getEnv, processEnv } from './config.ts'
 
 /** How long a bash call waits before leaving its command running as a background job. */
 export const YIELD_MS = 10_000
@@ -102,7 +103,7 @@ const WINDOWS = process.platform === 'win32'
  * ~\.languid\git when it isn't, else whatever pi finds on PATH. Ours comes before PATH, where WSL's
  * System32\bash.exe would otherwise win.
  */
-export function windowsBash(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = fs.existsSync): string {
+export function windowsBash(env: NodeJS.ProcessEnv = processEnv(), exists: (p: string) => boolean = fs.existsSync): string {
   const installed = [env.ProgramFiles, env['ProgramFiles(x86)']].filter(Boolean).map((d) => path.win32.join(d!, 'Git', 'bin', 'bash.exe'))
   const ours = path.win32.join(env.LANGUID_HOME ?? path.win32.join(env.USERPROFILE ?? os.homedir(), '.languid'), 'git', 'bin', 'bash.exe')
   const found = [...installed, ours].find((p) => exists(p))
@@ -133,7 +134,7 @@ export class JobManager {
 
   constructor(dir = path.join(home(), 'jobs'), opts: { yieldMs?: number } = {}) {
     this.dir = dir
-    this.yieldMs = opts.yieldMs ?? (Number(process.env.LANGUID_JOB_YIELD_MS) || YIELD_MS)
+    this.yieldMs = opts.yieldMs ?? (Number(getEnv('LANGUID_JOB_YIELD_MS')) || YIELD_MS)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   }
 
@@ -196,7 +197,7 @@ export class JobManager {
   start(command: string, cwd: string, opts: { env?: NodeJS.ProcessEnv; timeoutS?: number; origin?: Record<string, string> } = {}): JobMeta {
     const id = this.reserve()
     // On Windows, bash is Git Bash, found the way pi finds it.
-    const env = { ...(opts.env ?? process.env) }
+    const env = { ...(opts.env ?? processEnv()) }
     for (const k of PRIVATE_ENV) delete env[k]
     const child = spawn(WINDOWS ? windowsBash() : 'bash', ['-c', WRAPPER], {
       cwd,

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { newerVersion, parseClientRelease, releaseUrl, renderClientInstaller, serviceUrl, type ClientRelease, type DownloadableRelease } from './client-release.ts'
 import { dropped } from './dropped.ts'
+import { getEnv, processEnv } from './config.ts'
 
 export const CLIENT_ROOT = path.resolve(import.meta.dirname, '..')
 export interface ClientInstall extends ClientRelease { service: string; binDir: string }
@@ -30,7 +31,7 @@ export function clientVersion(root = CLIENT_ROOT): string {
 }
 /** Best-effort, bounded, at most once daily. Never downloads or executes an update. */
 export async function clientUpdateNotice(cacheDir: string, root = CLIENT_ROOT): Promise<string | undefined> {
-  if (process.env.LANGUID_NO_UPDATE_CHECK === '1') return undefined
+  if (getEnv('LANGUID_NO_UPDATE_CHECK') === '1') return undefined
   const installed = installedClient(root)
   if (!installed) return undefined
   const cacheFile = path.join(cacheDir, 'client-update.json')
@@ -97,7 +98,7 @@ export async function clientUpdateCommand(args: string[], root = CLIENT_ROOT): P
       const file = path.join(temporary, `install.${kind}`)
       fs.writeFileSync(file, script, { mode: 0o600 })
       console.log(`Updating languid from ${installed!.version} to ${release.version}. This computer's runners restart; terminal chats keep the old version until you reopen them.`)
-      const env = { ...process.env, LANGUID_NO_LOGIN: '1', LANGUID_SERVER: installed!.service, LANGUID_APP_DIR: root, LANGUID_BIN_DIR: installed!.binDir, LANGUID_TARBALL: release.tarball, LANGUID_RELEASE_VERSION: release.version, LANGUID_RELEASE_REVISION: release.revision, LANGUID_RELEASE_SHA256: release.sha256 }
+      const env = { ...processEnv(), LANGUID_NO_LOGIN: '1', LANGUID_SERVER: installed!.service, LANGUID_APP_DIR: root, LANGUID_BIN_DIR: installed!.binDir, LANGUID_TARBALL: release.tarball, LANGUID_RELEASE_VERSION: release.version, LANGUID_RELEASE_REVISION: release.revision, LANGUID_RELEASE_SHA256: release.sha256 }
       const child = process.platform === 'win32'
         ? spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { stdio: 'inherit', env })
         : spawnSync('/bin/sh', [file], { stdio: 'inherit', env })
@@ -111,7 +112,7 @@ export async function clientUpdateCommand(args: string[], root = CLIENT_ROOT): P
 
 /** Where releases come from when this copy has no install record. */
 function releaseService(): string {
-  try { return releaseUrl(process.env.LANGUID_SERVER ?? 'https://languid.ai') } catch { return 'https://languid.ai' }
+  try { return releaseUrl(getEnv('LANGUID_SERVER') ?? 'https://languid.ai') } catch { return 'https://languid.ai' }
 }
 
 /** Why checking for a release failed, and what to do. */

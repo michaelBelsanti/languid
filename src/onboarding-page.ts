@@ -31,6 +31,7 @@ import {
 } from './web-assets.ts'
 import { DOCS_JS_HREF, WELCOME_JS_HREF } from './web-scripts.ts'
 import { page } from './web.ts'
+import { getEnv, processEnv } from './config.ts'
 
 /**
  * New agent, on its own page (the switcher's last row): the welcome page's question and cards (accountChoices), so a
@@ -182,7 +183,7 @@ export function landingPage(
       (attempt.note ? `<p class="notice" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '', attempt.next) +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
-      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
+      (getEnv('LANGUID_OPEN_SIGNIN') === '1' ? createAccountForm() : '') +
       // The password is typed on the account's own sign-in page; accounts on this service's server reset it here.
       `<p class="forgot"><a href="/forgot-password">Forgot password?</a></p></div>`
   } else {
@@ -210,7 +211,7 @@ export function landingPage(
     `<section class="hero" id="sign-in">${LANDING_GARDEN}<p class="lede">Your agent, everywhere.</p>` +
       `<h1>AI at a human pace</h1><p class="sub">Every conversation and memory in one place, on any model.</p>${form}` +
       // Without open sign-in (a self-hosted install), a new person gets in with an invite link (src/server.ts signupRequest).
-      (process.env.LANGUID_OPEN_SIGNIN !== '1' && 'origin' in signIn
+      (getEnv('LANGUID_OPEN_SIGNIN') !== '1' && 'origin' in signIn
         ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
         : '') +
       `</section>` +
@@ -1130,14 +1131,14 @@ export function signupGonePage(): Page {
  * Who hands out invites, by Bluesky handle: the landing page and the not-invited page point there.
  * A service run by someone else changes it, or sets it to undefined to leave the line out.
  */
-export const INVITES_FROM: string | undefined = process.env.LANGUID_INVITES_FROM?.trim() || undefined
+export const INVITES_FROM: string | undefined = getEnv('LANGUID_INVITES_FROM')?.trim() || undefined
 
 /**
  * Whether this is languid.ai itself (or a dev checkout) rather than someone's self-hosted install,
  * whose pages shouldn't name Cameron. selfhost/ sets LANGUID_SELFHOST=1; otherwise a public URL other
  * than languid.ai's counts as self-hosted.
  */
-function officialService(env: NodeJS.ProcessEnv = process.env): boolean {
+function officialService(env: NodeJS.ProcessEnv = processEnv()): boolean {
   if (env.LANGUID_SELFHOST === '1') return false
   try {
     const host = new URL(env.LANGUID_URL?.trim() || 'https://languid.ai').hostname

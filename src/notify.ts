@@ -13,6 +13,7 @@ import type { StateView } from './state-access.ts'
 import crypto from 'node:crypto'
 import { isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
+import { processEnv } from './config.ts'
 
 export type ChannelId = 'discord' | 'telegram' | 'email' | 'push'
 
@@ -100,7 +101,7 @@ export type ComailConfig = { key: string; did: string; from: string; smtp?: unde
  * what its email and push senders default to instead of languid.ai's. Null there when LANGUID_URL is
  * an IP address or localhost; undefined on the hosted service.
  */
-export function selfHostName(env: NodeJS.ProcessEnv = process.env): string | null | undefined {
+export function selfHostName(env: NodeJS.ProcessEnv = processEnv()): string | null | undefined {
   if (env.LANGUID_SELFHOST !== '1') return undefined
   let host: string
   try { host = new URL(env.LANGUID_URL?.trim() ?? '').hostname } catch { return null }
@@ -112,7 +113,7 @@ export function selfHostName(env: NodeJS.ProcessEnv = process.env): string | nul
  * SMTP server in LANGUID_SMTP_URL (smtp://user:pass@host:587 or smtps://…:465). The sender is
  * COMAIL_FROM (or LANGUID_SMTP_FROM); a self-hosted install defaults to notifications@<its host>.
  */
-export function comailConfig(env: NodeJS.ProcessEnv = process.env): ComailConfig | undefined {
+export function comailConfig(env: NodeJS.ProcessEnv = processEnv()): ComailConfig | undefined {
   const key = env.COMAIL_API_KEY?.trim()
   const did = (env.COMAIL_DID || env.LANGUID_BRAND_DID)?.trim()
   const smtp = env.LANGUID_SMTP_URL?.trim()
@@ -342,7 +343,7 @@ export interface VapidKeys {
 const b64url = (b: Buffer) => b.toString('base64url')
 
 /** The service's VAPID keys, if set. */
-export function vapidKeys(env: NodeJS.ProcessEnv = process.env): VapidKeys | undefined {
+export function vapidKeys(env: NodeJS.ProcessEnv = processEnv()): VapidKeys | undefined {
   const publicKey = env.LANGUID_VAPID_PUBLIC_KEY?.trim()
   const privateKey = env.LANGUID_VAPID_PRIVATE_KEY?.trim()
   if (!publicKey || !privateKey) return undefined

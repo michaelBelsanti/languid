@@ -28,6 +28,7 @@ import type { Api, AssistantMessageEvent, Context, Model, Models, Tool, ToolCall
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { selfHostedInkling, INKLING } from './models.ts'
 import { diagnosticFetch } from './provider-diagnostics.ts'
+import { processEnv } from './config.ts'
 
 type Schema = Record<string, any>
 
@@ -157,7 +158,7 @@ export function markStrict(model: Model<Api>, tools: Tool[]): Tool[] {
 export const STRICT_MODELS = new Set([INKLING, 'together/deepseek-ai/DeepSeek-V4.1-Flash'])
 
 /** The model as called: Languid's models (STRICT_MODELS, and the house Inkling on our own GPUs) take strict tools. */
-export function strictModel<M extends Model<Api>>(model: M, env: NodeJS.ProcessEnv = process.env): M {
+export function strictModel<M extends Model<Api>>(model: M, env: NodeJS.ProcessEnv = processEnv()): M {
   const key = `${model.provider}/${model.id}`
   if (!STRICT_MODELS.has(key) && !(key === INKLING && selfHostedInkling(env))) return model
   if ((model as any).compat?.supportsStrictMode === true) return model
@@ -248,7 +249,7 @@ function withTool(context: Context, name: string, fn: (t: Tool) => Tool | undefi
 const SCHEMA_RETRIES = 4
 
 /** `models` with every call's tools sent strictly where they can be (see the top of this file). */
-export function strictModels<T extends Models>(models: T, env: NodeJS.ProcessEnv = process.env): T {
+export function strictModels<T extends Models>(models: T, env: NodeJS.ProcessEnv = processEnv()): T {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
     // Opt-in, Inkling/OpenAI SSE only. The summary has counts and tool indexes, never content.
     // Keep the caller's transport, and do not install a process-global fetch hook.

@@ -17,6 +17,7 @@ import type { ChatMessage } from './atif-chat.ts'
 import { NSID } from './records.ts'
 import type { AgentEntry } from './state.ts'
 import { CALL_INTENTION_GUIDANCE, specByName } from './tools.ts'
+import { processEnv } from './config.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..', 'evals')
 /** The suite's record key in its publisher's repo. */
@@ -24,7 +25,7 @@ export const SUITE_RKEY = 'community'
 export const SUITE_NAME = 'Languid community suite'
 
 /** Whose repo the published suite is in: LANGUID_COMMUNITY_DID, else the Languid account (LANGUID_BRAND_DID). */
-export const communityPublisher = (env: NodeJS.ProcessEnv = process.env) => (env.LANGUID_COMMUNITY_DID || env.LANGUID_BRAND_DID || '').trim() || undefined
+export const communityPublisher = (env: NodeJS.ProcessEnv = processEnv()) => (env.LANGUID_COMMUNITY_DID || env.LANGUID_BRAND_DID || '').trim() || undefined
 
 /** Whether an agent trains on the community suite (gate and data). Off unless its owner turns it on. */
 export const communityOn = (config: { evals?: { community?: boolean } } | undefined) => config?.evals?.community === true

@@ -19,6 +19,7 @@ import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
 import type { StateView } from './state-access.ts'
 import { dropped } from './dropped.ts'
+import { processEnv } from './config.ts'
 
 export type SearchProviderId = 'languid' | 'brave' | 'exa' | 'tavily' | 'parallel' | 'kagi'
 
@@ -200,14 +201,14 @@ export const providerById = (id: unknown) => SEARCH_PROVIDERS.find((p) => p.id =
  * a key for, billed to the owner's credit. Undefined when there is none. It keeps that provider's
  * `resale`, so outside apps get it only if those terms allow.
  */
-export function languidSearch(env: NodeJS.ProcessEnv = process.env): SearchProvider | undefined {
+export function languidSearch(env: NodeJS.ProcessEnv = processEnv()): SearchProvider | undefined {
   const b = LANGUID_BACKING.map(providerById).find((p) => p?.endUserApp && !!env[p.env]?.trim())
   if (!b) return undefined
   return { ...b, id: 'languid', name: 'Languid', blurb: 'Paid from your Languid credit. No key needed.', backing: b.id }
 }
 
 /** A provider owners can pick, by id: the Languid option or one of SEARCH_PROVIDERS. */
-export const pickableById = (id: unknown, env: NodeJS.ProcessEnv = process.env) => (id === 'languid' ? languidSearch(env) : providerById(id))
+export const pickableById = (id: unknown, env: NodeJS.ProcessEnv = processEnv()) => (id === 'languid' ? languidSearch(env) : providerById(id))
 
 // ---- owners' own keys -------------------------------------------------------------------------
 
@@ -268,7 +269,7 @@ export function removeSearchKey(state: State, did: string, id: SearchProviderId)
 }
 
 /** The providers `did` can search with: the Languid option when it's set up, then those they have their own key for. */
-export const providersFor = (state: StateView, did: string, env: NodeJS.ProcessEnv = process.env): SearchProvider[] => {
+export const providersFor = (state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv()): SearchProvider[] => {
   const languid = languidSearch(env)
   return [...(languid ? [languid] : []), ...SEARCH_PROVIDERS.filter((p) => !!state.searchKeys?.[did]?.[p.id])]
 }
@@ -279,7 +280,7 @@ export const providersFor = (state: StateView, did: string, env: NodeJS.ProcessE
  * on this host) limits it to providers whose terms allow passing results on, or that the owner has
  * their own key for (then they are the provider's customer).
  */
-export function searchProviderFor(state: StateView, did: string, env: NodeJS.ProcessEnv = process.env, outside = false): SearchProvider | undefined {
+export function searchProviderFor(state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv(), outside = false): SearchProvider | undefined {
   const have = providersFor(state, did, env).filter((p) => !outside || p.resale || !!state.searchKeys?.[did]?.[p.id])
   const pick = state.preferences?.[did]?.searchProvider
   return have.find((p) => p.id === pick) ?? have.find((p) => p.id === DEFAULT_SEARCH_PROVIDER) ?? have[0]
@@ -294,7 +295,7 @@ export function searchRefusal(state: StateView, did: string): string | undefined
 }
 
 /** Search the web with `provider`. */
-export async function webSearch(provider: SearchProvider, query: string, count = 8, env: NodeJS.ProcessEnv = process.env, f: typeof fetch = fetch, signal?: AbortSignal, ownKey?: string): Promise<SearchResult[]> {
+export async function webSearch(provider: SearchProvider, query: string, count = 8, env: NodeJS.ProcessEnv = processEnv(), f: typeof fetch = fetch, signal?: AbortSignal, ownKey?: string): Promise<SearchResult[]> {
   const key = ownKey?.trim() || env[provider.env]?.trim()
   if (!key) throw new SearchError(501, `${provider.name} is not set up on this service`)
   const q = query.trim()

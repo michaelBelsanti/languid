@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { dropped } from './dropped.ts'
+import { processEnv } from './config.ts'
 
 export interface PiThemeOptions {
   cwd?: string
@@ -254,7 +255,7 @@ export function piExtensionArgs(pkg: string, piArgs: readonly string[], options?
 
   const homeDir = options?.homeDir ?? os.homedir()
   const cwd = options?.cwd ?? process.cwd()
-  const env = options?.env ?? process.env
+  const env = options?.env ?? processEnv()
 
   let noThemes = false
   let agentDirArg: string | undefined

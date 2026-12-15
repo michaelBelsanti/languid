@@ -36,6 +36,7 @@ import { invalid, XrpcHttpError } from '../xrpc-error.ts'
 import type { PageCtx } from './ctx.ts'
 import { scrub } from '../telemetry.ts'
 import { OPEN_SIGNIN_CREDIT_USD } from '../server.ts'
+import { getEnv, processEnv } from '../config.ts'
 
 const CLIENT_ERRORS_PER_MINUTE = 10
 const OPENROUTER_CALLBACK = '/settings/models/openrouter'
@@ -266,7 +267,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
           selected: searchProviderFor(state, who.did)?.id,
           languidUnavailable: !languidSearch(),
           creditOut: searchProviderFor(state, who.did)?.id === 'languid' && !!searchRefusal(state, who.did),
-          all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
+          all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!processEnv()[p.env]?.trim() })),
           own: ownSearchKeys(state, who.did),
           ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
         },
@@ -518,7 +519,7 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
   }
 
   async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const openSignup = process.env.LANGUID_OPEN_SIGNIN === '1'
+    const openSignup = getEnv('LANGUID_OPEN_SIGNIN') === '1'
     const page = (p: Page) => writePage(req, res, p)
     if (!pdsAccountsOpen()) return page(simplePage(404, 'No sign-up', '<p>New accounts on Languid are closed. <a href="/">Sign in</a> with your own account.</p>'))
     if (!logins || !('origin' in signIn)) return page(simplePage(404, 'No sign-up', `<p>This service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))

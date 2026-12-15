@@ -12,6 +12,7 @@ import type http from 'node:http'
 import zlib from 'node:zlib'
 import { safeFetch } from './net-guard.ts'
 import { PREVIEW_COOKIE, PREVIEW_COOKIE_TTL_MS, PREVIEW_PARAM, previewToken, previewTokenOk, type SiteDrafts } from './site-drafts.ts'
+import { getEnv } from './config.ts'
 
 export const SITE_NSID = 'place.wisp.fs'
 
@@ -199,14 +200,14 @@ export function siteUrl(handle: string, site: string, serviceUrl?: string): stri
 }
 
 export function sitesBase(serviceUrl?: string): string {
-  const host = process.env.LANGUID_SITES_HOST?.trim()
+  const host = getEnv('LANGUID_SITES_HOST')?.trim()
   if (host) return host.includes('://') ? host.replace(/\/+$/, '') : `https://${host}`
   return `${(serviceUrl ?? '').replace(/\/+$/, '')}/_sites`
 }
 
 /** The sites host's name (no port), when one is configured. */
 export function sitesHostname(): string | undefined {
-  const host = process.env.LANGUID_SITES_HOST?.trim()
+  const host = getEnv('LANGUID_SITES_HOST')?.trim()
   if (!host) return undefined
   try {
     return new URL(host.includes('://') ? host : `https://${host}`).hostname.toLowerCase()
@@ -251,7 +252,7 @@ export const SITE_HEADERS: Record<string, string> = {
 
 /** The sites host's origin (https://sites.example), when one is configured. */
 export function sitesOrigin(): string | undefined {
-  const host = process.env.LANGUID_SITES_HOST?.trim()
+  const host = getEnv('LANGUID_SITES_HOST')?.trim()
   if (!host) return undefined
   try {
     return new URL(host.includes('://') ? host : `https://${host}`).origin

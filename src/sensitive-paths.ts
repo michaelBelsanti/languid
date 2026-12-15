@@ -11,6 +11,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
+import { getEnv } from './config.ts'
 
 /** Folders under home that hold credentials, relative to home. */
 const SECRET_DIRS = [
@@ -96,7 +97,7 @@ const inside = (child: string, parent: string) => {
 /** Credential folders on this computer, resolved. */
 function secretDirs(home: string): string[] {
   const dirs = SECRET_DIRS.map((d) => path.join(home, d))
-  const languidHome = process.env.LANGUID_HOME
+  const languidHome = getEnv('LANGUID_HOME')
   if (languidHome) dirs.push(path.join(languidHome, 'state.json'))
   return dirs.map(real)
 }

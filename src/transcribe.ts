@@ -9,6 +9,7 @@ import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
 import { meterTranscription } from './meter.ts'
 import type { StateView } from './state-access.ts'
+import { processEnv } from './config.ts'
 export type { Heard } from './inbound/heard.ts'
 
 /** The model, as usage shows it. */
@@ -48,7 +49,7 @@ export interface TranscribeEndpoint {
  * Where voice goes, in the order tried: the operator's own server (LANGUID_TRANSCRIBE_URL) alone; else
  * OpenRouter on its key, then Together on its key when OpenRouter fails (say, out of credit).
  */
-export function transcribeEndpoints(env: NodeJS.ProcessEnv = process.env): TranscribeEndpoint[] {
+export function transcribeEndpoints(env: NodeJS.ProcessEnv = processEnv()): TranscribeEndpoint[] {
   const base = env.LANGUID_TRANSCRIBE_URL?.trim().replace(/\/+$/, '')
   if (base) {
     const model = env.LANGUID_TRANSCRIBE_MODEL?.trim() || 'whisper-1'
@@ -63,13 +64,13 @@ export function transcribeEndpoints(env: NodeJS.ProcessEnv = process.env): Trans
 }
 
 /** The first place voice goes, if any. */
-export const transcribeEndpoint = (env: NodeJS.ProcessEnv = process.env): TranscribeEndpoint | undefined => transcribeEndpoints(env)[0]
+export const transcribeEndpoint = (env: NodeJS.ProcessEnv = processEnv()): TranscribeEndpoint | undefined => transcribeEndpoints(env)[0]
 
 /** Whether the service can transcribe. */
-export const canTranscribe = (env: NodeJS.ProcessEnv = process.env) => !!transcribeEndpoint(env)
+export const canTranscribe = (env: NodeJS.ProcessEnv = processEnv()) => !!transcribeEndpoint(env)
 
 /** Why `did` may not transcribe now, or undefined if they may. */
-export function transcribeRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function transcribeRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   if (transcribeEndpoint(env)?.own) return undefined
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0 ? "you've used your credit on this service, so voice messages are off until you add more (Billing)" : undefined
@@ -84,7 +85,7 @@ export interface Transcribed {
 }
 
 /** The text of `audio`, from the first server that answers (src/transcribe.ts transcribeEndpoints). */
-export async function transcribe(audio: Buffer, mimeType: string, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<Transcribed> {
+export async function transcribe(audio: Buffer, mimeType: string, env: NodeJS.ProcessEnv = processEnv(), fetchImpl: typeof fetch = fetch): Promise<Transcribed> {
   const all = transcribeEndpoints(env)
   if (!all.length) throw new Error('voice messages are not set up on this service')
   const failed: string[] = []
@@ -123,7 +124,7 @@ async function transcribeAt(to: TranscribeEndpoint, audio: Buffer, mimeType: str
  * (`used.cost`) when it said, else the listed price per minute of the model used; plus the markup.
  * Returns what they were charged.
  */
-export function chargeTranscription(state: State, did: string, agent: string, seconds: number, now = new Date(), env: NodeJS.ProcessEnv = process.env, used: Pick<Transcribed, 'model' | 'cost'> = {}): number {
+export function chargeTranscription(state: State, did: string, agent: string, seconds: number, now = new Date(), env: NodeJS.ProcessEnv = processEnv(), used: Pick<Transcribed, 'model' | 'cost'> = {}): number {
   // The operator's own server: free here, and usage shows its model.
   const all = transcribeEndpoints(env)
   const to = all.find((x) => x.usage === used.model) ?? all[0]

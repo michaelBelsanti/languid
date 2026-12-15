@@ -26,11 +26,13 @@ import type { AgentView, StateView } from './state-access.ts'
 import { formatSpaceUri, sameSpaceUri, spaceDidOf, spaceUriForm } from './space-uri.ts'
 import { installDefaultModel } from './owners.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
 function adminPassword(): string {
-  if (process.env.LANGUID_PDS_ADMIN_PASSWORD) return process.env.LANGUID_PDS_ADMIN_PASSWORD
+  const fromEnv = getEnv('LANGUID_PDS_ADMIN_PASSWORD')
+  if (fromEnv) return fromEnv
   const env = new URL('../.dev/pds.env', import.meta.url)
   const m = fs.existsSync(env) && fs.readFileSync(env, 'utf8').match(/^PDS_ADMIN_PASSWORD=(\S+)$/m)
   if (!m) throw new Error('Set LANGUID_PDS_ADMIN_PASSWORD (or run ./dev/stack up for a local PDS)')

@@ -7,6 +7,7 @@ import { languidVersion, scrub } from './telemetry.ts'
 import { loadState, registrations, type State } from './state.ts'
 import { installedClient } from './client-update.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export const REPORT_SOURCES = ['runner', 'tray', 'setup'] as const
 export type ReportSource = (typeof REPORT_SOURCES)[number]
@@ -64,12 +65,12 @@ export async function reportComputerError(
   opts: { state?: State; targets?: { serviceUrl: string; token: string }[]; level?: 'error' | 'warn'; timeoutMs?: number; serviceUrl?: string } = {},
 ): Promise<string | undefined> {
   try {
-    if (process.env.LANGUID_NO_REPORTS) return
+    if (getEnv('LANGUID_NO_REPORTS')) return
     const report = computerReport(source, error, opts.level)
     const seen = new Set<string>()
     const sends = (opts.targets ?? registrations(opts.state ?? loadState())).filter((r) => !seen.has(r.serviceUrl) && seen.add(r.serviceUrl))
     if (!sends.length) {
-      const service = opts.serviceUrl ?? process.env.LANGUID_SERVER ?? installedClient()?.service
+      const service = opts.serviceUrl ?? getEnv('LANGUID_SERVER') ?? installedClient()?.service
       if (!service) return
       const { source: step, ...rest } = report
       return (await sendProblemReport(service, { ...rest, step }, { timeoutMs: opts.timeoutMs }))?.id

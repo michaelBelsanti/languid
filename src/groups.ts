@@ -28,6 +28,7 @@ import { formatSpaceUri, parseSpaceUri, sameSpaceUri, spaceUriForm } from './spa
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 /** The Atmosphere Groups methods and records Languid uses. Host-specific ones (org.atgrp.internal.*) are the reference host's. */
 export const ATGRP = {
@@ -69,7 +70,7 @@ export const ADMIN_FALLBACK_MS = 24 * 60 * 60 * 1000
  * still on the alpha until its move (docs/context/spaces-compat.md), so groups stay off there.
  */
 export function groupsEnabled(): { on: true } | { on: false; reason: string } {
-  if (process.env.LANGUID_GROUPS !== '1') return { on: false, reason: 'Groups are off on this service.' }
+  if (getEnv('LANGUID_GROUPS') !== '1') return { on: false, reason: 'Groups are off on this service.' }
   if (spaceUriForm() !== 'new') return { on: false, reason: 'Groups need the Spaces beta, and this service’s server is still on the alpha.' }
   return { on: true }
 }
@@ -88,7 +89,7 @@ export interface GroupHost {
 
 /** Origins the operator trusts without the public-address check: the installation's PDS and PLC, and LANGUID_GROUP_HOSTS (a dev group host on localhost). */
 export function trustedOrigins(localPds: string): string[] {
-  const extra = (process.env.LANGUID_GROUP_HOSTS ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((u) => {
+  const extra = (getEnv('LANGUID_GROUP_HOSTS') ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((u) => {
     try {
       return new URL(u).origin
     } catch {

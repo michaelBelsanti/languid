@@ -14,6 +14,7 @@ import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
 import { checkRules, stripText, type StripRules } from './import/strip.ts'
 import type { ImportTally } from './import/write.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export interface ImportClient {
   importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number; stream?: boolean }>
@@ -84,12 +85,12 @@ const CALL_ITEMS = 500
 const HOME = os.homedir()
 /** Where each tool keeps its sessions, for when no path is given. */
 export const DEFAULT_PATHS: Partial<Record<TranscriptSource, string[]>> = {
-  'claude-code': [path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(HOME, '.claude'), 'projects')],
-  codex: [path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'sessions'), path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'archived_sessions')],
-  opencode: [path.join(process.env.XDG_DATA_HOME ?? path.join(HOME, '.local', 'share'), 'opencode')],
+  'claude-code': [path.join(getEnv('CLAUDE_CONFIG_DIR') ?? path.join(HOME, '.claude'), 'projects')],
+  codex: [path.join(getEnv('CODEX_HOME') ?? path.join(HOME, '.codex'), 'sessions'), path.join(getEnv('CODEX_HOME') ?? path.join(HOME, '.codex'), 'archived_sessions')],
+  opencode: [path.join(getEnv('XDG_DATA_HOME') ?? path.join(HOME, '.local', 'share'), 'opencode')],
   pi: [path.join(HOME, '.pi', 'agent', 'sessions')],
   'letta-code': [path.join(lettaBackendDir(), 'conversations'), path.join(lettaConfigDir(), 'transcripts')],
-  hermes: [process.env.HERMES_HOME ?? path.join(HOME, '.hermes')],
+  hermes: [getEnv('HERMES_HOME') ?? path.join(HOME, '.hermes')],
 }
 
 const exists = (p: string) => fs.existsSync(p)

@@ -7,10 +7,11 @@
 // either, and calls to com.atproto.space.* / memberspace.* send their `space` in the current form.
 
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 export type SpaceUriForm = 'alpha' | 'new'
 
-const envForm = process.env.LANGUID_SPACE_URI_FORM
+const envForm = getEnv('LANGUID_SPACE_URI_FORM')
 let current: SpaceUriForm = envForm === 'alpha' || envForm === 'new' ? envForm : 'new'
 
 /** The form new space URIs are written in: the installation PDS's (`new` unless it is a Spaces alpha). */

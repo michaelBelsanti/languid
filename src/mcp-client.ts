@@ -19,6 +19,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import path from 'node:path'
 import { dropped } from './dropped.ts'
+import { processEnv } from './config.ts'
 
 export const MCP_PROTOCOL = '2026-07-28'
 /** What the 2025 handshake asks for; servers may answer with an older version they speak. */
@@ -207,7 +208,7 @@ export class StdioMcpClient {
     if (this.ready) return this.ready
     const ready = (this.ready = (async () => {
       // A third-party MCP server never gets the runner's own credentials (as bash jobs don't, src/jobs.ts).
-      const env: NodeJS.ProcessEnv = { ...process.env }
+      const env: NodeJS.ProcessEnv = { ...processEnv() }
       for (const k of ['LANGUID_RUNNER_TOKEN', 'LANGUID_SERVER_TOKEN', 'LANGUID_SECRET_KEY']) delete env[k]
       const proc = spawn(this.command, this.args, { env: { ...env, ...this.env }, stdio: ['pipe', 'pipe', 'pipe'], ...(this.cwd ? { cwd: this.cwd } : {}) })
       this.proc = proc

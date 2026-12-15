@@ -10,6 +10,8 @@
 // answer at all (a network error, never an HTTP status), the call goes to the public URL and the private
 // route rests for a minute.
 
+import { getEnv } from './config.ts'
+
 let installed = false
 
 /** Errors from before a request left: connecting failed, so sending it elsewhere can't write twice. */
@@ -75,7 +77,7 @@ export function pdsFetch(inner: typeof fetch, o: PdsRoute): typeof fetch | undef
 }
 
 /** Route every fetch to `pds`'s origin through pdsFetch, once per process. No key and no private URL: nothing changes. */
-export function sendPdsBypass(pds: string | undefined, key = process.env.LANGUID_PDS_RATE_LIMIT_BYPASS_KEY, privateUrl = process.env.LANGUID_PDS_PRIVATE_URL): void {
+export function sendPdsBypass(pds: string | undefined, key = getEnv('LANGUID_PDS_RATE_LIMIT_BYPASS_KEY'), privateUrl = getEnv('LANGUID_PDS_PRIVATE_URL')): void {
   if (installed) return
   const wrapped = pdsFetch(globalThis.fetch, { pds, key, privateUrl, log: (m) => console.log(m) })
   if (!wrapped) return

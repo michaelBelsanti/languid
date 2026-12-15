@@ -9,6 +9,7 @@ import type { DiscordBotEntry } from './discord/bots.ts'
 import type { TelegramEntry } from './telegram/bots.ts'
 import { seal, unseal } from './secrets.ts'
 import { writeFileAtomic } from './durable.ts'
+import { getEnv } from './config.ts'
 
 export interface Account {
   handle: string
@@ -330,7 +331,7 @@ export interface SavedLogin {
 /** The hosted service: `languid login` signs in here unless told another (`--url`, `LANGUID_SERVER`). */
 export const DEFAULT_SERVICE = 'https://languid.ai'
 
-export const home = () => process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')
+export const home = () => getEnv('LANGUID_HOME') ?? path.join(os.homedir(), '.languid')
 const file = () => path.join(home(), 'state.json')
 
 /**
@@ -369,7 +370,7 @@ export function loadState(): State {
     return mapSecrets(state, unseal)
   } catch (e: any) {
     if (e.code !== 'ENOENT') throw e
-    return { pds: process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583', agents: {}, runners: {} }
+    return { pds: getEnv('LANGUID_PDS') ?? 'http://127.0.0.1:2583', agents: {}, runners: {} }
   }
 }
 
@@ -439,7 +440,7 @@ function sealedOnDisk(target: string): boolean {
 export function saveState(state: State) {
   // A test never writes this computer's own state.json: not when it forgets LANGUID_HOME, and not when the shell that
   // ran it exports LANGUID_HOME as the real one (2026-12-10: a test's key sealed cumulus's state that way).
-  if (process.env.NODE_TEST_CONTEXT && (!process.env.LANGUID_HOME || path.resolve(home()) === path.resolve(os.homedir(), '.languid'))) throw new Error('tests must set LANGUID_HOME to a directory of their own before saving state')
+  if (getEnv('NODE_TEST_CONTEXT') && (!getEnv('LANGUID_HOME') || path.resolve(home()) === path.resolve(os.homedir(), '.languid'))) throw new Error('tests must set LANGUID_HOME to a directory of their own before saving state')
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
   fs.chmodSync(home(), 0o700)
   const target = file()

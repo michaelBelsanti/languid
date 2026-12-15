@@ -14,6 +14,7 @@ import { SAIL_PROVIDER, sailProviderEntry } from './sail-models.ts'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
+import { processEnv } from './config.ts'
 
 export const SAIL_URL = 'https://api.sailresearch.com/v1'
 
@@ -84,7 +85,7 @@ export class SailError extends Error {
   }
 }
 
-export const canInfer = (env: NodeJS.ProcessEnv = process.env) => !!env.SAIL_API_KEY?.trim()
+export const canInfer = (env: NodeJS.ProcessEnv = processEnv()) => !!env.SAIL_API_KEY?.trim()
 
 /** What the call cost Languid, in US dollars. Sail counts cached tokens inside input tokens. */
 export function sailCost(model: string, speed: Speed, u: Usage): number {
@@ -177,7 +178,7 @@ export interface Request {
 export class Sail {
   private env: NodeJS.ProcessEnv
   private fetchImpl: typeof fetch
-  constructor(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch) {
+  constructor(env: NodeJS.ProcessEnv = processEnv(), fetchImpl: typeof fetch = fetch) {
     this.env = env
     this.fetchImpl = fetchImpl
   }

@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { newerVersion } from './client-release.ts'
+import { getEnv } from './config.ts'
 
 export const DESKTOP_PLATFORMS = ['windows', 'macos', 'linux'] as const
 export type DesktopPlatform = (typeof DESKTOP_PLATFORMS)[number]
@@ -26,7 +27,7 @@ export interface DesktopBuild {
   url: string
 }
 
-export function desktopDir(home = process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')): string {
+export function desktopDir(home = getEnv('LANGUID_HOME') ?? path.join(os.homedir(), '.languid')): string {
   return path.join(home, 'downloads', 'desktop')
 }
 

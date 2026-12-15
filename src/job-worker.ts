@@ -19,8 +19,9 @@ import type { AgentEntry } from './state.ts'
 import type { EvalCase, TrialOutcome } from './evals.ts'
 import type { Criterion, Validation } from './episode-checks.ts'
 import type { EpContext, Episode, EpisodeResult } from './episodes.ts'
+import { getEnv, setEnv } from './config.ts'
 
-const IDLE_MS = Number(process.env.LANGUID_JOB_IDLE_MS ?? 60_000)
+const IDLE_MS = Number(getEnv('LANGUID_JOB_IDLE_MS') ?? 60_000)
 const MAX_LIFE_MS = 25 * 60_000
 /** Mirrors JOB_WORKER_SLOTS and JOB_WORKER_LIGHT_SLOTS: trials, and replays and rewards, at once. */
 const SLOTS = 3
@@ -151,7 +152,7 @@ export function jobModels(extra: Model<Api>[], call: Call): Models {
 /** Run one trial on an in-memory copy of the agent. */
 export async function runTrialJob(p: TrialPayload, call: Call): Promise<TrialOutcome> {
   // The store saves bits of its agent's entry to state.json (handles, flags): a throwaway home of its own.
-  if (!process.env.LANGUID_HOME) process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-job-'))
+  if (!getEnv('LANGUID_HOME')) setEnv('LANGUID_HOME', fs.mkdtempSync(path.join(os.tmpdir(), 'languid-job-')))
   const [{ MemorySpace }, { Harness }, { runTrial }] = await Promise.all([import('./memory-space.ts'), import('./harness.ts'), import('./evals.ts')])
   const state = { pds: p.pds, agents: { [p.entry.name]: p.entry }, runners: {} } as never
   const space = new MemorySpace({ did: p.entry.agent.did, space: p.entry.space, records: p.records, read: (nsid, params) => call('read', { nsid, params }) })
@@ -220,7 +221,7 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
     let result: unknown
     try {
       // The trial runs the service's code: a worker built from another commit would grade with other rules.
-      const mine = process.env.LANGUID_COMMIT
+      const mine = getEnv('LANGUID_COMMIT')
       if (job.version && mine && job.version !== mine) throw new Error(`this worker is ${mine}, the service ${job.version}: deploy infra/modal/jobs.py again`)
       if (job.kind === 'trial') result = await runTrialJob(job.payload as TrialPayload, call)
       else if (job.kind === 'score') result = await runScoreJob(job.payload as ScorePayload, call)
@@ -252,7 +253,7 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
     }
     let claimed: { token?: string; job?: Job; stop?: boolean }
     try {
-      claimed = await post('claim', { worker: id, kinds, ...(process.env.LANGUID_COMMIT ? { version: process.env.LANGUID_COMMIT } : {}) })
+      claimed = await post('claim', { worker: id, kinds, ...(getEnv('LANGUID_COMMIT') ? { version: getEnv('LANGUID_COMMIT') } : {}) })
       failures = 0
     } catch (e) {
       log(`claim failed: ${errorText(e)}`)
@@ -284,8 +285,8 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
 }
 
 if (import.meta.main) {
-  const host = process.env.LANGUID_STEP_HOST
-  const secret = process.env.LANGUID_STEP_SECRET
+  const host = getEnv('LANGUID_STEP_HOST')
+  const secret = getEnv('LANGUID_STEP_SECRET')
   if (!host || !secret) {
     console.error('LANGUID_STEP_HOST and LANGUID_STEP_SECRET are required')
     process.exit(2)

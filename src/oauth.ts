@@ -24,6 +24,7 @@ import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } 
 import { safeDispatchFetchWrap } from '@atproto-labs/fetch-node'
 import { checkUrl, guardedLookup } from './net-guard.ts'
 import { alreadyReported, dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 /**
  * Each OAuth request signs a DPoP proof with the session's key, and the client makes that key anew from its stored
@@ -281,7 +282,7 @@ export function oauthOrigin(serviceUrl: string): { origin: string; loopback: boo
  * it was made or upgraded with, so a key is kept (and published) after a newer one is added, until
  * the sign-ins made with it are gone. `scripts/oauth-key.ts` adds one. Without any, the client is public.
  */
-export function oauthKeysFromEnv(raw = process.env.LANGUID_OAUTH_KEYS): Record<string, unknown>[] {
+export function oauthKeysFromEnv(raw = getEnv('LANGUID_OAUTH_KEYS')): Record<string, unknown>[] {
   if (!raw?.trim()) return []
   const keys = JSON.parse(raw) as unknown
   if (!Array.isArray(keys) || !keys.every((k) => k && typeof k === 'object' && typeof (k as { kid?: unknown }).kid === 'string' && typeof (k as { d?: unknown }).d === 'string')) {

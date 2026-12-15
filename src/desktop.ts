@@ -13,13 +13,14 @@ import path from 'node:path'
 import type { RunResponse, ToolContent } from './runner.ts'
 import { StdioMcpClient, type McpResult } from './mcp-client.ts'
 import { dropped } from './dropped.ts'
+import { getEnv } from './config.ts'
 
 /** Where Cua Driver's installer puts the command, besides PATH (Languid.app starts the runner with a short PATH). */
 function candidates(): string[] {
   const exe = process.platform === 'win32' ? 'cua-driver.exe' : 'cua-driver'
-  const onPath = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, exe))
+  const onPath = (getEnv('PATH') ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, exe))
   return [
-    ...(process.env.LANGUID_CUA_DRIVER ? [process.env.LANGUID_CUA_DRIVER] : []),
+    ...[getEnv('LANGUID_CUA_DRIVER')].filter((p): p is string => !!p),
     ...onPath,
     path.join(os.homedir(), '.local', 'bin', exe),
     '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
@@ -77,7 +78,7 @@ const TERMINAL_NAMES = /terminal|iterm|ghostty|warp|alacritty|kitty|wezterm|hype
 const BROWSER_NAMES = /safari|chrome|chromium|firefox|arc|brave|edge|opera|vivaldi|orion|zen|dia\b/i
 
 /** The owner's allowlist, if they wrote one: app names or bundle ids, lowercased. */
-export function allowedApps(home = process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')): Set<string> | undefined {
+export function allowedApps(home = getEnv('LANGUID_HOME') ?? path.join(os.homedir(), '.languid')): Set<string> | undefined {
   try {
     const lines = fs.readFileSync(path.join(home, 'desktop-apps'), 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim().toLowerCase()).filter(Boolean)
     return new Set(lines)

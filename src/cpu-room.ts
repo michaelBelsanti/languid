@@ -10,6 +10,7 @@
 
 import fs from 'node:fs'
 import { cpuShare, parseProcStat } from './health.ts'
+import { processEnv } from './config.ts'
 
 /** Wait while more of the CPU than this was stolen over the last sample. */
 export const STEAL_PCT = 25
@@ -46,7 +47,7 @@ let waiting: Promise<void> | undefined
  * Resolves once the host has CPU to spare. Callers waiting at once share one wait. A no-op off the
  * hosted service.
  */
-export function cpuRoom(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export function cpuRoom(env: NodeJS.ProcessEnv = processEnv()): Promise<void> {
   if (!env.FLY_APP_NAME) return Promise.resolve()
   waiting ??= (async () => {
     const start = Date.now()

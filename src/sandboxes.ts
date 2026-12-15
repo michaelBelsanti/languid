@@ -20,6 +20,7 @@ import { ModalClient, NotFoundError, type App, type Image } from 'modal'
 import { SANDBOX_COMPUTER_NAME } from './meter.ts'
 import { dropped } from './dropped.ts'
 import { noop } from './noop.ts'
+import { processEnv } from './config.ts'
 
 /** The computer's name, the same for every owner. */
 export const SANDBOX_COMPUTER = SANDBOX_COMPUTER_NAME
@@ -44,7 +45,7 @@ export const VOLUME_LIMIT_BYTES = 10e9
 const CPU = 0.25
 const MEMORY_MIB = 1024
 
-export function modalConfigured(env: NodeJS.ProcessEnv = process.env) {
+export function modalConfigured(env: NodeJS.ProcessEnv = processEnv()) {
   return !!(env.MODAL_TOKEN_ID?.trim() && env.MODAL_TOKEN_SECRET?.trim())
 }
 

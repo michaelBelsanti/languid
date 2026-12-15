@@ -10,6 +10,7 @@
 
 import { attr, DATA_NOTE, escText, iso, safeName } from './inbound/render.ts'
 import type { InboundMessage } from './inbound/types.ts'
+import { getEnv } from './config.ts'
 
 export const BSKY_WAKE_REASONS = ['mention', 'reply', 'quote'] as const
 
@@ -24,13 +25,13 @@ export const SOCIAL_APPS: Record<SocialApp, { name: string; post: string; maxLen
 }
 export type BskyReason = (typeof BSKY_WAKE_REASONS)[number]
 
-export const bskyListenEnabled = () => process.env.LANGUID_BSKY_LISTEN !== '0'
+export const bskyListenEnabled = () => getEnv('LANGUID_BSKY_LISTEN') !== '0'
 /** How often each listening agent's notifications are read. */
-export const bskyTickMs = () => Math.max(10_000, Number(process.env.LANGUID_BSKY_LISTEN_MS) || 30_000)
+export const bskyTickMs = () => Math.max(10_000, Number(getEnv('LANGUID_BSKY_LISTEN_MS')) || 30_000)
 /** Nothing older than this wakes an agent. */
 export const MAX_AGE_MS = 3600_000
 /** Wakes per agent per UTC day, whatever Limit guests says: Bluesky is public, so anyone can mention an agent. */
-export const bskyDailyWakes = () => Math.max(1, Number(process.env.LANGUID_BSKY_DAILY_WAKES) || 100)
+export const bskyDailyWakes = () => Math.max(1, Number(getEnv('LANGUID_BSKY_DAILY_WAKES')) || 100)
 
 export interface StrongRef {
   uri: string

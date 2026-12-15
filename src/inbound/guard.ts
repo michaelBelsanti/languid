@@ -3,6 +3,8 @@
 // guests (anyone but the owner) may start, kept apart from the owner's own rate limit.
 
 /** A map that forgets its oldest entries past `max`, and entries older than `ttlMs`. */
+import { processEnv } from '../config.ts'
+
 export class Lru<K, V> {
   private readonly m = new Map<K, { v: V; at: number }>()
   private readonly max: number
@@ -104,14 +106,14 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
 /** Colibri's caps (v589): one author in one channel 4 per 10 min, one author 20 an hour, one agent 200 a day. */
-export const colibriWindows = (env: NodeJS.ProcessEnv = process.env): WindowRule[] => [
+export const colibriWindows = (env: NodeJS.ProcessEnv = processEnv()): WindowRule[] => [
   { scope: 'place', max: 4, windowMs: 10 * MIN },
   { scope: 'sender', max: 20, windowMs: HOUR },
   { scope: 'agent', max: num(env.LANGUID_COLIBRI_DAILY_WAKES, 200) || 200, windowMs: DAY },
 ]
 
 /** The defaults, which LANGUID_GUEST_* environment variables change. */
-export const guestLimitDefaults = (env: NodeJS.ProcessEnv = process.env): GuestLimitOptions => ({
+export const guestLimitDefaults = (env: NodeJS.ProcessEnv = processEnv()): GuestLimitOptions => ({
   windows: [
     { scope: 'sender', max: num(env.LANGUID_GUEST_TURNS_PER_10M, 5), windowMs: 10 * MIN },
     { scope: 'sender', max: num(env.LANGUID_GUEST_TURNS_PER_DAY, 40), windowMs: DAY },
