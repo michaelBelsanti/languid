@@ -96,6 +96,7 @@ These commands make [routines](routines.md) that can't run commands or use tools
 | `languid routines list <handle>` | The agent's schedules, routines and their runs, as JSON |
 | `languid routines enable\|disable <handle> <id>` | Turn a schedule's future runs on or off |
 | `languid routines delete <handle> <id>` | Delete a schedule |
+| `languid routines watch <handle> <collection> <message>` | Run when a new record of `<collection>` is published, such as `town.delve.feed.post`. `--mentions` keeps only records that name your agent, `--from alice.bsky.social,bob.test` only those accounts' records. See [When something is published](routines.md#when-something-is-published) |
 | `languid routines jobs <handle> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
 
 A schedule's `<id>` is its `rkey` in `languid routines list`.

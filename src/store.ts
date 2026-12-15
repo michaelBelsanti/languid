@@ -1324,6 +1324,22 @@ export class AgentStore {
     })
   }
 
+  /** Mirror the agent's enabled network routines on its state.json entry (src/network-listen.ts). */
+  setNetworkEntry(list: NonNullable<AgentEntry['network']>) {
+    if (JSON.stringify(this.entry.network ?? []) === JSON.stringify(list)) return
+    const set = (e: AgentEntry | undefined) => {
+      if (!e) return
+      if (list.length) e.network = list
+      else delete e.network
+    }
+    set(this.entry)
+    try {
+      this.saveEntry(set)
+    } catch (e) {
+      dropped("A client without the service's state: kept in memory for this process", e)
+    }
+  }
+
   private setTangledEntry(change: (b: NonNullable<AgentEntry['tangled']>) => void) {
     const set = (e: AgentEntry | undefined) => {
       if (!e) return

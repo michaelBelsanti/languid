@@ -25,7 +25,7 @@ record writes to `ai.languid.*`.
 | --- | --- |
 | `name` | 1-200 characters |
 | `goal` | 1-8000 UTF-8 bytes: the **message** the agent gets when the routine fires |
-| `trigger` | `schedule { startsAt, intervalSeconds? }` or `recordWritten { collection, match?, quietMinutes? }` ("When something changes") are offered. `threadSettled` and `jobEnd` stay engine-internal (memory after conversations, job review) |
+| `trigger` | `schedule { startsAt, intervalSeconds? }`, `recordWritten { collection, match?, quietMinutes? }` ("When something changes"), `networkRecord { collection, from?, mentions? }` ("Network") and `webhook` ("Link") are offered. `threadSettled` and `jobEnd` stay engine-internal (memory after conversations, job review) |
 | `extends` | deprecated; see [Migration](#migration) |
 | `model` | `{ provider, id }`; absent, the agent's model. Languid's credit pays only for Languid's picks, as in chat |
 | `permissions` | `{ rules }`, policy rules as in the agent config. They only **narrow** the agent's policy. New routines created without `permissions` get `{ method: "*", effect: "allow" }`: everything the agent's own policy allows, still never computer, Discord or task tools. Routines made before 2026-12-01 keep their rules |
@@ -65,6 +65,23 @@ written. It has no permission checkboxes and no daily-limit field.
   untrusted. Listings come from `listWakeupInputs`, outside the agent lock, through the store's
   `watchRecords` (set by the service; cached 2 minutes, 5 for shared feedback); without it, the
   agent's own space. No Spaces write notifications are used yet: the 30-second sweep is the trigger.
+- **networkRecord** ("Network", src/network-listen.ts; Cameron, 2026-12-15, after the Delvtown session: "a
+  Jetstream listener for Delvtown record types"): a record of `collection` created anywhere on the network, read
+  from Bluesky's public Jetstream. `from` (at most 100 DIDs; handles from the form, CLI or an agent are resolved
+  to DIDs in `createMachine`/`updateMachine`) keeps only those accounts' records; `mentions: true` only records
+  that name the agent (its DID, or an at-uri in its repo, as any string value in the record: a reply's parent or
+  root, a like's or repost's subject, a follow, a mention facet; never prose). `app.bsky.*` collections need
+  `from` (the whole Bluesky post stream is too much for the host; Bluesky mentions already wake agents). Never the
+  agent's own records, only creates, and only records with a Jetstream time at or after the routine's `enabledAt`
+  or `createdAt` (no backfill). One host-wide socket for the union of enabled routines' collections (at most 100;
+  accounts in the socket's filter only when every routine names them), mirrored on the agent's state.json entry
+  (`network`, by `syncNetwork` on create, update, delete and each sweep) so the listener needn't load every agent.
+  A match is written to `network-listen.json` on the volume before it fires, with the cursor (a restart replays 5 s
+  before it); firing is `fireNow` under the agent lock within `dailyRuns`, key `recordKey(machine.uri, record
+  uri)`, so a replay runs once. The prompt is the message, then the author (handle and DID) and the record's JSON
+  (12 KB), labeled untrusted. The languid-stream app (`stream-firehose` branch, not deployed) would feed the same
+  listener later; nothing about the trigger changes. `LANGUID_NETWORK_LISTEN=0` turns the socket off,
+  `LANGUID_NETWORK_JETSTREAM` names other instances.
 - **threadSettled** (engine-internal): the memory update after conversations. A conversation whose
   last message is a finished assistant reply (`stopReason: stop`) has been quiet 30 minutes.
   Wakeup and routine threads, and ephemeral threads, never count. Only conversations that settle

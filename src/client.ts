@@ -361,6 +361,11 @@ export class LanguidClient {
     return this.post<{ machine: SpaceRecord<Machine> }>('ai.languid.machine.create', input)
   }
 
+  /** A routine with the agent's own permissions (ai.languid.routines.create): `trigger` as the lexicon has it. */
+  createRoutine(input: { name: string; goal: string; trigger: Record<string, unknown> & { type: string }; enabled?: boolean }) {
+    return this.post<{ machine: SpaceRecord<Machine> }>('ai.languid.routines.create', input)
+  }
+
   /** Change some of a Machine's fields; `model: null` or `permissions: null` clears them. */
   updateMachine(rkey: string, input: Record<string, unknown>) {
     return this.post<{ machine: SpaceRecord<Machine> }>('ai.languid.machine.update', { rkey, ...input })

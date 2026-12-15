@@ -84,7 +84,7 @@
     },
     "trigger": {
       "type": "object",
-      "description": "When the routine runs. schedule: once at startsAt, or every intervalSeconds from it. recordWritten: when a new record of collection lands in the agent's space. webhook: when another service calls the routine's secret link. threadSettled: when a conversation goes quiet. jobEnd: when a background job finishes.",
+      "description": "When the routine runs. schedule: once at startsAt, or every intervalSeconds from it. recordWritten: when a new record of collection lands in the agent's space. webhook: when another service calls the routine's secret link. networkRecord: when a new record of collection is created anywhere on the network (the public Jetstream), optionally only by from or only naming the agent (mentions). threadSettled: when a conversation goes quiet. jobEnd: when a background job finishes.",
       "required": [
         "type"
       ],
@@ -95,6 +95,7 @@
             "schedule",
             "recordWritten",
             "webhook",
+            "networkRecord",
             "threadSettled",
             "jobEnd"
           ]
@@ -112,9 +113,19 @@
         },
         "collection": {
           "type": "string",
-          "description": "recordWritten: the collection to watch for new records.",
+          "description": "recordWritten, networkRecord: the collection to watch for new records.",
           "format": "nsid",
           "maxLength": 200
+        },
+        "from": {
+          "type": "array",
+          "maxLength": 100,
+          "items": { "type": "string" },
+          "description": "networkRecord: only records by these accounts, as handles or DIDs. Required for app.bsky.* collections."
+        },
+        "mentions": {
+          "type": "boolean",
+          "description": "networkRecord: only records that name the agent (a reply to its post, a like, a follow, a mention)."
         },
         "match": {
           "type": "unknown",

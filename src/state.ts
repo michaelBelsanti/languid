@@ -86,6 +86,8 @@ export interface AgentEntry {
    * every agent; `routes` maps an issue's or pull request's at-uri to the thread it wakes the agent in (at most 300).
    */
   tangled?: { listen?: true; watch?: { did: string; kind: 'repo' | 'owner'; label: string }[]; who?: 'collaborators' | 'anyone' | 'me'; routes?: Record<string, string> }
+  /** Its enabled network routines (src/network-listen.ts), mirrored from its routine records so the host-wide listener needn't load every agent. */
+  network?: { rkey: string; collection: string; from?: string[]; mentions?: true }[]
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */

@@ -739,6 +739,8 @@ export type MachineTrigger =
   | { $type?: 'ai.languid.machine#recordWritten'; type: 'recordWritten'; collection: string; match?: Record<string, string>; quietMinutes?: number }
   /** A request to the routine's secret link (POST /hooks/<id>, src/webhooks.ts); the host keeps the link, never the record. */
   | { $type?: 'ai.languid.machine#webhook'; type: 'webhook' }
+  /** A record of `collection` created anywhere on the network (Jetstream, src/network-listen.ts): by `from` (DIDs) only, or naming the agent (`mentions`). */
+  | { $type?: 'ai.languid.machine#networkRecord'; type: 'networkRecord'; collection: string; from?: string[]; mentions?: true }
 
 /**
  * A background worker on one agent: each firing runs the agent on `goal` in a thread of its own,

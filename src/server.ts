@@ -181,7 +181,7 @@ import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHoo
 import { harnessRecords, indexAgent, WorkIndex } from './work-index.ts'
 import { adminLifecycleRoutes } from './routes/admin-lifecycle.ts'
 import { FileIndex, PassageIndexer } from './file-index.ts'
-import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, NEVER_EXPIRES, askingThreads, parked, parkedView, recordKey, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -251,6 +251,7 @@ import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.
 import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
+import { MAX_FROM, NetworkListener, networkPrompt, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -461,6 +462,8 @@ export interface ServeOptions {
   telegram?: boolean
   /** Agents in Colibri Spaces listen for mentions (src/colibri-listen.ts). Default: on, except with a given state (tests). */
   colibriListen?: boolean
+  /** Network routines' Jetstream socket (src/network-listen.ts): tests pass a fake, and the listener starts even with a given state. */
+  networkSocket?: (url: string) => NetworkSocket
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
   sandboxes?: SandboxProvider
   /** Model steps on remote workers (remote-steps.ts). Defaults to Modal when LANGUID_REMOTE_STEPS=modal and LANGUID_STEP_SECRET are set. */
@@ -1636,6 +1639,7 @@ export function createService(opts: ServeOptions) {
             adoptAllParked(h)
             const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
             indexAgent(workIndex, h)
+            syncNetwork(h)
             workIndex.setSweep(
               h.entry.space,
               nextSweepAt({ owner: h.entry.owner, machines: h.recordsOf<Machine>(NSID.machine), wakeups: h.recordsOf<Wakeup>(NSID.wakeup), messages: h.messages, threads: h.threads, legacySchedules: listing.schedules.length, wakeOnJobEnd: h.config.wakeOnJobEnd }, Date.now()),
@@ -13216,6 +13220,80 @@ export function createService(opts: ServeOptions) {
     { file: path.join(home(), 'tangled-listen.json') },
   )
 
+  /**
+   * Network routines (src/network-listen.ts): one host-wide Jetstream socket for the collections every enabled
+   * networkRecord routine watches (mirrored on each agent's state.json entry by syncNetwork). A matching record fires
+   * the routine as a webhook does: under the agent lock, within its daily cap, once per record (fireNow's key), and
+   * only for records created after the routine (or after it was last turned on).
+   */
+  const networkListener = new NetworkListener(
+    {
+      watches: () =>
+        Object.values(reads.view().agents).flatMap((a) =>
+          (a.network ?? []).map((n) => ({ agent: a.name, did: a.agent.did, rkey: n.rkey, trigger: { collection: n.collection, ...(n.from ? { from: [...n.from] } : {}), ...(n.mentions ? { mentions: true as const } : {}) } })),
+        ),
+      fire: async (w, e) => {
+        if (!reads.agent(w.agent)) return 'gone'
+        const h = await store(w.agent, null)
+        const handle = await handleOfDid(e.did).catch((x: unknown) => dropped('a record author with no handle found: the run names the DID', x))
+        const out = await withLock(w.agent, async () => {
+          const m = h.recordsOf<Machine>(NSID.machine).find((x) => x.rkey === w.rkey)
+          const t = m?.value.trigger
+          if (!m || !h.controlTrusted(m) || t?.type !== 'networkRecord' || m.value.enabled !== true || m.value.authorizedBy !== h.entry.owner) return 'gone' as const
+          // No backfill: a record from before the routine (or before it was turned back on) never fires it.
+          const since = Date.parse(m.value.enabledAt ?? m.value.createdAt)
+          if (Number.isFinite(since) && Math.floor(e.timeUs / 1000) < since) return 'gone' as const
+          if (!watchFires({ ...w, trigger: t }, e)) return 'gone' as const
+          if (runsToday(m, h.recordsOf<Wakeup>(NSID.wakeup), Date.now()) >= m.value.dailyRuns) return 'full' as const
+          const prompt = networkPrompt(m.value.goal, e, handle && handle !== e.did ? handle : undefined)
+          return (await fireNow(h, recordKey(m.uri, e.uri), m, prompt)) ? ('fired' as const) : ('repeat' as const)
+        })
+        if (out === 'fired') {
+          log(`network routine ${w.agent}/${w.rkey}: ${e.uri} queued a run`)
+          setTimeout(() => void tickWakeups(), 0).unref?.()
+        }
+        return out
+      },
+      log,
+      ...(opts.networkSocket ? { socket: opts.networkSocket } : {}),
+    },
+    { file: path.join(home(), 'network-listen.json') },
+  )
+  /** Mirror an agent's enabled network routines on its state.json entry, and tell the listener. Under the agent lock or after a change. */
+  function syncNetwork(h: Store) {
+    const list = h
+      .recordsOf<Machine>(NSID.machine)
+      .filter((m) => m.value.trigger?.type === 'networkRecord' && m.value.enabled === true && m.value.authorizedBy === h.entry.owner && h.controlTrusted(m))
+      .map((m) => {
+        const t = m.value.trigger as Extract<Machine['trigger'], { type: 'networkRecord' }>
+        return { rkey: m.rkey, collection: t.collection, ...(t.from ? { from: t.from } : {}), ...(t.mentions ? { mentions: true as const } : {}) }
+      })
+    const was = JSON.stringify(h.entry.network ?? [])
+    h.setNetworkEntry(list)
+    if (was !== JSON.stringify(list)) networkListener.ensure()
+  }
+  /** A networkRecord trigger's `from` with handles resolved to DIDs; anything else as it was. */
+  async function networkDids(input: unknown): Promise<unknown> {
+    const i = input as Record<string, unknown> | undefined
+    const t = i?.trigger as Record<string, unknown> | undefined
+    const type = t?.type ?? (typeof t?.$type === 'string' ? t.$type.split('#')[1] : undefined)
+    if (!i || !t || type !== 'networkRecord' || !Array.isArray(t.from)) return input
+    if (t.from.length > MAX_FROM) throw invalid(`from takes at most ${MAX_FROM} accounts`)
+    const from = await Promise.all(
+      t.from.map(async (x: unknown) => {
+        if (typeof x !== 'string' || x.startsWith('did:')) return x
+        const handle = x.trim().replace(/^@/, '')
+        return resolveRepo(handle, reads.view().pds, AbortSignal.timeout(8000)).then(
+          (r) => r.did,
+          () => {
+            throw invalid(`${scrub(handle, 80)} isn't an account Languid can find`)
+          },
+        )
+      }),
+    )
+    return { ...i, trigger: { ...t, from } }
+  }
+
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
     const state = reads.view()
@@ -13252,7 +13330,8 @@ export function createService(opts: ServeOptions) {
     const available = await (await ownerModels(owner)).getAvailable()
     if (!available.some((m) => m.provider === model.provider && m.id === model.id)) throw invalid(`${model.provider}/${model.id} isn't a model you can run here`)
   }
-  async function createMachine(h: Store, input: unknown, owner: string, madeBy?: 'agent', madeIn?: { thread: string; call: string }) {
+  async function createMachine(h: Store, rawInput: unknown, owner: string, madeBy?: 'agent', madeIn?: { thread: string; call: string }) {
+    const input = await networkDids(rawInput)
     let value: Machine
     try { value = { ...validateMachine(input, owner), ...(madeBy ? { madeBy } : {}), ...(madeBy && madeIn ? { madeIn: { thread: madeIn.thread.slice(0, 64), call: madeIn.call.slice(0, 128) } } : {}) } } catch (e: unknown) { throw invalid(errMsg(e)) }
     await checkMachineModel(owner, value.model)
@@ -13263,6 +13342,7 @@ export function createService(opts: ServeOptions) {
       const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
       syncHook(h.entry.name, key, value.trigger)
+      syncNetwork(h)
       return { machine: record }
     })
   }
@@ -13350,7 +13430,7 @@ export function createService(opts: ServeOptions) {
   }
   async function updateMachine(h: Store, rkey: unknown, rawInput: unknown, owner: string, notFound = 'MachineNotFound', o: { pausing?: boolean; schedule?: boolean } = {}) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
-    const input = rawInput as Record<string, unknown> | undefined
+    const input = (await networkDids(rawInput)) as Record<string, unknown> | undefined
     if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model as Parameters<typeof checkMachineModel>[1])
     return withLock(h.entry.name, async () => {
       await migrated(h)
@@ -13364,6 +13444,7 @@ export function createService(opts: ServeOptions) {
       const record = { ...m, ...ref, value: sealed }
       h.remember([record])
       syncHook(h.entry.name, rkey, value.trigger)
+      syncNetwork(h)
       // Turned on or off (by its owner, or on by resumeRoutines): a pause for its model's sign-in, and its count, are over.
       if (typeof input?.enabled === 'boolean' && !o.pausing && tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
       // Turned on by its owner: its waiting runs go on the next tick, not after the failures' hold (which outlives restarts).
@@ -13383,6 +13464,7 @@ export function createService(opts: ServeOptions) {
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
       syncHook(h.entry.name, rkey, undefined)
+      syncNetwork(h)
       if (tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
       return {}
     })
@@ -15859,6 +15941,8 @@ export function createService(opts: ServeOptions) {
     },
     /** An agent's session for background polls, without loading its records (tests). */
     pollSession,
+    /** The network routines' listener (src/network-listen.ts): tests hand it Jetstream messages. */
+    networkListener,
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
     /** Evict least-recently-used idle agent stores past `storeIdleMs` or above `maxLoadedStores` (tests). */
@@ -15908,8 +15992,9 @@ export function createService(opts: ServeOptions) {
       if (!opts.state) {
         bskyListener.start()
         tangledListener.start()
+        networkListener.start()
         delveListener.start()
-      }
+      } else if (opts.networkSocket) networkListener.start()
       if (opts.ops) {
         ops.start()
         analytics.start()
@@ -16101,6 +16186,7 @@ export function createService(opts: ServeOptions) {
       colibriListener.stop()
       bskyListener.stop()
       tangledListener.stop()
+      networkListener.stop()
       delveListener.stop()
       await ticking
       await sailReconciling

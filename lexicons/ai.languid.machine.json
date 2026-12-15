@@ -12,7 +12,7 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 200 },
           "goal": { "type": "string", "minLength": 1, "maxLength": 8000, "description": "What each run works on, 1-8000 UTF-8 bytes." },
-          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd", "#recordWritten", "#webhook"], "closed": true, "description": "Absent: an old template; it never runs." },
+          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd", "#recordWritten", "#webhook", "#networkRecord"], "closed": true, "description": "Absent: an old template; it never runs." },
           "extends": { "type": "ref", "ref": "#machineRef", "description": "Deprecated (2026-12-01): kept so old records still validate. The service writes what a record inherited into it (goal, permissions as within, model, dailyRuns) and clears this field." },
           "model": { "type": "ref", "ref": "#modelRef", "description": "Absent: the agent's model. Languid's credit pays only for Languid's picks, as in chat." },
           "permissions": { "type": "ref", "ref": "#permissions", "description": "Absent: the run has no tools." },
@@ -73,6 +73,17 @@
       "required": ["type"],
       "properties": {
         "type": { "type": "string", "const": "webhook" }
+      }
+    },
+    "networkRecord": {
+      "type": "object",
+      "description": "A record of collection created anywhere on the network, read from the public Jetstream. Only records created after the routine (or after it was last turned on), never the agent's own, once per record.",
+      "required": ["type", "collection"],
+      "properties": {
+        "type": { "type": "string", "const": "networkRecord" },
+        "collection": { "type": "string", "format": "nsid", "maxLength": 200 },
+        "from": { "type": "array", "maxLength": 100, "items": { "type": "string", "format": "did" }, "description": "Only records written by these accounts. Required for app.bsky.* collections." },
+        "mentions": { "type": "boolean", "description": "Only records that name the agent: its DID, or an at-uri in its repo, anywhere in the record (a reply to its post, a like of it, a follow, a mention)." }
       }
     },
     "machineRef": {

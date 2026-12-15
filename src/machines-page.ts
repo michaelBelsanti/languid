@@ -5,7 +5,7 @@
 // conversations is a setting on the agent's Settings page, and old templates aren't listed (listedWakeup).
 // Built on the page kit (src/ui-kit.ts). Plain forms, no script.
 
-import { CHANGE_OPTIONS, changeOptionOf, listedWakeup, type BlockChange } from './machines.ts'
+import { CHANGE_OPTIONS, changeOptionOf, listedWakeup, networkWords, type BlockChange } from './machines.ts'
 import { machineWhen } from './machine-card.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { canonicalModelId } from './model-aliases.ts'
@@ -123,7 +123,7 @@ const CSS =
   '.app-body>main .m-form textarea{width:100%;min-height:8.5rem;margin:0;resize:vertical;border-radius:var(--r-panel);line-height:1.55}' +
   // When: a segmented pill (the kit's .k-seg, across the form), one segment per kind, and only the chosen one's controls under it.
   '.m-form .m-pane{display:none;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
-  '.m-form:has(input[name=when][value=keep]:checked) .m-pane[data-when=keep],.m-form:has(input[name=when][value=schedule]:checked) .m-pane[data-when=schedule],.m-form:has(input[name=when][value=change]:checked) .m-pane[data-when=change]{display:flex}' +
+  '.m-form:has(input[name=when][value=keep]:checked) .m-pane[data-when=keep],.m-form:has(input[name=when][value=schedule]:checked) .m-pane[data-when=schedule],.m-form:has(input[name=when][value=change]:checked) .m-pane[data-when=change],.m-form:has(input[name=when][value=network]:checked) .m-pane[data-when=network]{display:flex}' +
   '.m-form .m-pane>*{flex:none;margin:0}.m-form .m-pane .m-w{color:var(--muted)}.m-form .m-pane .m-g{display:inline-flex;align-items:center;gap:var(--s-2)}' +
   // The schedule as one line: Every [1] [days] at [08:00] from [date] [zone]. Once hides the count and says "on".
   '.app-body>main .m-form .m-pane :is(select,input){min-width:0;max-width:100%;margin:0}' +
@@ -131,6 +131,7 @@ const CSS =
   '.app-body>main .m-form .m-pane input[name=every]{width:3.75rem;text-align:center;padding-inline:var(--s-2)}' +
   '.app-body>main .m-form .m-pane input[name=time]{width:8.5rem}.app-body>main .m-form .m-pane input[name=date]{width:9.5rem}' +
   '.app-body>main .m-form .m-pane select[name=zone]{width:auto;flex:1 1 12rem;max-width:18rem}.app-body>main .m-form .m-pane select[name=change]{width:auto;flex:0 1 auto;min-width:14rem}' +
+  '.app-body>main .m-form .m-pane input[name=collection]{flex:1 1 14rem;max-width:20rem}.app-body>main .m-form .m-pane input[name=from]{flex:1 1 12rem;max-width:18rem}' +
   '.m-form .m-pane .m-once,.m-form .m-pane:has(select[name=repeat] option[value=once]:checked) :is(.m-every,.m-from){display:none}' +
   '.m-form .m-pane:has(select[name=repeat] option[value=once]:checked) .m-once{display:inline}' +
   // The new routine's switch, in the head: On, or Off in muted.
@@ -141,7 +142,7 @@ const CSS =
   '.m-on:has(input:focus-visible) .track{outline:1.5px solid var(--fg);outline-offset:3px}' +
   '.m-form .m-acts{display:flex;align-items:center;gap:var(--s-4);margin:var(--s-1) 0 0}.m-form .m-err{margin:0;color:var(--red);font-size:var(--t-sm)}' +
   '@media(max-width:47.99rem){.m-form{gap:var(--s-4)}.m-form .k-seg{--seg-px:var(--s-2)}.m-form .k-seg svg{display:none}' +
-  '.app-body>main .m-form .m-pane select[name=zone]{flex-basis:100%;max-width:none}.app-body>main .m-form .m-pane select[name=change]{flex:1 1 100%;min-width:0}}' +
+  '.app-body>main .m-form .m-pane select[name=zone]{flex-basis:100%;max-width:none}.app-body>main .m-form .m-pane select[name=change]{flex:1 1 100%;min-width:0}.app-body>main .m-form .m-pane :is(input[name=collection],select[name=naming],.m-g:has(input[name=from])){flex:1 1 100%;max-width:none}.app-body>main .m-form .m-pane input[name=from]{flex:1 1 auto;max-width:none}}' +
   '.app-body>main a.k-quiet{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;font-size:var(--t-sm)}.app-body>main a.k-quiet:hover{color:var(--red)}' +
   '.m-hook{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}.m-hook code{font-size:var(--t-sm);overflow-wrap:anywhere;min-width:0;max-width:100%}.m-hook form{margin:0}' +
   '.k-danger .m-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);font-size:var(--t-sm)}.k-danger .m-ask button.k-quiet{color:var(--red)}' +
@@ -157,6 +158,7 @@ export function firesWhen(t: MachineTrigger | undefined, zone: string): string {
   if (t.type === 'threadSettled') return `After a conversation goes quiet for ${n(t.quietMinutes)} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a job finishes'
   if (t.type === 'webhook') return 'When its link is called'
+  if (t.type === 'networkRecord') return networkWords(t).replace(/^w/, 'W')
   return t.intervalSeconds === undefined ? `Once, ${when(t.startsAt, zone)}` : `${cadence(t.intervalSeconds)} from ${when(t.startsAt, zone)}`
 }
 
@@ -223,6 +225,7 @@ const SEG_ICONS: Record<string, string> = {
   keep: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/>',
   schedule: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
   change: '<path d="M5 12a7 7 0 0 1 12.2-4.7M19 12a7 7 0 0 1-12.2 4.7"/><path d="M17.5 4v3.5H14M6.5 20v-3.5H10"/>',
+  network: '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2 2.2 3 4.7 3 7.5s-1 5.3-3 7.5c-2-2.2-3-4.7-3-7.5s1-5.3 3-7.5"/>',
   webhook: '<path d="M10.5 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1"/><path d="M13.5 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/>',
 }
 
@@ -241,7 +244,8 @@ export function newSwitch(form: string, on: boolean): string {
 function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number; maintainer?: boolean }, action: string, m: Partial<Machine>, submit: string, error?: string, id = 'm-form'): string {
   const own = m.trigger
   const change = changeOptionOf(own)
-  const keep = own && own.type !== 'schedule' && own.type !== 'webhook' && !change ? own : undefined
+  const keep = own && own.type !== 'schedule' && own.type !== 'webhook' && own.type !== 'networkRecord' && !change ? own : undefined
+  const network = own?.type === 'networkRecord' ? own : undefined
   const changes = CHANGE_OPTIONS.filter((o) => !o.maintainer || v.maintainer || o === change)
   // A Machine saved with an old id (model-aliases.ts) shows, and saves again, as the id it is now.
   const model = m.model ? canonicalModelId(`${m.model.provider}/${m.model.id}`) : ''
@@ -260,7 +264,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
   const [date, time] = localValue(start, v.zone).split('T')
   const zoneOptions = zones().map((z) => `<option value="${esc(z)}"${z === v.zone ? ' selected' : ''}>${esc(zoneName(z, v.now))}</option>`).join('')
   const unitOptions = Object.keys(UNITS).map((u) => `<option${u === every.unit ? ' selected' : ''}>${u}</option>`).join('')
-  const picked = keep ? 'keep' : change ? 'change' : own?.type === 'webhook' ? 'webhook' : 'schedule'
+  const picked = keep ? 'keep' : change ? 'change' : own?.type === 'webhook' ? 'webhook' : network ? 'network' : 'schedule'
   const seg = (value: string, label: string) =>
     `<label><input type="radio" name="when" value="${value}"${picked === value ? ' checked' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEG_ICONS[value]}</svg><span>${label}</span></label>`
   const w = (text: string, cls = '') => `<span class="m-w${cls ? ` ${cls}` : ''}">${text}</span>`
@@ -269,6 +273,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     (keep ? seg('keep', 'Current') : '') +
     seg('schedule', 'Schedule') +
     seg('change', 'Change') +
+    seg('network', 'Network') +
     seg('webhook', 'Link') +
     `</div>` +
     (keep ? `<div class="m-pane" data-when="keep">${w(esc(firesWhen(keep, v.zone)))}</div>` : '') +
@@ -279,7 +284,12 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     `<span class="m-g">${w('from', 'm-from')}${w('on', 'm-once')}<input type="date" name="date" value="${date}" aria-label="Date"${guess && !scheduled ? ' data-next-hour' : ''}></span>` +
     `<select name="zone" aria-label="Time zone"${guess ? ' data-zone-guess' : ''}>${zoneOptions}</select>` +
     `</div>` +
-    `<div class="m-pane" data-when="change"><select name="change" aria-label="What changes">${changes.map((o) => `<option value="${esc(o.key)}"${o === change ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`
+    `<div class="m-pane" data-when="change"><select name="change" aria-label="What changes">${changes.map((o) => `<option value="${esc(o.key)}"${o === change ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>` +
+    `<div class="m-pane" data-when="network">` +
+    `<input name="collection" maxlength="200" value="${esc(network?.collection ?? '')}" placeholder="town.delve.feed.post" aria-label="Record type" spellcheck="false" autocapitalize="off">` +
+    `<select name="naming" aria-label="Which records"><option value="mentions"${!network || network.mentions ? ' selected' : ''}>Naming your agent</option><option value="any"${network && !network.mentions ? ' selected' : ''}>Any</option></select>` +
+    `<span class="m-g">${w('from')}<input name="from" maxlength="4000" value="${esc((network?.from ?? []).join(', '))}" placeholder="anyone" aria-label="From accounts" spellcheck="false" autocapitalize="off"></span>` +
+    `</div>`
   const field = (label: string, control: string, forId?: string) =>
     `<div class="m-f">${forId ? `<label class="m-l" for="${forId}">${label}</label>` : `<span class="m-l" id="m-when">${label}</span>`}${control}</div>`
   return (

@@ -1377,10 +1377,14 @@ const triggerSchema: Schema = {
     'When it wakes you. { type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
     '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the routine), optionally only those whose top-level text fields equal match, ' +
     'for example ai.languid.eval.case (an eval is saved) or ai.languid.eval.run with match { status: "completed" }; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new; ' +
-    '{ type: "webhook" } when another service calls its secret link (a GitHub webhook, a form, a script): you get the request body after the message. Your owner copies the link from the routine\'s page.',
+    '{ type: "webhook" } when another service calls its secret link (a GitHub webhook, a form, a script): you get the request body after the message. Your owner copies the link from the routine\'s page; ' +
+    '{ type: "networkRecord", collection, from?, mentions? } once for each new record of that collection anywhere on the network (the public Jetstream), never your own: from (handles or DIDs) keeps only those accounts\' records, mentions: true only records that name you (a reply to your post, a like, a follow, a mention). ' +
+    'For example { type: "networkRecord", collection: "town.delve.feed.post", mentions: true } for Delvtown posts that name you. app.bsky.* collections need from.',
   properties: {
-    type: { type: 'string', enum: ['schedule', 'recordWritten', 'webhook'] },
-    collection: str('recordWritten: the collection NSID to watch'),
+    type: { type: 'string', enum: ['schedule', 'recordWritten', 'webhook', 'networkRecord'] },
+    collection: str('recordWritten, networkRecord: the collection NSID to watch'),
+    from: { type: 'array', items: { type: 'string' }, description: 'networkRecord: only records by these accounts (handles or DIDs, at most 100)' },
+    mentions: { type: 'boolean', description: 'networkRecord: only records that name you' },
     match: { type: 'object', description: 'recordWritten: up to 4 top-level fields and the text each must equal' },
     quietMinutes: int('recordWritten: batch, minutes with no new record (1-1440)', 1, 1440),
     startsAt: str('schedule: first run, ISO time with a timezone'),

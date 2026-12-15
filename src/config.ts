@@ -89,6 +89,8 @@ export const ENV = {
   LANGUID_MODAL_GLM_URL: { kind: 'url' },
   LANGUID_MODAL_INFERENCE_URL: { kind: 'url' },
   LANGUID_MODEL: { kind: 'text' },
+  LANGUID_NETWORK_JETSTREAM: { kind: 'list' },
+  LANGUID_NETWORK_LISTEN: { kind: 'flag' },
   LANGUID_NO_BROWSER: { kind: 'flag' },
   LANGUID_NO_REPORTS: { kind: 'flag' },
   LANGUID_NO_UPDATE_CHECK: { kind: 'flag' },

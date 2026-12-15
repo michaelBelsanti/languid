@@ -108,6 +108,7 @@ export const COMMANDS: Record<string, string[]> = {
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
   routines: [
     'languid routines add <handle> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
+    'languid routines watch <handle> <collection> [--from <handles>] [--mentions] <message…>  run when a new record of that collection is published (by those accounts, or naming the agent)',
     'languid routines list <handle>  routines, schedules and their past runs, as JSON',
     'languid routines enable|disable <handle> <rkey>  turn a routine\'s future runs on or off',
     'languid routines delete <handle> <rkey>  delete a routine for good',

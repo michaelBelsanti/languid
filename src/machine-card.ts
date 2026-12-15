@@ -5,7 +5,7 @@
 
 import type { MachineCardFields } from './machines.ts'
 import type { MachineTrigger } from './records.ts'
-import { changeOptionOf, watchedWords } from './machines.ts'
+import { changeOptionOf, networkWords, watchedWords } from './machines.ts'
 import { dropped } from './dropped.ts'
 
 /** The methods whose approval is a routine card. */
@@ -79,6 +79,7 @@ export function machineWhen(t: MachineTrigger | undefined, zone: string): string
   if (t.type === 'threadSettled') return `When a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a background job finishes'
   if (t.type === 'webhook') return 'When its link is called'
+  if (t.type === 'networkRecord') return networkWords(t).replace(/^w/, 'W')
   const start = Date.parse(t.startsAt)
   const p = parts(start, zone)
   const s = t.intervalSeconds

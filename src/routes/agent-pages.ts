@@ -262,6 +262,12 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
             if (!change) return failed('Pick what changes.')
             trigger = change.trigger
           } else if (when === 'webhook') trigger = { type: 'webhook' }
+          else if (when === 'network') {
+            const from = (form.get('from') ?? '').split(/[\s,]+/).map((x) => x.trim().replace(/^@/, '')).filter(Boolean)
+            // Handles go to the service as typed; createMachine finds their DIDs and says which it can't.
+            trigger = { type: 'networkRecord', collection: (form.get('collection') ?? '').trim(), ...(from.length ? { from } : {}), ...(form.get('naming') === 'mentions' ? { mentions: true as const } : {}) }
+            if (!trigger.collection) return failed('Name the record type, like town.delve.feed.post.')
+          }
           else if (when === 'schedule') {
             const picked = form.get('zone') ?? ''
             const repeat = form.get('repeat') === 'every'

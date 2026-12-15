@@ -16,6 +16,7 @@ import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type Po
 import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type Thread, type ToolCall, type Wakeup } from './records.ts'
 import { METHOD_TOOLS, piTools } from './tools.ts'
 import { dropped } from './dropped.ts'
+import { validateNetworkTrigger } from './network-listen.ts'
 
 export const DEFAULT_DAILY_RUNS = 50
 export const DEFAULT_QUIET_MINUTES = 30
@@ -366,7 +367,7 @@ export function maintainerMachines(model?: { provider: string; id: string }) {
   ]
 }
 
-const TRIGGER_TYPES = { threadSettled: 'ai.languid.machine#threadSettled', schedule: 'ai.languid.machine#schedule', jobEnd: 'ai.languid.machine#jobEnd', recordWritten: 'ai.languid.machine#recordWritten', webhook: 'ai.languid.machine#webhook' } as const
+const TRIGGER_TYPES = { threadSettled: 'ai.languid.machine#threadSettled', schedule: 'ai.languid.machine#schedule', jobEnd: 'ai.languid.machine#jobEnd', recordWritten: 'ai.languid.machine#recordWritten', webhook: 'ai.languid.machine#webhook', networkRecord: 'ai.languid.machine#networkRecord' } as const
 const NSID_RE = /^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+){2,}$/
 
 export function validateTrigger(t: any): MachineTrigger {
@@ -385,6 +386,7 @@ export function validateTrigger(t: any): MachineTrigger {
   }
   if (type === 'jobEnd') return { $type: TRIGGER_TYPES.jobEnd, type }
   if (type === 'webhook') return { $type: TRIGGER_TYPES.webhook, type }
+  if (type === 'networkRecord') return { $type: TRIGGER_TYPES.networkRecord, type, ...validateNetworkTrigger(t) }
   if (type === 'recordWritten') {
     const collection = typeof t.collection === 'string' ? t.collection.trim() : ''
     if (!NSID_RE.test(collection) || collection.length > 200) throw new Error('collection must be a collection NSID, like ai.languid.telemetry.feedback')
@@ -403,7 +405,7 @@ export function validateTrigger(t: any): MachineTrigger {
     if (q !== undefined && q !== null && (!Number.isSafeInteger(q) || q < 1 || q > 1440)) throw new Error('quietMinutes must be a whole number from 1 to 1440')
     return { $type: TRIGGER_TYPES.recordWritten, type, collection, ...(match ? { match } : {}), ...(typeof q === 'number' ? { quietMinutes: q } : {}) }
   }
-  throw new Error('trigger.type must be schedule, recordWritten, webhook, threadSettled or jobEnd')
+  throw new Error('trigger.type must be schedule, recordWritten, networkRecord, webhook, threadSettled or jobEnd')
 }
 
 /**
@@ -470,6 +472,12 @@ const WATCHED: Record<string, string> = {
 export const watchedWords = (t: Extract<MachineTrigger, { type: 'recordWritten' }>) =>
   `When ${WATCHED[t.collection] ?? `a new ${t.collection}`}${t.match ? ` with ${Object.entries(t.match).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''} arrives`
 
+/** When a network routine fires, in words: "when a new town.delve.feed.post record that names your agent is published". */
+export function networkWords(t: Extract<MachineTrigger, { type: 'networkRecord' }>): string {
+  const who = t.from ? ` by ${t.from.length === 1 ? t.from[0] : `one of ${t.from.length} accounts`}` : ''
+  return `when a new ${t.collection} record${who}${t.mentions ? ' that names your agent' : ''} is published`
+}
+
 /** When a Machine fires, in words (UTC), for an approval question. The Machines tab says it in the owner's zone. */
 export function triggerWords(t: MachineTrigger | undefined): string {
   if (!t) return 'never: it has no trigger'
@@ -480,6 +488,7 @@ export function triggerWords(t: MachineTrigger | undefined): string {
   if (t.type === 'threadSettled') return `after a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'when a background job finishes'
   if (t.type === 'webhook') return 'when its link is called'
+  if (t.type === 'networkRecord') return networkWords(t)
   if (t.intervalSeconds === undefined) return `once, at ${t.startsAt}`
   const s = t.intervalSeconds
   const [k, unit] = s % 86400 === 0 ? [s / 86400, 'day'] : s % 3600 === 0 ? [s / 3600, 'hour'] : s % 60 === 0 ? [s / 60, 'minute'] : [s, 'second']

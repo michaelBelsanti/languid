@@ -1920,6 +1920,7 @@ const CLI_OPTIONS = {
   enabled: { type: 'boolean' },
   at: { type: 'string' },
   every: { type: 'string' },
+  mentions: { type: 'boolean' },
   budget: { type: 'string' },
   unlimited: { type: 'boolean' },
   uses: { type: 'string' },
@@ -2489,13 +2490,25 @@ async function main() {
 
     case 'routines': {
       const [action, name, ...args] = rest
-      if (!name || !['add', 'list', 'enable', 'disable', 'delete', 'jobs'].includes(action ?? '')) throw new UsageError('expected a routines subcommand and agent', cmd)
+      if (!name || !['add', 'watch', 'list', 'enable', 'disable', 'delete', 'jobs'].includes(action ?? '')) throw new UsageError('expected a routines subcommand and agent', cmd)
       if (!(await serviceUp(state))) throw new UsageError('routines requires a running languid service', cmd)
       const client = clientFromState(state, name)
       if (action === 'list') return console.log(JSON.stringify(await client.listWakeups(), null, 2))
       if (action === 'add') {
         if (!values.at || !args.length) throw new UsageError('add requires --at and a prompt', cmd)
         const made = await client.createSchedule({ prompt: args.join(' '), startsAt: values.at, ...(values.every === undefined ? {} : { intervalSeconds: Number(values.every) }) })
+        return console.log(JSON.stringify(made, null, 2))
+      }
+      if (action === 'watch') {
+        // The service checks the collection and finds the accounts' DIDs.
+        const [collection, ...words] = args
+        if (!collection || !words.length) throw new UsageError('watch requires a collection and a message', cmd)
+        const from = typeof values.from === 'string' ? values.from.split(',').map((s) => s.trim()).filter(Boolean) : undefined
+        const made = await client.createRoutine({
+          name: `${collection}${values.mentions ? ' naming me' : ''}`.slice(0, 200),
+          goal: words.join(' '),
+          trigger: { type: 'networkRecord', collection, ...(from?.length ? { from } : {}), ...(values.mentions ? { mentions: true } : {}) },
+        })
         return console.log(JSON.stringify(made, null, 2))
       }
       if (action === 'jobs') {

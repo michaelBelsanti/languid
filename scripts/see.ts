@@ -19,7 +19,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
-const HELP = `just see <feature|path> [--seed owner|thread|approval] [--desktop|--phone] [--light|--dark] [--publish] [--out <dir>]
+const HELP = `just see <feature|path> [--seed owner|thread|approval] [--desktop|--phone] [--light|--dark] [--click <text>] [--publish] [--out <dir>]
 
   Screenshots a page of this checkout, signed in as a seeded owner, on the dev stack with a scripted model.
   <feature>  a name from docs/context/features.json (chat, inbox, settings-models, …); its route and seed come from there
@@ -28,6 +28,7 @@ const HELP = `just see <feature|path> [--seed owner|thread|approval] [--desktop|
              Default: the feature's seed, else thread
   --desktop, --phone, --light, --dark   only those (default: desktop and phone, light and dark: four PNGs)
   --publish  also write index.html with the screenshots inside, to host as one page
+  --click    click the element with this exact text before each screenshot (a form's other choice, a tab)
   --out      where to write (default .evidence/<commit>/<feature>)
 
   Output: the PNGs and summary.md (console errors, 5xx responses, new error-stream signatures). Exit 1 when any.
@@ -43,7 +44,7 @@ const opt = (name: string) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : undefined
 }
-const valued = new Set(['--seed', '--out'])
+const valued = new Set(['--seed', '--out', '--click'])
 const target = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? ''))
 if (!target) {
   console.error(HELP)
@@ -150,6 +151,10 @@ try {
       const res = await page.goto(url + pathOf, { waitUntil: 'load' })
       if (!res || res.status() >= 400) problems.push(`${where}: ${pathOf} answered ${res?.status()}`)
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => problems.push(`${where}: still loading after 5 s (polling is fine; noted)`))
+      // --click: show a state behind a control, such as a form's other choice.
+      const click = opt('--click')
+      if (click) await page.getByText(click, { exact: true }).first().click().catch((e: unknown) => problems.push(`${where}: couldn't click ${click}: ${e instanceof Error ? e.message.split('\n')[0] : e}`))
+      if (click) await page.waitForTimeout(400)
       const file = `${device}-${scheme}.png`
       await page.screenshot({ path: path.join(out, file) })
       shots.push({ file, device, scheme })
