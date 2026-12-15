@@ -11,6 +11,7 @@ import { Readable } from 'node:stream'
 import { isPrivateAddress } from './atproto/identity.ts'
 import type { McpFetch } from './mcp-client.ts'
 import { guardedLookup, readCapped, TooBig } from './net-guard.ts'
+import { allowsHost, privateHosts } from './private-hosts.ts'
 
 export class UnsafeUrl extends Error {}
 
@@ -31,11 +32,14 @@ export function checkMcpUrl(raw: unknown, o: GuardOptions = {}): URL {
     throw new UnsafeUrl(`${String(raw).slice(0, 200)} is not a URL`)
   }
   if (o.trusted?.includes(u.origin)) return u
-  if (u.protocol !== 'https:') throw new UnsafeUrl('only https:// servers can be added here; run a local server through a computer instead')
-  if (u.username || u.password) throw new UnsafeUrl('leave the user name and password out of the URL')
   const host = u.hostname.replace(/^\[|\]$/g, '')
-  if (net.isIP(host) && isPrivateAddress(host)) throw new UnsafeUrl(`${host} is a private address`)
-  if (/^(localhost|.*\.localhost|.*\.internal|.*\.local|.*\.ts\.net)$/i.test(host) || !host.includes('.')) throw new UnsafeUrl(`${host} is a local name; run a local server through a computer instead`)
+  // A host the operator allowed (LANGUID_PRIVATE_HOSTS, self-hosting only) may be on plain http: tailnet and LAN services often have no certificate.
+  const allowed = allowsHost(host)
+  const instead = privateHosts().hint ? `; add ${host} to LANGUID_PRIVATE_HOSTS to allow it` : '; run a local server through a computer instead'
+  if (u.protocol !== 'https:' && !(allowed && u.protocol === 'http:')) throw new UnsafeUrl(`only https:// servers can be added here${instead}`)
+  if (u.username || u.password) throw new UnsafeUrl('leave the user name and password out of the URL')
+  if (net.isIP(host) && isPrivateAddress(host) && !allowed) throw new UnsafeUrl(`${host} is a private address${privateHosts().hint ? instead : ''}`)
+  if (!allowed && (/^(localhost|.*\.localhost|.*\.internal|.*\.local|.*\.ts\.net)$/i.test(host) || !host.includes('.'))) throw new UnsafeUrl(`${host} is a local name${instead}`)
   if (o.selfOrigins?.some((s) => sameOrigin(s, u))) throw new UnsafeUrl('that is Languid itself')
   return u
 }

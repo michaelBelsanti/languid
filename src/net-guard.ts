@@ -14,6 +14,7 @@ import net from 'node:net'
 import { Readable } from 'node:stream'
 import { isPrivateAddress } from './atproto/identity.ts'
 import { dropped } from './dropped.ts'
+import { allowsHost, allowsResolved, privateHint } from './private-hosts.ts'
 
 /** A request refused by the address policy. */
 export class UnsafeAddress extends Error {}
@@ -24,14 +25,16 @@ const unsafe: MakeError = (m) => new UnsafeAddress(m)
 
 /**
  * A `lookup` for net/http/https that resolves every address of a name and refuses the connection
- * when any of them is private. `error` makes the refusal (each caller has its own error type).
+ * when any of them is private, unless the operator allowed the name or those addresses
+ * (LANGUID_PRIVATE_HOSTS, src/private-hosts.ts). `error` makes the refusal (each caller has its own error type).
  */
 export function guardedLookup(error: MakeError = unsafe): net.LookupFunction {
   return (hostname, options, cb) => {
     dns.lookup(hostname, { ...options, all: true }, (err, list) => {
       if (err) return cb(err, '')
       if (!list.length) return cb(error(`cannot resolve ${hostname}`), '')
-      if (list.some((a) => isPrivateAddress(a.address))) return cb(error(`refusing ${hostname}: it resolves to a private address`), '')
+      const priv = list.filter((a) => isPrivateAddress(a.address)).map((a) => a.address)
+      if (!allowsResolved(hostname, priv)) return cb(error(`refusing ${hostname}: it resolves to a private address${privateHint(hostname)}`), '')
       if (options.all) return cb(null, list)
       cb(null, list[0].address, list[0].family)
     })
@@ -65,10 +68,15 @@ export function checkUrl(u: URL, o: { allowHttp?: boolean; error?: MakeError } =
   if (u.username || u.password) throw error(`refusing ${u.host}: the URL has a user name or password`)
   const host = u.hostname.replace(/^\[|\]$/g, '')
   // An address literal never goes through a lookup: check it here.
-  if (net.isIP(host) && isPrivateAddress(host)) throw error(`refusing ${host}: it resolves to a private address`)
+  if (net.isIP(host) && isPrivateAddress(host) && !allowsHost(host)) throw error(`refusing ${host}: it resolves to a private address${privateHint(host)}`)
   // Names only a local network or a cloud's private DNS answers (metadata.google.internal, Fly's .internal and
-  // .flycast, localhost): refused by name too, whatever they resolve to.
-  if (!net.isIP(host) && (!host.includes('.') || /(^|\.)(localhost|internal|flycast|local|home\.arpa)\.?$/i.test(host))) throw error(`refusing ${host}: a local name`)
+  // .flycast, localhost): refused by name too, whatever they resolve to, unless the operator allowed the name.
+  if (!net.isIP(host) && isLocalName(host) && !allowsHost(host)) throw error(`refusing ${host}: a local name${privateHint(host)}`)
+}
+
+/** A name only a local network or a cloud's private DNS answers: dotless, localhost, .internal, .flycast, .local, .home.arpa. */
+export function isLocalName(host: string): boolean {
+  return !host.includes('.') || /(^|\.)(localhost|internal|flycast|local|home\.arpa)\.?$/i.test(host)
 }
 
 /** One request, through the guarded lookup and agent, as a Response whose body streams. */

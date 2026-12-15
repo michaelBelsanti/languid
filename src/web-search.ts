@@ -13,6 +13,7 @@ import zlib from 'node:zlib'
 import { decodeBody } from './decode-body.ts'
 import { isPrivateAddress } from './atproto/identity.ts'
 import { guardedLookup } from './net-guard.ts'
+import { allowsHost, privateHint } from './private-hosts.ts'
 import { addOwnerSpend, budgetLeft, managedPrice } from './owners.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
@@ -346,8 +347,9 @@ export function fetchableUrl(raw: unknown): URL {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new FetchError('only http and https URLs can be fetched')
   if (u.username || u.password) throw new FetchError('URLs with a user name or password are not fetched')
   const host = u.hostname.replace(/^\[|\]$/g, '')
-  if (net.isIP(host) && isPrivateAddress(host)) throw new FetchError(`refusing ${host}: a private address`)
-  if (/^(localhost|.*\.localhost|.*\.internal|.*\.local)$/i.test(host)) throw new FetchError(`refusing ${host}: a local name`)
+  if (allowsHost(host)) return u
+  if (net.isIP(host) && isPrivateAddress(host)) throw new FetchError(`refusing ${host}: a private address${privateHint(host)}`)
+  if (/^(localhost|.*\.localhost|.*\.internal|.*\.local)$/i.test(host)) throw new FetchError(`refusing ${host}: a local name${privateHint(host)}`)
   return u
 }
 

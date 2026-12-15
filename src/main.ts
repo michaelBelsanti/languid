@@ -2332,6 +2332,11 @@ async function main() {
       saveState(state)
       // A malformed variable (a number, URL or flag that isn't one) stops the service here, named, rather than being read as unset later.
       const envProblems = checkEnv()
+      try {
+        ;(await import('./private-hosts.ts')).checkPrivateHosts()
+      } catch (e) {
+        envProblems.push((e as Error).message)
+      }
       if (envProblems.length) {
         console.error(`languid serve: ${envProblems.length} environment variable(s) to fix (src/config.ts):\n  ${envProblems.join('\n  ')}`)
         process.exit(1)

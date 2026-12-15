@@ -7,6 +7,7 @@ import { decisionKey } from './auto-approve.ts'
 import { canTranscribe } from './transcribe.ts'
 import { comailConfig } from './notify.ts'
 import { processEnv } from './config.ts'
+import { privateHosts } from './private-hosts.ts'
 
 /** Provider keys pi reads by their usual names: models the service itself can call. */
 const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'MOONSHOT_API_KEY', 'ZAI_API_KEY', 'NVIDIA_API_KEY', 'TOGETHER_API_KEY']
@@ -30,9 +31,12 @@ export function servicesSummary(env: NodeJS.ProcessEnv = processEnv()): string {
   ]
   const on = services.filter((s) => s[1]).map((s) => s[0])
   const off = services.filter((s) => !s[1]).map((s) => `${s[0]} (${s[2]})`)
+  const priv = privateHosts(env)
   return [
     `services: models on ${models.length ? models.join(', ') : 'no service keys (owners connect their own in Settings → Models)'}`,
     `on: ${on.join(', ') || 'none'}`,
     `off: ${off.join(', ') || 'none'}`,
+    // Off Fly only: which private and tailnet hosts agents and owners' servers may reach (src/private-hosts.ts).
+    ...(priv.hint ? [`private hosts: ${priv.summary === 'none' ? 'none (LANGUID_PRIVATE_HOSTS)' : priv.summary}`] : []),
   ].join('; ')
 }

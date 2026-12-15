@@ -12,6 +12,7 @@ import net from 'node:net'
 import { safeFetch } from '../net-guard.ts'
 import { dropped } from '../dropped.ts'
 import { getEnv } from '../config.ts'
+import { allowsResolved, privateHint } from '../private-hosts.ts'
 
 const TIMEOUT_MS = 10_000
 const MAX_BYTES = 4 * 1024 * 1024
@@ -103,7 +104,7 @@ export async function checkHost(u: URL, trusted: string[]) {
   const host = u.hostname.replace(/^\[|\]$/g, '')
   const addresses = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true }).catch(() => [])).map((a) => a.address)
   if (!addresses.length) throw new IdentityError(`cannot resolve ${host}`)
-  if (addresses.some(isPrivateAddress)) throw new IdentityError(`refusing ${host}: it resolves to a private address`)
+  if (!allowsResolved(host, addresses.filter(isPrivateAddress))) throw new IdentityError(`refusing ${host}: it resolves to a private address${privateHint(host)}`)
 }
 
 /** GET a URL, its host checked as it connects. Redirects are not followed. */

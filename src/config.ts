@@ -107,6 +107,7 @@ export const ENV = {
   LANGUID_PDS_RATE_LIMIT_BYPASS_KEY: { kind: 'secret' },
   LANGUID_PLANS: { kind: 'flag', also: ['paused', 'open'] },
   LANGUID_PLC: { kind: 'url' },
+  LANGUID_PRIVATE_HOSTS: { kind: 'list' },
   LANGUID_PROVIDER_DIAGNOSTICS: { kind: 'flag' },
   LANGUID_RATE_LIMITS: { kind: 'flag' },
   LANGUID_REMOTE_JOBS: { kind: 'flag' },
