@@ -20,7 +20,16 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
   unset TS_AUTHKEY
   TS_STATE="${TS_STATE_DIR:-/var/lib/tailscale}"
   mkdir -p "$TS_STATE" && chmod 700 "$TS_STATE"
-  tailscaled --state="$TS_STATE/tailscaled.state" --socket=/var/run/tailscale/tailscaled.sock &
+  # tailscaled is kept running by a small loop: the shell below execs into node, which never reaps or restarts a
+  # child, so a tailscaled that exits stays a zombie and the tailnet is gone until a restart (2026-12-15). It
+  # comes back from its saved state on its own, without `tailscale up`.
+  (
+    while :; do
+      tailscaled --state="$TS_STATE/tailscaled.state" --socket=/var/run/tailscale/tailscaled.sock || true
+      echo "languid: tailscaled exited; starting it again in 5 s" >&2
+      sleep 5
+    done
+  ) &
   for i in $(seq 1 50); do [ -S /var/run/tailscale/tailscaled.sock ] && break; sleep 0.2; done
   # An auth key (tskey-auth-...) or an OAuth client secret (tskey-client-...), which never expires.
   # A client secret needs tags (TS_TAGS); TS_EPHEMERAL picks the node's lifetime.
@@ -33,7 +42,11 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
   ts_key_file="$ts_key_dir/authkey"
   (umask 077; printf '%s' "$KEY" > "$ts_key_file")
   unset KEY
-  set -- --authkey="file:$ts_key_file" --hostname="${TS_HOSTNAME:-nimbus-fly}"
+  # --accept-dns=false: Tailscale must not take over /etc/resolv.conf. On 2026-12-15 tailscaled died, its resolver
+  # (100.100.100.100) went with it, and every outbound call from the host (PDS, PLC, OAuth, models) timed out.
+  # Nothing here needs MagicDNS names; Fly's resolver also knows the *.internal names. --reset applies exactly these
+  # flags over the preferences saved in TS_STATE, which still accept DNS.
+  set -- --reset --accept-dns=false --authkey="file:$ts_key_file" --hostname="${TS_HOSTNAME:-nimbus-fly}"
   if [ -n "${TS_TAGS:-}" ]; then
     set -- "$@" --advertise-tags="$TS_TAGS"
   fi
