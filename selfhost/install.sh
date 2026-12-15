@@ -13,6 +13,9 @@
 #   ./selfhost/install.sh --plc http://127.0.0.1:2582   your PDS's own PLC directory (default https://plc.directory)
 #   ./selfhost/install.sh --image <ref>         run that image (pulled) instead
 #   ./selfhost/install.sh --build               always build from this checkout (remembered; --pull undoes it)
+#   ./selfhost/install.sh --tailscale           put Languid on your tailnet, at https://languid.<tailnet>.ts.net (remembered;
+#       --tailscale-hostname <name> names it; --no-tailscale undoes it). The first time it needs an auth key, from
+#       TS_AUTHKEY or a prompt.
 #
 # --existing makes an account you already have, on any PDS, the owner: you sign in to it with OAuth, and
 # Languid keeps no password (with LANGUID_OWNER_PASSWORD set, it keeps that password instead, for a PDS whose
@@ -23,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing="" build="" plc=""
+pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing="" build="" plc="" tailscale="" ts_hostname=""
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$(basename "$0")"; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -41,6 +44,9 @@ while [ $# -gt 0 ]; do
     --image) image=${2:?}; shift ;;
     --build) build=1 ;;
     --pull) build=0 ;;
+    --tailscale) tailscale=1 ;;
+    --tailscale-hostname) tailscale=1; ts_hostname=${2:?}; shift ;;
+    --no-tailscale) tailscale=0 ;;
     --existing) existing=1 ;;
     --new-owner) existing=0 ;;
     --yes|-y) yes=1 ;;
@@ -151,11 +157,27 @@ remember() { # remember KEY VALUE: replace or add a line in languid.env
   echo "$1=$2" >> languid.env.new
   chmod 600 languid.env.new && mv languid.env.new languid.env
 }
+forget() { grep -v "^$1=" languid.env > languid.env.new || true; chmod 600 languid.env.new && mv languid.env.new languid.env; }
+if [ "$tailscale" != 0 ] && { [ "$tailscale" = 1 ] || [ -n "$(setting LANGUID_TAILSCALE)" ]; } && { [ "$host_network" = 1 ] || [ "$(setting LANGUID_DOCKER_NETWORK)" = host ]; }; then
+  die "--tailscale needs Languid's own network; it can't share this computer's (--host-network).
+On a computer that already runs Tailscale, --host-network alone reaches your tailnet. --no-tailscale turns Tailscale off."
+fi
 if [ "$host_network" = 1 ]; then
   [ "$(setting LANGUID_DOCKER_NETWORK)" = host ] || remember LANGUID_DOCKER_NETWORK host
 elif [ "$(setting LANGUID_DOCKER_NETWORK)" = host ]; then
   host_network=1
 fi
+# --tailscale is remembered as LANGUID_TAILSCALE=<hostname on the tailnet>.
+if [ "$tailscale" = 1 ]; then
+  ts_hostname=${ts_hostname:-$(setting LANGUID_TAILSCALE)}
+  ts_hostname=${ts_hostname:-languid}
+  case "$ts_hostname" in *[!a-zA-Z0-9-]*|-*|"") die "--tailscale-hostname takes letters, digits and dashes: $ts_hostname" ;; esac
+  [ "$(setting LANGUID_TAILSCALE)" = "$ts_hostname" ] || remember LANGUID_TAILSCALE "$ts_hostname"
+elif [ "$tailscale" = 0 ]; then
+  forget LANGUID_TAILSCALE
+  case "$(setting LANGUID_LAN_URL)" in *.ts.net*) forget LANGUID_LAN_URL ;; esac
+fi
+ts_hostname=$(setting LANGUID_TAILSCALE)
 # The address the service takes connections on, 127.0.0.1 unless --listen says otherwise. With its own
 # network the container listens everywhere and Docker publishes the port on this address; sharing this
 # computer's network, the service itself listens on it.
@@ -170,6 +192,83 @@ if [ -n "$build" ]; then remember LANGUID_BUILD "$build"; fi
 url=$(sed -n 's/^LANGUID_URL=//p' languid.env | tail -1)
 port=2590
 case "$url" in http://127.0.0.1:*|http://localhost:*) port=${url##*:} ;; esac
+
+# ---- Tailscale (--tailscale) -----------------------------------------------------------------------
+# Three containers share one network: languid-net holds it (the port, DNS settings, host.docker.internal) and
+# does nothing else, so it never restarts on its own; languid-tailscale runs tailscaled in it; languid joins it.
+# Either of them can restart without taking the network from the other.
+# DNS asks Tailscale's resolver first (tailnet names) and this computer's resolvers after it. When tailscaled
+# isn't running, a route marks its resolver unreachable, so lookups go straight to the next one: public names
+# keep resolving.
+ts_state() { docker exec languid-tailscale tailscale status --json 2>/dev/null; }
+ts_field() { sed -n "s/^[[:space:]]*\"$1\": \"\\([^\"]*\\)\".*/\\1/p" | head -1; }
+ts_image=${LANGUID_TAILSCALE_IMAGE:-tailscale/tailscale:stable}
+ts_key=${TS_AUTHKEY:-}
+# Before anything stops: the image, and an auth key unless the node already logged in (its state is in the volume
+# languid_tailscale).
+prepare_tailscale() {
+  say "Pulling $ts_image"
+  docker pull -q "$ts_image" >/dev/null 2>&1 || docker image inspect "$ts_image" >/dev/null 2>&1 || die "couldn't pull $ts_image"
+  docker run --rm -v languid_tailscale:/s --entrypoint test "$ts_image" -s /s/tailscaled.state 2>/dev/null && return 0
+  if [ -z "$ts_key" ] && [ "$yes" != 1 ] && [ -t 0 ]; then
+    read -r -s -p "Tailscale auth key (tskey-auth-..., from https://login.tailscale.com/admin/settings/keys): " ts_key; echo
+  fi
+  [ -n "$ts_key" ] || die "--tailscale needs an auth key the first time: make one at https://login.tailscale.com/admin/settings/keys,
+then run TS_AUTHKEY=tskey-auth-... ./selfhost/install.sh --tailscale"
+}
+start_tailscale() {
+  local st="" backend="" fqdn certs dns=() tun=() auth=()
+  # The resolvers Docker gives a container here, without Tailscale's own.
+  local ns
+  for ns in $(docker run --rm --entrypoint sed "$ts_image" -n 's/^nameserver //p' /etc/resolv.conf | grep -v '^100\.100\.100\.100$' | head -2); do dns+=(--dns "$ns"); done
+  [ ${#dns[@]} -gt 0 ] || dns=(--dns 1.1.1.1 --dns 8.8.8.8)
+  docker run -d --name languid-net --restart unless-stopped --cap-add NET_ADMIN --hostname "$ts_hostname" \
+    -p "$pub:$port:2590" --add-host host.docker.internal:host-gateway \
+    --dns 100.100.100.100 "${dns[@]}" --dns-option timeout:1 --dns-option attempts:2 \
+    --entrypoint sh "$ts_image" -c 'ip route add unreachable 100.100.100.100/32 2>/dev/null; trap "exit 0" TERM; sleep infinity & wait' >/dev/null
+  if [ -c /dev/net/tun ]; then
+    tun=(--device /dev/net/tun --cap-add NET_ADMIN --cap-add NET_RAW -e TS_USERSPACE=false)
+  else
+    echo "No /dev/net/tun here: Tailscale runs in userspace. Your tailnet reaches Languid; Languid can't reach your tailnet."
+    tun=(-e TS_USERSPACE=true)
+  fi
+  [ -n "$ts_key" ] && auth=(-e TS_AUTHKEY)
+  printf '%s\n' '{"TCP":{"443":{"HTTPS":true}},"Web":{"${TS_CERT_DOMAIN}:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:2590"}}}}}' > tailscale-serve.json
+  TS_AUTHKEY=$ts_key docker run -d --name languid-tailscale --restart unless-stopped --network container:languid-net "${tun[@]}" ${auth[@]+"${auth[@]}"} \
+    -e TS_STATE_DIR=/var/lib/tailscale -e TS_HOSTNAME="$ts_hostname" -e TS_AUTH_ONCE=true -e TS_ACCEPT_DNS=false \
+    -e TS_SERVE_CONFIG=/config/serve.json -v languid_tailscale:/var/lib/tailscale -v "$PWD/tailscale-serve.json:/config/serve.json:ro" \
+    "$ts_image" >/dev/null
+  say "Waiting for Tailscale"
+  for _ in $(seq 1 30); do
+    st=$(ts_state) || st=""
+    backend=$(printf '%s\n' "$st" | ts_field BackendState)
+    [ "$backend" = Running ] && break
+    sleep 2
+  done
+  if [ "$backend" != Running ]; then
+    echo "Tailscale didn't log in (${backend:-not running}); Languid starts without it. See: docker logs languid-tailscale"
+    echo "With a new auth key: TS_AUTHKEY=tskey-auth-... ./selfhost/install.sh"
+    return 0
+  fi
+  # The node's name on the tailnet, and whether the tailnet gives it HTTPS certificates.
+  fqdn=$(printf '%s\n' "$st" | ts_field DNSName); fqdn=${fqdn%.}
+  certs=$(printf '%s\n' "$st" | tr -d ' \n' | sed -n 's/.*"CertDomains":\["\([^"]*\)".*/\1/p')
+  case "$fqdn" in
+    *.ts.net)
+      if [ -n "$certs" ]; then ts_url="https://$fqdn"
+      else
+        ts_url="http://$fqdn:2590"
+        echo "Your tailnet has no HTTPS certificates, so Languid is at $ts_url there. Turn on HTTPS on the DNS page of the Tailscale admin console and run ./selfhost/install.sh again for https://$fqdn."
+      fi
+      # Pages there, sign-in links and join codes for computers use this address.
+      case "$(setting LANGUID_LAN_URL)" in ""|*.ts.net*) [ "$(setting LANGUID_LAN_URL)" = "$ts_url" ] || remember LANGUID_LAN_URL "$ts_url" ;;
+        *) echo "LANGUID_LAN_URL is already $(setting LANGUID_LAN_URL); leaving it. Languid is also at $ts_url on your tailnet." ;; esac
+      # Requests through Tailscale's proxy come from 127.0.0.1; the header carries each device's own address.
+      [ -n "$(setting LANGUID_CLIENT_IP_HEADER)" ] || remember LANGUID_CLIENT_IP_HEADER x-forwarded-for
+      ;;
+    *) echo "Tailscale is up, but the node has no .ts.net name: turn on MagicDNS in the Tailscale admin console and run ./selfhost/install.sh again." ;;
+  esac
+}
 
 # ---- start ----------------------------------------------------------------------------------------
 published=atcr.io/languid.ai/languid:latest
@@ -204,8 +303,16 @@ if [ "$fresh" = 1 ] && [ -z "$(setting LANGUID_OAUTH_KEYS)" ]; then
   ;; esac
 fi
 
+[ -z "$ts_hostname" ] || prepare_tailscale
 docker rm -f languid >/dev/null 2>&1 || true
-if [ "$host_network" = 1 ]; then
+docker rm -f languid-tailscale languid-net >/dev/null 2>&1 || true
+ts_url=""
+if [ -n "$ts_hostname" ]; then
+  case "$listen" in *:*) pub="[$listen]" ;; *) pub=$listen ;; esac
+  start_tailscale
+  net=(--network container:languid-net -e LANGUID_LISTEN_HOST=0.0.0.0)
+  in_port=2590
+elif [ "$host_network" = 1 ]; then
   net=(--network host -e "PORT=$port")
   in_port=$port
   [ "$listen" = 0.0.0.0 ] || [ "$listen" = "::" ] || in_host=$listen
@@ -286,8 +393,12 @@ else
   echo
   say "Languid is running at $url (owner: $owner_handle)"
 fi
+if [ -n "$ts_url" ]; then
+  echo "On your tailnet it's at $ts_url. To sign in there, run this here and open the link it prints:"
+  echo "  docker exec languid languid admin sign-in-link"
+fi
 case "$url" in http://127.0.0.1:*|http://localhost:*)
-  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  if [ -z "$ts_url" ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     echo "From another computer, open an SSH tunnel to this one and then $url there:"
     echo "  ssh -N -L $port:127.0.0.1:$port $(id -un)@$(hostname)"
   fi ;;

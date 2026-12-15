@@ -9,4 +9,5 @@ dev/plc/node_modules/
 .claude/
 __pycache__/
 selfhost/languid.env
+selfhost/tailscale-serve.json
 .evidence/

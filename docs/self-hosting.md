@@ -58,6 +58,8 @@ atproto sign-in works only at `http://127.0.0.1` or at an HTTPS address. So to u
 ssh -N -L 2590:127.0.0.1:2590 you@server
 ```
 
+**Use your tailnet.** Run `./selfhost/install.sh --tailscale` ([Put Languid on your tailnet](#reach-private-and-tailscale-services)).
+
 **Sign in with a link on your network.** For you and your admins, on a network you trust:
 
 1. Run `./selfhost/install.sh --listen 0.0.0.0` and firewall port 2590 from the internet.
@@ -165,28 +167,19 @@ LANGUID_PRIVATE_HOSTS=*.ts.net,100.64.0.0/10,nas.local,192.168.1.0/24
 
 People who sign in to your install and the people who message its agents can reach the same hosts, so list only what you'd let them use. The `services:` line in `docker logs languid` shows the list Languid read.
 
-**Resolve tailnet names.** Languid looks names up from inside its container. If `nas.tail1234.ts.net` doesn't resolve, use its `100.x` address, run `./selfhost/install.sh --host-network` on a computer that runs Tailscale, or run Languid in a Tailscale container's network, which also puts Languid on your tailnet as `languid`:
+**Put Languid on your tailnet.** Run the installer with `--tailscale` and an [auth key](https://login.tailscale.com/admin/settings/keys):
 
-```yaml
-services:
-  tailscale:
-    image: tailscale/tailscale
-    hostname: languid
-    environment:
-      TS_AUTHKEY: tskey-auth-...
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_USERSPACE: "false"
-    devices: [/dev/net/tun]
-    cap_add: [NET_ADMIN]
-    dns: [100.100.100.100]
-    volumes: [tailscale:/var/lib/tailscale]
-  languid:
-    image: atcr.io/languid.ai/languid
-    network_mode: service:tailscale
-    env_file: selfhost/languid.env
-    volumes: [languid_data:/var/lib/languid]
-volumes: { tailscale: {}, languid_data: {} }
+```sh
+TS_AUTHKEY=tskey-auth-... ./selfhost/install.sh --tailscale
 ```
+
+Languid joins your tailnet as `languid` (`--tailscale-hostname` picks another name), resolves your tailnet's names and serves its pages at `https://languid.<your tailnet>.ts.net` to every device on it. To sign in there, run `docker exec languid languid admin sign-in-link` and open the link it prints. Computers on your tailnet join at that address too. The installer remembers the setting; `--no-tailscale` turns it off.
+
+Turn on MagicDNS and HTTPS on the DNS page of the Tailscale admin console first. Without HTTPS, the address is `http://languid.<your tailnet>.ts.net:2590`. Tailscale runs in a container of its own, `languid-tailscale`, beside Languid. If it stops, Languid keeps running and keeps reaching everything outside your tailnet.
+
+Your PDS signs you in at `LANGUID_URL`, so the installer leaves that address alone. Set it to the `.ts.net` address only if your PDS is on your tailnet too.
+
+Without the installer, use the tailnet's `100.x` addresses, or run Languid with `--host-network` on a computer that runs Tailscale.
 
 ## Let other people sign in
 
@@ -356,6 +349,7 @@ Besides the ones above, all optional, in `selfhost/languid.env`:
 | `LANGUID_RATE_LIMITS` | `off` turns off the per-address limits on requests. |
 | `LANGUID_NO_UPDATE_CHECK` | `1` stops the CLI from checking for updates. |
 | `LANGUID_PRIVATE_HOSTS` | Private hosts agents, tool servers and model servers can reach. Your tailnet unless you set it ([Reach private and Tailscale services](#reach-private-and-tailscale-services)). |
+| `LANGUID_TAILSCALE` | The name Languid has on your tailnet. Set by `install.sh --tailscale`; `--no-tailscale` removes it. |
 | `LANGUID_PLC` | Your own PLC directory, such as `http://127.0.0.1:2582` ([A PDS on a private PLC directory](#a-pds-on-a-private-plc-directory)). The installer's `--plc` sets it. |
 
 ## Other ways to host
