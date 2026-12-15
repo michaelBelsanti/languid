@@ -529,6 +529,12 @@ pub struct History {
     pub rex_jobs: Vec<RexJob>,
 }
 
+fn valid_rex_session(session: &str) -> bool {
+    session.strip_prefix("languid-").is_some_and(|name| {
+        (4..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 /// The service supplies only jobs the owner can open, newest first.
 #[derive(Clone, Debug, Deserialize)]
 pub struct RexJob {
@@ -655,21 +661,19 @@ impl Client {
         Ok(serde_json::from_value(v)?)
     }
 
-    /// Opening a pane is a single owner action. The service chooses the computer and
-    /// supplies the directions as plain text. Never run a command or open a URL here.
+    /// One owner action. Use the structured session name, never a command, URL or
+    /// terminal address from the server. The computer must match the selected row.
     pub fn open_rex(&self, agent: &str, thread: &str, job: &RexJob) -> Result<String> {
         let reply = self.post(
             "ai.languid.thread.openRex",
             json!({ "agent": agent, "thread": thread, "job": job.job }),
         )?;
-        let message = reply["message"].as_str().unwrap_or_default();
+        let session = reply["session"].as_str().unwrap_or_default();
         anyhow::ensure!(
-            reply["computer"] == job.computer
-                && reply["session"].as_str().is_some_and(|s| !s.trim().is_empty())
-                && !message.trim().is_empty(),
+            reply["computer"] == job.computer && valid_rex_session(session),
             "Missing or mismatched Rex directions"
         );
-        Ok(message.to_owned())
+        Ok(session.to_owned())
     }
 
     /// Dictation only returns a draft. Never retry this billed request automatically.
@@ -861,6 +865,14 @@ mod tests {
         .unwrap();
         assert!(matches!(&t[0], Turn::Routine { name, .. } if name == "Memory keeper"));
         assert!(matches!(&t[2], Turn::Reply { steps: 2, .. }));
+    }
+
+    #[test]
+    fn only_plain_rex_session_names_are_copyable() {
+        assert!(valid_rex_session("languid-0abebc309adb"));
+        for name in ["", "--help", "languid-", "languid-1234\n", "rex://server", "languid-ab cd", "languid-../foo"] {
+            assert!(!valid_rex_session(name));
+        }
     }
 
     #[test]

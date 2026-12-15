@@ -354,7 +354,7 @@ class Service:
             return {"threads": sorted(rows, key=lambda t: t["updatedAt"], reverse=True)}
         if method == "thread.openRex":
             if data == {"agent": "scout", "thread": "3mbuild", "job": "job_debug"}:
-                return {"session": "languid-123", "computer": "cumulus", "message": "In Rex on cumulus, select languid-123."}
+                return {"session": "languid-123456789abc", "computer": "cumulus", "message": "In Rex on cumulus, select languid-123456789abc."}
             if data == {"agent": "scout", "thread": "3mbuild", "job": "job_tests"}:
                 raise Failure("Reconnect lab to open this log.", 409, "ComputerOffline")
             raise Failure("No such job in this thread.", 404, "JobNotFound")

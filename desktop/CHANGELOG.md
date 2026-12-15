@@ -2,6 +2,12 @@
 
 [Download Languid Desktop](https://languid.ai/docs/desktop#download) · [How to update](https://languid.ai/docs/desktop#updates) · [Source tags](https://tangled.org/cameron.stream/languid/tags)
 
+## 0.0.12
+
+December 15, 2026
+
+- **Go straight to a local job on Mac.** With Rex running and Remote Control on, **Open in Rex** brings the job’s tab forward. For remote jobs or when Desktop can’t switch tabs, copy the session name beside the job.
+
 ## 0.0.11
 
 December 15, 2026

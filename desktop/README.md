@@ -16,7 +16,7 @@ What works so far:
 - **Dictation**: click the mic, speak and choose **Done**. **Cancel** or Escape discards the recording. After four minutes the mic stops automatically. Finished recordings go to your service for [transcription](../docs/site/speech-to-text.md), which uses credit like the web mic. The text goes into the draft for review. Undo removes it. Switching threads dismisses dictation.
 - **Threads**: the agent's threads, most recent first.
 - **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and a step count you can open. If a reply stops early, the reason stays with the steps. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block. Wrap changes how long lines appear and preserves the copied text.
-- **Open in Rex**: the latest available background job appears at the end of the chat. Choose **Show all** to see earlier jobs. Choose **Open in Rex** beside a job, then select the computer and session Desktop names. You can view the log or type in an interactive terminal. Opening a job never repeats the command.
+- **Open in Rex**: the latest available background job appears at the end of the chat. Choose **Show all** to see earlier jobs. Choose **Open in Rex** beside a job. On Mac, if Rex is running with Remote Control on, Desktop can take you straight to the local tab. Otherwise, select the computer and session shown beside the job. You can view the log or type in an interactive terminal. Opening a job never repeats the command.
 - **Light and dark**, following the system, in the Foot and shell design system (`docs/design-system.md`).
 
 ## Work in two threads
@@ -116,6 +116,6 @@ The smoke test needs a graphical session. It draws hidden native windows against
 
 Only through the public API ([docs/site/developer-api.md](../docs/site/developer-api.md)): `ai.languid.session.get`, `ai.languid.thread.list`, `ai.languid.thread.getItems` for history and the current run, `ai.languid.voice.transcribe` for dictated drafts, `ai.languid.agent.run` to send (with `via: "desktop"`), and `ai.languid.agent.getRun`, polled, to follow the reply. Sign-in uses `/oauth/login/start` and `/oauth/login/poll`, as the CLI does.
 
-Desktop shows only the jobs the service includes in `thread.getItems.rexJobs`. **Open in Rex** sends `agent`, `thread` and `job` once to `ai.languid.thread.openRex`. Desktop displays the service’s message as text. Try the success and failure paths in the mock’s **Why the build fails on CI** thread.
+Desktop shows only the jobs the service includes in `thread.getItems.rexJobs`. **Open in Rex** sends `agent`, `thread` and `job` once to `ai.languid.thread.openRex`. Desktop checks the returned computer and session name. On Mac it looks up the matching active job tab locally and asks the running Rex app to select that tab. If it can’t, Desktop offers the session name with Copy. The mock smoke never calls Rex. Try the success and failure paths in the mock’s **Why the build fails on CI** thread.
 
 `src/input.rs` is GPUI's own text field example (Apache-2.0), restyled.

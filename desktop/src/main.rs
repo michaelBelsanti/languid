@@ -22,6 +22,8 @@ mod smoke;
 mod conversation;
 mod outgoing;
 mod rex;
+#[cfg(all(target_os = "macos", not(feature = "mock-smoke")))]
+mod rex_mac;
 mod work;
 mod find;
 mod voice;
@@ -2563,7 +2565,6 @@ impl Languid {
                     this.scroll.scroll_to_bottom();
                     cx.notify();
                 })))))
-            .when_some(self.rex_notice(t, cx), |d, notice| d.child(notice))
             .child(self.composer_box(&format!("Message {to}"), t, cx))
     }
 

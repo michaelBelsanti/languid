@@ -55,15 +55,17 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     }).unwrap();
     draw(handle, cx);
     until(handle, cx, "Rex directions survive a history refresh", |v| {
-        v.rex.expanded && v.rex.notice.as_ref().is_some_and(|n| n.as_deref() == Ok("In Rex on cumulus, select languid-123."))
+        v.rex.expanded && v.rex.detail("job_tests").is_none()
+            && v.rex.detail("job_debug").is_some_and(|n| n.as_deref() == Ok("languid-123456789abc"))
     }).await;
     handle.update(cx, |v, _, cx| v.open_rex("job_tests", cx)).unwrap();
     until(handle, cx, "Rex shows the service error", |v| {
-        v.error.is_none() && matches!(&v.rex.notice, Some(Err(e)) if e == "Reconnect lab to open this log.")
+        v.error.is_none() && v.rex.detail("job_debug").is_none()
+            && matches!(v.rex.detail("job_tests"), Some(Err(e)) if e == "Reconnect lab to open this log.")
     }).await;
     handle.update(cx, |v, _, cx| v.open_rex("job_debug", cx)).unwrap();
     until(handle, cx, "Rex hides proxy details and never retries", |v| {
-        matches!(&v.rex.notice, Some(Err(e)) if e == "Couldn’t confirm the job opened. Check Rex.")
+        matches!(v.rex.detail("job_debug"), Some(Err(e)) if e == "Couldn’t confirm the job opened. Check Rex.")
     }).await;
     handle.update(cx, |v, _, cx| {
         v.open_rex("job_debug", cx);
@@ -74,7 +76,7 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     until(handle, cx, "Rex jobs reloaded from the service", |v| v.rex.jobs.len() == 2).await;
     cx.background_executor().timer(Duration::from_millis(350)).await;
     handle.update(cx, |v, window, cx| {
-        assert!(v.rex.notice.is_none() && !v.rex.expanded);
+        assert!(v.rex.detail("job_debug").is_none() && !v.rex.expanded);
         window.focus(&v.composer.focus_handle(cx), cx);
         v.composer.update(cx, |field, cx| {
             field.replace_text_in_range(None, "Köln 🐌", window, cx);

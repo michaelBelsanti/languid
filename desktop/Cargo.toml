@@ -1,6 +1,6 @@
 [package]
 name = "languid-desktop"
-version = "0.0.11"
+version = "0.0.12"
 edition = "2024"
 description = "Experimental native desktop client for Languid, built on GPUI"
 license = "MIT"
@@ -38,6 +38,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 ring = "0.17.14"
 data-encoding = "2"
 tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSRunningApplication"] }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 serde_ipld_dagcbor = "0.6"

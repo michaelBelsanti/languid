@@ -185,7 +185,9 @@ Ask your agent to “Start `npm test -- --watch` in Rex on laptop.” [Rex](http
 4. For another computer, [connect your Rex app](https://www.superlogical.com/rex/docs/linux/remote-access) over SSH or Rex’s built-in Tailscale. In Rex for Mac, choose **Add Remote Host…** and enter an address like `ssh://alice@laptop`.
 5. Ask for an interactive job in Rex, then review the command. Languid always asks you before starting one, even under **Allow all**.
 6. In the browser chat, open the thread’s title menu and choose **Open in Rex**. Choose **Open** beside the job. In [Desktop](desktop.md), choose **Open in Rex** in the chat. In [pi](terminal.md), type `/rex` to pick a job.
-7. In Rex, select the computer and session Languid names.
+7. If Rex doesn’t come forward, select the computer and session Languid names in Rex. Desktop shows a **Copy** button beside the session name.
+
+On Mac, Desktop 0.0.12 can switch straight to a job on the same Mac. Rex must be open with **Settings → General → Remote Control** on. This setting lets other Rex clients control the app too. Leave it off to select sessions yourself.
 
 **Interactive** jobs start in Rex. Languid receives the command, the session name and the job status. The runner sends no terminal output or keystrokes to Languid. Your Rex app connects directly to the computer.
 
