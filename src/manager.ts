@@ -436,6 +436,13 @@ export async function installationAuthority(state: StateView): Promise<Authority
  * The service's ops account, signed in: made on this installation's PDS (as ops.<handle domain>) the
  * first time it's needed, and kept in state like the owner's. `read`/`save` are the service's state.
  */
+/**
+ * The handle of one of the service's own accounts (ops, training): ops.<handle domain>. Tests set
+ * LANGUID_SERVICE_ACCOUNT_SUFFIX (test/setup-home.ts): many test services share one dev PDS, and a second one making
+ * ops.test was refused "Handle already taken" (CI, 2026-12-15).
+ */
+const serviceHandle = (kind: string, domain: string) => `${kind}${getEnv('LANGUID_SERVICE_ACCOUNT_SUFFIX') ?? ''}${domain}`
+
 let opsMaking: Promise<Account> | undefined
 export async function opsAuthority(read: () => State, save: (s: State) => void = saveState): Promise<Authority> {
   let account = read().ops
@@ -443,7 +450,7 @@ export async function opsAuthority(read: () => State, save: (s: State) => void =
     opsMaking ??= (async () => {
       const state = read()
       if (state.ops) return state.ops
-      const made = await createAccount(state.pds, `ops${await handleDomain(state.pds)}`, undefined, { reserved: true })
+      const made = await createAccount(state.pds, serviceHandle('ops', await handleDomain(state.pds)), undefined, { reserved: true })
       const fresh = read()
       fresh.ops = made
       save(fresh)
@@ -465,7 +472,7 @@ export async function trainingAuthority(read: () => State, save: (s: State) => v
     trainingMaking ??= (async () => {
       const state = read()
       if (state.training) return state.training
-      const made = await createAccount(state.pds, `training${await handleDomain(state.pds)}`, undefined, { reserved: true })
+      const made = await createAccount(state.pds, serviceHandle('training', await handleDomain(state.pds)), undefined, { reserved: true })
       const fresh = read()
       fresh.training = made
       save(fresh)

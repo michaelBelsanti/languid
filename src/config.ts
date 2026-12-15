@@ -124,6 +124,7 @@ export const ENV = {
   LANGUID_RUNNER_TOKEN: { kind: 'secret' },
   LANGUID_RUNNER_TOKEN_FILE: { kind: 'text' },
   LANGUID_SECRET_KEY: { kind: 'secret' },
+  LANGUID_SERVICE_ACCOUNT_SUFFIX: { kind: 'text' },
   LANGUID_SELFHOST: { kind: 'flag' },
   LANGUID_SERVER: { kind: 'url' },
   LANGUID_SERVER_TOKEN: { kind: 'secret' },
