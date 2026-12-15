@@ -5,7 +5,7 @@ A native desktop client for Languid, built on [GPUI](https://github.com/zed-indu
 What works so far:
 
 - **Sign in** through your browser, the same way `languid login` does: the app shows a code, opens the sign-in page, and waits for you to approve. The sign-in is kept in the system keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows). Without a keychain it lasts until you quit.
-- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory, Routines and Bluesky, then Settings and your account at the foot. Settings opens on the web; the rest are in the app.
+- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory, Routines and Bluesky, then Settings and your account at the foot. Settings opens on the web; the rest are in the app. Choose the panel icon above Settings to show labels. Desktop remembers the choice on this computer and temporarily hides labels if you zoom in too far to fit them.
 - **Inbox**: what waits on you from every agent, with a count on the rail. Allow or deny each action there, or in the chat under the thread it came from.
 - **Home**: what waits on you, and each agent's latest threads.
 - **Memory**: the agent's blocks, with their size against the limit.
@@ -81,6 +81,7 @@ Shortcuts (Cmd on a Mac, Ctrl elsewhere):
 | Ctrl+Tab | Focus the other chat |
 | Cmd+1 … Cmd+9 | Switch to that agent |
 | Cmd+N | New thread |
+| Cmd+B | Show or hide labels beside the icons on the left |
 | Cmd+D | Show or hide the second chat |
 | Cmd+Shift+Space | Quick Ask from any app. Escape dismisses the window |
 | Cmd+C | Copy the text you selected in a reply |

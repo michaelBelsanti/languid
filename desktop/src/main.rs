@@ -28,6 +28,7 @@ mod work;
 mod find;
 mod voice;
 mod zoom;
+mod preferences;
 mod sidebar;
 mod bluesky;
 use workspace::{Address, Delivery, Draft, Target, Workspace, following};
@@ -46,7 +47,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, ToggleSplit, FocusPeer, FindInThread, FindNext, FindPrevious, Escape, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9, ZoomIn, ZoomOut, ResetZoom]);
+actions!(languid, [Quit, NewThread, ToggleSplit, ToggleRailLabels, FocusPeer, FindInThread, FindNext, FindPrevious, Escape, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9, ZoomIn, ZoomOut, ResetZoom]);
 
 /// Something the palette can do.
 #[derive(Clone)]
@@ -77,6 +78,8 @@ impl AssetSource for Assets {
             "shell.svg" => Some(include_bytes!("../assets/shell.svg").as_slice().into()),
             "logo.svg" => Some(include_bytes!("../assets/logo.svg").as_slice().into()),
             "home.svg" => Some(include_bytes!("../assets/home.svg").as_slice().into()),
+            "show-labels.svg" => Some(include_bytes!("../assets/show-labels.svg").as_slice().into()),
+            "hide-labels.svg" => Some(include_bytes!("../assets/hide-labels.svg").as_slice().into()),
             "account.svg" => Some(include_bytes!("../assets/account.svg").as_slice().into()),
             "inbox.svg" => Some(include_bytes!("../assets/inbox.svg").as_slice().into()),
             "threads.svg" => Some(include_bytes!("../assets/threads.svg").as_slice().into()),
@@ -187,6 +190,8 @@ struct Languid {
     agent: Option<String>,
     /// The threads list beside the rail (the rail's Threads button).
     threads_open: bool,
+    /// Only the primary pane owns the navigation preference, independent of the Threads list.
+    rail_labels: bool,
     /// The Threads list shows every thread, not only the first nine.
     threads_all: bool,
     account_open: bool,
@@ -276,6 +281,7 @@ impl Languid {
             agents: vec![],
             agent: None,
             threads_open: true,
+            rail_labels: false,
             threads_all: false,
             account_open: false,
             app_update: None,
@@ -313,6 +319,7 @@ impl Languid {
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::blank(window, cx);
+        this.rail_labels = preferences::get("railLabels").and_then(|v| v.as_bool()).unwrap_or(false);
         if let Some(login) = api::Login::saved() {
             this.service = login.url.clone();
             this.client = Some(Client::new(login));
@@ -1593,33 +1600,53 @@ impl Languid {
         let _ = open::that_detached(format!("{}{}", self.service, path));
     }
 
-    /// The rail (Foot and shell, "Rail + Trail"): a 64px column of 40px icon buttons. The snail at
-    /// the top, then Home, Inbox, Threads, Memory, Routines and Bluesky; Settings and the account at the foot.
-    /// Threads shows the list beside it. Settings opens on the web.
-    fn render_rail(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = |id: &'static str, icon: &'static str, on: bool| {
+    fn toggle_labels(&mut self, _: &ToggleRailLabels, window: &mut Window, cx: &mut Context<Self>) {
+        // A shortcut in the second chat belongs to the window, never the rail-less pane.
+        if let Some(owner) = &self.owner {
+            let _ = owner.update(cx, |main, cx| main.toggle_labels(&ToggleRailLabels, window, cx));
+            cx.stop_propagation();
+            return;
+        }
+        if self.client.is_none() || !labels_fit(window.viewport_size().width) { return; }
+        self.rail_labels = !self.rail_labels;
+        preferences::set("railLabels", self.rail_labels.into());
+        self.account_open = false;
+        cx.notify();
+    }
+
+    /// Expand the hit targets towards the chat, keeping the icon column and the Mac window controls fixed.
+    fn render_rail(&self, window: &Window, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = window.viewport_size();
+        let labels = self.rail_labels && labels_fit(size.width);
+        let width = if labels { LABELLED_RAIL_W } else { RAIL_W };
+        let row_width = 40. + width - RAIL_W;
+        let short = size.height < px(520.);
+        let button = |id: &'static str, icon: &'static str, label: &'static str, on: bool| {
             div()
                 .id(id)
-                .size(px(40.))
+                .w(px(row_width)).h(px(40.))
                 .flex_none()
                 .flex()
                 .items_center()
-                .justify_center()
-                .rounded(px(12.))
+                .px(px(10.))
+                .gap(px(S3))
+                .rounded(px(R_BLOCK))
                 .text_color(if on { t.fg } else { t.muted })
                 .when(on, |d| d.bg(t.tint2))
                 .when(!on, |d| d.hover(move |s| s.bg(t.tint).text_color(t.fg)))
                 .cursor_pointer()
                 .occlude()
-                .child(svg().path(icon).size(px(20.)).text_color(if on { t.fg } else { t.muted }))
+                .child(svg().path(icon).size(px(20.)).flex_none().text_color(if on { t.fg } else { t.muted }))
+                .when(labels, |d| d.child(div().text_size(px(T_SM)).whitespace_nowrap().child(label)))
+                .when(!labels, |d| d.tooltip(move |_, cx| cx.new(|_| ComposerTip(label)).into()))
         };
         let web = |path: &'static str| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| this.open_web(path));
         let waiting = self.approvals.len();
-        let mut account = div().relative().child(
-            button("account", "account.svg", self.account_open)
+        let mut account = div().relative().flex_none().child(
+            button("account", "account.svg", "Account", self.account_open)
                 // A newer build waits: a dot on the account, and the first row of its menu.
                 .when(self.app_update.is_some(), |d| {
-                    d.relative().child(div().absolute().top(px(6.)).right(px(6.)).size(px(8.)).rounded_full().bg(t.fg))
+                    d.relative().child(div().absolute().top(px(if labels { 16. } else { 6. })).right(px(if labels { 12. } else { 6. })).size(px(8.)).rounded_full().bg(t.fg))
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.account_open = !this.account_open;
@@ -1647,11 +1674,11 @@ impl Languid {
             #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
             let automatic: Option<gpui::AnyElement> = None;
             account = account.child(deferred(
-                anchored().anchor(gpui::Anchor::BottomLeft).child(
+                anchored().anchor(gpui::Anchor::BottomLeft).snap_to_window().child(
                     div()
                         .id("account-menu")
                         .occlude()
-                        .ml(px(52.))
+                        .ml(px(row_width + S3))
                         .w(px(256.))
                         .p(px(6.))
                         .bg(t.bg)
@@ -1698,42 +1725,52 @@ impl Languid {
                 ),
             ));
         }
+        let toggle = if labels { ("hide-labels.svg", "Hide labels") } else { ("show-labels.svg", "Show labels") };
+        let gap = if short { 2. } else { 6. };
+        // The Mac window controls do not shrink with the content.
+        let top = if cfg!(target_os = "macos") { px(RAIL_TOP_MAC).max(gpui::px(RAIL_TOP_MAC)) } else { px(18.) };
         titlebar(div().id("rail"))
-            .w(px(RAIL_W))
+            .w(px(width))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(6.))
-            .pt(px(if cfg!(target_os = "macos") { RAIL_TOP_MAC } else { 20. }))
-            .pb(px(S4))
+            .gap(px(gap))
+            .pt(top)
+            .pb(px(if short { S2 } else { S4 }))
             .border_r_1()
             .border_color(t.hair)
             .child(
                 div()
                     .id("logo")
                     .occlude()
-                    .mb(px(14.))
+                    .flex_none().w(px(row_width)).h(px(24.))
+                    .flex().items_center().gap(px(11.)).pl(px(if labels { 9. } else { 3. }))
+                    .mb(px(if short { S2 } else { 14. }))
                     .cursor_pointer()
-                    .child(svg().path("logo.svg").w(px(34.)).h(px(24.)).text_color(t.muted))
+                    .child(svg().path("logo.svg").w(px(if labels { 22. } else { 34. })).h(px(if labels { 16. } else { 24. })).text_color(t.fg))
+                    .when(labels, |d| d.child(display("Languid", D_SM)))
                     .on_click(web("/")),
             )
-            .child(button("rail-home", "home.svg", self.view == View::Home).on_click(cx.listener(|this, _, _, cx| this.show(View::Home, cx))))
+            // At high zoom every row stays reachable by scrolling, below the window controls.
+            .child(div().id("rail-rows").w_full().flex_1().min_h_0().overflow_y_scroll()
+            .flex().flex_col().items_center().gap(px(gap))
+            .child(button("rail-home", "home.svg", "Home", self.view == View::Home).on_click(cx.listener(|this, _, _, cx| this.show(View::Home, cx))))
             .child(
-                div()
+                button("rail-inbox", "inbox.svg", "Inbox", self.view == View::Inbox)
                     .relative()
-                    .child(button("rail-inbox", "inbox.svg", self.view == View::Inbox).on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, _, cx| {
                         let to = if this.view == View::Inbox { View::Chat } else { View::Inbox };
                         this.show(to, cx);
-                    })))
+                    }))
                     // A count only while something waits on the owner.
                     .when(waiting > 0, |d| {
                         d.child(
                             div()
                                 .absolute()
-                                .top(px(2.))
-                                .right(px(0.))
+                                .top(px(if labels { 11. } else { 2. }))
+                                .right(px(if labels { 10. } else { 0. }))
                                 .min_w(px(18.))
                                 .h(px(18.))
                                 .px(px(5.))
@@ -1750,15 +1787,17 @@ impl Languid {
                     }),
             )
             .when(self.agent.is_some(), |d| {
-                d.child(button("rail-threads", "threads.svg", self.view == View::Chat)
+                d.child(button("rail-threads", "threads.svg", "Threads", self.view == View::Chat)
                     .on_click(cx.listener(|this, _, window, cx| this.show_threads(true, window, cx))))
-                .child(button("rail-memory", "memory.svg", self.view == View::Memory).on_click(cx.listener(|this, _, _, cx| this.show(View::Memory, cx))))
-                .child(button("rail-routines", "routines.svg", self.view == View::Routines).on_click(cx.listener(|this, _, _, cx| this.show(View::Routines, cx))))
+                .child(button("rail-memory", "memory.svg", "Memory", self.view == View::Memory).on_click(cx.listener(|this, _, _, cx| this.show(View::Memory, cx))))
+                .child(button("rail-routines", "routines.svg", "Routines", self.view == View::Routines).on_click(cx.listener(|this, _, _, cx| this.show(View::Routines, cx))))
             })
-            .child(button("rail-bluesky", "bluesky.svg", self.view == View::Bluesky).on_click(cx.listener(|this, _, _, cx| this.show(View::Bluesky, cx))))
-            .child(div().flex_1())
-            .child(button("rail-settings", "settings.svg", false).on_click(web("/settings")))
-            .child(account)
+            .child(button("rail-bluesky", "bluesky.svg", "Bluesky", self.view == View::Bluesky).on_click(cx.listener(|this, _, _, cx| this.show(View::Bluesky, cx))))
+            .child(div().flex_1().min_h_0())
+            .when(labels_fit(size.width), |d| d.child(button("rail-labels", toggle.0, toggle.1, false)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_labels(&ToggleRailLabels, window, cx)))))
+            .child(button("rail-settings", "settings.svg", "Settings", false).on_click(web("/settings")))
+            .child(account))
     }
 
     /// The agent's threads, beside the rail. Quiet type: titles in the secondary ink, only the open
@@ -2694,6 +2733,7 @@ fn menus() -> Vec<gpui::Menu> {
             MenuItem::action("Find Previous", FindPrevious),
         ]),
         Menu::new("View").items([
+            MenuItem::action("Toggle Sidebar Labels", ToggleRailLabels),
             MenuItem::action("Toggle Split", ToggleSplit),
             MenuItem::action("Focus Other Chat", FocusPeer),
             MenuItem::action("Home", GoHome),
@@ -2804,6 +2844,17 @@ const RAIL_TOP_MAC: f32 = 44.;
 /// The rail's width: 64px, as on the web; on a Mac a little wider, so the window's three buttons
 /// (about 58px across) sit inside it rather than across its edge into the Threads list.
 const RAIL_W: f32 = if cfg!(target_os = "macos") { 76. } else { 64. };
+const LABELLED_RAIL_W: f32 = 192.;
+
+// Zoom can shrink the logical viewport below the window minimum. Keep the saved choice for when it fits again.
+fn labels_fit(width: gpui::Pixels) -> bool {
+    width >= px(LABELLED_RAIL_W + 368.)
+}
+
+/// Split and Threads thresholds already include the compact rail. Charge only the additional width.
+fn workspace_width(width: gpui::Pixels, labels: bool) -> gpui::Pixels {
+    if labels && labels_fit(width) { width - px(LABELLED_RAIL_W - RAIL_W) } else { width }
+}
 
 /// The paper runs under a transparent title bar, so a top row of the app stands in for it:
 /// drag the window by it, and double-click to zoom, as the system's own would.
@@ -2833,6 +2884,7 @@ impl Render for Languid {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_thread))
             .on_action(cx.listener(Self::toggle_split))
+            .on_action(cx.listener(Self::toggle_labels))
             .on_action(cx.listener(Self::focus_peer))
             .on_action(cx.listener(|this, _: &FindInThread, window, cx| this.start_find(None, window, cx)))
             .on_action(cx.listener(|this, _: &FindNext, _, cx| this.step_find(1, cx)))
@@ -2900,13 +2952,13 @@ impl Render for Languid {
                 .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))).into_any_element();
         }
         let split = self.split_open && self.view == View::Chat;
-        let width = window.viewport_size().width;
+        let width = workspace_width(window.viewport_size().width, self.rail_labels);
         let stacked = split && width < px(920.);
         let threads = self.owner.is_none() && self.threads_open && self.agent.is_some() && self.view == View::Chat && split::show_sidebar(width, split);
         let palette = self.palette.is_some();
         root.flex()
             .relative()
-            .when(self.owner.is_none(), |d| d.child(self.render_rail(t, cx)))
+            .when(self.owner.is_none(), |d| d.child(self.render_rail(window, t, cx)))
             .when(threads, |d| d.child(self.render_sidebar(t, cx)))
             .child(div().flex_1().min_w_0().min_h_0().flex().when(stacked, |d| d.flex_col())
             .child(
@@ -2947,6 +2999,7 @@ fn main() {
                 KeyBinding::new(crate::primary_key!("q"), Quit, None),
                 KeyBinding::new(crate::primary_key!("n"), NewThread, None),
                 KeyBinding::new(crate::primary_key!("d"), ToggleSplit, Some("Languid")),
+                KeyBinding::new(crate::primary_key!("b"), ToggleRailLabels, Some("Languid")),
                 KeyBinding::new("ctrl-tab", FocusPeer, Some("Languid")),
                 KeyBinding::new(crate::primary_key!("f"), FindInThread, Some("Languid")),
                 KeyBinding::new(crate::primary_key!("g"), FindNext, Some("Languid")),

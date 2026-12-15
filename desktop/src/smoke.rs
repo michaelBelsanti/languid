@@ -238,6 +238,9 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         let id = view.workspace.outbox[&key].head.id.clone();
         let delivery = view.workspace.retry(&key, &id).unwrap();
         view.deliver(key, delivery, cx);
+        assert!(!view.rail_labels);
+        view.toggle_labels(&ToggleRailLabels, window, cx);
+        assert!(view.rail_labels);
         view.toggle_split(&ToggleSplit, window, cx);
     }).unwrap();
     until(handle, cx, "retry acknowledged", |v| v.workspace.outbox.is_empty()).await;
@@ -274,12 +277,31 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
         assert_eq!(view.turns.iter().filter(|t| matches!(t, Turn::You { text, .. } if text == "one delivery")).count(), 1);
     }).unwrap();
     let side = handle.update(cx, |view, _, _| view.side.clone().unwrap()).unwrap();
+    // The focused pane owns its composer, but the two panes share one navigation bar.
+    for (second, expanded) in [(true, false), (false, true)] {
+        handle.update(cx, |view, window, cx| {
+            let field = if second { &side.read(cx).composer } else { &view.composer };
+            window.focus(&field.focus_handle(cx), cx);
+        }).unwrap();
+        draw(handle, cx);
+        cx.update_window(handle.into(), |_, window, cx| window.dispatch_action(Box::new(ToggleRailLabels), cx)).unwrap();
+        handle.update(cx, |view, window, cx| {
+            assert_eq!(view.rail_labels, expanded);
+            assert!(!side.read(cx).rail_labels);
+            let field = if second { &side.read(cx).composer } else { &view.composer };
+            assert!(field.focus_handle(cx).is_focused(window));
+        }).unwrap();
+    }
+    eprintln!("ok: sidebar labels and focus from both chats");
     cx.update_window(handle.into(), |_, window, cx| side.update(cx, |s, cx| s.dictate(window, cx))).unwrap();
     handle.update(cx, |view, window, cx| {
         view.dictate(window, cx);
         assert!(matches!(view.voice, voice::Voice::Error(_)));
         view.toggle_split(&ToggleSplit, window, cx);
         assert!(!view.split_open && !side.read(cx).voice.active());
+        assert!(view.rail_labels);
+        view.toggle_labels(&ToggleRailLabels, window, cx);
+        assert!(!view.rail_labels);
         view.open_thread("3mlong".into(), cx);
     }).unwrap();
     draw(handle, cx);

@@ -10,7 +10,8 @@ impl Languid {
     pub(super) fn show_threads(&mut self, toggle: bool, window: &mut Window, cx: &mut Context<Self>) {
         let was_open = self.threads_open && self.view == View::Chat;
         self.view = View::Chat;
-        if self.owner.is_some() || !show_sidebar(window.viewport_size().width, self.split_open) {
+        let width = workspace_width(window.viewport_size().width, self.rail_labels);
+        if self.owner.is_some() || !show_sidebar(width, self.split_open) {
             self.open_palette(&Palette, window, cx);
         } else {
             self.threads_open = !toggle || !was_open;
@@ -119,5 +120,12 @@ mod tests {
         assert!(show_sidebar(px(1100.), false));
         assert!(!show_sidebar(px(1100.), true));
         assert!(show_sidebar(px(1300.), true));
+        assert!(show_sidebar(workspace_width(px(800.), false), false));
+        assert!(!show_sidebar(workspace_width(px(800.), true), false));
+        assert!(!show_sidebar(workspace_width(px(1300.), true), true));
+        assert!(show_sidebar(workspace_width(px(1400.), true), true));
+        assert!(workspace_width(px(1000.), true) < px(920.));
+        assert!(labels_fit(px(580.)));
+        assert_eq!(workspace_width(px(500.), true), px(500.));
     }
 }
