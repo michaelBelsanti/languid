@@ -93,6 +93,7 @@ export {
   isSettingsPath,
   sentence,
   setAgentHandles,
+  rowMark,
   shellGlyph,
   styleHref,
   toast,

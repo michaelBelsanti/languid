@@ -231,7 +231,9 @@ test('with a log, Home reads down: the greeting and its facts, the box, what nee
   assert.match(html, /<h2><span>Approvals<\/span><a href="\/inbox">Inbox<\/a><\/h2>/)
   assert.match(html, /<form method="post" action="\/inbox"><input type="hidden" name="request" value="at:\/\/x\/req\/1"><input type="hidden" name="request" value="at:\/\/x\/req\/2"><input type="hidden" name="agent" value="scout"><input type="hidden" name="action" value="deny"><input type="hidden" name="back" value="\/"><button class="no">Deny<\/button><\/form><form[^]*?value="allow"[^]*?<button class="yes">Allow<\/button>/)
   assert.match(html, /A change to Scout’s instructions[^]*?<a class="yes" href="\/inbox">Open<\/a>/)
-  assert.match(html, /<h2><span>Today<\/span><a href="\/agents\/scout\/activity">All activity<\/a><\/h2><ul><li><a class="row" href="\/agents\/scout\?thread=b"><time class="time" datetime="2026-11-20T11:00:00Z">11:00 AM<\/time><span class="g"><svg class="shell done"[^]*?<b>Fly bill<\/b><small>Languid<\/small>/)
+  assert.match(html, /<h2><span>Today<\/span><a href="\/agents\/scout\/activity">All activity<\/a><\/h2><ul><li><a class="row" href="\/agents\/scout\?thread=b"><time class="time" datetime="2026-11-20T11:00:00Z">11:00 AM<\/time><span class="g"><\/span><span class="t"><b>Fly bill<\/b><small>Languid<\/small>/)
+  // No shell on any row: a done row has no mark; a running one gets a small dot, one that needs you the Inbox icon.
+  assert.doesNotMatch(html, /class="shell/)
   // The log replaces the suggestions and the one-line approvals note.
   assert.doesNotMatch(html, /class="sugg"|class="needs"/)
   // A new agent with nothing done yet keeps the centered page and its suggestions.
@@ -267,4 +269,18 @@ test('A lapsed sign-in on Home says so in plain words and offers Sign in as that
   assert.doesNotMatch(html, /languid login|atproto account/)
   // Any other send error has no button.
   assert.doesNotMatch(homeMain(view(), { ...opts, sendError: 'Write a message first.', handle: 'cameron.example.com' }), /<form class="signin-again"/)
+})
+
+test('the log marks state quietly: a dot while running, the Inbox icon when it needs you, an X when it failed, nothing when done', () => {
+  const now = Date.parse('2026-11-20T12:00:00Z')
+  const runs = [
+    { thread: 'a', kind: 'chat', via: 'web', status: 'done', startedAt: '2026-11-20T08:00:00Z' },
+    { thread: 'w', kind: 'chat', via: 'web', status: 'waiting', startedAt: '2026-11-20T09:00:00Z' },
+    { thread: 'f', kind: 'chat', via: 'web', status: 'error', startedAt: '2026-11-20T10:00:00Z' },
+  ]
+  const log = homeLog(runs, { agent: 'scout', active: ['r'], title: (t) => t, routine: () => undefined, zone: 'UTC', now })
+  const html = homeMain(view({ log }), opts)
+  const marks = [...html.matchAll(/<span class="g">(.*?)<\/span><span class="t"><b>(\w)<\/b>/g)].map((m) => [m[2], m[1].match(/class="([^"]+)"/)?.[1] ?? ''])
+  assert.deepEqual(Object.fromEntries(marks), { r: 'run-dot', w: 'asking', f: 'shell failed', a: '' })
+  assert.doesNotMatch(html, /class="shell (idle|done|running|waiting)/)
 })

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 560, date: '2026-12-15', title: 'A quieter activity list on Home', body: 'Rows on Home no longer each show a shell. A finished thread shows only its time and title. A small dot marks one that is running, the Inbox icon one that needs you, and an X one that failed.', href: '/docs' },
   { n: 559, date: '2026-12-15', title: 'Self-hosted Languid reaches your tailnet', body: 'A self-hosted Languid can now use tool servers, model servers and pages on your Tailscale network, at .ts.net names and 100.x addresses, over http:// too. To reach other hosts on your network, such as nas.local or 192.168.1.0/24, list them in LANGUID_PRIVATE_HOSTS.', href: '/docs/self-host#reach-private-and-tailscale-services' },
   { n: 558, date: '2026-12-15', title: 'Switching accounts keeps the menu still', body: 'When you choose another account in the account menu, its picture turns into a spinner while Languid switches. The row no longer shifts to the right.', href: '/docs' },
   { n: 557, date: '2026-12-15', title: 'Choose an account for one terminal chat', body: 'Run languid chat --as alice.bsky.social scout.languid.ai to open Scout under that sign-in. Languid checks only that account and leaves your usual agent and account unchanged. Run languid update to get the change.', href: '/docs/terminal#open-a-chat' },

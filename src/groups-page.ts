@@ -1,12 +1,12 @@
 // Settings → Groups (/settings/groups): ask to join a group by its handle, the groups each agent is in
 // with its role and what it can read and write, requests waiting with Withdraw, and one group's page
 // (spaces, threads, credit cap, read everything, leave). Also the Inbox's invite cards.
-// Built from the kit (src/ui-kit.ts); state is drawn with the shell and the asking icon, never colour.
+// Built from the kit (src/ui-kit.ts); state is drawn with a quiet mark (dot, asking icon, X), never colour.
 
 import type { GroupSettings } from './groups-service.ts'
 import { sortCards, type CardPointer, type CardState, type GroupPointer, type GroupSpace } from './groups.ts'
 import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
-import { esc, toast, ICON_GROUP, ICON_INBOX, page, shellGlyph, type Page } from './web.ts'
+import { esc, toast, ICON_GROUP, ICON_INBOX, page, rowMark, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 type AgentRef = { name: string; did: string; handle: string; displayName?: string }
@@ -50,7 +50,7 @@ const CSS =
   '.g-form button{justify-self:start}' +
   '.g-invite .q .g-badge{margin-left:var(--s-2)}.g-invite .said{margin:var(--s-2) 0 0;padding:var(--s-1) var(--s-3);border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm)}' +
   '.g-invite .help{margin:var(--s-2) 0 var(--s-3);font-size:var(--t-sm);color:var(--muted)}.g-invite .buttons form{margin:0}' +
-  '.g-threads .k-row .shell{flex:none;width:1.125rem;height:1.125rem;stroke-width:3}' +
+  '.g-threads .g-mark{display:flex;align-items:center;justify-content:center;width:1.125rem;flex:none;color:var(--muted)}.g-threads .g-mark svg{width:1.125rem;height:1.125rem;color:var(--fg)}.g-threads .g-mark .shell{width:auto;height:13px}' +
   '</style>'
 
 const hidden = (n: string, v: string) => `<input type="hidden" name="${n}" value="${esc(v)}">`
@@ -125,7 +125,7 @@ export function threadsList(cards: CardPointer[], agent: string, o: { requesterN
           `<ul class="k-list g-threads">${cs
             .map(
               (c) =>
-                `<li><a class="k-row" href="/agents/${encodeURIComponent(agent)}?thread=${encodeURIComponent(c.thread)}">${shellGlyph(STATE_GLYPH[c.state])}` +
+                `<li><a class="k-row" href="/agents/${encodeURIComponent(agent)}?thread=${encodeURIComponent(c.thread)}"><span class="g-mark">${rowMark(STATE_GLYPH[c.state])}</span>` +
                 `<span class="k-main"><span class="k-title">${esc(titleOf(c))}</span><span class="k-sub">For ${esc(o.requesterName?.(c.requester) ?? c.requester)}</span></span>${CHEVRON}</a></li>`,
             )
             .join('')}</ul>`,

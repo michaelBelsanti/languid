@@ -155,6 +155,7 @@ const FOOT_AND_SHELL = [
   "button[aria-busy=true]{cursor:progress}button[aria-busy=true] .shell{height:1em}",
   // Idle is the same spiral as the rest, faint and still, so every agent wears one mark.
   '.shell.idle{color:var(--faint)}',
+  '.run-dot{display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}',
   // Bold is for a word or two, and in the dark it glares: semibold on paper, medium on ink.
   'b,strong{font-weight:600}@media (prefers-color-scheme:dark){b,strong{font-weight:500;color:var(--fg)}}',
   // Form controls on every page: pills on a 1px line, sized to their content, with a drawn chevron.
@@ -1690,6 +1691,17 @@ export function shellGlyph(state: AgentState): string {
   return svg('8 19 31 37', spiral)
 }
 
+
+/**
+ * A list row's state, quiet: a small solid dot while it runs, the Inbox icon when it needs you, an X when it failed, and
+ * nothing when it is idle or done. The shell is the brand mark once per page, never a glyph on every row (Cameron, 2026-12-15).
+ */
+export function rowMark(state: AgentState): string {
+  if (state === 'running') return `<span class="run-dot" role="img" aria-label="${STATE_LABEL.running}"></span>`
+  if (state === 'waiting') return ICON_INBOX.replace('<svg ', '<svg class="asking" ').replace('aria-hidden="true"', `role="img" aria-label="${STATE_LABEL.waiting}"`)
+  if (state === 'failed') return shellGlyph('failed')
+  return ''
+}
 
 /** The cookie that remembers which agent the sidebar shows (the last one opened). */
 export const AGENT_COOKIE = 'languid_agent'

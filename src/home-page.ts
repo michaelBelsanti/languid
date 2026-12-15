@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
 import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
-import { agentBase, type AgentState, COPY_INNER, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, shellGlyph, toast } from './web.ts'
+import { agentBase, type AgentState, COPY_INNER, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, rowMark, toast } from './web.ts'
 import { ICON_IMAGE } from './web-assets.ts'
 import { dropped } from './dropped.ts'
 
@@ -172,7 +172,7 @@ export const HOME_STYLE =
   '.home.lived{justify-content:flex-start;max-width:40rem;min-height:0;padding-top:var(--s-6)}' +
   '.home.lived .greet{justify-content:flex-start;margin:0 0 var(--s-2)}.app-body>main .home.lived .greet h1{text-align:left}' +
   '.home .facts{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);margin:0 0 var(--s-5);font-size:var(--t-sm);color:var(--muted)}' +
-  '.home .facts span{display:inline-flex;align-items:center;gap:var(--s-2)}.home .facts .asking{width:16px;height:16px;color:var(--fg)}.home .facts .shell{height:13px}' +
+  '.home .facts span{display:inline-flex;align-items:center;gap:var(--s-2)}.home .facts .asking{width:16px;height:16px;color:var(--fg)}.home .facts .run-dot{color:var(--muted)}' +
   '.home .hs{margin:var(--s-6) 0 0}' +
   '.home .hs>h2{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);margin:0 0 var(--s-1);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.5;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.home .hs>h2 a{font-weight:var(--w-regular);letter-spacing:0;text-transform:none;color:var(--muted);text-decoration:none}.home .hs>h2 a:hover{color:var(--fg)}' +
@@ -181,7 +181,7 @@ export const HOME_STYLE =
   '.home .log a.row:hover{background:var(--tint)}' +
   '.home .hs .t{flex:1;min-width:0;color:var(--fg);text-decoration:none}.home .hs .t b{display:block;font-weight:var(--w-regular);overflow-wrap:anywhere}.home .hs .t small{display:block;font-size:var(--t-sm);color:var(--muted)}' +
   '.home .log .time{width:4.5rem;flex:none;padding-top:1px;white-space:nowrap;font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums}.home .log .time.now{color:var(--fg)}' +
-  '.home .log .g{display:flex;justify-content:center;width:18px;flex:none;padding-top:4px}' +
+  '.home .log .g{display:flex;justify-content:center;align-items:center;width:18px;height:1.5em;flex:none}.home .log .g .run-dot{color:var(--muted)}.home .log .g .asking{width:16px;height:16px;color:var(--fg)}.home .log .g .shell{height:13px}' +
   '.home .need .row{align-items:center}.home .need .asking{width:20px;height:20px;flex:none;color:var(--fg)}.home .need a.t:hover b{text-decoration:underline;text-underline-offset:3px}' +
   '.home .need .do{display:flex;align-items:center;gap:var(--s-3);flex:none}.home .need .do form{margin:0}' +
   // Deny is quiet text, Allow an outlined pill: the box's Send stays the page's one filled button.
@@ -456,7 +456,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const facts = lived
     ? [
         v.waiting ? `<span>${asking()}${count(v.waiting, 'approval request', 'approval requests')}</span>` : '',
-        v.log!.running ? `<span>${shellGlyph('running')}${count(v.log!.running, 'running', 'running')}</span>` : '',
+        v.log!.running ? `<span>${rowMark('running')}${count(v.log!.running, 'running', 'running')}</span>` : '',
         v.log!.today ? `<span>${count(v.log!.today, 'thread today', 'threads today')}</span>` : '',
       ].filter(Boolean)
     : []
@@ -482,7 +482,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
       ? `<p class="needs">${asking()}<span>${v.waiting === 1 ? '1 approval waiting' : `${v.waiting} approvals waiting`}</span><a class="open-inbox" href="/inbox">Open Inbox</a></p>`
       : ''
 
-  // What the agent did: the time, the shell, then the thread and where.
+  // What the agent did: the time, a quiet state mark (nothing when idle or done), then the thread and where.
   const log = lived
     ? v.log!.days
         .map(
@@ -492,7 +492,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
               .map(
                 (e) =>
                   `<li><a class="row" href="${esc(e.href)}">${e.time === 'Now' ? `<span class="time now">Now</span>` : `<time class="time" datetime="${esc(e.at)}">${esc(e.time)}</time>`}` +
-                  `<span class="g">${shellGlyph(e.state)}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.where)}</small></span></a></li>`,
+                  `<span class="g">${rowMark(e.state)}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.where)}</small></span></a></li>`,
               )
               .join('') +
             `</ul></section>`,
