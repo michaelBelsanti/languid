@@ -798,7 +798,8 @@ export const FORMS_JS = String.raw`(() => {
       b.style.minWidth = b.offsetWidth + 'px'
       b.setAttribute('aria-busy', 'true')
       // Only buttons with words change; an icon button or a switch keeps its look and just says it's busy.
-      if (label && b.getAttribute('role') !== 'switch') {
+      // An account row (.acct) keeps its words too: its avatar turns into the arc (CSS).
+      if (label && b.getAttribute('role') !== 'switch' && !b.classList.contains('acct')) {
         b.dataset.label = b.innerHTML
         b.innerHTML = SPIRAL + (verb ? verb + '…' : b.innerHTML)
       }

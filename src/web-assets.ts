@@ -1352,6 +1352,10 @@ const STYLE = [
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .name,body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
   'body:is(.rt,.app) .rail-who .avatar{position:relative;overflow:hidden}body:is(.rt,.app) .rail-who .avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}',
+  // Switching: a plain arc takes the avatar's place, same box, so the row doesn't move (Cameron, 2026-12-15).
+  'body:is(.rt,.app) .rail-who .acct[aria-busy=true] .avatar{background:none;color:transparent}body:is(.rt,.app) .rail-who .acct[aria-busy=true] .avatar>img{visibility:hidden}',
+  'body:is(.rt,.app) .rail-who .acct[aria-busy=true] .avatar::after{content:"";position:absolute;inset:2px;border-radius:50%;border:1.5px solid var(--fg);border-left-color:transparent;animation:turn 1s linear infinite}',
+  '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .rail-who .acct[aria-busy=true] .avatar::after{animation:none}}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .state{flex:none;font-size:var(--t-xs);color:var(--fg)}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu form{margin:0}',

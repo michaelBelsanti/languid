@@ -11,6 +11,8 @@ class FakeButton {
   style: Record<string, string> = {}
   dataset: Record<string, string> = {}
   attrs = new Map<string, string>()
+  classes = new Set<string>()
+  classList = { contains: (c: string) => this.classes.has(c) }
   get textContent() { return this.innerHTML.replace(/<[^>]+>/g, '') }
   setAttribute(k: string, v: string) { this.attrs.set(k, v) }
   getAttribute(k: string) { return this.attrs.get(k) ?? null }
@@ -64,6 +66,14 @@ test('a submitted form says what it is doing, once, and the back button restores
   submit(sw)
   assert.equal(sw.button.attrs.get('aria-busy'), 'true')
   assert.equal(sw.button.innerHTML, '<span class="lbl">On</span><span class="track"></span>')
+
+  // An account row keeps its avatar and handle: CSS turns the avatar into the arc, so the row doesn't move.
+  const acct = new FakeForm()
+  acct.button.innerHTML = '<span class="avatar">C</span><span class="handle">c.test</span>'
+  acct.button.classes.add('acct')
+  submit(acct)
+  assert.equal(acct.button.attrs.get('aria-busy'), 'true')
+  assert.equal(acct.button.innerHTML, '<span class="avatar">C</span><span class="handle">c.test</span>')
 
   // A form a script handles, and one that opts out, are left alone.
   const scripted = new FakeForm()

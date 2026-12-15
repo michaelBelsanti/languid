@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 558, date: '2026-12-15', title: 'Switching accounts keeps the menu still', body: 'When you choose another account in the account menu, its picture turns into a spinner while Languid switches. The row no longer shifts to the right.', href: '/docs' },
   { n: 557, date: '2026-12-15', title: 'Choose an account for one terminal chat', body: 'Run languid chat --as alice.bsky.social scout.languid.ai to open Scout under that sign-in. Languid checks only that account and leaves your usual agent and account unchanged. Run languid update to get the change.', href: '/docs/terminal#open-a-chat' },
   { n: 556, date: '2026-12-15', title: 'Open jobs from the thread header in Desktop', body: 'Choose the terminal icon to see running and finished jobs. Choose a job to open it in Rex. With Rex open and Remote Control on, Desktop can switch straight to a tab on the same Mac.', href: '/docs/computers#open-a-job-in-rex' },
   { n: 555, date: '2026-12-15', title: 'Open a job in Rex', body: 'Watch a background command’s log or take over an interactive job in Rex. In Settings → Computers, turn on Rex for each Mac or Linux computer you use. In the browser chat, open the thread’s title menu and choose Open in Rex.', href: '/docs/computers#open-a-job-in-rex' },
