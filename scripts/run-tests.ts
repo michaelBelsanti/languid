@@ -69,8 +69,14 @@ function spawnPool(name: string, files: string[], concurrency: number, buffered:
     ...(fs.existsSync(ENV_FILE) ? [`--env-file-if-exists=${ENV_FILE}`] : []),
     '--test',
     `--test-concurrency=${concurrency}`,
+    // The usual spec output, and each file's time at the end (scripts/test-timing-reporter.ts).
+    '--test-reporter=spec',
+    '--test-reporter-destination=stdout',
+    `--test-reporter=${path.join(ROOT, 'scripts/test-timing-reporter.ts')}`,
+    '--test-reporter-destination=stdout',
     ...files,
   ]
+  const started = Date.now()
   return new Promise((resolve) => {
     const child = spawn(process.execPath, args, {
       cwd: ROOT,
@@ -86,7 +92,9 @@ function spawnPool(name: string, files: string[], concurrency: number, buffered:
       resolve({ code: 1, output: `[${name}] failed to spawn: ${err.message}\n` })
     })
     child.on('close', (code) => {
-      resolve({ code: code ?? 1, output: buffered ? Buffer.concat(chunks).toString('utf8') : '' })
+      const took = `[${name}] ${files.length} files at concurrency ${concurrency}: ${((Date.now() - started) / 1000).toFixed(0)}s\n`
+      if (!buffered) process.stdout.write(took)
+      resolve({ code: code ?? 1, output: buffered ? Buffer.concat(chunks).toString('utf8') + took : '' })
     })
   })
 }

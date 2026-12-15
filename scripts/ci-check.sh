@@ -17,6 +17,7 @@ pds_port=${CI_PDS_PORT:-2583}
 plc_port=${CI_PLC_PORT:-2582}
 step() { printf '\n== %s (%ss)\n' "$1" "$SECONDS"; }
 
+echo "runner: $(nproc) CPUs, $(awk '/MemTotal/{printf "%.1f GB", $2/1048576}' /proc/meminfo) memory, load $(cut -d' ' -f1-3 /proc/loadavg)"
 step 'PDS image'
 root=${CI_PDS_ROOT:-$repo/.dev/pds-image}
 if [[ ! -x $root/usr/local/bin/node ]]; then
