@@ -271,7 +271,7 @@ export const TOOL_SPECS: Spec[] = [
       {
         command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'], description: 'view, create, str_replace, insert, delete or rename' },
         path: str(`A file or folder, e.g. ${FILE_ROOT}/notes.md`),
-        view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [first, last] line; -1 is the end' },
+        view_range: { type: 'array', items: { type: 'integer' }, description: 'view: [first, last] line, e.g. [1, 40]; -1 or an end past the file shows to the end' },
         file_text: str('create: the whole file'),
         old_str: str('str_replace: exact text, without line numbers'),
         new_str: str('str_replace: its replacement'),

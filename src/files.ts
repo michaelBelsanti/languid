@@ -232,20 +232,28 @@ export const isOwnKey = (k: string) => OWN_KEYS.has(k)
 
 const size = (n: number) => (n < 1000 ? `${n}` : n < 100_000 ? `${(n / 1000).toFixed(1)}K` : `${Math.round(n / 1000)}K`)
 
+/** A view_range as a model sent it, made into 1-based inclusive lines within a file of `count` lines. Never refuses: extra
+ * items are ignored, [start] or a bare number runs to the end, -1 (or any end past the file, or before the start) means the last
+ * line, and a start past the file shows its last line. Numbers may come as strings. */
+export function viewLines(range: unknown, count: number): { from: number; to: number } {
+  const all = { from: 1, to: count }
+  if (range === undefined || range === null || range === '') return all
+  const raw: unknown[] = Array.isArray(range) ? range : typeof range === 'string' ? (range.match(/(?<!\d)-?\d+/g) ?? []) : [range]
+  const nums = raw.slice(0, 2).map((n) => (typeof n === 'string' ? Number.parseInt(n, 10) : typeof n === 'number' ? Math.trunc(n) : Number.NaN))
+  if (!Number.isFinite(nums[0])) return all
+  const from = Math.min(Math.max(1, nums[0]), Math.max(1, count))
+  const end = nums[1]
+  const to = !Number.isFinite(end) || end < 0 || end > count || end < from ? count : end
+  return { from, to }
+}
+
 /** One file's text with line numbers, as the memory tool's view shows it. `range` is 1-based and inclusive; -1 ends at the last line. */
 export function numbered(path: string, doc: string, range?: unknown): string {
   const lines = doc.split('\n')
-  let from = 1
-  let to = lines.length
-  if (range !== undefined && range !== null) {
-    if (!Array.isArray(range) || range.length !== 2 || !range.every((n) => Number.isInteger(n))) throw new Error('view_range is [start_line, end_line], with -1 for the last line')
-    from = range[0]
-    to = range[1] === -1 ? lines.length : range[1]
-    if (from < 1 || from > lines.length) throw new Error(`view_range starts at ${from}; the file has ${lines.length} lines`)
-    if (to < from || to > lines.length) throw new Error(`view_range ends at ${range[1]}; use a line from ${from} to ${lines.length}, or -1`)
-  }
+  const { from, to } = viewLines(range, lines.length)
   const out = lines.slice(from - 1, to).map((l, i) => `${String(from + i).padStart(6)}\t${l}`)
-  return `Here's the content of ${shown(path)} with line numbers:\n${out.join('\n')}`
+  const note = to < lines.length || from > 1 ? ` (lines ${from}-${to} of ${lines.length})` : ''
+  return `Here's the content of ${shown(path)} with line numbers${note}:\n${out.join('\n')}`
 }
 
 /** What a listing needs to know about a file. */

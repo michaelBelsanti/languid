@@ -124,7 +124,7 @@ export function mcpFileTools(deps: { reads: PageCtx["reads"]; store: (agent: unk
             agent: fileAgent,
             command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'] },
             path: { type: 'string', description: `A file or folder, e.g. ${FILE_ROOT}/notes.md` },
-            view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [first line, last line]; -1 is the end' },
+            view_range: { type: 'array', items: { type: 'integer' }, description: 'view: [first, last] line, e.g. [1, 40]; -1 or an end past the file shows to the end' },
             file_text: { type: 'string', description: 'create: the whole file' },
             old_str: { type: 'string', description: 'str_replace: text that occurs exactly once' },
             new_str: { type: 'string', description: 'str_replace: what replaces it' },

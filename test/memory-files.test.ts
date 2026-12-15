@@ -10,7 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxProvider } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
-import { fileTree, labelOf, listing, normalizePath, parseDocument, pathOfLabel, renderDocument, shown } from '../src/files.ts'
+import { fileTree, labelOf, listing, normalizePath, numbered, parseDocument, pathOfLabel, renderDocument, shown, viewLines } from '../src/files.ts'
 import { FileIndex, ftsQuery, PassageIndexer, passageDoc } from '../src/file-index.ts'
 import { decide, DEFAULT_POLICY } from '../src/policy.ts'
 import { waitFor } from './wait.ts'
@@ -110,6 +110,22 @@ test('the index: search ranks and snippets, frontmatter queries, passages read a
   assert.equal(indexer.pending('s1'), false)
   ix.resetPassages('s1')
   assert.equal(ix.passageState('s1'), undefined)
+})
+
+test('view_range never refuses: extra items, one item, ends past the file, strings', () => {
+  assert.deepEqual(viewLines(undefined, 8), { from: 1, to: 8 })
+  assert.deepEqual(viewLines([2, 5], 8), { from: 2, to: 5 })
+  assert.deepEqual(viewLines([1, 10], 8), { from: 1, to: 8 })
+  assert.deepEqual(viewLines([3, -1], 8), { from: 3, to: 8 })
+  assert.deepEqual(viewLines([3], 8), { from: 3, to: 8 })
+  assert.deepEqual(viewLines([1, 4, 9, 9, 9], 8), { from: 1, to: 4 })
+  assert.deepEqual(viewLines([20, 30], 8), { from: 8, to: 8 })
+  assert.deepEqual(viewLines([5, 2], 8), { from: 5, to: 8 })
+  assert.deepEqual(viewLines(['2', '3'], 8), { from: 2, to: 3 })
+  assert.deepEqual(viewLines('2-4', 8), { from: 2, to: 4 })
+  assert.deepEqual(viewLines(4, 8), { from: 4, to: 8 })
+  assert.deepEqual(viewLines(['x'], 8), { from: 1, to: 8 })
+  assert.match(numbered('ai.languid.file/a.md', 'a\nb\nc', [2, 99]), /\(lines 2-3 of 3\):\n {5}2\tb\n {5}3\tc$/)
 })
 
 test('old block rules decide memory file calls too', () => {
