@@ -77,6 +77,9 @@ biome=$(node -p "require('@biomejs/biome/package.json').version")
 npm install --prefix .dev/biome --no-save --no-audit --no-fund --silent --force "@biomejs/cli-linux-x64-musl@$biome"
 BIOME_BINARY=$repo/.dev/biome/node_modules/@biomejs/cli-linux-x64-musl/biome node scripts/lint-ratchet.ts
 step 'test'
+# The Chrome layout tests skip without CHROME; CI has Nix's chromium so they run here too.
+if [[ -z ${CHROME:-} ]] && command -v chromium >/dev/null; then export CHROME=$(command -v chromium); fi
+echo "CHROME=${CHROME:-unset}"
 # The runner is slower than a workstation: at the default 5 stack files at once, a different timing-sensitive
 # stack test missed its wait on each run (2026-12-13), so CI runs 3.
 LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-3} LANGUID_REQUIRE_STACK=1 npm test

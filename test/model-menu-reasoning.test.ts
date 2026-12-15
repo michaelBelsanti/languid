@@ -102,6 +102,8 @@ test('the model menu shows reasoning levels and saves the one picked', { skip: !
       return route.fulfill({ json: {} })
     })
     await page.goto('http://chat.test/agents/scout?thread=t')
+    // The model is in the composer's + menu (5d58554d).
+    await page.locator('#plus').click()
     await page.locator('#model').click()
     const levels = page.locator('#model-menu .menu-reasoning .level:visible')
     assert.deepEqual(await levels.allTextContents(), ['Off', 'Low', 'Medium', 'High'])
@@ -111,9 +113,11 @@ test('the model menu shows reasoning levels and saves the one picked', { skip: !
     assert.equal(await page.locator('#model-menu .level[data-level="high"]').getAttribute('aria-pressed'), 'true')
     // A model that doesn't reason has no row.
     await page.locator('#model-menu [role=option][data-value="faux/plain"]').click()
+    // The model is in the composer's + menu (5d58554d).
+    await page.locator('#plus').click()
     await page.locator('#model').click()
     assert.equal(await page.locator('#model-menu .menu-reasoning').isVisible(), false)
     await page.close()
   }
-  assert.deepEqual(saved[0], { provider: 'languid', model: 'inkling-2-small', thread: 't', reasoning: 'high' })
+  assert.deepEqual(saved[0], { provider: 'languid', model: 'inkling-2-small', thread: 't', reasoning: 'high', speed: 'fast' })
 })

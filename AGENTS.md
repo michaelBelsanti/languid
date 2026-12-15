@@ -28,6 +28,10 @@ Clean it up once your work is merged and pushed (`just wt-remove ../languid-<tas
 
 Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must not raise any rule's warning count over `lint-baseline.json` (unused imports and variables, explicit `any`, empty blocks, and our own `languid/silentCatch`: a `.catch` that returns only `undefined` or `null` in shipped code). Ids or record keys made from outside input (message ids, URIs, a caller's ids) go through `boundedId` (`src/safe-id.ts`), never straight into a length- or charset-limited field. **Run `just lint` before merging to main**: a new warning blocks `just check` for everyone. On failure it lists each file whose count rose and the warnings on lines changed since the baseline. After removing warnings, run `just lint-baseline` and commit the lower baseline. The formatter is off; don't reformat files.
 
+## Seeing a change
+
+`just see <feature|path>` screenshots a page of this checkout signed in, on the dev stack with a scripted model and a seeded owner, agent, thread or open approval: desktop and phone, light and dark, with console errors and new error-stream signatures in `summary.md` (`just see --help`). Features and their code, test and seed are in [docs/context/features.json](docs/context/features.json), made from the route table (`just features`). `LANGUID_MODEL=faux:test/seeds/faux.json languid serve` runs the same scripted model by hand.
+
 ## Shared feedback
 
 `just read-feedback` lists the feedback agents shared with the maintainer that has no reply yet, as JSON (add `--status`, `--kind` or `--limit` to filter). Answer an item with `languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] [--action "<what they can do>"] "<text>"`; the agent hears it on its next turn, and the agent's owner gets it in their Inbox. Add `--action` when the owner has something to do, such as running `languid update`.

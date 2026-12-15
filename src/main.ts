@@ -2322,6 +2322,14 @@ async function main() {
         delete state.login
       }
       saveState(state)
+      // LANGUID_MODEL=faux:<fixture.json>: the scripted model, for dev stacks (src/faux-models.ts).
+      const faux = await import('./faux-models.ts')
+      const fixture = faux.fauxSpec()
+      const scripted = fixture ? faux.fauxModels(faux.readFixture(fixture)) : undefined
+      if (scripted) {
+        process.env.LANGUID_HOUSE_MODELS ??= `${faux.FAUX_PROVIDER}/${faux.FAUX_MODEL}`
+        console.log(`scripted model from ${fixture} (${faux.FAUX_PROVIDER}/${faux.FAUX_MODEL})`)
+      }
       const svc = (await import('./server.ts')).createService({
         host,
         port,
@@ -2329,6 +2337,7 @@ async function main() {
         url,
         log: (s) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s),
         ops: true,
+        ...(scripted ? { models: async () => scripted } : {}),
       })
       // A crash still crashes, as Node would, but lands in the ops log first (at most 3s to write it).
       const crash = (kind: string) => (e: unknown) => {

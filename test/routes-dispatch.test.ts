@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { type TestContext, test } from 'node:test'
 import { createModels } from '@earendil-works/pi-ai'
+import { features, render, routeModulePaths } from '../scripts/features.ts'
 import { hashToken } from '../src/hub.ts'
 import { saveState, type State } from '../src/state.ts'
 
@@ -412,28 +413,6 @@ test('each path is answered by the same handler: status, and redirect, page titl
   assert.deepEqual(got, ROWS)
 })
 
-/** The paths src/routes/*.ts match on: string literals in each `match:`, with `${X}` constants resolved. */
-function routeModulePaths(): { file: string; path: string; prefix: boolean }[] {
-  const dir = path.join(import.meta.dirname, '..', 'src', 'routes')
-  const constants = new Map<string, string>()
-  for (const f of fs.readdirSync(path.join(dir, '..'), { recursive: true }) as string[]) {
-    if (!f.endsWith('.ts')) continue
-    for (const m of fs.readFileSync(path.join(dir, '..', f), 'utf8').matchAll(/export const ([A-Z_]+_PATH) = '([^']+)'/g)) constants.set(m[1], m[2])
-  }
-  const out: { file: string; path: string; prefix: boolean }[] = []
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).sort()) {
-    for (const line of fs.readFileSync(path.join(dir, file), 'utf8').split('\n')) {
-      if (!/\bmatch: \(url(?:, req)?\) =>/.test(line)) continue
-      for (const m of line.matchAll(/url\.pathname(?: === |\.startsWith\()(?:'([^']+)'|`([^`]+)`|([A-Z_]+_PATH))/g)) {
-        const raw = m[1] ?? m[2] ?? `\${${m[3]}}`
-        const resolved = raw.replace(/\$\{([A-Z_]+_PATH)\}/g, (_, name: string) => constants.get(name) ?? assert.fail(`${file}: unknown ${name}`))
-        out.push({ file, path: resolved, prefix: m[0].includes('startsWith') })
-      }
-    }
-  }
-  return out
-}
-
 test('every path a src/routes/ module matches has rows above, for every viewer', () => {
   const paths = routeModulePaths()
   assert.ok(paths.length >= 15, `found only ${paths.length} route paths; is the match: pattern still parsed?`)
@@ -452,4 +431,18 @@ test('the rows pin an unknown path and have no duplicates', () => {
   const seen = new Set<string>()
   const dupes = ROWS.map(([m, p, w]) => `${m} ${p} ${w}`).filter((k) => seen.has(k) || !seen.add(k))
   assert.deepEqual(dupes, [])
+})
+
+test('every page in the route table has an entry in docs/context/features.json, and the file is current', () => {
+  const on = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'docs/context/features.json'), 'utf8')).features as ReturnType<typeof features>
+  const norm = (p: string) => (p.length > 1 ? p.replace(/\/$/, '') : p)
+  const routes = new Set(on.map((f) => norm(f.route.replace(/\{id\}$/, ''))))
+  const missing = routeModulePaths().filter((r) => !(r.prefix && !r.path.endsWith('/')) && !routes.has(norm(r.path))).map((r) => `${r.file}: ${r.path}`)
+  assert.deepEqual(missing, [], 'run just features')
+  assert.equal(fs.readFileSync(path.join(import.meta.dirname, '..', 'docs/context/features.json'), 'utf8'), render(features(on)), 'docs/context/features.json is out of date: run just features')
+  for (const f of on) {
+    assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', f.module)), `${f.name}: no ${f.module}`)
+    assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', f.test)), `${f.name}: no ${f.test}`)
+    assert.ok(['owner', 'thread', 'approval'].includes(f.seed), `${f.name}: seed ${f.seed}`)
+  }
 })

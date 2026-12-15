@@ -22,6 +22,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | [copy.md](copy.md) | Writing any user-facing text: UI, docs, What's new, README, slides, marketing. |
 | [brand.md](brand.md) | Logo, illustrations, social images. The design system itself is in [../design-system.md](../design-system.md). |
 | [runbook.md](runbook.md) | Running checks, load tests, the dev stack, Modal, secrets. |
+| [features.json](features.json) | Finding a page's code, test and `just see` seed. Made from the route table by `just features`. |
 | [research.md](research.md) | Before researching something: earlier findings and decisions not yet made. |
 
 This page is the one index of the internal docs.

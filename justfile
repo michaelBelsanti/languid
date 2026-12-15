@@ -77,6 +77,15 @@ factory model *args:
     node scripts/factory.ts --model {{model}} {{args}}
 
 # Start this checkout's dev stack (PDS + PLC). Main: :2583/:2582; each worktree gets its own ports and data
+# Screenshot a page of this checkout, signed in, on the dev stack with a scripted model: just see --help
+see *args:
+    @./dev/stack up --quiet
+    @node --env-file=.dev/stack.env scripts/see.ts {{args}}
+
+# Write docs/context/features.json from the route table (test/routes-dispatch.test.ts checks it)
+features:
+    node scripts/features.ts
+
 dev-up:
     ./dev/stack up
 

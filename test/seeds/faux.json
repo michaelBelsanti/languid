@@ -1,0 +1,12 @@
+{
+  "turns": [
+    [
+      { "text": "Let me look through what I remember.", "tools": [{ "name": "block_read", "args": { "call_intention": "Check what I remember", "label": "persona" } }] },
+      { "text": "I don't have a launch checklist saved yet. Here's a short one to start from:\n\n1. Freeze the release branch.\n2. Run the full check.\n3. Deploy from a fresh worktree.\n4. Watch the error stream for an hour.\n\nWant me to keep it in memory?" }
+    ],
+    [
+      { "text": "I'll save a note about it.", "tools": [{ "name": "xrpc", "args": { "call_intention": "Save the launch checklist", "code": "return await tools.com_atproto_repo_putRecord({ repo: 'self', collection: 'com.example.note', rkey: 'launch', record: { text: 'launch checklist' } })" } }] },
+      { "text": "Saved." }
+    ]
+  ]
+}
