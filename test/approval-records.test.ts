@@ -86,8 +86,10 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   }
   await online()
 
+  // By time, not a count of polls: CI's runner is slower than a workstation (2026-12-15).
   async function until(run: string, done: (st: any) => boolean) {
-    for (let i = 0; i < 300; i++) {
+    const deadline = Date.now() + 60_000
+    while (Date.now() < deadline) {
       const st = (await client.getRun(run, 0)) as any
       if (done(st)) return st
       await new Promise((r) => setTimeout(r, 50))

@@ -99,8 +99,10 @@ test('feedback_share in an allow-all chat asks the owner, and their yes shares',
   const base = `${url}/agents/${entry.agent.handle}`
   const post = (p: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const getRun = async (run: string) => (await (await fetch(`${base}/runs/${run}?since=0`, { headers: { cookie } })).json()) as RunState
+  // By time, not a count of polls: CI's runner is slower than a workstation (2026-12-15).
   async function until(run: string, done: (s: RunState) => boolean) {
-    for (let i = 0; i < 300; i++) {
+    const deadline = Date.now() + 60_000
+    while (Date.now() < deadline) {
       const s = await getRun(run)
       if (done(s)) return s
       await new Promise((r) => setTimeout(r, 50))

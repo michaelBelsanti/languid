@@ -40,7 +40,7 @@ test('pick-up decisions: what resumes, what waits, what is dropped', () => {
   assert.deepEqual(pickUpDecision(note({ resumes: MAX_AUTO_RESUMES, clean: true }), thread), { do: 'resume', resumes: MAX_AUTO_RESUMES }, 'deploys never use up the cap')
 })
 
-test('boot picks up every noted run, not one the owner stopped, and holds the crash cap', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+test('boot picks up every noted run, not one the owner stopped, and holds the crash cap', { skip: skipWithoutStack(up), timeout: 180_000 }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-autoresume-'))
   process.env.LANGUID_HOME = home
   const { loadState, saveState } = await import('../src/state.ts')

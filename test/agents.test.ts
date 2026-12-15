@@ -62,8 +62,10 @@ const lastToolResult = (ctx: any) => {
 const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
 
 /** Poll until `check` gives something truthy. */
-async function eventually<T>(what: string, check: () => Promise<T | undefined | false>, tries = 400): Promise<T> {
-  for (let i = 0; i < tries; i++) {
+// By time, not a count of tries: CI's runner is slower than a workstation (2026-12-15).
+async function eventually<T>(what: string, check: () => Promise<T | undefined | false>, ms = 60_000): Promise<T> {
+  const deadline = Date.now() + ms
+  while (Date.now() < deadline) {
     const v = await check()
     if (v) return v
     await new Promise((r) => setTimeout(r, 50))
