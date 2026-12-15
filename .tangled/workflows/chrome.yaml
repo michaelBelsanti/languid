@@ -1,0 +1,27 @@
+# The Chrome layout tests (test/*.test.ts that skip without CHROME), on every push and pull request to main, in
+# a container of their own: none needs the dev stack, and alongside the stack tests in ci.yaml they starved them
+# of CPU. The deploy gate (scripts/ci-status.ts) waits for every workflow of a commit to pass.
+when:
+  - event: ["push"]
+    branch: ["main"]
+  - event: ["pull_request"]
+    branch: ["main"]
+  - event: ["manual"]
+
+engine: "nixery"
+
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bash
+    - coreutils
+    - git
+    - gnugrep
+    - findutils
+    - which
+    - chromium
+    - tini
+
+steps:
+  - name: "Chrome tests"
+    command: "tini -s -- bash scripts/ci-chrome.sh"

@@ -26,8 +26,6 @@ dependencies:
     - which
     - diffutils
     - tini
-    # The Chrome layout tests (test/*.test.ts that skip without CHROME) run in CI too.
-    - chromium
 
 steps:
   - name: "Check"

@@ -77,9 +77,10 @@ biome=$(node -p "require('@biomejs/biome/package.json').version")
 npm install --prefix .dev/biome --no-save --no-audit --no-fund --silent --force "@biomejs/cli-linux-x64-musl@$biome"
 BIOME_BINARY=$repo/.dev/biome/node_modules/@biomejs/cli-linux-x64-musl/biome node scripts/lint-ratchet.ts
 step 'test'
-# The Chrome layout tests skip without CHROME; CI has Nix's chromium so they run here too.
-if [[ -z ${CHROME:-} ]] && command -v chromium >/dev/null; then export CHROME=$(command -v chromium); fi
-echo "CHROME=${CHROME:-unset}"
+# The Chrome layout tests skip here: .tangled/workflows/chrome.yaml runs them in a container of their own, so
+# Chrome doesn't starve the stack tests of CPU (with them here, a stack test took 6 minutes and the run hit
+# Tangled's 15-minute limit, 2026-12-15).
+unset CHROME
 # The runner is slower than a workstation: at the default 5 stack files at once, a different timing-sensitive
 # stack test missed its wait on each run (2026-12-13), so CI runs 3.
 LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-3} LANGUID_REQUIRE_STACK=1 npm test
