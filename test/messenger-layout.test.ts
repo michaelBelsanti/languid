@@ -105,10 +105,10 @@ test('both app shells have the column slot right after the rail', () => {
 test('on a computer the column sits beside the rail and moves the chat over; on a phone it is hidden', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
-  const view = chatPage({ agent: 'void', handle: 'void.test', model: 'test/model', models: [], computers: [], thread: 'a', threads: [], items: [{ role: 'user', text: 'hi', at: '2026-12-15T11:58:00Z' }], hidden: 0 })
+  const view = chatPage({ agent: 'void', handle: 'void.test', model: 'test/model', models: [], computers: [], thread: 'a', threads: [{ rkey: 'a', name: 'Fragment review of the earlier post and the thread it started' } as never], items: [{ role: 'user', text: 'hi', at: '2026-12-15T11:58:00Z' }], hidden: 0 })
   const rail = appRail({ handle: 'me.test', agents: rows.map((r) => ({ name: r.name, handle: r.handle })), path: '/agents/void' })
   const html = String(view.body).replace(APP_RAIL, () => rail).replace(APP_LIST, () => messengerColumn(rows, { current: 'void', now: NOW }))
-  for (const size of [{ width: 1280, height: 800, mobile: false }, { width: 390, height: 844, mobile: true }]) {
+  for (const size of [{ width: 1280, height: 800, mobile: false }, { width: 900, height: 700, mobile: false }, { width: 390, height: 844, mobile: true }]) {
     for (const scheme of ['light', 'dark'] as const) {
       const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, isMobile: size.mobile, colorScheme: scheme })
       await page.route('http://chat.test/**', async (route) => {
@@ -131,12 +131,16 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       const m = await page.evaluate(() => {
         const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
         const cs = (s: string) => getComputedStyle(document.querySelector(s)!)
-        return { rail: r('.app-nav.rail'), list: r('.msgr'), composer: r('form.composer'), row: r('.m-row'), cur: cs('.m-row[aria-current]').backgroundColor, other: cs('.m-row:not([aria-current])').backgroundColor, scroll: document.documentElement.scrollWidth - innerWidth }
+        return { head: r('.rt-head'), crumb: r('.rt-head .crumb'), acts: r('.rt-head .head-acts'), rail: r('.app-nav.rail'), list: r('.msgr'), composer: r('form.composer'), row: r('.m-row'), cur: cs('.m-row[aria-current]').backgroundColor, other: cs('.m-row:not([aria-current])').backgroundColor, scroll: document.documentElement.scrollWidth - innerWidth }
       })
       assert.equal(m.list.left, m.rail.right, `beside the rail (${where})`)
       assert.equal(m.list.width, 272, `272px wide (${where})`)
       assert.ok(m.composer.left >= m.list.right, `the chat starts after the column (${where})`)
       assert.notEqual(m.cur, m.other, `the open agent is tinted (${where})`)
+      // The header stays one row: a long thread title gives way, the buttons don't drop under it (Cameron, 2026-12-15: "a little busted").
+      assert.equal(m.head.height, 64, `header one row (${where})`)
+      assert.equal(Math.round(m.acts.top), Math.round(m.crumb.top + (m.crumb.height - m.acts.height) / 2), `buttons beside the title (${where})`)
+      assert.ok(m.acts.right <= size.width, `buttons on screen (${where})`)
       assert.ok(m.scroll <= 0, `no sideways scroll (${where})`)
       await page.fill('.m-find input', 'sco')
       assert.deepEqual(await page.locator('.m-row:visible .m-nm').allTextContents(), ['Scout'], 'search filters by name')

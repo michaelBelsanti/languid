@@ -1386,9 +1386,11 @@ const STYLE = [
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
   'body:is(.rt,.app) :is(.rail,.agent-switch) .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu form{margin:0}',
   // The header.
-  'body.rt .rt-head{position:sticky;top:0;z-index:20;height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);padding:0 20px 0 12px;background:var(--bg);box-sizing:border-box}',
+  'body.rt .rt-head{position:sticky;top:0;z-index:20;height:64px;flex:none;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:var(--s-3);padding:0 20px 0 12px;background:var(--bg);box-sizing:border-box}',
   'body.rt .rt-head .nav-toggle{display:none}',
-  'body.rt .crumb{position:relative;min-width:0;display:flex;align-items:center;gap:4px}',
+  'body.rt .crumb{position:relative;flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:4px}',
+  // The agent switcher and the caret keep their size; only the thread title gives way (with the Messenger column on, the header is narrower).
+  'body.rt .crumb>.crumb-sep,body.rt .crumb-btn .caret{flex:none}',
   'body.rt .crumb-btn{display:flex;align-items:center;gap:10px;max-width:100%;height:36px;margin:0;padding:0 14px 0 12px;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-sm);cursor:pointer;min-width:0}',
   'body.rt .crumb-btn:hover,body.rt .crumb-btn[aria-expanded=true]{background:var(--tint);border:0;color:var(--muted)}',
   'body.rt .crumb-btn .title-edit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
