@@ -42,8 +42,8 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
   assert.match(prompt, /<file path="ai\.languid\.file\/onboarding\.md"/)
   assert.match(prompt, /<file path="ai\.languid\.file\/languid-system\.md"/)
   const tools = threadToolSpecs({ bot: false, discordThread: false })
-    // Tool packs (TOOL_PACKS) aren't offered until a thread loads them.
-    .filter((s) => !s.desktop && !MAINTAINER_TOOLS.has(s.name) && !s.pack && !s.alias)
+    // Keep counting the base shell tools, but not optional capabilities or unloaded packs (Harness.agentTools).
+    .filter((s) => !s.desktop && !s.rex && !MAINTAINER_TOOLS.has(s.name) && !s.pack && !s.alias)
     .map(({ name, description, parameters }) => ({ name, description, parameters }))
   const total = tokens(prompt) + tokens(JSON.stringify(tools))
   assert.ok(total < 15_000, `first-turn prompt is ~${total} tokens (system ${tokens(prompt)}, tools ${tokens(JSON.stringify(tools))})`)

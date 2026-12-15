@@ -94,6 +94,8 @@ interface Spec {
   readOnly?: boolean
   /** Desktop tools (src/desktop.ts): offered only when one of the agent's computers has desktop control. */
   desktop?: boolean
+  /** Only offered when a connected runner has opted into Rex. */
+  rex?: boolean
   /**
    * Harness tools only: false runs the tool without the agent's write lock and alongside other
    * tools. xrpc takes the lock per write instead, so a slow network read doesn't hold up block edits.
@@ -903,6 +905,7 @@ export const TOOL_SPECS: Spec[] = [
   {
     name: 'rex_run',
     executor: 'computer',
+    rex: true,
     readOnly: false,
     description: 'Start a new interactive shell command as a background job on a computer with Rex. Use only when your owner wants a live terminal they can take over. Always asks for approval. Anyone with access to that Rex server can see and type in the terminal. Only job status, not the terminal or keystrokes, comes back. Tell your owner which host and session to select. Stop with job_stop. Never retry an uncertain start. Use bash for normal work.',
     parameters: obj({ command: str('Shell command to run once'), timeout: { type: 'number', description: 'Optional timeout in seconds' }, computer: computerParam }, ['command', 'computer']),
@@ -1002,7 +1005,7 @@ export function toolDefinitionRecords(): ToolDefinition[] {
     description: s.description,
     parametersJson: JSON.stringify(s.parameters),
     executor: s.executor,
-    capabilities: s.name === 'rex_run' ? ['rex'] : s.desktop ? ['desktop'] : s.executor === 'computer' ? ['posix-shell'] : [],
+    capabilities: s.rex ? ['rex'] : s.desktop ? ['desktop'] : s.executor === 'computer' ? ['posix-shell'] : [],
     createdAt: t,
   }))
 }

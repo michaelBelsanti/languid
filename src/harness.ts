@@ -369,7 +369,7 @@ export class Harness extends AgentStore {
     // Both are read each turn, so a computer connected mid-thread brings its tools on the next turn.
     if (!this.computers?.size) specs = specs.filter((s) => s.executor !== 'computer' && s.name !== 'job_stop')
     else if (!this.hasDesktop()) specs = specs.filter((s) => !s.desktop)
-    if (![...(this.computers?.keys() ?? [])].some((key) => this.runners?.rex?.(key) === 'ready')) specs = specs.filter((s) => s.name !== 'rex_run')
+    if (![...(this.computers?.keys() ?? [])].some((key) => this.runners?.rex?.(key) === 'ready')) specs = specs.filter((s) => !s.rex)
     // web_search, web_fetch, notify and eval_propose only where the service provides them and the policy shows their method.
     specs = specs.filter((s) => {
       const nsid = METHOD_TOOLS[s.name]

@@ -157,7 +157,8 @@ These come from [evals](evals.md), training and sleep passes.
 
 | Status and `error` | What happened | What to do |
 | --- | --- | --- |
-| `404 JobNotFound` | No job with that ID: Languid may have restarted since it began. | Start it again. |
+| `404 JobNotFound` | No matching job is available in that thread. | Check the thread, computer and job before starting another copy. |
+| `409 RexUnavailable` | The runner couldn't confirm that the job opened in Rex. | Check Rex on that computer and the job's status, then use [Open in Rex](computers.md#open-a-job-in-rex) again. |
 | `404 CaseNotFound` | No eval case with that key. | List cases again. |
 | `409 NotExamined` | A test set needs its practice set examined first. | Examine the practice set, then try again. |
 | `404 EpisodeNotFound` | No episode with that ID. | Check the ID. |
