@@ -379,7 +379,8 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // The agent is free again.
   faux.setResponses([fauxAssistantMessage([fauxText('hi')])])
   const fourth = (await (await post('/send', { text: 'hello', thread: third.thread })).json()) as any
-  assert.equal((await until(fourth.run, (st) => st.status !== 'running')).status, 'done')
+  const fourthDone = await until(fourth.run, (st) => st.status !== 'running')
+  assert.equal(fourthDone.status, 'done', `the run after a stopped one: ${fourthDone.error ?? JSON.stringify(fourthDone.events?.at(-1))}`)
 
   // ---- a pasted image ----
   // It goes to the agent's space as a blob, shows over the message, and only its owner can load it.
