@@ -1,0 +1,13 @@
+// Preloaded into every test process (scripts/run-tests.ts and `just test` pass --import): a test file that doesn't
+// set LANGUID_HOME gets a directory of its own, removed when it exits. Files run side by side in separate processes;
+// two that both fell back to the default home shared its SQLite files (the work index starts over when its file
+// won't open, deleting it under the other), and CI failed with "disk I/O error" (2026-12-15).
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+if (!process.env.LANGUID_HOME) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
+  process.env.LANGUID_HOME = dir
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }))
+}

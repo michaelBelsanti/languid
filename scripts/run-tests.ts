@@ -89,6 +89,8 @@ function spawnPool(name: string, files: string[], concurrency: number, buffered:
   if (!files.length) return Promise.resolve({ code: 0, output: '' })
   const args = [
     ...(fs.existsSync(ENV_FILE) ? [`--env-file-if-exists=${ENV_FILE}`] : []),
+    // Each test process gets a LANGUID_HOME of its own unless the test sets one (test/setup-home.ts).
+    `--import=${path.join(ROOT, 'test/setup-home.ts')}`,
     '--test',
     `--test-concurrency=${concurrency}`,
     // The usual spec output, and each file's time at the end (scripts/test-timing-reporter.ts).

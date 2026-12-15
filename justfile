@@ -34,7 +34,7 @@ connections-check:
 # Run some tests against this checkout's dev stack: just test test/agents.test.ts [more files]
 test +files:
     ./dev/stack up --quiet
-    LANGUID_REQUIRE_STACK=1 node --env-file=.dev/stack.env --test {{files}}
+    LANGUID_REQUIRE_STACK=1 node --env-file=.dev/stack.env --import=./test/setup-home.ts --test {{files}}
 
 # Run standalone unit tests (no Docker stack required)
 test-unit:
