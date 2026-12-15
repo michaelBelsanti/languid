@@ -3,8 +3,8 @@
 # Nix's chromium. None needs the dev stack (LANGUID_REQUIRE_STACK=1 would fail one that started to).
 #
 # The container has no /etc/fonts and a small /dev/shm: a fontconfig file points at the DejaVu fonts, and a
-# wrapper gives chromium --disable-dev-shm-usage. Failures are reported but don't fail the workflow until they
-# pass here (LANGUID_CHROME_GATE=1 makes them fail it).
+# wrapper gives chromium --disable-dev-shm-usage. chrome.yaml sets LANGUID_CHROME_GATE=1, so a failure fails the
+# workflow; without it failures are only reported.
 set -euo pipefail
 export CI=true
 cd "$(dirname "$0")/.."
