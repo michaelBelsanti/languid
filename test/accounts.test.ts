@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
+import { pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -11,9 +13,9 @@ import { findLogin, savedLogins, useLogin, type State } from '../src/state.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 
-const run = (home: string, args: string[]) =>
+const run = (home: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
   new Promise<{ code: number | null; out: string }>((resolve) => {
-    const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), ...args], { env: { ...process.env, LANGUID_HOME: home, LANGUID_SERVER: '', LANGUID_SERVER_TOKEN: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), ...args], { env: { ...process.env, LANGUID_HOME: home, LANGUID_SERVER: '', LANGUID_SERVER_TOKEN: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (out += d))
@@ -70,6 +72,57 @@ test('languid account, logout <handle> and --as', async (t) => {
   await run(home, ['logout'])
   assert.equal(read().login, undefined)
   assert.deepEqual(read().accounts, [])
+})
+
+test('chat --as opens only that account’s agent and computer, without changing either default', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-chat-as-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const seen: string[] = []
+  const server = http.createServer((req, res) => {
+    const endpoint = new URL(req.url!, 'http://localhost')
+    const auth = req.headers.authorization
+    if (auth) seen.push(auth)
+    const name = auth === `Bearer ${bob.token}` ? 'finch' : 'larry'
+    res.setHeader('content-type', 'application/json')
+    if (endpoint.pathname.endsWith('session.get')) return res.end(JSON.stringify({ agents: [name], agentHandles: { [name]: `${name}.example.org` } }))
+    if (endpoint.pathname.endsWith('agent.describe')) return res.end(JSON.stringify({ name, computers: ['work', 'home'] }))
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  const state = { ...before(), server: { url, token: alice.token }, accounts: [
+    { ...alice, url, runner: { name: 'home', token: 'runner-a' } },
+    { ...bob, url, runner: { name: 'work', token: 'runner-b' } },
+  ] }
+  const file = path.join(home, 'state.json')
+  fs.writeFileSync(file, JSON.stringify(state))
+  // Let the real CLI launch pi, but inspect the handoff before pi starts an interactive session.
+  const preload = path.join(home, 'inspect.mjs')
+  fs.writeFileSync(preload, `if (process.env.LANGUID_SWITCH_FILE) {
+    const { LANGUID_AS, LANGUID_SERVER, LANGUID_SERVER_TOKEN } = process.env
+    console.log(JSON.stringify({ as: LANGUID_AS, url: LANGUID_SERVER, token: LANGUID_SERVER_TOKEN, args: process.argv.slice(process.argv.indexOf('--languid')) }))
+    process.exit(0)
+  }`)
+  const env = { NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`, LANGUID_SWITCH_FILE: '', LANGUID_SERVER_TOKEN: 'old-env-token' }
+  const opened = await run(home, ['chat', '--as', bob.handle, 'finch.example.org', '-c'], env)
+  assert.equal(opened.code, 0, opened.out)
+  assert.deepEqual(JSON.parse(opened.out), { as: bob.did, url, args: ['--languid', 'finch', '--computer', 'work', '-c'] })
+  const wrong = await run(home, ['--as=bob', 'chat', 'larry.example.org'], env)
+  assert.equal(wrong.code, 2, wrong.out)
+  assert.match(wrong.out, /no agent "larry.example.org" under bob.example.com/)
+  assert.ok(seen.length >= 3 && seen.every((auth) => auth === `Bearer ${bob.token}`), 'only Bob’s session was queried')
+  const same = await run(home, ['chat', '--as=alice', 'larry', '--computer', 'work'], env)
+  assert.equal(same.code, 0, same.out)
+  assert.deepEqual(JSON.parse(same.out), { as: alice.did, url, args: ['--languid', 'larry', '--computer', 'work'] })
+  assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(state), 'one-off chats never rewrote state.json')
+
+  // A normal chat still finds agents on other accounts and remembers the switch.
+  const regular = await run(home, ['chat', 'finch'], { ...env, LANGUID_SERVER_TOKEN: undefined, LANGUID_SERVER: undefined, LANGUID_AS: undefined })
+  assert.equal(regular.code, 0, regular.out)
+  const switched = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.equal(switched.login.did, bob.did)
+  assert.equal(switched.defaultAgent, 'finch')
 })
 
 test('pi-languid resolves LANGUID_AS from state.json without requiring LANGUID_SERVER_TOKEN (L7)', async () => {

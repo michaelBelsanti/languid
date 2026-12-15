@@ -38,7 +38,7 @@ import { c, commandHelp, fullUsage, helpTopic, unknownCommand, unknownOption } f
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { detectSpaceUriForm } from './space-uri.ts'
-import { agentLabel, allAgents, matchAgents, type AccountAgent } from './agent-directory.ts'
+import { accountAgents, agentLabel, allAgents, matchAgents, type AccountAgent } from './agent-directory.ts'
 import { billsFrom, costReport, estimateCosts } from './meter.ts'
 import { openReadOnlyMeters } from './host-store.ts'
 import { piCommand, piExtensionArgs } from './pi-themes.ts'
@@ -424,7 +424,7 @@ type OwnerAgent = { name: string; handle: string }
 
 /** The owner's agents with their handles; fails with why it couldn't say. */
 async function fetchOwnerAgentHandles(state: ReturnType<typeof loadState>): Promise<OwnerAgent[]> {
-  if (state.owner) return Object.values(state.agents).map((a) => ({ name: a.name, handle: a.agent.handle }))
+  if (state.owner && !asLogin) return Object.values(state.agents).map((a) => ({ name: a.name, handle: a.agent.handle }))
   const { url, token } = activeServer(state)
   if (!url || !token) throw new Error('not signed in; run: languid login')
   const s = await xrpc<{ agents?: string[]; agentHandles?: Record<string, string> }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
@@ -681,12 +681,10 @@ function rememberedAgent(state: ReturnType<typeof loadState>) {
 
 /** Remember (or, with undefined, forget) the agent this account opens by default. */
 function rememberAgent(agent: string | undefined) {
+  if (asLogin) return // --as is for this chat only, including /agent and stale defaults.
   const current = loadState()
-  const target = asLogin && !sameLogin(asLogin, currentLogin(current)) ? current.accounts?.find((a) => sameLogin(a, asLogin)) : current
-  if (!target) return
-  if (agent) target.defaultAgent = agent
-  else delete target.defaultAgent
-  if (asLogin) asLogin.defaultAgent = agent
+  if (agent) current.defaultAgent = agent
+  else delete current.defaultAgent
   saveState(current)
 }
 
@@ -804,19 +802,23 @@ async function chatCommand(args: string[]) {
   const { agent: flagged, rest: unflagged } = takeAgentFlag(args)
   const arg = flagged ?? (unflagged[0] && !unflagged[0].startsWith('-') ? unflagged[0] : undefined)
   const rest = arg && !flagged ? unflagged.slice(1) : unflagged
-  // The agent's handle names it; pi and the service address it by name. A signed-in client looks under
-  // every account signed in here, and switches to the one that owns the agent.
+  // --as binds the whole chat to one sign-in. Only an unqualified chat can switch accounts.
+  if (asLogin && process.stdin.isTTY && process.stderr.isTTY) console.error(c.dim(`Opening chat as ${asLogin.handle}…`))
   let named: string | undefined
-  if (arg && crossAccount(state)) {
-    const hit = await findAgentAnywhere(state, arg, 'chat')
-    if (switchAccountFor(state, hit)) state = loadState()
+  if (arg && (asLogin || crossAccount(state))) {
+    const hit = await findSignedInAgent(state, arg, 'chat')
+    if (!asLogin && !sameLogin(hit.login, currentLogin(state))) {
+      useLogin(state, hit.login)
+      saveState(state)
+      console.error(c.dim(hit.handle === hit.login.handle ? `switched to the account ${hit.handle}` : `${hit.handle} is under ${hit.login.handle}; switched to that account`))
+    }
     named = hit.name
   }
   const { url } = activeServer(state)
   if (!url) throw new Error('not signed in; run: languid login')
   await requireChatService(url)
   if (arg && !named) named = await agentByHandle(state, arg)
-  const local = Object.keys(state.agents)
+  const local = asLogin ? [] : Object.keys(state.agents)
   // Nothing named or remembered: open the owner's only agent, or ask (and offer to make one).
   let agent = named ?? rememberedAgent(state) ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
   let info
@@ -839,9 +841,9 @@ async function chatCommand(args: string[]) {
   // Work on this computer unless told otherwise.
   const piArgs = [...rest]
   if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
-    const here = computerName(state)
+    const here = computerName(state, asLogin)
     if (here && (info.computers.includes(here) || (await offerAttach(state, agent, here)))) piArgs.unshift('--computer', here)
-    else if (!here) console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
+    else if (!here) console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup${asLogin ? ` --as ${asLogin.handle}` : ''}`))
   }
   const pkg = path.join(ROOT, 'packages/pi-languid')
   const pi = piCommand(pkg)
@@ -909,12 +911,13 @@ function crossAccount(state: ReturnType<typeof loadState>): boolean {
 }
 
 /**
- * The agent a typed handle, name or first label ("void") means, under any account signed in here,
- * the current account's first. Fails saying which agents there are when none or several match.
+ * Resolve a handle, name or first label ("void"). With an explicit account, query only that
+ * account and surface its errors directly. Otherwise prefer the current account on a tie.
  */
-async function findAgentAnywhere(state: ReturnType<typeof loadState>, typed: string, cmd: string): Promise<AccountAgent> {
+async function findSignedInAgent(state: ReturnType<typeof loadState>, typed: string, cmd: 'chat' | 'account'): Promise<AccountAgent> {
+  const only = cmd === 'chat' ? asLogin : undefined
   const cur = asLogin ?? currentLogin(state)
-  const { agents, unreachable } = await allAgents(savedLogins(state), cur)
+  const { agents, unreachable } = only ? { agents: await accountAgents(only), unreachable: [] } : await allAgents(savedLogins(state), cur)
   const hits = matchAgents(agents, typed)
   const mine = hits.filter((h) => sameLogin(h.login, cur))
   const hit = hits.length === 1 ? hits[0] : mine.length === 1 ? mine[0] : undefined
@@ -922,27 +925,7 @@ async function findAgentAnywhere(state: ReturnType<typeof loadState>, typed: str
   if (hits.length) throw new UsageError(`"${typed}" could be ${hits.map(agentLabel).join(' or ')}; use the full handle`, cmd)
   const down = unreachable.length ? `; couldn't check ${unreachable.map((l) => l.handle).join(', ')} (sign in again with: languid login <handle>)` : ''
   const yours = agents.length ? `; yours: ${agents.map(agentLabel).join(', ')}` : ''
-  throw new UsageError(`no agent "${typed.replace(/^@/, '')}" under the accounts signed in here${yours}${down}`, cmd)
-}
-
-/**
- * Make the account that owns `hit` the one this command uses, if it isn't already. Under --as only for
- * this run; otherwise it stays the current account, as `languid account use` would. True if it switched.
- */
-function switchAccountFor(state: ReturnType<typeof loadState>, hit: AccountAgent): boolean {
-  const cur = asLogin ?? currentLogin(state)
-  if (sameLogin(hit.login, cur)) return false
-  if (asLogin) {
-    asLogin = hit.login
-    process.env.LANGUID_AS = hit.login.did
-    process.env.LANGUID_SERVER = hit.login.url
-  } else {
-    useLogin(state, hit.login)
-    saveState(state)
-  }
-  const verb = asLogin ? 'using' : 'switched to'
-  console.error(c.dim(hit.handle === hit.login.handle ? `${verb} the account ${hit.handle}` : `${hit.handle} is under ${hit.login.handle}; ${verb} that account`))
-  return true
+  throw new UsageError(`no agent "${typed.replace(/^@/, '')}" under ${only?.handle ?? 'the accounts signed in here'}${yours}${down}`, cmd)
 }
 
 /**
@@ -955,7 +938,7 @@ async function switchCommand(state: ReturnType<typeof loadState>, rest: string[]
   let hit: AccountAgent | undefined
   if (rest[0]) {
     try {
-      hit = await findAgentAnywhere(state, rest[0], 'account')
+      hit = await findSignedInAgent(state, rest[0], 'account')
     } catch (e) {
       // An account's own handle, for an account with no agent of that handle: switch accounts.
       let login: SavedLogin | undefined
@@ -1007,7 +990,7 @@ async function switchCommand(state: ReturnType<typeof loadState>, rest: string[]
  * an agent a computer is the owner's call, so ask; without a terminal to ask in, say how.
  */
 async function offerAttach(state: ReturnType<typeof loadState>, agent: string, here: string): Promise<boolean> {
-  const how = `languid computer attach ${here} --agent ${agent}`
+  const how = `languid computer attach ${here} --agent ${agent}${asLogin ? ` --as ${asLogin.handle}` : ''}`
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.error(c.yellow(`${agent} can't use this computer ("${here}") yet. Allow ${agent} with: ${how}`))
     return false
@@ -3923,7 +3906,7 @@ function rexSetupHint(selector: string) {
 async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   if (!(await serviceUp(state))) throw new Error('no languid service answering; this computer needs the service URL and owner token in its state.json first')
   const client = clientFromState(state, '')
-  const login = currentLogin(state)
+  const login = asLogin ?? currentLogin(state)
   if (!login) throw new Error('not signed in; sign in with: languid login')
   if (!values.agent) await ensureAgentForSetup(state, client.url)
   // This account's registration, or one from setup before accounts had their own, if it's this account's.

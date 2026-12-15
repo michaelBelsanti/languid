@@ -36,6 +36,7 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 |---|---|
 | `languid` | Open the agent you used last, or sign in and make your first one |
 | `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Any account signed in here works. The first word of a handle is enough: `languid chat void` switches to the account Void is under. Without a handle, the agent you used last |
+| `languid chat --as <account> <handle>` | Use one signed-in account for this chat: `languid chat --as alice.bsky.social scout.languid.ai`. Your default account and agent stay the same. `/agent` lists only this account’s agents |
 | `languid chat <handle> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
 | `languid run <handle> <prompt>` | Send one message without pi and print the reply, in a new thread |
 | `languid acp <handle>` | Your agent in any app that speaks the Agent Client Protocol: editors such as Zed, terminal and phone apps, other agents. The app starts it; see [Agent Client Protocol](acp.md) |

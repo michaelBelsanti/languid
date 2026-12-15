@@ -36,6 +36,14 @@ languid chat scout.languid.ai
 
 Use your own handle, such as `languid chat alice.bsky.social`, to talk to your own account's agent. `languid agent list` shows your agents' handles.
 
+To use a signed-in account for one chat, put `--as` and the account’s handle before the agent’s handle:
+
+```sh
+languid chat --as alice.bsky.social scout.languid.ai
+```
+
+`languid account list` shows which accounts you can use. Your next `languid` opens your usual agent.
+
 The first chat on a computer without ripgrep downloads it into `~/.pi`, for searching files.
 
 ## Choose where your agent works

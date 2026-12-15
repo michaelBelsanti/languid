@@ -35,8 +35,9 @@ export const COMMANDS: Record<string, string[]> = {
     'languid --version  show which release this is',
   ],
   chat: [
-    'languid [chat] [handle] [pi options…]  talk to an agent in pi, from any directory, like languid chat scout.languid.ai (default: the last agent you talked to)',
-    '    any agent of any account signed in here, by handle or its first word (languid chat void); --agent <handle> works too',
+    'languid [chat] [--as <account>] [handle] [pi options…]  talk to an agent in pi, from any directory, like languid chat scout.languid.ai (default: the last agent you talked to)',
+    '    use one signed-in account for this chat only: languid chat --as alice.bsky.social scout.languid.ai. Your default account and agent stay the same.',
+    '    choose an agent by handle or first word (languid chat void); --agent <handle> works too',
     '    in the chat, /agent switches to another agent; /rex opens a job from this thread in Rex',
     '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],

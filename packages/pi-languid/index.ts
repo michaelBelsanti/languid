@@ -39,7 +39,7 @@ import { allowedTag, suggestsAlways } from '../../src/always-suggest.ts'
 import { recordWhenFree } from '../../src/pi-busy.ts'
 import { WakeWatcher } from '../../src/pi-wake.ts'
 import { languidFlag, saveModels, savedModels } from '../../src/pi-models.ts'
-import { loadState, savedLogins, type State } from '../../src/state.ts'
+import { computerName, loadState, savedLogins, type State } from '../../src/state.ts'
 import { agentLabel, allAgents, matchAgents } from '../../src/agent-directory.ts'
 import { describeError } from '../../src/cli-errors.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
@@ -85,6 +85,17 @@ function piClient(url: string, token: string, agent: string) {
 // Never pass a model's control sequences through to the terminal, even inside a label.
 const terminalText = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`)
 
+/** The account pinned by chat --as, including when the current sign-in changes in another terminal. */
+function asAccount(state: State, env: NodeJS.ProcessEnv = process.env) {
+  const as = env.LANGUID_AS
+  if (!as || env.LANGUID_SERVER_TOKEN) return undefined
+  const serverUrl = env.LANGUID_SERVER || undefined
+  const matches = savedLogins(state).filter((a) => (a.did === as || a.handle === as) && (!serverUrl || a.url === serverUrl))
+  if (matches.length === 1) return matches[0]
+  if (matches.length > 1) throw new Error(`multiple accounts match LANGUID_AS="${as}"; set LANGUID_SERVER too`)
+  throw new Error(`no signed-in account matching LANGUID_AS="${as}"${serverUrl ? ` at ${serverUrl}` : ''}`)
+}
+
 /**
  * Build a LanguidClient for `agent` from local state and environment:
  * - Honors an explicitly set `LANGUID_SERVER_TOKEN` for backwards compatibility.
@@ -98,14 +109,8 @@ export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessE
     if (!url) throw new Error('not signed in; run: languid login')
     return piClient(url, env.LANGUID_SERVER_TOKEN, agent)
   }
-  const as = env.LANGUID_AS
-  if (as) {
-    const serverUrl = env.LANGUID_SERVER || undefined
-    const matches = savedLogins(state).filter((a) => (a.did === as || a.handle === as) && (!serverUrl || a.url === serverUrl))
-    if (matches.length === 1) return piClient(matches[0].url, matches[0].token, agent)
-    if (matches.length > 1) throw new Error(`multiple accounts match LANGUID_AS="${as}"; set LANGUID_SERVER too`)
-    throw new Error(`no signed-in account matching LANGUID_AS="${as}"${serverUrl ? ` at ${serverUrl}` : ''}`)
-  }
+  const login = asAccount(state, env)
+  if (login) return piClient(login.url, login.token, agent)
   const url = env.LANGUID_SERVER ?? state.server?.url
   const token = env.LANGUID_SERVER_TOKEN ?? state.server?.token
   if (!url || !token) throw new Error('not signed in; run: languid login')
@@ -610,7 +615,7 @@ export default function languid(pi: ExtensionAPI) {
     thread = t && info.threads.some((th) => th.rkey === t) ? t : undefined
     computer = typeof wanted === 'string' && wanted ? wanted : undefined
     // pi's directory only means something on the computer pi runs on.
-    cwd = computer && computer === loadState().computer?.name ? ctx.cwd : undefined
+    cwd = computer && computer === computerName(state, asAccount(state)) ? ctx.cwd : undefined
     pi.setActiveTools(LANGUID_TOOLS)
 
     // Model calls go through the service: offer its models as provider "languid" and select the agent's.
@@ -1026,14 +1031,14 @@ export default function languid(pi: ExtensionAPI) {
   // Switching agents (and maybe accounts) reopens the chat: languid chat waits for pi, reads the
   // agent from LANGUID_SWITCH_FILE and opens it, as `languid chat <handle>` would.
   pi.registerCommand('agent', {
-    description: 'languid: talk to another of your agents, under any account signed in here',
+    description: 'languid: talk to another of your agents',
     handler: async (args, ctx) => {
       const file = process.env.LANGUID_SWITCH_FILE
       if (!file) return ctx.ui.notify('languid: open another agent with: languid chat <handle>', 'info')
       const state = loadState()
-      const as = process.env.LANGUID_AS
-      const current = savedLogins(state).find((l) => (!client || l.url === client.url) && l.did === (as ?? state.login?.did))
-      const { agents, unreachable } = await allAgents(savedLogins(state), current)
+      const only = asAccount(state)
+      const current = only ?? savedLogins(state).find((l) => (!client || l.url === client.url) && l.did === state.login?.did)
+      const { agents, unreachable } = await allAgents(only ? [only] : savedLogins(state), current)
       const isHere = (a: (typeof agents)[number]) => a.name === agent && (!client || a.login.url === client.url)
       let target: (typeof agents)[number] | undefined
       const typed = args.trim()

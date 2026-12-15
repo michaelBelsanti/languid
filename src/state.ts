@@ -544,9 +544,11 @@ export function registrations(state: State): Registration[] {
   return out
 }
 
-/** This computer's name for the current account's agents. */
-export function computerName(state: State): string | undefined {
-  return currentLogin(state)?.runner?.name ?? state.computer?.name
+/** The selected account's registration. A legacy computer belongs to the current sign-in only. */
+export function computerName(state: State, login?: SavedLogin): string | undefined {
+  const current = currentLogin(state)
+  if (login && (!current || !sameLogin(login, current))) return login.runner?.name
+  return current?.runner?.name ?? state.computer?.name
 }
 
 export function findLogin(state: State, name: string): SavedLogin {
