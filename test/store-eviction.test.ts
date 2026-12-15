@@ -56,7 +56,7 @@ test('evictIdleStores drops LRU idle stores, respects pins/admissions, and reloa
     approvalPollMs: false,
     sailReconcileMs: false,
     maxLoadedStores: 2,
-    storeIdleMs: 10_000,
+    storeIdleMs: 600_000, // far past how long loading three stores can take on a busy CI runner
   })
   await svc.listen()
   t.after(async () => {
@@ -85,13 +85,13 @@ test('evictIdleStores drops LRU idle stores, respects pins/admissions, and reloa
   // Pin a2 with an active chat admission; idle sweep after storeIdleMs skips a2 and evicts a3.
   const admKey = `${a2.space}/t1`
   hostStore()!.setAdmission(admKey, { message: 'm1', approval: 'deny' })
-  const secondEvicted = svc.evictIdleStores(Date.now() + 20_000)
+  const secondEvicted = svc.evictIdleStores(Date.now() + 1_200_000)
   assert.deepEqual(secondEvicted, [a3.name])
   assert.deepEqual(svc.loadedAgents(), [a2.name])
 
   // Dropping the admission allows a2 to be evicted cleanly.
   hostStore()!.deleteAdmission(admKey)
-  assert.deepEqual(svc.evictIdleStores(Date.now() + 20_000), [a2.name])
+  assert.deepEqual(svc.evictIdleStores(Date.now() + 1_200_000), [a2.name])
   assert.deepEqual(svc.loadedAgents(), [])
 
   // Evicted store reloads transparently on next access.
