@@ -1316,12 +1316,13 @@ const STYLE = [
     // At 44px the top bar's buttons need no extra ring of space.
     'body .thread-bar .nav-toggle,body .chat-meta summary{width:var(--control);height:var(--control)}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
-  // ---- Rail + Trail (Cameron, 2026-12-05): the chat page. A 64px rail, a 64px header, a 680px column of messages over a
+  // ---- Rail + Trail (Cameron, 2026-12-05): the chat page. A 64px or 192px rail, a 64px header, a 680px column of messages over a
   // 720px composer, and thread details in a 300px column at the right. Scoped to body.rt; last, so it wins over the older rules.
-  'body.rt{max-width:none;margin:0;padding:0 0 0 64px;min-height:100vh;min-height:var(--vvh,100dvh);display:flex;flex-direction:column;background:var(--bg)}',
+  'body:is(.rt,.app){--rail-width:64px}',
+  'body.rt{max-width:none;margin:0;padding:0 0 0 var(--rail-width);min-height:100vh;min-height:var(--vvh,100dvh);display:flex;flex-direction:column;background:var(--bg)}',
   'body.rt>main{flex:1;display:flex;flex-direction:column;min-width:0}',
   // The rail.
-  'body:is(.rt,.app) .app-nav.rail{position:fixed;top:0;left:0;bottom:0;z-index:30;width:64px;display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;padding:18px 0;box-sizing:border-box;border:0;background:var(--bg);color:var(--muted);font-size:var(--t-sm)}',
+  'body:is(.rt,.app) .app-nav.rail{position:fixed;top:0;left:0;bottom:0;z-index:30;width:var(--rail-width);display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;padding:18px 0;box-sizing:border-box;border:0;background:var(--bg);color:var(--muted);font-size:var(--t-sm)}',
   'body:is(.rt,.app) .rail .rl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
   'body:is(.rt,.app) .rail-logo{display:flex;margin-bottom:14px;color:var(--fg);text-decoration:none}body:is(.rt,.app) .rail-logo .logo{width:34px;height:24px;position:static}',
   // The agent switcher, in the header: the name in Comfortaa and a caret, a pill on hover or while open.
@@ -1341,7 +1342,31 @@ const STYLE = [
   // ring of the page colour. Longhands: `font:600 10px/16px inherit` is invalid, so the badge took the rail's 14px text.
   'body:is(.rt,.app) .rail .rb .state.count{position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);box-shadow:0 0 0 2px var(--bg);font-size:10px;font-weight:600;line-height:16px;font-variant-numeric:tabular-nums;letter-spacing:0;text-align:center}',
   'body:is(.rt,.app) .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
-  // Recent threads (Cameron, 2026-12-13): only in the phone drawer; the 64px rail has no room for titles.
+  // Keep the icons on the same axis in both widths. Only the destinations scroll in short windows.
+  'body:is(.rt,.app) .rail-logo span,body:is(.rt,.app) .rail .rail-labels{display:none}',
+  '@media(min-width:48rem){' +
+    'body:is(.rt,.app) .rail .rail-labels{display:flex;border:0;padding:0;background:transparent;font:inherit;cursor:pointer}' +
+    'body:is(.rt,.app) .rail .rail-labels[aria-expanded=true] .arrow{transform-origin:15px 12px;transform:scaleX(-1)}' +
+    'body:is(.rt,.app) .rail-items{width:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}' +
+    'body:is(.rt,.app) .rail-items[data-more]{mask-image:linear-gradient(to bottom,transparent,#000 var(--above,0px),#000 calc(100% - var(--below,0px)),transparent)}' +
+    'body:is(.rt,.app) .rail-items[data-more*=t]{--above:var(--s-5)}body:is(.rt,.app) .rail-items[data-more*=b]{--below:var(--s-5)}' +
+    'body:is(.rt,.app) .rail :is(.rb,.rail-av,.rail-logo,.rail-foot){flex:none}' +
+    'body:is(.rt,.app) .rail .rb:focus-visible{outline-offset:-2px}' +
+    'body:is(.rt,.app)[data-rail-labels]{--rail-width:192px}' +
+    'body[data-rail-labels] .app-nav.rail{align-items:stretch;padding-inline:var(--s-3)}' +
+    'body[data-rail-labels] .rail :is(.rail-items,.rail-foot){align-items:stretch}' +
+    'body[data-rail-labels] .rail .rail-logo{align-self:flex-start;align-items:center;gap:11px;margin-left:9px;height:24px}' +
+    'body[data-rail-labels] .rail .rail-logo .logo{width:22px;height:16px}' +
+    `body[data-rail-labels] .rail .rail-logo span{display:block;font:var(--w-regular) var(--d-sm)/1 ${DISPLAY}}` +
+    'body[data-rail-labels] .rail :is(.rb,.rail-av.new){width:auto;justify-content:flex-start;gap:var(--s-3);padding:0 10px;font:inherit;border-radius:var(--r-block)}' +
+    'body[data-rail-labels] .rail .rail-av.new svg{flex:none;width:20px;height:20px}' +
+    'body[data-rail-labels] .rail .rl{position:static;width:auto;height:auto;clip-path:none;text-overflow:ellipsis}' +
+    'body[data-rail-labels] .rail .rb :is(.state.count,.dot){position:static;flex:none;margin-left:auto;box-shadow:none}' +
+    'body[data-rail-labels] .rail .rail-who>.menu{left:calc(100% + var(--s-3))}' +
+  '}',
+  // At very low heights let the whole stack scroll. Keep the account popover outside the scroll clip.
+  '@media(min-width:48rem) and (max-height:24rem){body:is(.rt,.app) .app-nav.rail{overflow-y:auto;scrollbar-width:none}body:is(.rt,.app) .rail-items{flex:none;overflow:visible}body:is(.rt,.app) .rail .rail-who>.menu{position:fixed;left:var(--rail-width);bottom:var(--s-4)}}',
+  // Recent threads (Cameron, 2026-12-13): only in the phone drawer.
   'body:is(.rt,.app) .rail-recent{display:none}',
   'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
   'body:is(.rt,.app) .rail .rail-who[open]>summary.rb{background:var(--tint2);color:var(--fg)}',
@@ -1435,7 +1460,10 @@ const STYLE = [
   'body.rt #log :is(.grades,.grade-tag) .spin{animation:rtspin 1s linear infinite}',
   '@media(prefers-reduced-motion:reduce){body.rt #log :is(.grades,.grade-tag) .spin{animation:none}}',
   // Room for the margin: 680px of reading, 13rem and a gap each side, the rail; not with the details panel open.
-  '@media(min-width:82rem){body.rt:not(:has(#details:not([hidden]))) #log .grade-at{display:block;position:relative;height:0;margin-bottom:-26px}body.rt:not(:has(#details:not([hidden]))) #log .grade-pop{display:none}}',
+  ...[':not([data-rail-labels])', '[data-rail-labels]'].map((rail, i) => {
+    const log = `body.rt${rail}:not(:has(#details:not([hidden]))) #log`
+    return `@media(min-width:${i ? 90 : 82}rem){${log} .grade-at{display:block;position:relative;height:0;margin-bottom:-26px}${log} .grade-pop{display:none}}`
+  }),
   // Approvals, in the turn: a 1px box with 18px corners, the question and its tool on one line, items on hairlines, Allow / Always allow / Deny.
   'body.rt #log .approval{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px var(--s-3);padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-panel);background:none;box-shadow:none}',
   'body.rt #log .approval>*{grid-column:1/-1}body.rt #log .approval>.q{grid-column:1}body.rt #log .approval>.sub{grid-column:2;grid-row:1}',
@@ -1484,7 +1512,7 @@ const STYLE = [
   'body.rt .rt-details .badge{flex:none;display:flex;align-items:center;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:12px}',
   'body.rt .rt-details form{margin:10px 0 0}body.rt .rt-details .sign-in{width:100%;height:32px;border:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:13px;font-weight:var(--w-medium)}body.rt .rt-details .sign-in:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   // Every other app page: its content right of the rail, under a 64px header (the page's name and its actions) like the chat's.
-  'body.app{display:block;padding-left:64px}',
+  'body.app{display:block;padding-left:var(--rail-width)}',
   'body.app .app-top{position:sticky;top:0;z-index:20;height:64px;padding:0 20px 0 24px;border:0;background:var(--bg)}',
   `body.app .app-top .app-crumb{font-family:${DISPLAY};font-size:15px;font-weight:var(--w-regular);color:var(--fg)}`,
   // --page-max: the app page's column, left-aligned beside the rail. A full-page empty state (ui-kit emptyState fill) lifts it to centre in the whole space.
@@ -1494,6 +1522,8 @@ const STYLE = [
   '@media(min-width:48rem){body.app .app-top:is(.titled,:has(.app-crumb.is-home)):not(:has(nav)):not(:has(.agent-switch)){display:none}}',
   // Narrow computers: the details panel goes over the chat rather than squeezing it.
   '@media(max-width:68rem){body.rt:has(#details:not([hidden])) #chat{margin-right:0}}',
+  // The labelled rail takes another 8rem out of the space for Details and the grading margin.
+  '@media(max-width:76rem){body.rt[data-rail-labels]:has(#details:not([hidden])) #chat{margin-right:0}}',
   // Phone: no rail (the menu button opens it as a sheet, each button named), a header of menu, title over agent, and +;
   // 44px targets, and the composer keeps only the model pill.
   '@media(max-width:47.99rem){' +
@@ -1785,6 +1815,7 @@ export const NAV_SOURCE = ICON_NAV('<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 
 export const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
 export const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
 export const NAV_MENU = ICON_NAV('<path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15"/>')
+export const NAV_LABELS = ICON_NAV('<path d="M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4ZM9 4v16"/><path class="arrow" d="m14 9 3 3-3 3"/>')
 export const NAV_CLOSE = ICON_NAV('<path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>')
 export const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
 

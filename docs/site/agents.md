@@ -215,6 +215,7 @@ Your agent's [memory files](#memory-files) carry across all threads.
 - **Read long lines:** choose **Wrap** above wide code to fit the lines on screen. **Copy** keeps the original line breaks. You can also use the arrow keys to scroll wide code and tables sideways.
 - **Bluesky posts:** a Bluesky post link on a line of its own in a reply shows as the post, with its author, text, images and counts. Its time opens the post on Bluesky.
 - **Scrolling:** a message you send moves to the top, with its reply coming in under it. When you scroll up to read back, the page stays where you are. The round arrow over the message box takes you to the latest.
+- **Show labels:** choose the panel icon above Settings to see names beside the icons on the left. Choose **Hide labels** to close them. Your browser remembers your choice.
 - **On a phone:** the menu button at the top left opens your pages and, under **Recent**, your agent's latest threads; the one you have open is marked.
 - **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
 - **Background tabs:** the tab's title says **Done**, **Waiting for approval**, **Stopped** or **Failed** when something happens while you're looking elsewhere.

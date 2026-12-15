@@ -34,6 +34,45 @@ import {
  */
 export const NAV_JS = String.raw`(() => {
   const sw = document.getElementById('agent-switch')
+  // This script runs inside the rail, before the main column. Restore its width before laying out the chat.
+  const labels = document.querySelector('.rail-labels')
+  if (labels) {
+    const key = 'languid.rail.labels'
+    const show = (on) => {
+      document.body.toggleAttribute('data-rail-labels', on)
+      labels.setAttribute('aria-expanded', String(on))
+      labels.title = labels.querySelector('.rl').textContent = on ? 'Hide labels' : 'Show labels'
+    }
+    const restoreLabels = () => {
+      try { show(localStorage.getItem(key) === '1') }
+      catch (err) { console.debug('Navigation preference unavailable', err) }
+    }
+    restoreLabels()
+    labels.hidden = false
+    const items = document.querySelector('.rail-items')
+    if (items) {
+      const more = () => {
+        const above = items.scrollTop > 1
+        const below = items.scrollHeight > items.clientHeight + items.scrollTop + 1
+        if (above || below) items.dataset.more = (above ? 't' : '') + (below ? 'b' : '')
+        else delete items.dataset.more
+      }
+      const current = items.querySelector('[aria-current]')
+      if (current && items.scrollHeight > items.clientHeight) {
+        items.scrollTop = current.getBoundingClientRect().top - items.getBoundingClientRect().top - (items.clientHeight - current.offsetHeight) / 2
+      }
+      more()
+      items.addEventListener('scroll', more, { passive: true })
+      addEventListener('resize', more)
+    }
+    labels.addEventListener('click', () => {
+      const on = !document.body.hasAttribute('data-rail-labels')
+      show(on)
+      try { localStorage.setItem(key, on ? '1' : '0') }
+      catch (err) { console.debug('Navigation preference not saved', err) }
+    })
+    window.addEventListener('pageshow', (e) => { if (e.persisted) restoreLabels() })
+  }
   const navOpen = () => document.getElementById('nav-open')
   const toggles = () => [...document.querySelectorAll('.nav-toggle')]
   const syncAria = () => {
@@ -243,6 +282,7 @@ export const NAV_JS = String.raw`(() => {
     }
     more()
     rail.addEventListener('scroll', more, { passive: true })
+    labels?.addEventListener('click', more)
     addEventListener('resize', more)
   } }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rails)

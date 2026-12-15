@@ -18,6 +18,7 @@ import {
   NAV_CLOSE,
   NAV_DOCS,
   NAV_ACCOUNT,
+  NAV_LABELS,
   NAV_GEAR,
   NAV_HOME,
   NAV_MENU,
@@ -201,7 +202,7 @@ export {
 } from './chat-page.ts'
 
 /**
- * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): a 64px column of icon buttons. The snail at the top
+ * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): icon buttons with optional labels. The snail at the top
  * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home,
  * Inbox (a count only while something waits on the owner), Threads (the agent's threads page; ⌘K and the header's search stay the palette), Memory, Routines and Bluesky
  * (the owner's own, /bluesky, 2026-12-14); at the foot Settings
@@ -219,7 +220,7 @@ export function appRail(v: RailView): string {
   const agent = cur ? '' : `<a class="rail-av new" href="/agents/new" title="New agent">${NAV_PLUS}<span class="rl">New agent</span></a>`
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
-    `<a class="rail-logo" href="/" aria-label="Languid" title="Languid">${LOGO}</a>` +
+    `<a class="rail-logo" href="/" aria-label="Languid" title="Languid">${LOGO}<span>Languid</span></a>` +
     agent +
     `<nav class="rail-items" aria-label="App">` +
     btn('/', NAV_HOME, 'Home', v.path === '/') + `</a>` +
@@ -235,6 +236,7 @@ export function appRail(v: RailView): string {
     `</nav>` +
     recentThreads(v.recent) +
     `<div class="rail-foot">` +
+    `<button type="button" class="rb rail-labels" hidden aria-expanded="false" title="Show labels">${NAV_LABELS}<span class="rl">Show labels</span></button>` +
     (v.notices ? btn('/notifications', NAV_BELL, 'Notifications', v.path === '/notifications') + `<span class="state count" title="${v.notices} unread">${v.notices}</span></a>` : '') +
     btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + `</a>` +
     accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, path: v.path }) +
@@ -245,7 +247,7 @@ export function appRail(v: RailView): string {
 
 /**
  * The current agent's recent threads, under the pages in the phone drawer (Cameron, 2026-12-13: jump straight to a
- * thread). Titles only, the open one marked; nothing at all when there are none. The desktop rail is icons only and hides it.
+ * thread). Titles only, the open one marked; nothing at all when there are none. On desktop, recent threads stay in Threads.
  */
 function recentThreads(list: RailView['recent']): string {
   if (!list?.length) return ''
