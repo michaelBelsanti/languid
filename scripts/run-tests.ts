@@ -9,32 +9,12 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 const TEST_DIR = path.join(ROOT, 'test')
 const ENV_FILE = path.join(ROOT, '.dev/stack.env')
 
-// Slowest first, so the pool's last minutes aren't one long file alone: Tangled CI's per-file times, 2026-12-15
-// (scripts/test-timing-reporter.ts prints them at the end of every run).
-const HEAVY_STACK = [
-  'test/agents.test.ts',
-  'test/approval-records.test.ts',
-  'test/resume-after-restart.test.ts',
-  'test/wakeups-e2e.test.ts',
-  'test/machine-turn.test.ts',
-  'test/chat.test.ts',
-  'test/agent-settings.test.ts',
-  'test/server.test.ts',
-  'test/stub-service.test.ts',
-  'test/memory-files.test.ts',
-  'test/letta-import.test.ts',
-  'test/telemetry.test.ts',
-  'test/link-agent.test.ts',
-  'test/messaging-e2e.test.ts',
-  'test/computers.test.ts',
-  'test/grading-e2e.test.ts',
-  'test/authority.test.ts',
-  'test/routine-pause-server.test.ts',
-  'test/evals.test.ts',
-  'test/wakeups-server.test.ts',
-  'test/compaction.test.ts',
-  'test/oauth.test.ts',
-]
+// Stack files' seconds on Tangled CI (median of a day's runs, 2026-12-15), for sharding and for running the slowest
+// first, so a pool's last minutes aren't one long file alone. A file not listed counts as TIMING_DEFAULT. Refresh
+// from a CI run's "slowest test files" lines when the balance drifts.
+const TIMINGS: Record<string, number> = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/timings.json'), 'utf8'))
+const TIMING_DEFAULT = 8
+const timeOf = (f: string) => TIMINGS[f] ?? TIMING_DEFAULT
 
 const HEAVY_UNIT = [
   'test/eval-fixtures.test.ts',
@@ -127,15 +107,21 @@ async function main() {
   const argv = process.argv.slice(2)
   const unitOnly = argv.includes('--unit')
   const explicit = argv.filter((a) => !a.startsWith('--'))
-  // --shard=k/n: CI's k-th of n containers (.tangled/workflows/ci*.yaml). The stack files are dealt out slowest
-  // first, back and forth, so each shard gets a like share of the slow ones; unit files run in shard 1 only.
+  // --shard=k/n: CI's k-th of n containers (.tangled/workflows/ci*.yaml), running a share of the stack files by their
+  // measured time (test/timings.json); the unit files run in unit.yaml.
   const shardArg = /^--shard=(\d+)\/(\d+)$/.exec(argv.find((a) => a.startsWith('--shard=')) ?? '')
   const shard = shardArg ? { k: Number(shardArg[1]), n: Number(shardArg[2]) } : { k: 1, n: 1 }
-  const mine = (files: string[]) => files.filter((_, i) => {
-    const round = Math.floor(i / shard.n)
-    const seat = i % shard.n
-    return (round % 2 === 0 ? seat : shard.n - 1 - seat) === shard.k - 1
-  })
+  // Longest first, each to the shard with the least time so far: the shards finish together.
+  const mine = (files: string[]) => {
+    const load = Array.from({ length: shard.n }, () => 0)
+    const out: string[] = []
+    for (const f of files) {
+      const k = load.indexOf(Math.min(...load))
+      load[k] += timeOf(f)
+      if (k === shard.k - 1) out.push(f)
+    }
+    return out
+  }
 
   if (explicit.length > 0) {
     const res = await spawnPool('explicit', explicit, poolConcurrency('LANGUID_STACK_CONCURRENCY', 5), false)
@@ -147,10 +133,11 @@ async function main() {
     .sort()
     .map((f) => `test/${f}`)
 
-  const allStack = orderFiles(all.filter(isStackTest), HEAVY_STACK)
+  const allStack = all.filter(isStackTest).sort((a, b) => timeOf(b) - timeOf(a) || a.localeCompare(b))
   const stackSet = new Set(allStack)
   const stack = mine(allStack)
-  const unit = shard.k === 1 ? orderFiles(all.filter((f) => !stackSet.has(f)), HEAVY_UNIT) : []
+  // In CI the unit files run in a workflow of their own (unit.yaml): a shard runs only stack files.
+  const unit = shardArg ? [] : orderFiles(all.filter((f) => !stackSet.has(f)), HEAVY_UNIT)
   if (shard.n > 1) console.log(`shard ${shard.k} of ${shard.n}: ${stack.length} of ${allStack.length} stack files${unit.length ? ', and the unit files' : ''}`)
   if (argv.includes('--list')) {
     for (const f of stack) console.log(`stack ${f}`)

@@ -70,8 +70,8 @@ for i in $(seq 1 60); do
   sleep 1
 done
 
-# CI_SHARD=k/n: one of n containers (.tangled/workflows/ci*.yaml), each with its own stack and 15 minutes. Shard 1
-# also typechecks, lints and runs the unit files.
+# CI_SHARD=k/n: one of n containers (.tangled/workflows/ci*.yaml), each with its own stack and 15 minutes, running
+# its share of the stack files. Shard 1 also typechecks and lints. The unit files run in unit.yaml (scripts/ci-unit.sh).
 shard=${CI_SHARD:-1/1}
 if [[ $shard == 1/* ]]; then
 step 'typecheck'

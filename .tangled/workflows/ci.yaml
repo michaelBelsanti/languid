@@ -1,8 +1,7 @@
-# `just check` on every push and pull request to main, in three containers (ci.yaml, ci-2.yaml, ci-3.yaml), each
-# against its own dev stack (PDS + PLC) with Tangled's 15 minutes: this one typechecks, lints, runs the unit files
-# and a third of the stack files; the others a third each. One container ran out of time whenever the shared
-# runner was busy (2026-12-15). The deploy gate waits for every workflow. This engine has no Docker, so scripts/ci-check.sh runs the stack as plain
-# processes, with the PDS unpacked from the image dev/compose.yaml pins.
+# `just check`'s typecheck, lint and stack tests on every push and pull request to main, in three containers
+# (ci.yaml, ci-2.yaml, ci-3.yaml), each against its own dev stack (PDS + PLC) with Tangled's 15 minutes. This one
+# also typechecks and lints; each runs a third of the stack files by their measured time (test/timings.json).
+# unit.yaml runs the unit and Chrome tests. The deploy gate waits for every workflow.
 when:
   - event: ["push"]
     branch: ["main"]
