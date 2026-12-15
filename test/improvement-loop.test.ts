@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { changeCard, changeCardHtml, changeEvidenceHtml, parseChangeProposal } from '../src/change-card.ts'
 import { evalRunEvidence, type RunEvidence } from '../src/evals.ts'
@@ -154,7 +155,7 @@ test('a routine on failing standards runs fires only on baseline failures, and e
   assert.doesNotMatch(page.body, /Case writer|Gatekeeper|Model scout|name="runEvals"/)
 })
 
-test('Machine evals run in the turn loop with narrowed tools, watermarks, and ForkChanges on Machines/blocks', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('Machine evals run in the turn loop with narrowed tools, watermarks, and ForkChanges on Machines/blocks', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-impr-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
@@ -270,7 +271,7 @@ test('Machine evals run in the turn loop with narrowed tools, watermarks, and Fo
   assert.equal(candRun.run.summary.passed, true)
 })
 
-test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts, wait) and Fixer Machine eval_propose approval flow', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts, wait) and Fixer Machine eval_propose approval flow', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-impr2-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')

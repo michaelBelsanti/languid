@@ -3,8 +3,10 @@
 // "Can we set it up so you can run it somehow?" instead of asking him to send "hi".
 //
 // Signs in the way `languid login` does (the browser step driven by Chrome), makes the account's agent if it has
-// none, sends a message, waits for the run to finish with a reply, and checks the thread reads back from the
-// service and that the agent's Space on the PDS holds records. Each step prints ok or FAIL; exits 1 on any FAIL.
+// none, sends a message, waits for the run to finish with a reply, and checks the thread reads back through the
+// service (which reads it from the agent's Space on the PDS) and is listed. Each step prints ok or FAIL; on any
+// FAIL it exits 1 and writes an ops event (kind cli, method "cli e2e-modal-pds") to the service's error stream.
+// `just deploy-host` runs it last and fails the deploy when it fails.
 //
 //   just e2e-modal-pds   (deploy/secrets.sh run -- node scripts/e2e-modal-pds.ts [--service URL] [--keep-going])
 //
@@ -13,6 +15,7 @@
 // Needs Chrome (CHROME overrides its path) and E2E_MODAL_PDS_PASSWORD.
 
 import { chromium } from 'playwright-core'
+import { reportCliFailure, stateServer } from '../src/cli-report.ts'
 
 const args = process.argv.slice(2)
 const flag = (name: string, dflt: string) => {
@@ -29,6 +32,9 @@ const CHROME =
   (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome')
 
 let failed = 0
+let firstFailure = ''
+/** Set once signed in: the e2e account's token, for the ops report when the installation owner isn't signed in here. */
+let e2eToken: string | undefined
 const step = async <T>(name: string, fn: () => Promise<T>): Promise<T | undefined> => {
   const started = Date.now()
   try {
@@ -37,7 +43,9 @@ const step = async <T>(name: string, fn: () => Promise<T>): Promise<T | undefine
     return out
   } catch (e) {
     failed++
-    console.log(`FAIL  ${name}: ${e instanceof Error ? e.message : String(e)}`)
+    const why = `${name}: ${e instanceof Error ? e.message : String(e)}`
+    firstFailure ||= why
+    console.log(`FAIL  ${why}`)
     if (!args.includes('--keep-going')) await finish(1)
     return undefined
   }
@@ -103,6 +111,12 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true }
 const page = await browser.newPage()
 const finish = async (code: number): Promise<never> => {
   await settle(browser.close())
+  if (code !== 0) {
+    // Tell the service's error stream, as the owner signed in on this computer when that's the same service.
+    const own = await stateServer()
+    const server = own.url?.replace(/\/$/, '') === SERVICE && own.token ? own : { url: SERVICE, token: e2eToken }
+    await reportCliFailure({ name: 'E2EFailed', message: `e2e-modal-pds failed against ${SERVICE} as ${HANDLE}: ${firstFailure || `${failed} step(s) failed`}`, command: 'e2e-modal-pds', bug: true }, server)
+  }
   process.exit(code)
 }
 
@@ -150,6 +164,7 @@ const signedIn: string | undefined = await step(`sign in as ${HANDLE}`, async ()
   throw new Error('the sign-in never finished')
 })
 const token: string = signedIn ?? (await finish(1))
+e2eToken = token
 
 // 2. The account's agent: the one it has, or the account itself made into its agent ("Your own account" on the
 // welcome page, as Cameron's is), through the browser that is signed in on the web.

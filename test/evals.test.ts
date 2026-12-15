@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import type { StateView } from '../src/state-access.ts'
 import { gradeCall, gradeRecord, pointer, resolveJudge, scriptRun, summarize, verdictOf, type CallSeen, type CheckResult } from '../src/evals.ts'
@@ -195,7 +196,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
   assert.equal(hw.blocks.get('notes')!.value.value, notes)
 })
 
-test('evalAgent runs trials in scratch forks, writing the run and results as the owner, in the owner\'s repo in the agent\'s space', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('evalAgent runs trials in scratch forks, writing the run and results as the owner, in the owner\'s repo in the agent\'s space', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
@@ -284,7 +285,7 @@ test('evalAgent runs trials in scratch forks, writing the run and results as the
   assert.equal(pairs[0].rejected[1].calls[0].tool, 'block_rewrite')
 })
 
-test('the agent writes and runs its own cases; the holdout is out of its reach; the gate counts only the owner\'s and held-out cases', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('the agent writes and runs its own cases; the holdout is out of its reach; the gate counts only the owner\'s and held-out cases', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
@@ -437,7 +438,7 @@ test('the judge: the run\'s, the agent\'s, the installation\'s default, Auto\'s 
   assert.equal(resolveJudge(view(), {}, { env: {} }), undefined)
 })
 
-test('evalAgent resumes an interrupted resumable run from resumeRunKey, skipping completed trials', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('evalAgent resumes an interrupted resumable run from resumeRunKey, skipping completed trials', { skip: skipWithoutStack(up) }, async (t) => {
   const beforeHome = process.env.LANGUID_HOME
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-eval-resume-'))
   process.env.LANGUID_HOME = dir

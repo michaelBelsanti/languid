@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { checkSources, type Example, type Pair } from '../src/train-rollouts.ts'
 
@@ -27,7 +28,7 @@ test('a run cites only rollouts in the owner’s own training spaces', () => {
   assert.throws(() => checkSources([{ uri: ok.uri }], train, ['3lb2cabcdefgh']), /cid/)
 })
 
-test('rollouts go into the training space, never the agent’s, and come back as training data', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('rollouts go into the training space, never the agent’s, and come back as training data', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')

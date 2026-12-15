@@ -107,14 +107,15 @@ deploy: _clean check deploy-host restart-local-runner
 
 # Deploy the languid service (Fly, tailnet only), then smoke-check it (scripts/smoke.ts): fails loudly if the live service is broken.
 # Waits its turn behind another deploy; if origin/main moved meanwhile, deploys that (deploy/fly/locked.sh)
-deploy-host: _clean _preflight
+deploy-host: _clean _ci _preflight
     DEPLOY_RECIPE=deploy-host DEPLOY_APP={{host_app}} deploy/fly/locked.sh sh -c 'fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true && node scripts/smoke.ts https://languid.ai --version {{trim_start_match(label, "git-")}}'
     @# The self-host image, from the same commit, in the background: never fails or slows the deploy.
     -deploy/publish-image.sh {{label}} --background
     @# Job workers run the service's own code (src/job-worker.ts): same commit, or jobs run on the host.
     -modal deploy infra/modal/jobs.py >/dev/null && echo "job workers (languid-jobs) deployed" || echo "job workers not deployed: trials run on the host until: modal deploy infra/modal/jobs.py"
-    @# Languid on the Modal PDS, end to end: reported, never fails the deploy.
-    -just e2e-modal-pds
+    @# Languid on the Modal PDS, end to end. The deploy is live by now: a failure exits non-zero (the script
+    @# writes an ops event) and says how to roll back.
+    @just e2e-modal-pds || { echo "\n✗ E2E FAILED after deploying $(git rev-parse --short HEAD): the deploy is live. Look: just logs; languid errors list --source cli" >&2; echo "  Roll back: git revert $(git rev-parse --short HEAD) && git push origin main, then just deploy-host from a fresh worktree" >&2; echo "  Releases (git-<commit> labels): fly releases -a {{host_app}} --image" >&2; exit 1; }
 
 # Languid end to end on the Modal PDS as its test account: sign in, send a message, the run finishes, the thread reads back (scripts/e2e-modal-pds.ts)
 e2e-modal-pds *args:
@@ -180,6 +181,20 @@ unseal-local-state:
     @LANGUID_SECRETS_SEAL_KEY=1 deploy/secrets.sh run -- node scripts/unseal-local-state.ts
 
 # Refuse to deploy code that can't start: typecheck, then load the service's modules the way the image does
+# Tangled CI must have passed on this commit (scripts/ci-status.ts), waiting while it runs (LANGUID_CI_WAIT
+# seconds, 20 minutes). LANGUID_DEPLOY_SKIP_CI="<why>" skips it, for emergencies only.
+_ci:
+    #!/usr/bin/env sh
+    set -eu
+    if [ -n "${LANGUID_DEPLOY_SKIP_CI:-}" ]; then
+      echo "deploying WITHOUT a CI verdict for $(git rev-parse --short HEAD): $LANGUID_DEPLOY_SKIP_CI" >&2
+      exit 0
+    fi
+    node scripts/ci-status.ts "$(git rev-parse HEAD)" --wait "${LANGUID_CI_WAIT:-1200}" || {
+      echo "deploy refused: Tangled CI hasn't passed on $(git rev-parse --short HEAD). Fix it and push, or in an emergency: LANGUID_DEPLOY_SKIP_CI=\"<why>\" just deploy-host" >&2
+      exit 1
+    }
+
 _preflight:
     #!/usr/bin/env sh
     set -eu
@@ -191,6 +206,13 @@ _preflight:
 _clean:
     #!/usr/bin/env sh
     set -eu
+    # Deploys run from a linked worktree (git worktree add ../languid-deploy origin/main --detach), never
+    # from the main checkout, where other work lives. LANGUID_DEPLOY_ANY_CHECKOUT=1 skips this, for emergencies.
+    if [ "$(git rev-parse --path-format=absolute --git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] && [ -z "${LANGUID_DEPLOY_ANY_CHECKOUT:-}" ]; then
+      echo "deploy refused: this is the main checkout. Deploy from a fresh worktree:" >&2
+      echo "  git fetch origin && git worktree add ../languid-deploy origin/main --detach && cd ../languid-deploy && just deploy-host" >&2
+      exit 1
+    fi
     git fetch --quiet origin main
     if [ -n "$(git status --porcelain)" ]; then
       echo "uncommitted or untracked files; deploy from a clean checkout of origin/main:" >&2

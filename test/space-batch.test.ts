@@ -7,13 +7,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { pdsFetch, PRIVATE_REST_MS } from '../src/pds-bypass.ts'
 import { NSID } from '../src/records.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('applyWrites returns the uri and cid a read gives, and deletes in one transaction', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('applyWrites returns the uri and cid a read gives, and deletes in one transaction', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-batch-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
@@ -39,7 +40,7 @@ test('applyWrites returns the uri and cid a read gives, and deletes in one trans
   assert.deepEqual((await repo.list('org.example.batch')).map((r) => r.rkey), ['r4'])
 })
 
-test('a reply with tool calls is one transaction, and deleteThread one more', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('a reply with tool calls is one transaction, and deleteThread one more', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-batch-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
@@ -126,7 +127,7 @@ test('pdsFetch: bypass key, private route without DPoP, public route with it, fa
   assert.equal(pdsFetch(inner, { pds: 'https://pds.example' }), undefined)
 })
 
-test('openTrial copies the fork in applyWrites of 100, with no putRecord per record', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('openTrial copies the fork in applyWrites of 100, with no putRecord per record', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-batch-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')

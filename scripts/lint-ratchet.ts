@@ -50,7 +50,7 @@ function run(): Baseline & { warnings: Warning[] } {
     files[file][rule] = (files[file][rule] ?? 0) + 1
     warnings.push({ rule, file, line: d.location?.start?.line ?? 0, column: d.location?.start?.column ?? 0, message: d.message ?? '' })
   }
-  for (const w of silentCatches()) {
+  for (const w of ourRules()) {
     rules[w.rule] = (rules[w.rule] ?? 0) + 1
     files[w.file] ??= {}
     files[w.file][w.rule] = (files[w.file][w.rule] ?? 0) + 1
@@ -59,29 +59,54 @@ function run(): Baseline & { warnings: Warning[] } {
   return { warnings, rules: sortKeys(rules), files: sortKeys(Object.fromEntries(Object.entries(files).map(([f, c]) => [f, sortKeys(c)]))) }
 }
 
+/** Files git tracks or would track, relative to the root. */
+function listed(): string[] {
+  return spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean)
+}
+
+const shipped = (f: string) =>
+  /^(src|scripts|evals)\/.*\.ts$|^packages\/[^/]+\/(src\/.*|[^/]+)\.ts$/.test(f) && !/(^|\/)(node_modules|dist|build|vendor)\/|\.d\.ts$|\.generated\./.test(f)
+
 /**
- * Our own rule, languid/silentCatch: a `.catch` whose arrow returns only undefined, null or void 0 in shipped code
- * swallows a failure without a word, the way an empty block does (Biome's noEmptyBlockStatements
- * already counts `.catch(() => {})`). Log it, report it to ops, or say why it's fine to drop.
- * Tests are left out. Ratcheted like the Biome rules.
+ * Our own rules, line patterns ratcheted like the Biome rules:
+ *
+ * - languid/silentCatch: a `.catch` whose arrow returns only undefined, null or void 0 in shipped code
+ *   swallows a failure without a word, the way an empty block does (Biome's noEmptyBlockStatements
+ *   already counts `.catch(() => {})`). Log it, report it to ops, or say why it's fine to drop.
+ * - languid/rawStackSkip: a test that skips on its own check of the dev PDS (`skip: !up && …`) skips
+ *   quietly even under LANGUID_REQUIRE_STACK=1, so `just check` and CI can pass without running it.
+ *   Use skipWithoutStack(up) from test/stack.ts.
  */
-function silentCatches(): Warning[] {
-  const rule = 'languid/silentCatch'
-  const pattern = /\.catch\(\s*(?:\(\s*_?\w*\s*\)|_?\w+)\s*=>\s*(?:undefined|null|void 0)\s*\)/g
-  const listed = spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n')
-  const shipped = (f: string) =>
-    /^(src|scripts|evals)\/.*\.ts$|^packages\/[^/]+\/(src\/.*|[^/]+)\.ts$/.test(f) && !/(^|\/)(node_modules|dist|build|vendor)\/|\.d\.ts$|\.generated\./.test(f)
+const OUR_RULES: { rule: string; files: (f: string) => boolean; pattern: RegExp; message: string }[] = [
+  {
+    rule: 'languid/silentCatch',
+    files: shipped,
+    pattern: /\.catch\(\s*(?:\(\s*_?\w*\s*\)|_?\w+)\s*=>\s*(?:undefined|null|void 0)\s*\)/g,
+    message: 'a failure swallowed without a word: log it or report it to ops',
+  },
+  {
+    rule: 'languid/rawStackSkip',
+    files: (f) => /^test\/.*\.ts$/.test(f) && f !== 'test/stack.ts',
+    pattern: /skip:\s*\(?\s*!\s*(?:up|stackUp|pdsUp)\b|'dev PDS not running'/g,
+    message: 'a stack test skipping on its own check: use skipWithoutStack(up) from test/stack.ts',
+  },
+]
+
+function ourRules(): Warning[] {
   const out: Warning[] = []
-  for (const file of listed.filter(shipped)) {
-    let text: string
-    try {
-      text = fs.readFileSync(path.join(root, file), 'utf8')
-    } catch {
-      continue // listed but deleted in the working tree
+  const files = listed()
+  for (const { rule, files: matches, pattern, message } of OUR_RULES) {
+    for (const file of files.filter(matches)) {
+      let text: string
+      try {
+        text = fs.readFileSync(path.join(root, file), 'utf8')
+      } catch {
+        continue // listed but deleted in the working tree
+      }
+      text.split('\n').forEach((line, i) => {
+        for (const m of line.matchAll(pattern)) out.push({ rule, file, line: i + 1, column: (m.index ?? 0) + 1, message })
+      })
     }
-    text.split('\n').forEach((line, i) => {
-      for (const m of line.matchAll(pattern)) out.push({ rule, file, line: i + 1, column: (m.index ?? 0) + 1, message: 'a failure swallowed without a word: log it or report it to ops' })
-    })
   }
   return out
 }

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { configureReplyGuard, guardReplyTargets, ReplyTargetRefused, replyTargetsIn } from '../src/reply-guard.ts'
 
 test('which writes carry a reply target: posts with a reply, by createRecord, putRecord or applyWrites; nothing else', () => {
@@ -45,7 +46,7 @@ test('a malformed target is refused without a lookup; a lookup that cannot be do
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('on a PDS: a reply to a real post goes; an invented rkey, an unknown DID or a wrong cid is refused before it is written', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('on a PDS: a reply to a real post goes; an invented rkey, an unknown DID or a wrong cid is refused before it is written', { skip: skipWithoutStack(up) }, async (t) => {
   const { createAccount, deleteAccount } = await import('../src/manager.ts')
   const { Session } = await import('../src/atproto/xrpc.ts')
   const acct = await createAccount(pds, `rg${crypto.randomBytes(3).toString('hex')}.test`)

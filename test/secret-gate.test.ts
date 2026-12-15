@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { gateSecrets, gateText, removedNote, resetSecretValues } from '../src/redact.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -81,7 +82,7 @@ test('transcript imports are gated', async () => {
   assert.match(src, /const cut = \(raw: string[^\n]*\n\s*const s = gateText\(raw\)/)
 })
 
-test("a key in the owner's message, a tool's result or a memory write never reaches the model or the records", { skip: !up && 'dev PDS not running' }, async (t) => {
+test("a key in the owner's message, a tool's result or a memory write never reaches the model or the records", { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-gate-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')

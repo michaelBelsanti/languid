@@ -17,7 +17,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 
 ## Git and worktrees
 
-- Work in your own git worktree, never in the main checkout (`~/code/languid`). The main checkout must never have uncommitted changes; `just deploy-host` refuses when it does.
+- Work in your own git worktree, never in the main checkout (`~/code/languid`). The main checkout must never have uncommitted changes.
 - Remove your worktree (`just wt-remove <path>`, which also stops its dev stack) once your work is merged to main. Leave none behind (Cameron, 2026-11-19: about 18 stale worktrees and 1.4 GiB had piled up).
 - Commit only your own hunks. Other agents work in parallel; on 2026-11-17 a stray hunk from another task crashed the host on startup.
 - Run `just check` before pushing or deploying.
@@ -28,8 +28,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 
 ## Deploying
 
-- Production runs exactly what is on `origin/main`. Deploy only from a fresh worktree of `origin/main` (Cameron, 2026-11-24: "From a fresh worktree only"): never from the main checkout, a branch or your task worktree. Use the `just` recipes exactly as [AGENTS.md](../../AGENTS.md#deploying) describes, and remove the deploy worktree afterwards.
-- Before asking Cameron to deploy, check whether someone else's deploy of main already shipped your commit (`fly releases -a languid-nimbus --image`).
+- Deploy from a fresh worktree of `origin/main` (Cameron, 2026-11-24: "From a fresh worktree only") with `just deploy-host`, and remove the worktree afterwards. The recipe refuses the main checkout, anything but `origin/main`, and a commit CI hasn't passed ([AGENTS.md](../../AGENTS.md#deploying)).
 - Never deploy during a demo: a deploy drops in-flight requests.
 - On Cameron's computer, Claude Code allow rules cover only the bare commands `git push origin *`, `git push`, `just deploy-host` and `git pull --ff-only*`. Run them alone, with no `cd &&` chaining or piped output, or auto mode blocks them. There is no allow rule for `git merge`. If auto mode still blocks a deploy, push or merge, Cameron has to type the go-ahead himself; a request relayed from another agent doesn't count.
 - Add a What's new entry for every user-facing change ([copy.md](copy.md#whats-new)).

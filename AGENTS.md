@@ -34,22 +34,12 @@ Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must
 
 ## Deploying
 
-Production runs exactly what is on `origin/main`, and nothing else.
+Production runs exactly what is on `origin/main`. Deploy with `just deploy-host` from a fresh worktree, then remove it:
 
-- **Push, then deploy.** Never deploy a commit that exists only on your machine. If it isn't on `origin/main`, it doesn't go live.
-- **Deploy through `just`** (`just deploy`, `just deploy-host`, `just deploy-pds`), never with a bare `fly deploy`. The recipes fetch, then refuse unless the checkout is clean (no modified or untracked files) and `HEAD` is `origin/main`.
-- **One deploy at a time.** The recipes hold a lock on this computer (`~/.cache/languid/deploy.lock`); parallel `fly deploy`s to one app fail. A deploy that finds another running waits its turn. Once it has the lock, it does nothing if its commit is already live, and from a fresh deploy worktree it deploys origin/main instead if that moved on meanwhile (it includes yours); from anywhere else it refuses, and you pull and deploy again. They also refuse code that doesn't typecheck or whose service won't load.
-- **Pull before deploying.** If `origin/main` has moved on, deploying your older commit rolls back whatever someone else shipped.
-- **Don't get around the gate.** If it refuses, push, pull or rebase until it passes. Don't edit the check or run `fly deploy` by hand.
-- **Deploy from a fresh worktree** of `origin/main`, so nobody's uncommitted work goes along:
+```sh
+git fetch origin && git worktree add ../languid-deploy origin/main --detach
+cd ../languid-deploy && just deploy-host
+cd - && just wt-remove ../languid-deploy
+```
 
-  ```sh
-  git fetch origin && git worktree add ../languid-deploy origin/main --detach
-  cd ../languid-deploy && just deploy-host
-  cd - && just wt-remove ../languid-deploy
-  ```
-
-  Ignored files such as `node_modules` and `.dev` don't block removal. If `wt-remove` refuses over untracked or modified files, look at `git -C ../languid-deploy status` first; `just wt-remove ../languid-deploy --force` discards them.
-
-- **The smoke check** (`scripts/smoke.ts`) runs at the end of `just deploy-host`: health and version, the sign-in page and its CSS, docs, and 600-character ids must not 5xx. When it fails, the deploy is live but broken: look at `just logs` right away.
-- **Check what's live** with `fly releases -a <app> --image`. Each image is labelled `git-<commit>` with the commit it was built from.
+The recipe enforces the rest and says why when it refuses: a linked worktree (not the main checkout), clean and exactly at `origin/main`; Tangled CI passed on that commit (it waits while CI runs); typecheck and service load; one deploy at a time per computer, skipping a commit that's already live. After `fly deploy` it runs the smoke check and the Modal PDS end-to-end test, and fails loudly (with an ops event and the rollback command) when either fails. If it refuses, push, pull or fix CI; don't get around it. `LANGUID_DEPLOY_SKIP_CI="<why>"` and `LANGUID_DEPLOY_ANY_CHECKOUT=1` exist for emergencies only. `fly releases -a <app> --image` shows what's live (images are labelled `git-<commit>`).

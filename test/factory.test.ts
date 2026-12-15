@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { gradeWorkspace, inside, isolation, listFiles, readSpecs, WORKSPACE, workspaceRunner } from '../src/factory.ts'
 
@@ -103,7 +104,7 @@ test('the workspace computer keeps tools in its directory, off the network and a
   delete process.env.FACTORY_TEST_SECRET
 })
 
-test('a factory trial forks the agent, builds in the workspace, keeps the files, and grades them', { skip: (!up && 'dev PDS not running') || noIsolation }, async (t) => {
+test('a factory trial forks the agent, builds in the workspace, keeps the files, and grades them', { skip: skipWithoutStack(up) || noIsolation }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
