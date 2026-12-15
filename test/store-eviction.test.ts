@@ -107,4 +107,16 @@ test('evictIdleStores drops LRU idle stores, respects pins/admissions, and reloa
   await c2.listThreads()
   assert.notEqual(await svc.pollSession(a2.name), polled)
   await assert.rejects(svc.pollSession('no-such-agent'), /no agent named/)
+
+  // The wakeup sweep visiting a loaded agent with nothing due isn't use: it is still evicted once idle.
+  await svc.tickWakeups() // the first visit records each space's sweep, so the next finds nothing due
+  await svc.tickWakeups()
+  assert.ok(svc.loadedAgents().includes(a2.name))
+  await new Promise((r) => setTimeout(r, 20))
+  const beforeTick = Date.now()
+  await svc.tickWakeups()
+  assert.equal(svc.sweepDue(a2.name), false)
+  // Idle for the whole limit as of just before that tick: evicted unless the tick counted as use.
+  const ev = svc.evictIdleStores(beforeTick + 600_000 - 1)
+  assert.ok(ev.includes(a2.name), 'a sweep of an agent with nothing due kept it in memory (the sweep or its idle-summary check counted as use)')
 })

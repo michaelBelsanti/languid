@@ -1609,18 +1609,23 @@ export function createService(opts: ServeOptions) {
         // An agent not in memory is loaded only when the index says it may have something to start
         // (src/work-index.ts sweepDue): unfinished work, a Machine coming due, or no verdict yet. Idle
         // summaries are for threads still in the provider's cache, so only for agents already loaded.
-        if (!stores.has(name)) {
+        const loaded = stores.has(name)
+        if (!loaded) {
           if (!(await unloadedSweepDue(name))) continue
         } else await idleCompaction(name)
         if (wakeupRetry.holding(name)) continue
+        // Visiting a loaded agent with nothing due isn't use, or no store would ever be evicted. One the index says
+        // is due (unfinished work, a trigger it can't time) is: evicting it only loads it again next tick, a full
+        // read of its space every minute (2026-12-15, scout, blip, kremlin and ops after the touch: false change).
+        const space = reads.agent(name)?.space
+        const touch = !loaded || (space !== undefined && workIndex.sweepDue(space))
         try {
           // Reading the space is slow; do it before taking the lock chat turns wait on.
-          // The sweep visits every loaded agent each tick: that isn't use, or no store would ever be evicted (2026-12-15).
-          const before = await store(name, null, { touch: false })
+          const before = await store(name, null, { touch })
           const opLog = opLogFor(name)
           const listing = await listWakeupInputs(before, undefined, opLog)
           const claimed = await withLock(name, async () => {
-            const h = await store(name, null, { touch: false })
+            const h = await store(name, null, { touch })
             // After a restart, calls still waiting on the owner's answer get a run that waits with them.
             adoptAllParked(h)
             const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
@@ -1745,7 +1750,8 @@ export function createService(opts: ServeOptions) {
     let found: { h: Harness; thread: string } | undefined
     try {
       found = await withLock(name, async () => {
-        const h = await store(name, null)
+        // Looking for a quiet chat to summarize isn't use: it ran for every loaded agent each tick (2026-12-15).
+        const h = await store(name, null, { touch: false })
         // Each thread's latest message, in one pass (liveMessages per thread would sort them all each time).
         const lastOf = new Map<string, (typeof h.messages)[number]>()
         for (const m of h.messages) {
@@ -15826,6 +15832,11 @@ export function createService(opts: ServeOptions) {
     inboxMessages: async (owner: string) => {
       await opsMessages.load(true)
       return opsMessages.for(owner)
+    },
+    /** Whether the wakeup sweep must visit an agent: its work index says it has something due (tests). */
+    sweepDue: (agent: string) => {
+      const space = reads.agent(agent)?.space
+      return space !== undefined && workIndex.sweepDue(space)
     },
     /** An agent's session for background polls, without loading its records (tests). */
     pollSession,
