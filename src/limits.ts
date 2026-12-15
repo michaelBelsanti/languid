@@ -217,6 +217,14 @@ export function hostOrTailnet(address: string | undefined): boolean {
   return g.join(':') === '0:0:0:0:0:0:0:1' || (g[0] === 'fd7a' && g[1] === '115c' && g[2] === 'a1e0')
 }
 
+/** Whether a socket address is this host (loopback). Callers pass the socket's own address, never one taken from a header. */
+export function isLoopback(address: string | undefined): boolean {
+  if (!address) return false
+  const ip = address.startsWith('::ffff:') && net.isIPv4(address.slice(7)) ? address.slice(7) : address
+  if (net.isIPv4(ip)) return ip.split('.')[0] === '127'
+  return net.isIPv6(ip) && expand6(ip).join(':') === '0:0:0:0:0:0:0:1'
+}
+
 /** The eight groups of an IPv6 address. */
 function expand6(ip: string): string[] {
   const [head, tail] = ip.split('%')[0].split('::')

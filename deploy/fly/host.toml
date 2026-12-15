@@ -1,8 +1,8 @@
 # The languid service, hosted: agents run here while your own machines are off.
 # fly deploy . -a <app> --config deploy/fly/host.toml
-# Public at https://languid.ai through Fly's proxy, and on the tailnet as before (languid.sh listens on
-# every interface when LANGUID_URL is https). The installation token is accepted only over the tailnet
-# or from the host itself; everyone else signs in (README, "Signing in").
+# Public at https://languid.ai through Fly's proxy (languid.sh listens on every interface). The installation
+# token is accepted only from the host itself (`fly ssh console`); everyone else signs in (README, "Signing in").
+# Not on a tailnet since 2026-12-15 (Cameron): a crashed tailscaled took the host's DNS with it.
 app = "languid-nimbus"
 primary_region = "sjc"
 # A deploy stops the machine with SIGTERM and kills it this long after. The service uses the time to let
@@ -19,18 +19,13 @@ kill_timeout = "45s"
 [env]
   LANGUID_ROLE = "host"
   # V8 sizes the heap from the machine's RAM (494 MB on 1 GB), and the host aborted (exit 134) when it
-  # ran out on 2026-11-29. On 2 GB, 1536 MB leaves ~500 MB for buffers, tailscaled and the kernel;
+  # ran out on 2026-11-29. On 2 GB, 1536 MB leaves ~500 MB for buffers and the kernel;
   # /admin/logs?kind=stall shows "memory:" when the heap nears it.
   NODE_OPTIONS = "--max-old-space-size=1536"
   LANGUID_HOME = "/data/nimbus"
   # Cameron's own accounts besides the installation owner (cameron.stream, void.comind.network): replies to their
   # agents' feedback send no Inbox notice (src/feedback-notice.ts). Grants nothing else.
   LANGUID_MAINTAINER_DIDS = "did:plc:gfrmhdmjvxn2sjedzboeudef did:plc:mxzuau6m53jtdsbqe6f4laov"
-  # Persisted, so the node keeps its tailnet name (nimbus-host) across restarts.
-  TS_STATE_DIR = "/data/tailscale"
-  TS_HOSTNAME = "nimbus-host"
-  TS_TAGS = "tag:nimbus"
-  TS_EPHEMERAL = "false"
   # Eval trials run (src/evals.ts trialsPaused): every eval run is held to its scratch space by the layers in
   # docs/context/rules.md "Evals are just evals". Remove this line and deploy to pause them.
   LANGUID_TRIALS = "on"

@@ -5,13 +5,13 @@ To run only the service with Docker against a PDS you already run, see [Self-hos
 | config | role | public? |
 |---|---|---|
 | `pds.toml` + `pds-beta.Dockerfile` | the Spaces beta PDS: owner and agent accounts and their spaces | yes, HTTPS |
-| `host.toml` | the languid service: runs agents, owns their records | optional: tailnet only, or public with sign-in |
+| `host.toml` | the languid service: runs agents, owns their records | yes, HTTPS with sign-in |
 | `runner.toml` | a computer that runs tools (pi's `bash`, `read`, `edit`, …) for the service | no: it dials out to the service |
 
-`host.toml` and `runner.toml` share one image (`deploy/fly/Dockerfile`). `deploy/fly/languid.sh` joins the tailnet (`TS_AUTHKEY`), then runs the role set by `LANGUID_ROLE`. It keeps `tailscaled` running (a loop starts it again if it exits) and joins with `--accept-dns=false`, so DNS stays Fly's own: when Tailscale's resolver handled it, a `tailscaled` that died took every outbound call with it (2026-12-15). The host role then drops root: the service runs as the image's `node` user, which is given `LANGUID_HOME` on the volume the first time (Fly mounts it owned by root), and `languid` in `fly ssh console` runs as `node` too. `fly secrets set LANGUID_RUN_AS_ROOT=1` goes back to root without a rebuild.
+`host.toml` and `runner.toml` share one image (`deploy/fly/Dockerfile`). `deploy/fly/languid.sh` runs the role set by `LANGUID_ROLE`. The host role then drops root: the service runs as the image's `node` user, which is given `LANGUID_HOME` on the volume the first time (Fly mounts it owned by root), and `languid` in `fly ssh console` runs as `node` too. `fly secrets set LANGUID_RUN_AS_ROOT=1` goes back to root without a rebuild.
 
 ```
- owners (pi, languid, browser) ──HTTPS or tailnet──▶ service ◀──long poll── runners (Fly, owners' computers)
+ owners (pi, languid, browser) ──────HTTPS───────▶ service ◀──long poll── runners (Fly, owners' computers)
                                                         │  HTTPS
                                                         ▼
                                                        PDS ──▶ plc.directory
@@ -29,7 +29,6 @@ Never in the repo, never in records. One source holds every value: a Bitwarden S
 | `LANGUID_SECRET_KEY` | service | seals passwords, tokens and owners' API keys at rest (32 bytes, base64: `openssl rand -base64 32`); without it, Settings won't store API keys. Losing it makes the sealed values unreadable |
 | `LANGUID_PDS_ADMIN_PASSWORD` (= `PDS_ADMIN_PASSWORD`), `LANGUID_SERVER_TOKEN` | service | the service creates accounts with the PDS admin password; the server token is the installation's own token (random, 32 bytes or more) |
 | `PDS_RATE_LIMIT_BYPASS_KEY`, and the service's copy `LANGUID_PDS_RATE_LIMIT_BYPASS_KEY` | PDS, service | with `PDS_RATE_LIMITS_ENABLED=true` on the PDS, the service sends this key on its own calls there so the per-IP limits don't stop it (random, 32 bytes) |
-| `TS_AUTHKEY` | service, runners | a Tailscale OAuth client secret (below) |
 | `*_API_KEY` (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `RADIUS_API_KEY`, …) | service | model provider keys |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | service | optional: selling credit and plans on `/billing` (see [Credit and billing](#credit-and-billing)) |
 | `STRIPE_WEBHOOK_SECRET_TEST` | service | optional: signing secret of a Stripe sandbox endpoint at the same URL; its events are acknowledged and ignored |
@@ -79,15 +78,9 @@ The PLC rotation key can rewrite every account's DID document. Keep a copy somew
 
 ## Setting it up
 
-### 1. Tailscale
+### 1. Network
 
-The configs put the service and runners on a tailnet: the installation token is accepted there, and runners can reach a service that has no public address. They join as tagged nodes using one OAuth client secret as `TS_AUTHKEY`, which doesn't expire, and keep their Tailscale state on a volume, so they log in once.
-
-1. Tailnet policy file: add a tag (the configs use `tag:nimbus`) with `"tagOwners": { "tag:nimbus": ["autogroup:admin"] }`. If the policy restricts traffic beyond the default allow-all, allow your devices and the tag to reach the tag on tcp 2590 (the service). Runners need no inbound port.
-2. Admin console → Settings → OAuth clients → Generate: scope **Auth Keys** (write), with that tag.
-3. Add the `tskey-client-…` secret to `hosted.env` as `TS_AUTHKEY`.
-
-Without `TS_AUTHKEY`, the service listens on all interfaces at `LANGUID_URL`, for setups that put it behind TLS themselves. A plain auth key (`tskey-auth-…`) also works if you clear `TS_TAGS` in the toml.
+The service is public through Fly's proxy, and runners dial out to it over HTTPS, so nothing joins a private network. The installation token works only from the service's own host (`fly ssh console`); everyone else signs in. languid.ai ran on a tailnet until 2026-12-15, when a `tailscaled` that crashed took the host's DNS, and every outbound call, with it. `languid serve --tailnet` is still there for a self-hosted service on your own tailnet.
 
 ### 2. PDS
 
@@ -126,9 +119,9 @@ fly ssh console -a <service-app> -C "languid agent create scout --model openrout
 
 ### 4. A public address and sign-in
 
-Optional: without it, the service is reachable only over the tailnet with the installation token. With it, owners sign in with their atproto accounts and you can invite people.
+Without it, only the installation token from the service's host works. With it, owners sign in with their atproto accounts and you can invite people.
 
-1. In `host.toml`, set `LANGUID_URL=https://<host>` and keep the `[http_service]` section. atproto authorization servers fetch `https://<host>/oauth/client-metadata.json`, so it must be HTTPS on port 443. With an `https://` URL, `languid.sh` starts the service on every interface (tailnet included) so Fly's proxy can reach it.
+1. In `host.toml`, set `LANGUID_URL=https://<host>` and keep the `[http_service]` section. atproto authorization servers fetch `https://<host>/oauth/client-metadata.json`, so it must be HTTPS on port 443. With an `https://` URL, `languid.sh` starts the service on every interface so Fly's proxy can reach it.
 2. Set `LANGUID_CLIENT_IP_HEADER=fly-client-ip`, so rate limits see each client's address rather than the proxy's, and requests through the proxy are never taken as local.
 
 To choose which models run on your keys, set `LANGUID_HOUSE_MODELS` to comma-separated `provider/model` values, in order. The pickers show them first, under **Picked by Languid**, and they become the only models anyone runs on your keys and credit, you included. Every other model needs the owner's own connection (ChatGPT, Grok, Anthropic or OpenRouter). `LANGUID_GUEST_MODEL` sets the model new agents get (`languid/inkling-2-small` on languid.ai; its old id `together/thinkingmachines/Inkling-2-Small` still works), and stands in for `LANGUID_HOUSE_MODELS` when that's unset. With neither set, your keys run any model.
@@ -136,7 +129,7 @@ To choose which models run on your keys, set `LANGUID_HOUSE_MODELS` to comma-sep
 4. Invite owners: see [Owners, invites and credit](#owners-invites-and-credit).
 5. Optional, for [agents' sites](site/sites.md): set `LANGUID_SITES_HOST=sites.<domain>`, run `fly certs add sites.<domain> -a <service-app>`, and add the `sites` record below. Use a name of its own, never the service's host: sites run other people's HTML and scripts. Without it, sites are served only by a service on loopback, at `/_sites/`.
 
-The installation token then works only from the service's host and the tailnet, so `fly ssh console … languid …` and tailnet clients keep working. `https://<host>/` is the landing page, so the host can be the site's own name; reserved names (`www`, `pds`, `api`, …) can't be taken as handles.
+The installation token then works only from the service's host, so `fly ssh console … languid …` keeps working. `https://<host>/` is the landing page, so the host can be the site's own name; reserved names (`www`, `pds`, `api`, …) can't be taken as handles.
 
 ### 5. Clients
 
@@ -146,8 +139,6 @@ languid login --url https://<host>   # with a public address; the browser asks w
 languid chat scout.<host>                          # an agent, by its handle
 languid computer setup                             # let agents run tools on this computer
 ```
-
-Without a public address, a client on the tailnet uses the installation token instead: `~/.languid/state.json` with `{"pds": "https://pds.<domain>", "agents": {}, "runners": {}, "server": {"url": "http://<service node>.<tailnet>.ts.net:2590", "token": "<LANGUID_SERVER_TOKEN>"}}`.
 
 ### 6. Runners on Fly
 
@@ -160,7 +151,7 @@ fly secrets set -a <runner-app> --stage LANGUID_SERVICE_URL=<service URL> LANGUI
 fly deploy . -a <runner-app> --config deploy/fly/runner.toml
 ```
 
-The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `computer remove`, say), delete `/data/nimbus/state.json` on it and set a new code. In a container the runner stays in the foreground (`--foreground`).
+The runner joins once: its registration lives on its volume, so restarts and redeploys need no new invite. To re-join (after `computer remove`, say), delete `/data/nimbus/state.json` on it and set a new code. In a container the runner stays in the foreground (`--foreground`).
 
 ### 7. A fleet of runners
 

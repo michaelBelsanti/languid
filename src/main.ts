@@ -2354,6 +2354,7 @@ async function main() {
         port,
         token,
         url,
+        tailnet: !!ts,
         log: (s) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s),
         ops: true,
         ...(scripted ? { models: async () => scripted } : {}),

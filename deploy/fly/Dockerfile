@@ -2,12 +2,11 @@
 # Build context is the repo root (see /.dockerignore, an allowlist).
 FROM node:24-slim
 
-# Tailscale's official binaries.
-COPY --from=docker.io/tailscale/tailscale:stable /usr/local/bin/tailscaled /usr/local/bin/tailscale /usr/local/bin/
+# No Tailscale (Cameron, 2026-12-15): the host is public at languid.ai, and a crashed tailscaled had taken its DNS down.
 # ripgrep and fd for pi's grep and find tools (otherwise pi downloads them on first use); git for agents.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates iptables iproute2 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
       ripgrep fd-find git \
-    && rm -rf /var/lib/apt/lists/* && mkdir -p /var/run/tailscale /var/lib/tailscale
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 RUN corepack enable
@@ -31,7 +30,7 @@ COPY evals/examples ./evals/examples
 COPY deploy/fly/languid.sh /languid.sh
 # `fly ssh console -C "languid agent create scout"` on the host
 COPY deploy/fly/languid-cli.sh /usr/local/bin/languid
-# The service drops to the node user once Tailscale is up (languid.sh); its data directory is node's.
+# The service drops to the node user (languid.sh); its data directory is node's.
 RUN chmod +x /languid.sh /usr/local/bin/languid && mkdir -p /var/lib/languid && chown node:node /var/lib/languid
 
 ENV LANGUID_HOME=/var/lib/languid

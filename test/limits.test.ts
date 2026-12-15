@@ -6,7 +6,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { hostOrTailnet, RateLimiter } from '../src/limits.ts'
+import { hostOrTailnet, isLoopback, RateLimiter } from '../src/limits.ts'
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -244,9 +244,13 @@ test('host and tailnet addresses', () => {
   for (const a of [undefined, '', '100.63.255.255', '100.128.0.1', '10.0.0.1', '172.19.0.2', '203.0.113.7', 'fdaa::1', 'fd7a:115c:a1e1::1', '::', 'not an ip']) {
     assert.ok(!hostOrTailnet(a), String(a))
   }
+  for (const a of ['127.0.0.1', '127.8.9.10', '::1', '::ffff:127.0.0.1']) assert.ok(isLoopback(a), a)
+  for (const a of [undefined, '', '100.64.0.1', '::ffff:100.100.1.1', 'fd7a:115c:a1e0::1', 'fdaa::1', '10.0.0.1', 'not an ip']) {
+    assert.ok(!isLoopback(a), String(a))
+  }
 })
 
-test('on a public service, the installation token works only from this host or the tailnet', async (t) => {
+test('on a public service, the installation token works only from this host (and the tailnet with --tailnet)', async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-token-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { createService } = await import('../src/server.ts')
@@ -272,9 +276,9 @@ test('on a public service, the installation token works only from this host or t
     for (const s of services) await s.close()
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
-  async function service(url: string) {
+  async function service(url: string, tailnet = false) {
     const port = await freePort()
-    const svc = createService({ host: '127.0.0.1', port, token, url, oauth, limits: { clientIpHeader: 'fly-client-ip' } })
+    const svc = createService({ host: '127.0.0.1', port, token, url, tailnet, oauth, limits: { clientIpHeader: 'fly-client-ip' } })
     await svc.listen()
     services.push(svc)
     return `http://127.0.0.1:${port}`
@@ -289,7 +293,9 @@ test('on a public service, the installation token works only from this host or t
   assert.equal((await whoami(pub, token)).body.via, 'token')
   const proxied = await whoami(pub, token, { 'fly-client-ip': '198.51.100.1' })
   assert.equal(proxied.status, 401)
-  assert.match(proxied.body.message, /works only from this service's host or its tailnet/)
+  assert.match(proxied.body.message, /works only from this service's host; sign in/)
+  const pubTailnet = await service('https://languid.example', true)
+  assert.match((await whoami(pubTailnet, token, { 'fly-client-ip': '198.51.100.1' })).body.message, /works only from this service's host or its tailnet/)
   assert.equal((await whoami(pub, token, { 'fly-client-ip': '100.64.0.1' })).status, 401)
   // Signed-in owners are unaffected.
   assert.equal((await whoami(pub, cliToken, { 'fly-client-ip': '198.51.100.1' })).body.via, 'session')

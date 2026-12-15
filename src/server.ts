@@ -150,7 +150,7 @@ import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEA
 import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { type AboutState } from './about-page.ts'
 import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
-import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
+import { hostOrTailnet, isLoopback, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { MAX_AUTO_RESUMES, nextResumes, OPEN_RUNS_NS, pickUpDecision, type OpenRun } from './open-runs.ts'
 import { WakeupBackoff } from './wakeup-backoff.ts'
@@ -413,6 +413,8 @@ export interface ServeOptions {
   token: string
   /** The address clients use. Sign-in needs it to be HTTPS on port 443, or loopback. */
   url?: string
+  /** Started with --tailnet: on a public service, the installation token is accepted from the tailnet as well as this host. */
+  tailnet?: boolean
   /** The sign-in protocol; defaults to atproto OAuth when `url` allows it. Tests pass a fake. */
   oauth?: OAuthProtocol
   log?: (s: string) => void
@@ -14815,14 +14817,15 @@ export function createService(opts: ServeOptions) {
   const expected = Buffer.from(`Bearer ${opts.token}`)
   /**
    * On a service with a public HTTPS address, the installation token (which acts as the installation
-   * owner, and can approve tool calls on their computers) is accepted only from this host or the
-   * tailnet. Everyone else signs in. Decided by the socket's address, which a client can't choose; a
+   * owner, and can approve tool calls on their computers) is accepted only from this host, or the
+   * tailnet when the service was started with --tailnet. Everyone else signs in. Decided by the socket's address, which a client can't choose; a
    * request carrying the proxy's client-address header came through the proxy, so it is never local,
    * even when the proxy runs on this host.
    */
   const publicUrl = 'origin' in where && !where.loopback
   const tokenAllowed = (req: http.IncomingMessage) =>
-    !publicUrl || (hostOrTailnet(req.socket.remoteAddress) && !(clientIpHeader && req.headers[clientIpHeader] !== undefined))
+    !publicUrl ||
+    ((opts.tailnet ? hostOrTailnet(req.socket.remoteAddress) : isLoopback(req.socket.remoteAddress)) && !(clientIpHeader && req.headers[clientIpHeader] !== undefined))
   /** The owner a bearer token stands for: a login session, or the installation's token. */
   function authenticate(header: string | undefined, req: http.IncomingMessage, route: 'xrpc' | 'mcp' = 'xrpc'): Caller | 'token-elsewhere' | undefined {
     const auth = Buffer.from(header ?? '')
@@ -15666,7 +15669,7 @@ export function createService(opts: ServeOptions) {
       if (req.headers.authorization) limit('authFailures', ip)
       const message =
         caller === 'token-elsewhere'
-          ? "the installation token works only from this service's host or its tailnet; sign in with: languid login"
+          ? `the installation token works only from this service's host${opts.tailnet ? ' or its tailnet' : ''}; sign in with: languid login`
           : `missing, mistyped, revoked or expired key: send an API key as Authorization: Bearer <key>, or make one at ${serviceOrigin()}/settings/api-keys`
       return send(401, { error: 'AuthRequired', message })
     }
