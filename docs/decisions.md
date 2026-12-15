@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-12-15
+
+- **Deploys wait for CI, and CI is built to pass on a busy shared runner** (Cameron, 2026-12-15: approved making the stack tests reliable so the deploy gate works without `LANGUID_DEPLOY_SKIP_CI`). Tangled's runner is shared: with other jobs on it every test ran up to 5 times slower, and one container could not finish in Tangled's 15 minutes. So the check runs in three containers (`.tangled/workflows/ci*.yaml`, stack tests sharded by measured time), every test waits by a deadline scaled by `LANGUID_TEST_TIME_SCALE` (`test/wait.ts`; lint's `languid/pollLoop` refuses counted polling), each test process gets its own `LANGUID_HOME`, and every run prints per-file times and the runner's load. A failure there is a bug to fix where it happens, not a reason to skip the gate.
+
 ## 2026-12-14
 
 - **A self-hosted owner signs in with OAuth; Languid keeps no password for them** (Cameron, 2026-12-14, after a contributor found that vlpds takes no password sign-ins and Languid needed one). `languid init --existing <handle>` binds the owner by handle and DID only (`manager.ts bindOwner`), and the service acts as them through their OAuth sign-in (`installationAuthority`, `setOwnerSignIn`), so the owner's account can be on any PDS. The password path stays as a fallback (`--password` or `LANGUID_OWNER_PASSWORD`). Agent accounts Languid makes still sign in with passwords, which a PDS whose Spaces take only OAuth (vlpds refuses every password session on space methods) refuses; New agent checks that before saving the agent and shows the PDS's error. Making OAuth sessions for accounts Languid makes would need the PDS's own sign-in pages, so it is **not decided**.
