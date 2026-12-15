@@ -11,6 +11,7 @@ import { gateText } from '../redact.ts'
 import { createHash } from 'node:crypto'
 import { NSID, type ImportOrigin, type Message, type MessagePart, type Summary, type Thread, type ToolCall, type ToolResult } from '../records.ts'
 import { sessionTitle, type ImportedSession, type TranscriptSource } from './types.ts'
+import { cleanTid } from '../atproto/tid.ts'
 
 export const IMPORTER_VERSION = 'languid-import/1'
 /** Characters kept of any one text (a message part, arguments, a result): a record must stay well under the PDS's limit. */
@@ -34,16 +35,9 @@ export interface WriteContext {
   parentOf?: (session: string, callId?: string, child?: string) => { thread: string; call: string } | undefined
 }
 
-const S32 = '234567abcdefghijklmnopqrstuvwxyz'
-/** A TID for a microsecond time and clock id. */
+/** A TID for a microsecond time and clock id (or the next one the PDS doesn't refuse: src/atproto/tid.ts cleanTid). */
 export function tidFor(micros: number, clock: number): string {
-  let n = (BigInt(Math.max(0, Math.floor(micros))) << 10n) | BigInt(clock & 1023)
-  let out = ''
-  for (let i = 0; i < 13; i++) {
-    out = S32[Number(n & 31n)] + out
-    n >>= 5n
-  }
-  return out
+  return cleanTid(BigInt(Math.max(0, Math.floor(micros))), BigInt(clock & 1023)).key
 }
 
 /** Strictly increasing keys for one session, from its records' times (a missing time follows the one before). */
@@ -58,8 +52,9 @@ export class SessionClock {
   }
   at(date?: string): string {
     const ms = Date.parse(date ?? '')
-    this.last = Math.max(Number.isFinite(ms) ? ms * 1000 : this.last + 1, this.last + 1)
-    return tidFor(this.last, this.clock)
+    const t = cleanTid(BigInt(Math.max(Number.isFinite(ms) ? ms * 1000 : this.last + 1, this.last + 1)), BigInt(this.clock))
+    this.last = Number(t.micros)
+    return t.key
   }
   /** The time of the last key, as ISO: what a record with no time of its own shows. */
   get time(): string {

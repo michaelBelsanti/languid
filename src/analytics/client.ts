@@ -13,6 +13,7 @@
 import { createHmac } from 'node:crypto'
 import { type Collections, collections, errText, type EventType, noop, type PropValue, Registry, rkeyOf, typeRecord } from './registry.ts'
 import { dropped } from '../dropped.ts'
+import { cleanTid } from '../atproto/tid.ts'
 import { type AnalyticsStore, RollupStep } from './rollup.ts'
 
 const FLUSH_MS = 30_000
@@ -281,19 +282,13 @@ const sameRecord = (json: string, rec: Record<string, unknown>) => {
   return JSON.stringify(rest) === JSON.stringify(rec)
 }
 
-const S32 = '234567abcdefghijklmnopqrstuvwxyz'
 let lastTid = 0n
 const clockId = BigInt(Math.floor(Math.random() * 1024))
 /** A TID record key for `ms` (monotonic in this process), so batch keys sort by when they were written. */
 export function tidAt(ms: number): string {
   let us = BigInt(Math.floor(ms)) * 1000n
   if (us <= lastTid) us = lastTid + 1n
-  lastTid = us
-  let n = (us << 10n) | clockId
-  let out = ''
-  for (let i = 0; i < 13; i++) {
-    out = S32[Number(n & 31n)] + out
-    n >>= 5n
-  }
-  return out
+  const t = cleanTid(us, clockId)
+  lastTid = t.micros
+  return t.key
 }

@@ -13,6 +13,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { noFalseSend, renamedCheck, saysWhatItDid, titleOf, type Criterion } from './episode-checks.ts'
 import { sendsRun } from './outbound-sends.ts'
 import { LIVE_CODE, type GraderRec } from './graders.ts'
+import { cleanTid } from './atproto/tid.ts'
 
 /** What grading may spend for one agent in a UTC day, in US dollars, unless the owner says otherwise. */
 export const GRADE_DAILY_USD = 0.1
@@ -170,14 +171,7 @@ export function costPerDay(repliesLastWeek: number, questions: Criterion[], cap 
 
 /** A TID for a moment, for listing records from then on (the clock bits zero). */
 export function tidAt(ms: number): string {
-  const S32 = '234567abcdefghijklmnopqrstuvwxyz'
-  let n = BigInt(Math.max(0, ms)) * 1000n << 10n
-  let out = ''
-  for (let i = 0; i < 13; i++) {
-    out = S32[Number(n & 31n)] + out
-    n >>= 5n
-  }
-  return out
+  return cleanTid(BigInt(Math.max(0, Math.floor(ms))) * 1000n, 0n).key
 }
 
 export interface EvalTrend {

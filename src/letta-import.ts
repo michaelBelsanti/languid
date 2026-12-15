@@ -17,6 +17,7 @@
 import { gateText } from './redact.ts'
 import { NSID, type Block, type ImportOrigin, type Message, type MessagePart, type Passage, type Thread, type ToolCall, type ToolResult } from './records.ts'
 import { dropped } from './dropped.ts'
+import { cleanTid } from './atproto/tid.ts'
 
 export interface ImportWrite {
   collection: string
@@ -27,16 +28,9 @@ export interface ImportWrite {
 /** Pinned blocks past this many are imported unpinned. */
 export const PINNED_MAX = 30
 
-const S32 = '234567abcdefghijklmnopqrstuvwxyz'
-/** A TID for a microsecond timestamp, clock id 0: deterministic, so a rerun makes the same keys. */
+/** A TID for a microsecond timestamp, clock id 0 (or the next one the PDS doesn't refuse): deterministic, so a rerun makes the same keys. */
 export function tidAt(micros: number): string {
-  let n = BigInt(micros) << 10n
-  let out = ''
-  for (let i = 0; i < 13; i++) {
-    out = S32[Number(n & 31n)] + out
-    n >>= 5n
-  }
-  return out
+  return cleanTid(BigInt(micros), 0n).key
 }
 
 /** Hands out strictly increasing TIDs from times, so equal timestamps still get distinct, ordered keys. */
@@ -44,9 +38,9 @@ export class TidClock {
   private last = 0
   at(date: string | undefined): string {
     const ms = Date.parse(date ?? '')
-    const micros = Math.max(Number.isFinite(ms) ? ms * 1000 : this.last + 1, this.last + 1)
-    this.last = micros
-    return tidAt(micros)
+    const t = cleanTid(BigInt(Math.max(Number.isFinite(ms) ? ms * 1000 : this.last + 1, this.last + 1)), 0n)
+    this.last = Number(t.micros)
+    return t.key
   }
 }
 
