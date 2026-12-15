@@ -6,6 +6,8 @@
 // start (detectSpaceUriForm). Everything that reads a space URI goes through parseSpaceUri, which takes
 // either, and calls to com.atproto.space.* / memberspace.* send their `space` in the current form.
 
+import { dropped } from './dropped.ts'
+
 export type SpaceUriForm = 'alpha' | 'new'
 
 const envForm = process.env.LANGUID_SPACE_URI_FORM
@@ -34,8 +36,8 @@ export async function detectSpaceUriForm(pds: string, opts: { tries?: number; ti
       if (res.status >= 500 && res.status !== 501) continue
       current = res.status === 501 || /No service configured|MethodNotImplemented/.test(body) ? 'alpha' : 'new'
       return current
-    } catch {
-      // unreachable: try again, or keep the current form
+    } catch (e) {
+      dropped('unreachable: try again, or keep the current form', e)
     }
   }
   return current

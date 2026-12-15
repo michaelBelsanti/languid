@@ -20,6 +20,7 @@ import { type AgentSession, XrpcError } from './atproto/xrpc.ts'
 import { credentialKey, GroupError, recordText, remoteXrpc, trustedOrigins } from './groups.ts'
 import { formatSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { nameFromHandle, type OwnerName, readGrantAuthority, type ScopeChange, spaceReadScope } from './scope-change.ts'
+import { dropped } from './dropped.ts'
 
 export { spaceReadScope }
 
@@ -57,8 +58,8 @@ function expiryOf(jwt: string): number {
   try {
     const claims = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString('utf8'))
     if (typeof claims.exp === 'number') return claims.exp * 1000
-  } catch {
-    // unreadable: assume the shortest lifetime hosts give
+  } catch (e) {
+    dropped('unreadable: assume the shortest lifetime hosts give', e)
   }
   return Date.now() + 10 * 60_000
 }
@@ -71,8 +72,8 @@ async function credentialFor(session: AgentSession, space: string, host: string,
     try {
       const c = await held
       if (c.renewAt > Date.now()) return c
-    } catch {
-      // That mint failed: mint again below.
+    } catch (e) {
+      dropped('That mint failed: mint again below', e)
     }
   }
   const minting = (async () => {
@@ -233,8 +234,8 @@ export async function spacesOf(session: AgentSession, did: string, localPds: str
       const ref = parseSpaceUri(str(s.space) ?? str(s.uri))
       if (ref && ref.spaceDid === did) spaces.set(formatSpaceUri(ref, 'new'), 'you write in it')
     }
-  } catch {
-    // An OAuth sign-in may not list Spaces; the group index below still can.
+  } catch (e) {
+    dropped('An OAuth sign-in may not list Spaces; the group index below still can', e)
   }
   // An Atmosphere group (org.atgrp): its members Space's own repo indexes its content Spaces.
   const members = `at:space/${did}/org.atgrp.members/self`
@@ -294,8 +295,8 @@ export async function handlesOf(dids: string[], localPds: string): Promise<Map<s
     try {
       const h = await verifiedHandle(d, localPds)
       if (h) out.set(d, h)
-    } catch {
-      // No verified handle: the DID stands in.
+    } catch (e) {
+      dropped('No verified handle: the DID stands in', e)
     }
   }))
   return out

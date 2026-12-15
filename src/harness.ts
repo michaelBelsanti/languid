@@ -54,6 +54,8 @@ import { visible } from './policy.ts'
 import { COLIBRI_INVITE_WINDOW, colibriInviteNote, offerColibri } from './colibri.ts'
 import { ACCOUNT_TOOLS, CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, specByName, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 import { describeRunError, isTransientModelError } from './run-error.ts'
+import { dropped } from './dropped.ts'
+import { noop } from './noop.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -555,7 +557,9 @@ export class Harness extends AgentStore {
     const tokensAfter = estimateContext(this.compactionTranscript(thread))
     try {
       this.onCompacted?.({ thread, trigger: rec.value.trigger, via, provider: model.provider, model: model.id, tokensBefore, tokensAfter, messages: cut, usage })
-    } catch {}
+    } catch (e) {
+      dropped('a compaction listener that threw', e)
+    }
     return { compacted: true, summary: summary!, tokensBefore, tokensAfter, via }
   }
 
@@ -572,7 +576,7 @@ export class Harness extends AgentStore {
     firstKept: Parameters<typeof cachedSummaryPrompt>[0],
     hasPrevious: boolean,
     opts: CompactOptions,
-    addUsage: (u?: AssistantMessage['usage']) => void = () => {},
+    addUsage: (u?: AssistantMessage['usage']) => void = noop,
   ): Promise<string | undefined> {
     await this.loadImages(thread)
     const messages = this.summaryRequestMessages(thread, firstKept, hasPrevious, opts.instructions)
@@ -713,7 +717,7 @@ export class ThreadTurn {
 
   /** Hold the next model request until this write lands (see Harness.steer). */
   track(write: Promise<unknown>) {
-    const p = write.catch(() => {})
+    const p = write.catch((e) => dropped('a tracked write that failed: the next model request goes ahead', e))
     this.writes.add(p)
     void p.finally(() => this.writes.delete(p))
   }
@@ -825,8 +829,8 @@ export class ThreadTurn {
       let args: ToolCall['arguments'] = {}
       try {
         args = JSON.parse(c.value.argumentsJson)
-      } catch {
-        // Unreadable arguments: checked as empty, so validation explains what's missing.
+      } catch (e) {
+        dropped("Unreadable arguments: checked as empty, so validation explains what's missing", e)
       }
       return { type: 'toolCall', id: c.value.callId, name: c.value.tool, arguments: args }
     })
@@ -1057,7 +1061,7 @@ export class ThreadTurn {
         return results({ content: [{ type: 'text', text: stub.text }], details: { evalStub: true } }, call, 0)
       }
       try {
-        const r = await p.tool.execute(call.id, p.args, signal, () => {})
+        const r = await p.tool.execute(call.id, p.args, signal, noop)
         return results(r as any, call, Math.round(performance.now() - started))
       } catch (e) {
         kinds.set(call.id, { kind: signal.aborted ? 'aborted' : 'error' })

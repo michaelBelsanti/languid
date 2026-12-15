@@ -3,6 +3,7 @@ import type { AgentStore } from './store.ts'
 import { JOB_ID_RE } from './store-types.ts'
 import { callIntention } from './tools.ts'
 import { XrpcHttpError } from './xrpc-error.ts'
+import { dropped } from './dropped.ts'
 
 type Host = Pick<AgentStore, 'entry' | 'jobs' | 'getCall' | 'computers' | 'runners'>
 
@@ -24,7 +25,9 @@ export function rexJobs(h: Host, thread: string) {
     let intention: string | undefined
     try {
       intention = callIntention(JSON.parse(call.value.argumentsJson))
-    } catch { /* Compacted calls may have only their headers. */ }
+    } catch (e) {
+      dropped('Compacted calls may have only their headers', e)
+    }
     const label = intention?.replace(/\s+/g, ' ').slice(0, 96) || (j.interactive ? 'Interactive job' : 'Background job')
     return [{ job: rkey, computer: j.computer, label, interactive: j.interactive === true, running: j.status === 'running', at: j.startedAt }]
   }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50).map(({ at: _at, ...view }) => view)

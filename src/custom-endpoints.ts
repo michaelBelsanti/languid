@@ -44,6 +44,7 @@ import { failed, REMOTE_OK } from './remote-steps.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
 
 /** Provider ids of owners' own servers start with this: `custom-3f9a1c/my-model`. */
 export const CUSTOM_PREFIX = 'custom-'
@@ -981,8 +982,8 @@ export class CustomEndpoints {
     await runtime.removeRuntimeApiKey(provider).catch((e) => console.warn(`custom endpoint ${provider}: removeRuntimeApiKey failed: ${e instanceof Error ? e.message : e}`))
     try {
       runtime.unregisterProvider(provider)
-    } catch {
-      // Already gone from this runtime.
+    } catch (e) {
+      dropped('Already gone from this runtime', e)
     }
   }
 

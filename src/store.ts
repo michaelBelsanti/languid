@@ -145,6 +145,7 @@ import {
 import { HELD_CONTEXT_MS, HYDRATE_THREADS_AT_ONCE, ThreadHydrator, stubCall, stubMessage, stubResult } from './store-hydration.ts'
 import { AgentMemory } from './store-memory.ts'
 import { buildSystemSections, cachedStoreImage, compileStoreMessages, compileStoreRecord, compileStoreRequest, fetchStoreImageData, liveStoreMessages, loadThreadImages, renderStoreSystemPrompt, restoreStorePrompt, type ContextHost } from './store-context.ts'
+import { alreadyReported, dropped } from './dropped.ts'
 
 /** Tools a thread someone outside wrote in never gets (excludedTools). */
 const OUTSIDE_EXCLUDED = ['feedback_inbox', 'feedback_triage', 'ops_log', 'ops_issue', 'product_analytics']
@@ -324,7 +325,7 @@ export class AgentStore {
    */
   exclusive<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.writes.then(fn, fn)
-    this.writes = next.catch(() => {})
+    this.writes = next.catch(alreadyReported)
     return next
   }
 
@@ -1018,7 +1019,7 @@ export class AgentStore {
       const body = m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('\n').trim()
       const calls = m.value.role === 'assistant' ? this.calls.filter((c) => c.value.message === m.rkey).map((c) => {
         let why = ''
-        try { why = JSON.parse(c.value.argumentsJson)?.call_intention ?? '' } catch {}
+        try { why = JSON.parse(c.value.argumentsJson)?.call_intention ?? '' } catch (e) { dropped("a tool call's arguments that aren't JSON: no intention shown", e) }
         return `[called ${c.value.tool}${why ? `: ${why}` : ''}]`
       }) : []
       const who = m.value.role === 'user' ? (this.handles.get(m.value.author) ?? m.value.author) : 'you'
@@ -1197,8 +1198,8 @@ export class AgentStore {
     set(this.entry)
     try {
       this.saveEntry(set)
-    } catch {
-      // A client without the service's state: the pointer lives in memory for this process.
+    } catch (e) {
+      dropped("A client without the service's state: the pointer lives in memory for this process", e)
     }
   }
 
@@ -1216,8 +1217,8 @@ export class AgentStore {
     set(this.entry)
     try {
       this.saveEntry(set)
-    } catch {
-      // A client without the service's state: kept in memory for this process.
+    } catch (e) {
+      dropped("A client without the service's state: kept in memory for this process", e)
     }
   }
 
@@ -1334,8 +1335,8 @@ export class AgentStore {
     set(this.entry)
     try {
       this.saveEntry(set)
-    } catch {
-      // A client without the service's state: kept in memory for this process.
+    } catch (e) {
+      dropped("A client without the service's state: kept in memory for this process", e)
     }
   }
 
@@ -1363,8 +1364,8 @@ export class AgentStore {
     set(this.entry)
     try {
       this.saveEntry(set)
-    } catch {
-      // A client without the service's state: kept in memory for this process.
+    } catch (e) {
+      dropped("A client without the service's state: kept in memory for this process", e)
     }
     colibriHooks.threadOwned(this.entry.name)
   }
@@ -1399,8 +1400,8 @@ export class AgentStore {
       let args: { action?: unknown; text?: unknown } = {}
       try {
         args = call ? JSON.parse(call.value.argumentsJson) : {}
-      } catch {
-        // Unreadable arguments: not a post this can match.
+      } catch (e) {
+        dropped('Unreadable arguments: not a post this can match', e)
       }
       if (!ref || args.action !== 'post' || typeof args.text !== 'string') continue
       add({ ref, text: args.text.trim(), uris, at: Date.parse(r.value.startedAt) || now }, r.value.thread)
@@ -1422,8 +1423,8 @@ export class AgentStore {
     try {
       const r = (await appViewCall({ did: this.entry.agent.did, session: this.session, pds: this.state.pds }, COLIBRI.listCommunities, { method: 'GET', signal: AbortSignal.timeout(5000) })) as { communities?: unknown[] }
       if (r?.communities?.length) this.setColibriMember(true)
-    } catch {
-      // Colibri didn't answer: the tools still come with an invite link.
+    } catch (e) {
+      dropped("Colibri didn't answer: the tools still come with an invite link", e)
     }
   }
 
@@ -2416,7 +2417,9 @@ export class AgentStore {
       let args: unknown
       try {
         args = JSON.parse(rec.value.argumentsJson)
-      } catch {}
+      } catch (e) {
+        dropped("a tool call's arguments that aren't JSON", e)
+      }
       if (toolName === 'rex_run') {
         const computer = rec.value.assignedComputer
         if (!computer || rec.value.tool !== toolName || (args as { computer?: unknown } | undefined)?.computer !== computer || !this.computers.has(computer) || this.runners.rex?.(computer) !== 'ready') return 'Choose a connected computer with Rex turned on. Nothing was started.'

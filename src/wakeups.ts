@@ -14,6 +14,7 @@ import { MANAGED_MARKUP } from './owners.ts'
 import type { WorkIndex } from './work-index.ts'
 import { machineScope, awaitingOwner, batchPrompt, jobKey, jobPrompt, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
+import { dropped } from './dropped.ts'
 
 export const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
 export const occurrenceKey = (source: StrongRef, at: string) => createHash('sha256').update(JSON.stringify([source.uri, source.cid, at])).digest('hex')
@@ -77,7 +78,9 @@ async function watchInputs(h: Harness, machines: SpaceRecord<Machine>[]): Promis
   for (const c of watchedCollections(machines)) {
     try {
       out.set(c, w.watchRecords ? await w.watchRecords(c) : (await h.repo.list(c)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value })))
-    } catch {}
+    } catch (e) {
+      dropped("a watched collection that won't list: skip it this pass", e)
+    }
   }
   return out
 }

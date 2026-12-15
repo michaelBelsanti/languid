@@ -19,6 +19,7 @@ import { LocalMcp } from './mcp-local.ts'
 import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
 import { hideSecretLines, readProblem } from './sensitive-paths.ts'
 import { rexStatus, runRex } from './rex.ts'
+import { dropped } from './dropped.ts'
 
 export interface RunRequest {
   tool: string
@@ -223,7 +224,9 @@ export async function connect(opts: ConnectOptions): Promise<void> {
       try {
         const res = await post('ai.languid.runner.result', { id: job.id, ...result }, 30_000)
         if (res.ok || res.status === 404) break // 404: the service already gave up on this job
-      } catch {}
+      } catch (e) {
+        dropped("the service didn't take a job result: tried again on the next pass", e)
+      }
       await sleep(Math.min(1000 * 2 ** attempt, 30_000), opts.signal)
     }
     running.delete(job.id)
@@ -241,7 +244,9 @@ export async function connect(opts: ConnectOptions): Promise<void> {
           jobs.update(meta.id, { reported: true })
           log(`job ${meta.id} ${describeEnd(meta.status, meta.exitCode)}`)
         }
-      } catch {} // the service is unreachable: try again on the next pass
+      } catch (e) {
+        dropped('the service is unreachable for job reports: tried again on the next pass', e)
+      } // the service is unreachable: try again on the next pass
     }
   }
   let stopped = false
@@ -250,7 +255,9 @@ export async function connect(opts: ConnectOptions): Promise<void> {
       await reportJobs().catch((e) => log(`job reports failed: ${e?.message ?? e}`))
       try {
         jobs.prune()
-      } catch {}
+      } catch (e) {
+        dropped('pruning old job records', e)
+      }
       await sleep(opts.jobCheckMs ?? 2_000, opts.signal)
     }
   })()

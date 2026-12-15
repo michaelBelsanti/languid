@@ -16,6 +16,7 @@
 
 import { chromium } from 'playwright-core'
 import { reportCliFailure, stateServer } from '../src/cli-report.ts'
+import { dropped } from '../src/dropped.ts'
 
 const args = process.argv.slice(2)
 const flag = (name: string, dflt: string) => {
@@ -100,8 +101,8 @@ async function atPds(page: import('playwright-core').Page, what: string) {
       }
       const allow = page.getByRole('button', { name: /^(authorize|accept|allow|continue)/i })
       if (await allow.count()) await allow.first().click({ timeout: 2000 })
-    } catch {
-      // navigated meanwhile
+    } catch (e) {
+      dropped('navigated meanwhile', e)
     }
   }
   throw new Error(`${what} sign-in stuck on ${page.url()}: ${(await page.innerText('body').catch(() => '')).slice(0, 300).replace(/\s+/g, ' ')}`)

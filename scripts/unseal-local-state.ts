@@ -5,6 +5,7 @@
 // Never on the service host, whose state must stay sealed.
 
 import { home, loadState, saveState, type State } from '../src/state.ts'
+import { dropped } from '../src/dropped.ts'
 
 if (process.env.FLY_APP_NAME || process.env.LANGUID_SELFHOST) {
   console.error('refusing: this looks like a service host, whose state.json stays sealed')
@@ -17,8 +18,8 @@ for (const k of keys) {
   try {
     state = loadState()
     break
-  } catch {
-    // not this key: try the next
+  } catch (e) {
+    dropped('not this key: try the next', e)
   }
 }
 delete process.env.LANGUID_SECRET_KEY

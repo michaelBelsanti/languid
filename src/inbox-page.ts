@@ -15,6 +15,7 @@ import type { RoutinePauseCard } from './routine-pause.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
 import { MESSAGE_METHOD } from './messaging.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
+import { dropped } from './dropped.ts'
 
 /** One waiting call, as the Inbox shows it. */
 export interface PendingApproval {
@@ -185,8 +186,8 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       let m: { from?: string; handle?: string; text?: string } = {}
       try {
         m = JSON.parse(a.arguments)
-      } catch {
-        // Not JSON: the card says Someone.
+      } catch (e) {
+        dropped('Not JSON: the card says Someone', e)
       }
       const who = m.handle && m.handle !== m.from ? `@${m.handle}` : (m.from ?? 'Someone')
       const text = typeof m.text === 'string' ? (m.text.length > 600 ? `${m.text.slice(0, 599)}…` : m.text) : ''

@@ -15,6 +15,7 @@ import { visibleMethods } from './codemode.ts'
 import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type Thread, type ToolCall, type Wakeup } from './records.ts'
 import { METHOD_TOOLS, piTools } from './tools.ts'
+import { dropped } from './dropped.ts'
 
 export const DEFAULT_DAILY_RUNS = 50
 export const DEFAULT_QUIET_MINUTES = 30
@@ -567,7 +568,9 @@ export function machineCardFields(input: any, existing?: Machine): MachineCardFi
   if (goal) out.goal = goal
   try {
     out.trigger = input?.trigger !== undefined ? validateTrigger(input.trigger) : existing?.trigger
-  } catch {}
+  } catch (e) {
+    dropped('an invalid routine trigger in a draft: keep the existing one', e)
+  }
   if (!out.trigger) delete out.trigger
   const model = input?.model === null ? undefined : input?.model !== undefined ? input.model : existing?.model
   if (typeof model?.provider === 'string' && typeof model?.id === 'string') out.model = { provider: model.provider, id: model.id }
@@ -575,7 +578,9 @@ export function machineCardFields(input: any, existing?: Machine): MachineCardFi
     const p = input?.permissions === null ? undefined : input?.permissions !== undefined ? parsePolicy(input.permissions) : existing?.permissions
     const may = mayOf({ permissions: p?.rules.length ? { rules: p.rules as PolicyRule[] } : undefined })
     out.may = { editMemory: may.editMemory, askMemory: may.askMemory, readRecords: may.readRecords, searchWeb: may.searchWeb, notify: may.notify, ...(may.other ? { other: true } : {}) }
-  } catch {}
+  } catch (e) {
+    dropped('invalid routine permissions in a draft: show none', e)
+  }
   const daily = input?.dailyRuns ?? existing?.dailyRuns
   if (Number.isSafeInteger(daily)) out.dailyRuns = daily
   if (existing) out.of = existing.name

@@ -13,6 +13,7 @@ import https from 'node:https'
 import net from 'node:net'
 import { Readable } from 'node:stream'
 import { isPrivateAddress } from './atproto/identity.ts'
+import { dropped } from './dropped.ts'
 
 /** A request refused by the address policy. */
 export class UnsafeAddress extends Error {}
@@ -152,8 +153,8 @@ export class TooBig extends Error {}
 export async function discard(body: ReadableStream | ReadableStreamDefaultReader | null | undefined) {
   try {
     await body?.cancel()
-  } catch {
-    // Already closed or errored: nothing left to stop.
+  } catch (e) {
+    dropped('Already closed or errored: nothing left to stop', e)
   }
 }
 

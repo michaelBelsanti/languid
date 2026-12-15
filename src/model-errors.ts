@@ -1,6 +1,8 @@
 // A model provider's error in words for the chat, not the raw response ("400 {"type":"error","error":{…}}").
 
 /** The provider's own message out of an HTTP status plus JSON body; a refusal for length says so plainly. */
+import { dropped } from './dropped.ts'
+
 export function readableModelError(raw: string): string {
   let text = raw.trim()
   const m = /^(\d{3})\s+(\{[\s\S]*\})$/.exec(text)
@@ -9,8 +11,8 @@ export function readableModelError(raw: string): string {
       const body = JSON.parse(m[2]) as { error?: { message?: unknown } | string; message?: unknown }
       const inner = typeof body.error === 'string' ? body.error : typeof body.error?.message === 'string' ? body.error.message : typeof body.message === 'string' ? body.message : undefined
       if (inner) text = inner
-    } catch {
-      // Not JSON after all: keep the whole text.
+    } catch (e) {
+      dropped('Not JSON after all: keep the whole text', e)
     }
   }
   const long = /prompt is too long:\s*([\d,]+)\s*tokens?\s*>\s*([\d,]+)/i.exec(text)

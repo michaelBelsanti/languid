@@ -23,6 +23,7 @@ import { formatSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { linkSpans } from './bsky-post.ts'
 import { DEFAULT_QUIET, readQuiet } from './inbound/debounce.ts'
 import type { ColibriLevel, ColibriSettings, ColibriSpaceSettings } from './records.ts'
+import { dropped } from './dropped.ts'
 
 export const COLIBRI = {
   getInvitation: 'social.colibri.beta.community.getInvitation',
@@ -139,8 +140,8 @@ export function parseInvite(raw: unknown): Invite | undefined {
       const code = u.searchParams.get('code')
       if (c || code) return { ...(c ? { community: c } : {}), ...(code ? { code } : {}) }
     }
-  } catch {
-    // Not a URL.
+  } catch (e) {
+    dropped("a Colibri link that isn't a URL", e)
   }
   const [a, b] = s.split('/').filter(Boolean)
   if (!a) return undefined
@@ -643,8 +644,8 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
     let tail = ''
     try {
       tail = `\n${await listChannels(community)}`
-    } catch {
-      // The channel list is a nicety.
+    } catch (e) {
+      dropped('The channel list is a nicety', e)
     }
     return `Joined ${community}.${tail}`
   }
@@ -778,8 +779,8 @@ export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
     if (unseen.length) {
       try {
         reportUnconfirmed({ agent: agent.did, ref, unseen, parts: parts.length, why: why ?? 'not in the channel yet' })
-      } catch {
-        // Telling ops is best effort; the post stands.
+      } catch (e) {
+        dropped('Telling ops is best effort; the post stands', e)
       }
     }
     return { uris, parts: parts.length, ...(error ? { error } : {}), ...(unseen.length ? { unseen } : {}) }

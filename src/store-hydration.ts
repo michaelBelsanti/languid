@@ -14,6 +14,7 @@ import {
   type Wakeup,
 } from './records.ts'
 import type { Rec } from './store-types.ts'
+import { dropped } from './dropped.ts'
 
 /** A thread with at most this many records to read back has them read one by one; a longer one is paged. */
 export const HYDRATE_ONE_BY_ONE = 60
@@ -52,15 +53,15 @@ export function stubCall(v: ToolCall): ToolCall {
     try {
       const a = JSON.parse(v.argumentsJson)
       argumentsJson = JSON.stringify({ command: a?.command, path: a?.path, ...(a?.old_path ? { old_path: a.old_path, new_path: a.new_path } : {}) })
-    } catch {
-      // Unreadable arguments: nothing to keep.
+    } catch (e) {
+      dropped('Unreadable arguments: nothing to keep', e)
     }
   } else if (v.tool.startsWith('block_')) {
     try {
       const a = JSON.parse(v.argumentsJson)
       argumentsJson = JSON.stringify({ label: a?.label, ...(typeof a?.pinned === 'boolean' ? { pinned: a.pinned } : {}) })
-    } catch {
-      // Unreadable arguments: nothing to keep.
+    } catch (e) {
+      dropped('Unreadable arguments: nothing to keep', e)
     }
   }
   return { ...v, argumentsJson }
@@ -307,8 +308,8 @@ export class ThreadHydrator {
     }
     try {
       this.host.onHydrated?.()?.({ thread, records: count, ms: Date.now() - started, paged })
-    } catch {
-      // Only a report.
+    } catch (e) {
+      dropped('a thread hydration listener that threw', e)
     }
   }
 

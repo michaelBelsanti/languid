@@ -12,6 +12,7 @@ import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
 import { agentBase, type AgentState, COPY_INNER, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, shellGlyph, toast } from './web.ts'
 import { ICON_IMAGE } from './web-assets.ts'
+import { dropped } from './dropped.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -42,7 +43,9 @@ export function partOfDay(now: number, zone: string): 'Morning' | 'Afternoon' | 
   let hour = new Date(now).getUTCHours()
   try {
     hour = Number(hourFormat(zone).format(new Date(now)))
-  } catch {}
+  } catch (e) {
+    dropped("a timezone Intl can't format: use UTC hours", e)
+  }
   return hour >= 4 && hour < 12 ? 'Morning' : hour >= 12 && hour < 18 ? 'Afternoon' : 'Evening'
 }
 

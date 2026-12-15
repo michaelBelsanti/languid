@@ -17,6 +17,7 @@ import path from 'node:path'
 import { writeFileAtomic } from './durable.ts'
 import type { TranscriptSource } from './import/types.ts'
 import { home } from './state.ts'
+import { dropped } from './dropped.ts'
 
 /** Bytes one job may upload in all (a streamed job holds only a window, so it may take more), and one transcript (read whole when it's written). */
 export const JOB_MAX_BYTES = 1024 * 1024 * 1024
@@ -179,8 +180,8 @@ export function unreadBytes(id: string, end: number): number {
     if (!m || Number(m[1]) >= end) continue
     try {
       bytes += fs.statSync(path.join(dirOf(id), f)).size
-    } catch {
-      // Removed meanwhile: read.
+    } catch (e) {
+      dropped("an import part removed while its size was counted (read meanwhile)", e)
     }
   }
   return bytes
@@ -272,8 +273,8 @@ export function stagedBytes(): { total: number; byOwner: Map<string, number> } {
       if (!f.startsWith('chunk-')) continue
       try {
         bytes += fs.statSync(path.join(root(), n, f)).size
-      } catch {
-        // Removed meanwhile: it holds no room.
+      } catch (e) {
+        dropped('Removed meanwhile: it holds no room', e)
       }
     }
     if (!bytes) continue
@@ -300,8 +301,8 @@ export function freeBytes(): number {
     try {
       const s = fs.statfsSync(dir)
       return s.bavail * s.bsize
-    } catch {
-      // Not made yet: try the service's home.
+    } catch (e) {
+      dropped("Not made yet: try the service's home", e)
     }
   }
   return Number.POSITIVE_INFINITY

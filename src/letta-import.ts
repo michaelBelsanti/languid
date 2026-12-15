@@ -16,6 +16,7 @@
 
 import { gateText } from './redact.ts'
 import { NSID, type Block, type ImportOrigin, type Message, type MessagePart, type Passage, type Thread, type ToolCall, type ToolResult } from './records.ts'
+import { dropped } from './dropped.ts'
 
 export interface ImportWrite {
   collection: string
@@ -273,8 +274,8 @@ export class LettaConverter {
             try {
               const said = JSON.parse(c.arguments)?.message
               if (typeof said === 'string' && said) g.sendMessages.push(said)
-            } catch {
-              // Not JSON: the call is still kept.
+            } catch (e) {
+              dropped('Not JSON: the call is still kept', e)
             }
           }
           const value: ToolCall = { thread: g.thread, message: g.rkey, callId: c.tool_call_id, index: g.calls++, tool: c.name, argumentsJson: c.arguments, createdAt: date, imported: this.origin(m) }

@@ -18,6 +18,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import path from 'node:path'
+import { dropped } from './dropped.ts'
 
 export const MCP_PROTOCOL = '2026-07-28'
 /** What the 2025 handshake asks for; servers may answer with an older version they speak. */
@@ -235,7 +236,7 @@ export class StdioMcpClient {
       }
       proc.on('error', (e) => gone(`couldn't start ${path.basename(this.command)}: ${e.message}`))
       proc.on('exit', (code, sig) => gone(`${path.basename(this.command)} exited (${sig ?? code})`))
-      proc.stdin.on('error', () => {})
+      proc.stdin.on('error', (e) => dropped("a write to an MCP server's stdin after it went: its exit is reported", e))
       await this.request('initialize', { protocolVersion: MCP_LEGACY_PROTOCOL, capabilities: {}, clientInfo: CLIENT_INFO })
       this.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
     })())
@@ -323,7 +324,7 @@ async function readCapped(res: Response): Promise<string> {
     if (done) break
     size += value.length
     if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => {})
+      await reader.cancel().catch((e) => dropped('cancelling an MCP response body that was too large', e))
       throw new McpError('protocol', 'the server sent more than 8 MB')
     }
     chunks.push(value)
@@ -374,7 +375,7 @@ async function readEventStream(res: Response, id: number, onRequest: (msg: any) 
     const m = dispatch()
     if (m) return m
   } finally {
-    reader.cancel().catch(() => {})
+    reader.cancel().catch((e) => dropped('cancelling an MCP stream reader', e))
   }
   throw new McpError('protocol', 'the server closed the event stream without answering')
 }
@@ -577,7 +578,7 @@ export class HttpMcpClient {
 
   private async notify(method: string, signal?: AbortSignal) {
     const res = await this.fetchWithTimeout({ jsonrpc: '2.0', method }, this.legacyHeaders(), signal)
-    await res.body?.cancel().catch(() => {})
+    await res.body?.cancel().catch((e) => dropped("cancelling an MCP notification's response body", e))
   }
 
   private async post(method: string, params: unknown, headers: Record<string, string>, signal?: AbortSignal): Promise<any> {
@@ -614,11 +615,11 @@ export class HttpMcpClient {
     const res = await this.fetchWithTimeout({ jsonrpc: '2.0', id, method, params }, headers, signal)
     const session = res.headers.get('mcp-session-id') ?? undefined
     if (res.status === 401 || res.status === 403) {
-      await res.body?.cancel().catch(() => {})
+      await res.body?.cancel().catch((e) => dropped('cancelling an MCP response body after a 401 or 403', e))
       throw new McpError('auth', res.status === 401 ? `${hostOf(this.url)} needs you to sign in` : `${hostOf(this.url)} returned 403: Languid has no access`, { status: res.status, wwwAuthenticate: res.headers.get('www-authenticate') ?? undefined })
     }
     if (res.status >= 300 && res.status < 400) {
-      await res.body?.cancel().catch(() => {})
+      await res.body?.cancel().catch((e) => dropped('cancelling an MCP response body after a redirect', e))
       throw new McpError('protocol', `${hostOf(this.url)} redirected (${res.status}); use the address it redirects to`, { status: res.status })
     }
     const type = (res.headers.get('content-type') ?? '').toLowerCase()
@@ -656,8 +657,10 @@ export class HttpMcpClient {
   private async reply(msg: any, headers: Record<string, string>) {
     try {
       const res = await this.fetchWithTimeout({ jsonrpc: '2.0', id: msg.id, ...answerServerRequest(msg) }, headers)
-      await res.body?.cancel().catch(() => {})
-    } catch {}
+      await res.body?.cancel().catch((e) => dropped("cancelling an MCP reply's response body", e))
+    } catch (e) {
+      dropped("answering an MCP server's request", e)
+    }
   }
 }
 

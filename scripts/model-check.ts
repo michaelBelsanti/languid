@@ -17,6 +17,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { noop } from '../src/noop.ts'
 
 const headless = process.argv.includes('--headless')
 const viaService = process.argv.includes('--service')
@@ -66,7 +67,7 @@ async function check(spec: string) {
   const stopRunner = new AbortController()
   const { code } = await LanguidClient.fromState(state, name).inviteComputer([name], 5)
   const joined = await register(state.server.url, code, 'box')
-  void connect({ serviceUrl: state.server.url, token: joined.token, signal: stopRunner.signal, log: () => {} })
+  void connect({ serviceUrl: state.server.url, token: joined.token, signal: stopRunner.signal, log: noop })
   const dir = path.join(tmp, 'listme')
   fs.mkdirSync(dir)
   fs.writeFileSync(path.join(dir, 'alpha.txt'), 'a')

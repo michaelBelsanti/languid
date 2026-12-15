@@ -6,6 +6,7 @@ import { timedPds } from '../request-timing.ts'
 import { spaceArgsInForm } from '../space-uri.ts'
 import { guardXrpc } from '../eval-guard.ts'
 import { guardReplyTargets } from '../reply-guard.ts'
+import { dropped } from '../dropped.ts'
 
 export class XrpcError extends Error {
   status: number
@@ -59,8 +60,8 @@ export function withRetryAfter(e: XrpcError, headers: globalThis.Headers, url?: 
   if (url) {
     try {
       e.host = new URL(url).host
-    } catch {
-      // A relative or empty url: no host to name.
+    } catch (e) {
+      dropped('A relative or empty url: no host to name', e)
     }
   }
   return e

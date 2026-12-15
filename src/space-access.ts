@@ -21,6 +21,7 @@ import { randomBytes } from 'node:crypto'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
+import { dropped } from './dropped.ts'
 
 export type SpaceAccess = 'read' | 'write'
 
@@ -150,8 +151,8 @@ export async function addMember(actor: Actor, space: string, member: string, acc
       }
       cursor = page.members?.length === 100 ? page.cursor : undefined
     } while (cursor)
-  } catch {
-    // Listing may need more than managing does; putMembers says whether this sign-in can.
+  } catch (e) {
+    dropped('Listing may need more than managing does; putMembers says whether this sign-in can', e)
   }
   await actor.call('com.atproto.memberspace.putMembers', { body: { space, members: [{ did: member, read: true, write }] } })
   return 'added'

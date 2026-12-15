@@ -2,6 +2,7 @@
 
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere } from './xrpc-view.ts'
 import { cardOf, REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
+import { dropped } from './dropped.ts'
 
 export function formatApprovalPrompt(opts: {
   agent?: string
@@ -47,8 +48,8 @@ function readableArgs(args: string): string {
     const parsed = JSON.parse(args)
     // Parsing turns escapes like \u202e back into characters: escape them again after printing.
     if (parsed && typeof parsed === 'object') return visible(JSON.stringify(parsed, null, 2), true)
-  } catch {
-    // Not JSON (or escaped by the caller past parsing): shown as it came.
+  } catch (e) {
+    dropped('Not JSON (or escaped by the caller past parsing): shown as it came', e)
   }
   return args
 }
@@ -104,7 +105,9 @@ export function formatScriptApprovalArgs(argumentsJson: string): string {
       if (!Object.keys(rest).length) return ''
       return JSON.stringify(rest, null, 2)
     }
-  } catch {}
+  } catch (e) {
+    dropped("approval arguments that aren't JSON: show them as given", e)
+  }
   return argumentsJson
 }
 

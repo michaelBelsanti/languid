@@ -2,6 +2,8 @@
 // server code raises the same request (server.ts raiseScopeChange). This file is the shape and how it reads; the
 // server checks scopes in scope-check.ts. No imports: pi and web.ts's chat.js mirror load it.
 
+import { dropped } from './dropped.ts'
+
 export const REQUEST_SCOPES = 'ai.languid.auth.requestScopes'
 
 /**
@@ -287,8 +289,8 @@ export function cardOf(argumentsJson: string): AccessCard | undefined {
   try {
     const c = JSON.parse(argumentsJson)?.card
     if (c && typeof c.q === 'string' && typeof c.next === 'string' && Array.isArray(c.what) && Array.isArray(c.details)) return { q: c.q, next: c.next, what: c.what.map(String), details: c.details.map(String) }
-  } catch {
-    // Not JSON: no card.
+  } catch (e) {
+    dropped('Not JSON: no card', e)
   }
   return undefined
 }

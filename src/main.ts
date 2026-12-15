@@ -42,6 +42,8 @@ import { accountAgents, agentLabel, allAgents, matchAgents, type AccountAgent } 
 import { billsFrom, costReport, estimateCosts } from './meter.ts'
 import { openReadOnlyMeters } from './host-store.ts'
 import { piCommand, piExtensionArgs } from './pi-themes.ts'
+import { dropped } from './dropped.ts'
+import { noop } from './noop.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -864,7 +866,7 @@ async function chatCommand(args: string[]) {
   const switchFile = path.join(os.tmpdir(), `languid-switch-${process.pid}-${crypto.randomUUID()}`)
   childEnv.LANGUID_SWITCH_FILE = switchFile
   const child = spawn(pi.command, [...pi.args, ...piExtensionArgs(pkg, piArgs, { env: childEnv }), '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
-  if (!switched) for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
+  if (!switched) for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, noop)
   const code: number = await new Promise((resolve, reject) => {
     child.on('error', reject)
     child.on('exit', (status, signal) => resolve(status ?? (signal ? 1 : 0)))
@@ -873,8 +875,8 @@ async function chatCommand(args: string[]) {
   try {
     next = fs.readFileSync(switchFile, 'utf8').trim()
     fs.rmSync(switchFile, { force: true })
-  } catch {
-    // No switch asked for: pi quit as usual.
+  } catch (e) {
+    dropped('No switch asked for: pi quit as usual', e)
   }
   if (next) {
     switched = true
@@ -1085,9 +1087,11 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     if (opens) {
       try {
         const child = spawn(opener[0], [...opener.slice(1), loginUrl], { stdio: 'ignore', detached: true })
-        child.on('error', () => {})
+        child.on('error', (e) => dropped("opening the sign-in URL in a browser: it's printed too", e))
         child.unref()
-      } catch {}
+      } catch (e) {
+        dropped("opening the sign-in URL in a browser: it's printed too", e)
+      }
     }
     const r = await pollLogin(started, (body) => post('/oauth/login/poll', body))
     if (r.status === 'expired') continue
@@ -1471,8 +1475,8 @@ async function reportCrash(e: any) {
     const share = answer === 'y' || answer === 'yes'
     await within(client.setErrorSharing(share))
     console.error(share ? 'Thanks: shared.' : 'Not shared.')
-  } catch {
-    // A closed terminal or an unreachable service: ask again next time.
+  } catch (e) {
+    dropped('A closed terminal or an unreachable service: ask again next time', e)
   } finally {
     rl.close()
   }
@@ -1508,7 +1512,9 @@ function recentLogs(max = 12_000): string {
       const part = `== ${path.basename(file)} ==\n${scrub(tail, left)}`
       parts.push(part)
       left -= part.length
-    } catch {}
+    } catch (e) {
+      dropped("a log file that won't read for a problem report", e)
+    }
   }
   return parts.join('\n\n')
 }
@@ -2408,7 +2414,7 @@ async function main() {
     case 'logout': {
       const target = rest[0] ? findLogin(state, rest[0]) : currentLogin(state)
       if (!target) return console.log('not signed in')
-      await xrpc(target.url, 'ai.languid.session.delete', { body: {}, headers: { authorization: `Bearer ${target.token}` } }).catch(() => {})
+      await xrpc(target.url, 'ai.languid.session.delete', { body: {}, headers: { authorization: `Bearer ${target.token}` } }).catch((e) => dropped('deleting a session on the service while signing out: the local sign-in is removed anyway', e))
       const wasCurrent = sameLogin(target, currentLogin(state))
       forgetLogin(state, target)
       saveState(state)
@@ -4359,15 +4365,15 @@ if (isCliEntry) {
     let service: string | undefined
     try {
       service = activeServer(loadState()).url
-    } catch {
-      // An unreadable state file: describe the error without the service's address.
+    } catch (e) {
+      dropped("An unreadable state file: describe the error without the service's address", e)
     }
     console.error(`${c.red('error:')} ${describeError(e, { service })}`)
     // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
     const bug = !isExpected(e)
     if (process.env.LANGUID_DEBUG) console.error(e)
     else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
-    if (bug) await reportCrash(e).catch(() => {})
+    if (bug) await reportCrash(e).catch((e) => dropped('reporting a CLI crash to the service', e))
     // Every failed command reaches the service's error stream: class (or network code), message and command
     // word only. Not a refusal the service already logged itself (src/server.ts noteRefusal).
     const logged = e instanceof XrpcError && e.nsid.startsWith('ai.languid.') && (e.status >= 500 || [400, 403, 409, 413, 422].includes(e.status))

@@ -35,6 +35,8 @@ import { seal, unseal } from './secrets.ts'
 import { otherFiles, sanitizeMcpSkills, skillFile, SKILLS_EXT, verifySkillFile, type McpSkill } from './mcp-skills.ts'
 import type { RunnerPool } from './hub.ts'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
+import { noop } from './noop.ts'
 
 // ---- credentials ---------------------------------------------------------------------------------
 
@@ -171,7 +173,7 @@ export class McpHost {
     this.fetch = o.fetch
     this.origin = o.origin
     this.ttlMs = o.ttlMs ?? 10 * 60_000
-    this.ops = o.ops ?? (() => {})
+    this.ops = o.ops ?? noop
   }
 
   /** How requests to servers go out (the SSRF-guarded fetch on the host). */
@@ -272,7 +274,9 @@ export class McpHost {
   private event(level: McpOpsEvent['level'], url: string, what: string, started: number, extra: string, subject?: string) {
     try {
       this.ops({ level, subject, message: `mcp ${what} host=${hostOf(url)} ${extra} latency=${Date.now() - started}ms` })
-    } catch {}
+    } catch (e) {
+      dropped('an MCP ops listener that threw', e)
+    }
   }
 
   /** The server's tools, from the cache when fresh. Throws McpError. */

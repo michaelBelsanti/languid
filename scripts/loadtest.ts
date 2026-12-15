@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import { parseArgs } from 'node:util'
 import { chromium, type Browser, type Page } from 'playwright-core'
+import { dropped } from '../src/dropped.ts'
 
 const { values } = parseArgs({
   options: {
@@ -95,12 +96,12 @@ async function user(browser: Browser, i: number): Promise<Result> {
     await time('signup', async () => {
       await p.fill('form.signup input[name=handle]', handle)
       await p.fill('form.signup input[name=password]', password)
-      await Promise.all([p.waitForURL(/\/oauth\/authorize|\/signup/, { waitUntil: 'commit' }).catch(() => {}), p.click('form.signup button')])
+      await Promise.all([p.waitForURL(/\/oauth\/authorize|\/signup/, { waitUntil: 'commit' }).catch((e) => dropped("the load test's signup page didn't navigate: the step's timer records it", e)), p.click('form.signup button')])
       await expect(/\/oauth\/authorize/.test(p.url()) || (await p.locator('form.signin').count()) === 1)
     })
     await time('signIn', async () => {
       if (!/\/oauth\/authorize/.test(p.url())) {
-        await Promise.all([p.waitForURL(/\/oauth\/authorize/, { waitUntil: 'commit' }).catch(() => {}), p.click('form.signin button')])
+        await Promise.all([p.waitForURL(/\/oauth\/authorize/, { waitUntil: 'commit' }).catch((e) => dropped("the load test's sign-in page didn't navigate: the step's timer records it", e)), p.click('form.signin button')])
       }
       await expect(/\/oauth\/authorize/.test(p.url()))
       await p.locator('input[type=password]').waitFor()
@@ -128,10 +129,10 @@ async function user(browser: Browser, i: number): Promise<Result> {
       if (await done.evaluate((e) => e.matches('p.error'))) throw new StepError(`run failed: ${await done.textContent()}`)
       r.reply = (await done.textContent())?.trim().slice(0, 80)
     })
-  } catch {
-    // Recorded in r.
+  } catch (e) {
+    dropped('Recorded in r', e)
   } finally {
-    await ctx.close().catch(() => {})
+    await ctx.close().catch((e) => dropped('closing a load-test browser context', e))
   }
   return r
 }

@@ -10,6 +10,7 @@
 import dns from 'node:dns/promises'
 import net from 'node:net'
 import { safeFetch } from '../net-guard.ts'
+import { dropped } from '../dropped.ts'
 
 const TIMEOUT_MS = 10_000
 const MAX_BYTES = 4 * 1024 * 1024
@@ -181,8 +182,8 @@ export async function resolveRepo(identifier: string, localPds: string, signal?:
   try {
     await guardedFetch(xrpcUrl(localPds, 'com.atproto.repo.describeRepo', { repo: did }), trusted, signal)
     return { did, pds: new URL(localPds).origin }
-  } catch {
-    // Not an account on this PDS.
+  } catch (e) {
+    dropped('Not an account on this PDS', e)
   }
   const doc = await didDocument(did, trusted, signal)
   const service = (doc.service ?? []).find((s: any) => typeof s?.id === 'string' && s.id.endsWith('#atproto_pds'))
@@ -208,8 +209,8 @@ export async function verifiedHandle(did: string, localPds: string, signal?: Abo
   try {
     const r = await guardedFetch(xrpcUrl(localPds, 'com.atproto.repo.describeRepo', { repo: did }), trusted, signal)
     if (r.did === did && r.handleIsCorrect === true && typeof r.handle === 'string' && HANDLE.test(r.handle)) return r.handle.toLowerCase()
-  } catch {
-    // Not an account on this PDS.
+  } catch (e) {
+    dropped('Not an account on this PDS', e)
   }
   try {
     const doc = await didDocument(did, trusted, signal)
@@ -257,8 +258,8 @@ async function resolveHandle(handle: string, localPds: string, trusted: string[]
   try {
     const r = await guardedFetch(xrpcUrl(localPds, 'com.atproto.identity.resolveHandle', { handle }), trusted, signal)
     if (typeof r.did === 'string' && DID.test(r.did)) return r.did
-  } catch {
-    // The PDS only knows its own handles unless it has an AppView to ask; resolve it ourselves.
+  } catch (e) {
+    dropped('The PDS only knows its own handles unless it has an AppView to ask; resolve it ourselves', e)
   }
   try {
     const records = await dns.resolveTxt(`_atproto.${handle}`)
@@ -266,8 +267,8 @@ async function resolveHandle(handle: string, localPds: string, trusted: string[]
       const m = /^did=(did:[^\s]+)$/.exec(r.join(''))
       if (m && DID.test(m[1])) return m[1]
     }
-  } catch {
-    // No TXT record: try the well-known file.
+  } catch (e) {
+    dropped('No TXT record: try the well-known file', e)
   }
   const res = await guardedGet(`https://${handle}/.well-known/atproto-did`, trusted, signal).catch((e) => {
     console.warn(`identity: well-known lookup for ${handle} failed: ${e instanceof Error ? e.message : e}`)

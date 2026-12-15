@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { RunResponse, ToolContent } from './runner.ts'
 import { StdioMcpClient, type McpResult } from './mcp-client.ts'
+import { dropped } from './dropped.ts'
 
 /** Where Cua Driver's installer puts the command, besides PATH (Languid.app starts the runner with a short PATH). */
 function candidates(): string[] {
@@ -31,7 +32,9 @@ export function findCuaDriver(): string | undefined {
     try {
       fs.accessSync(c, fs.constants.X_OK)
       if (fs.statSync(c).isFile()) return c
-    } catch {}
+    } catch (e) {
+      dropped("a candidate desktop binary that isn't there or can't run", e)
+    }
   }
   return undefined
 }
@@ -373,7 +376,9 @@ const parse = (r: McpResult): any => {
     if (c.type !== 'text' || !c.text) continue
     try {
       return JSON.parse(c.text)
-    } catch {}
+    } catch (e) {
+      dropped("a desktop tool result that isn't JSON: try the next part", e)
+    }
   }
   return undefined
 }

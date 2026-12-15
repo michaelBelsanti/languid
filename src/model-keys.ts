@@ -12,6 +12,7 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { writeFileAtomic } from './durable.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { home } from './state.ts'
+import { dropped } from './dropped.ts'
 
 export type KeyConnection = { status: 'disconnected' } | { status: 'connected'; hint: string; addedAt: string }
 type Stored = { key: string; hint: string; addedAt: string }
@@ -23,7 +24,7 @@ export type KeyCheck = 'ok' | 'invalid' | 'unreachable'
 export async function checkKey(url: string, headers: Record<string, string>, fetcher: typeof fetch = fetch): Promise<KeyCheck> {
   try {
     const res = await fetcher(url, { headers, signal: AbortSignal.timeout(10_000) })
-    await res.body?.cancel().catch(() => {})
+    await res.body?.cancel().catch((e) => dropped("cancelling a key check's response body", e))
     if (res.ok) return 'ok'
     return res.status === 401 || res.status === 403 ? 'invalid' : 'unreachable'
   } catch {

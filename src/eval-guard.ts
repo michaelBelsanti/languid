@@ -17,6 +17,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { parseSpaceUri } from './space-uri.ts'
+import { dropped } from './dropped.ts'
 
 export type EvalKind = 'trial' | 'gate' | 'episode' | 'checkpoint' | 'reward' | 'sample' | 'sleep' | 'examiner'
 
@@ -71,8 +72,8 @@ export function refuseInEval(what: string): void {
   if (breaches.length > 200) breaches.shift()
   try {
     onBreach?.(b)
-  } catch {
-    // A failing report never lets the write through.
+  } catch (e) {
+    dropped('A failing report never lets the write through', e)
   }
   throw new EvalWriteRefused(what)
 }

@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { newerVersion, parseClientRelease, releaseUrl, renderClientInstaller, serviceUrl, type ClientRelease, type DownloadableRelease } from './client-release.ts'
+import { dropped } from './dropped.ts'
 
 export const CLIENT_ROOT = path.resolve(import.meta.dirname, '..')
 export interface ClientInstall extends ClientRelease { service: string; binDir: string }
@@ -36,12 +37,12 @@ export async function clientUpdateNotice(cacheDir: string, root = CLIENT_ROOT): 
   let release: ClientRelease | undefined
   try {
     let cached: any
-    try { cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) } catch {}
+    try { cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) } catch (e) { dropped("a client update cache that won't read: ask the service again", e) }
     const age = Date.now() - cached?.checkedAt
     if (cached?.service === installed.service && age >= 0 && age < 86400_000) {
       if (cached.release) release = parseClientRelease(cached.release)
     } else {
-      try { release = await latestClient(installed.service, 800) } catch {}
+      try { release = await latestClient(installed.service, 800) } catch (e) { dropped("the service's client release didn't answer in time: no update notice", e) }
       fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 })
       // Only a day's cache, so a plain write and rename will do: the updater must run with just cli.ts, client-release.ts and this file (test/client-update-e2e.test.ts).
       const temporary = `${cacheFile}.${process.pid}.tmp`

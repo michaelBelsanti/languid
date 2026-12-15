@@ -20,6 +20,8 @@ import { refusesPasswordSessions, XrpcError } from './atproto/xrpc.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { redactSecrets } from './redact.ts'
 import { formatSpaceUri } from './space-uri.ts'
+import { alreadyReported } from './dropped.ts'
+import { noop } from './noop.ts'
 
 export const OPS_SPACE_TYPE = 'ai.languid.space.ops'
 export const FUNNEL_COLLECTION = 'ai.languid.ops.funnel'
@@ -31,7 +33,7 @@ export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]
 
 /** What happened, broadly: a filter on /admin/logs. */
-export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'stall', 'client-retry', 'run-failures', 'work-index', 'mcp', 'tool', 'model-auth', 'inbound', 'eval-breach', 'graders', 'sends', 'run', 'model', 'wakeup', 'cli', 'xrpc', 'job', 'docs-search', 'billing', 'other'] as const
+export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'stall', 'client-retry', 'run-failures', 'work-index', 'mcp', 'tool', 'model-auth', 'inbound', 'eval-breach', 'graders', 'sends', 'run', 'model', 'wakeup', 'cli', 'xrpc', 'job', 'docs-search', 'billing', 'dropped', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
 /** ai.languid.ops.event: one thing the service did or hit. */
@@ -256,7 +258,7 @@ export class OpsLog {
 
   constructor(
     space: () => Promise<SpaceRepo>,
-    log: (line: string) => void = () => {},
+    log: (line: string) => void = noop,
     clock: () => number = Date.now,
   ) {
     this.space = space
@@ -333,7 +335,7 @@ export class OpsLog {
       for (const fn of this.also) await fn(repo).catch((e: any) => this.log(`ops: ${e?.message ?? e}`))
       await this.maybePrune(repo)
     })
-    this.flushing = run.catch(() => {})
+    this.flushing = run.catch(alreadyReported)
     return this.flushing
   }
 

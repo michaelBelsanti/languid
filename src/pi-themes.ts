@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { dropped } from './dropped.ts'
 
 export interface PiThemeOptions {
   cwd?: string
@@ -228,8 +229,8 @@ function isProjectTrusted(agentDir: string, cwd: string): boolean {
   try {
     const real = fs.realpathSync(cwd)
     if (real !== cwd) candidates.push(real)
-  } catch {
-    // Unresolvable cwd: check literal path only.
+  } catch (e) {
+    dropped('Unresolvable cwd: check literal path only', e)
   }
   for (const candidate of candidates) {
     const value = entries[candidate]

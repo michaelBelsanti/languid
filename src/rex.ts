@@ -9,6 +9,7 @@ import { fsyncDir, writeFileAtomic } from './durable.ts'
 import type { JobManager } from './jobs.ts'
 import { type Binding, digest, full, isJob, metadata, type Origin, privateDir, readJson, type Ref, reference, waitJson } from './rex-files.ts'
 import type { RunRequest, RunResponse } from './runner.ts'
+import { dropped } from './dropped.ts'
 
 export type RexStatus = 'missing' | 'off' | 'ready'
 const supported = process.platform === 'darwin' || process.platform === 'linux'
@@ -24,7 +25,9 @@ function executable() {
       if (!st.isFile() || (st.uid !== process.getuid?.() && st.uid !== 0) || (st.mode & 0o002)) continue
       fs.accessSync(file, fs.constants.X_OK)
       return file
-    } catch { /* Try the next installation location. */ }
+    } catch (e) {
+      dropped('Try the next installation location', e)
+    }
   }
 }
 
@@ -35,7 +38,9 @@ export function rexStatus(jobs: JobManager): RexStatus | undefined {
     const root = privateDir(jobs.dir)
     const flag = readJson<{ enabled: boolean; scope: string }>(setting(root))
     if (flag?.enabled === true && flag.scope === digest(root)) return 'ready'
-  } catch { /* Missing, unsafe or unreadable state never enables Rex. */ }
+  } catch (e) {
+    dropped('Missing, unsafe or unreadable state never enables Rex', e)
+  }
   return 'off'
 }
 

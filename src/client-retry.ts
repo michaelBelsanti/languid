@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
 
 export const ATTEMPT_HEADER = 'languid-attempt'
 export const RETRIED_HEADER = 'languid-retried'
@@ -116,7 +117,9 @@ export class RetryLedger {
     try {
       const p = JSON.parse(fs.readFileSync(this.file!, 'utf8'))
       if (Number.isInteger(p?.failures) && p.failures > 0 && Number.isFinite(p?.firstAt) && typeof p?.route === 'string' && this.clock() - p.firstAt <= STALE_MS) return { failures: p.failures, firstAt: p.firstAt, route: p.route }
-    } catch {}
+    } catch (e) {
+      dropped("a client retry file that won't read: start with no retries pending", e)
+    }
     return undefined
   }
 
@@ -126,7 +129,9 @@ export class RetryLedger {
       if (this.pending) {
         writeFileAtomic(this.file, JSON.stringify(this.pending), { mkdir: true })
       } else fs.rmSync(this.file, { force: true })
-    } catch {}
+    } catch (e) {
+      dropped("a client retry file that won't write: retries stay in memory", e)
+    }
   }
 }
 

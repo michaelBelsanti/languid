@@ -13,6 +13,7 @@
 
 import { TurnBuilder } from './turns.ts'
 import { bump, isObj, isoTime, jsonLines, mainModel, parseJson, sessionTitle, str, textOf, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript, type UploadedFile } from './types.ts'
+import { dropped } from '../dropped.ts'
 
 type Row = Record<string, unknown>
 
@@ -33,8 +34,8 @@ function sessionsIn(f: UploadedFile, skipped: Record<string, number>): Row[] {
   try {
     const v = JSON.parse(text)
     if (isSession(v)) return [v]
-  } catch {
-    // Not one object: lines.
+  } catch (e) {
+    dropped('Not one object: lines', e)
   }
   const lines = jsonLines(f.text, skipped)
   const sessions = lines.filter(isSession)

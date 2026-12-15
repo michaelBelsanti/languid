@@ -18,6 +18,7 @@ import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
 import type { StateView } from './state-access.ts'
+import { dropped } from './dropped.ts'
 
 export type SearchProviderId = 'languid' | 'brave' | 'exa' | 'tavily' | 'parallel' | 'kagi'
 
@@ -459,7 +460,9 @@ export function htmlToText(html: string, base?: string): { title: string; text: 
     let href = decodeEntities(d ?? s ?? b ?? '')
     try {
       href = base ? new URL(href, base).toString() : href
-    } catch {}
+    } catch (e) {
+      dropped("a search result link that won't resolve: keep it as given", e)
+    }
     if (!label) return ''
     return /^https?:/i.test(href) ? `[${label}](${href})` : label
   })

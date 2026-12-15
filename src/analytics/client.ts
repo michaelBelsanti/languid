@@ -12,6 +12,7 @@
 
 import { createHmac } from 'node:crypto'
 import { type Collections, collections, errText, type EventType, noop, type PropValue, Registry, rkeyOf, typeRecord } from './registry.ts'
+import { dropped } from '../dropped.ts'
 import { type AnalyticsStore, RollupStep } from './rollup.ts'
 
 const FLUSH_MS = 30_000
@@ -236,7 +237,7 @@ export class Analytics {
         await this.rollups.run().catch((e: unknown) => this.log(`analytics: rollup failed: ${errText(e)}`))
       }
     })
-    this.flushing = run.catch(noop)
+    this.flushing = run.catch((e) => dropped('an analytics flush that failed: its events are tried again on the next flush', e))
     return this.flushing
   }
 

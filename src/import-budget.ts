@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomicQuiet } from './durable.ts'
 import { home } from './state.ts'
+import { dropped } from './dropped.ts'
 
 export const POINTS = { create: 3, update: 2, delete: 1 } as const
 
@@ -63,8 +64,8 @@ export class ImportBudget {
       try {
         const saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Record<string, Account>
         for (const [did, a] of Object.entries(saved)) if (Array.isArray(a?.spent)) this.accounts.set(did, { spent: a.spent.filter((x) => Array.isArray(x) && x.length === 2), ...(a.pausedUntil ? { pausedUntil: a.pausedUntil } : {}) })
-      } catch {
-        // None yet, or unreadable: start empty.
+      } catch (e) {
+        dropped('None yet, or unreadable: start empty', e)
       }
     }
   }

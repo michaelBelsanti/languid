@@ -5,6 +5,7 @@
 // path in src/cli.ts (unknown commands) can use it without loading src/main.ts.
 
 import { installedClient } from './client-update.ts'
+import { dropped } from './dropped.ts'
 
 export interface CliFailure {
   name?: string
@@ -32,8 +33,8 @@ export async function reportCliFailure(f: CliFailure, server: { url?: string; to
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(2000),
     })
-  } catch {
-    // Best effort: a report that can't be sent is not the person's problem.
+  } catch (e) {
+    dropped("Best effort: a report that can't be sent is not the person's problem", e)
   }
 }
 

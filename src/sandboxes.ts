@@ -18,6 +18,8 @@
 import crypto from 'node:crypto'
 import { ModalClient, NotFoundError, type App, type Image } from 'modal'
 import { SANDBOX_COMPUTER_NAME } from './meter.ts'
+import { dropped } from './dropped.ts'
+import { noop } from './noop.ts'
 
 /** The computer's name, the same for every owner. */
 export const SANDBOX_COMPUTER = SANDBOX_COMPUTER_NAME
@@ -143,7 +145,7 @@ export class ModalSandboxes implements SandboxProvider {
   private rev: string
   private log: (s: string) => void
 
-  constructor(serviceUrl: string, rev: string, log: (s: string) => void = () => {}) {
+  constructor(serviceUrl: string, rev: string, log: (s: string) => void = noop) {
     this.serviceUrl = serviceUrl
     this.rev = rev
     this.log = log
@@ -203,8 +205,8 @@ export class ModalSandboxes implements SandboxProvider {
     }
     const startedAt = Date.now()
     const done = sb.wait().then(
-      () => {},
-      () => {},
+      noop,
+      (e) => dropped('a sandbox that ended with an error: the run reports how it ended', e),
     )
     return { startedAt, done }
   }
@@ -213,8 +215,10 @@ export class ModalSandboxes implements SandboxProvider {
     try {
       const sb = await this.client.sandboxes.fromName(MODAL_APP, sandboxName(did))
       await sb.terminate()
-      await sb.wait().catch(() => {})
-    } catch {} // none running
+      await sb.wait().catch((e) => dropped('waiting for a stopped Modal sandbox', e))
+    } catch (e) {
+      dropped('no Modal sandbox running to stop', e)
+    } // none running
   }
 
   async deleteVolume(did: string) {

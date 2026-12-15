@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { toCheck } from '../../src/examiner.ts'
+import { dropped } from '../../src/dropped.ts'
 
 const OWNER = 'did:plc:3jw2qiqupgaw4rnnmknv44y2'
 const HUMAN_VIA = new Set(['pi', 'web', 'discord', 'telegram', 'cli', 'cameron.stream'])
@@ -26,8 +27,8 @@ export function read(dir: string): Traj[] {
   for (const f of fs.readdirSync(path.join(dir, 'one'))) {
     try {
       out.push(JSON.parse(fs.readFileSync(path.join(dir, 'one', f), 'utf8')))
-    } catch {
-      // A partial export: skip it.
+    } catch (e) {
+      dropped('A partial export: skip it', e)
     }
   }
   return [...new Map(out.map((t) => [t.session_id, t])).values()]

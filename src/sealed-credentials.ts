@@ -8,6 +8,7 @@ import path from 'node:path'
 import type { Credential, CredentialInfo, CredentialStore } from '@earendil-works/pi-ai'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { writeFileAtomic } from './durable.ts'
+import { alreadyReported, dropped } from './dropped.ts'
 
 type Data = Record<string, Credential>
 
@@ -44,8 +45,8 @@ export class SealedCredentialStore implements CredentialStore {
     try {
       const data = JSON.parse(text)
       if (data && typeof data === 'object' && !Array.isArray(data)) return data
-    } catch {
-      // Falls through to setting the file aside.
+    } catch (e) {
+      dropped('Falls through to setting the file aside', e)
     }
     try {
       if (text.trim()) fs.renameSync(this.file, `${this.file}.damaged-${Date.now()}`)
@@ -66,7 +67,7 @@ export class SealedCredentialStore implements CredentialStore {
   /** One write at a time, so a token refresh and a logout can't interleave. */
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.chain.then(fn, fn)
-    this.chain = next.catch(() => {})
+    this.chain = next.catch(alreadyReported)
     return next
   }
 

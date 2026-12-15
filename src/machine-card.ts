@@ -6,6 +6,7 @@
 import type { MachineCardFields } from './machines.ts'
 import type { MachineTrigger } from './records.ts'
 import { changeOptionOf, watchedWords } from './machines.ts'
+import { dropped } from './dropped.ts'
 
 /** The methods whose approval is a routine card. */
 export const MACHINE_CARD_TOOLS = new Set(['ai.languid.routines.create', 'ai.languid.routines.update', 'ai.languid.wakeups.create', 'ai.languid.wakeups.update', 'ai.languid.machine.create', 'ai.languid.machine.update'])
@@ -181,7 +182,9 @@ export function machineCard(run: string, a: { id: string; tool: string; argument
   try {
     const args = JSON.parse(a.arguments)
     if (args?.kind === 'machine' && args.fields && typeof args.fields === 'object') f = args.fields
-  } catch {}
+  } catch (e) {
+    dropped("a machine card's arguments that aren't JSON", e)
+  }
   if (!f) return undefined
   const update = isUpdate(a.tool)
   const model = ctx.model(f.model ? `${f.model.provider}/${f.model.id}` : ctx.agentModel)

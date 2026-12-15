@@ -8,6 +8,7 @@
 // No limit on how many posts.
 
 import { guardedFetch, IdentityError, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { dropped } from './dropped.ts'
 
 const POST = 'app.bsky.feed.post'
 const AT_URI = /^at:\/\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/([a-zA-Z0-9.-]+)\/([a-zA-Z0-9._:~-]{1,512})$/
@@ -112,8 +113,8 @@ export async function guardReplyTargets(nsid: string, body: unknown, near?: stri
 function refuse(err: ReplyTargetRefused): never {
   try {
     report?.({ refused: true, message: err.message })
-  } catch {
-    // A failing report never lets the reply through.
+  } catch (e) {
+    dropped('A failing report never lets the reply through', e)
   }
   throw err
 }

@@ -47,6 +47,7 @@ import { FixtureRun, historyMessages, renderInbound, type Fixtures, type History
 import { gradingOnly } from './grading.ts'
 import { gradersOfCases, readAsNew, storedGraders, withGraders, withGradersOf, type GraderRec, type GraderRef } from './graders.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
+import { dropped } from './dropped.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -466,8 +467,8 @@ export async function gradeJudge(g: any, h: Harness, judge: Model<any> | Decisio
       let args: unknown = c.value.argumentsJson
       try {
         args = withoutIntention(JSON.parse(c.value.argumentsJson))
-      } catch {
-        // Keep raw JSON when unparseable.
+      } catch (e) {
+        dropped('Keep raw JSON when unparseable', e)
       }
       const r = results.get(c.value.callId)
       lines.push(`[call] ${c.value.tool}(${show(args, 300)})${r ? ` -> ${r.isError ? 'ERROR: ' : ''}${show(r.output, 300)}` : ''}`)
@@ -911,12 +912,8 @@ export async function removeLeftoverTrials(state: State, authority: Actor, agent
   const gone: string[] = []
   for (const space of spaces) {
     try {
-      if (agent && agent.did !== authority.did) await agent.call('com.atproto.space.clearRecords', { body: { space, repo: agent.did } }).catch(() => {
-        // Best effort: the delete below says whether the space went.
-      })
-      await authority.call('com.atproto.space.clearRecords', { body: { space, repo: authority.did } }).catch(() => {
-        // Best effort, as above.
-      })
+      if (agent && agent.did !== authority.did) await agent.call('com.atproto.space.clearRecords', { body: { space, repo: agent.did } }).catch((e) => dropped('Best effort: the delete below says whether the space went', e))
+      await authority.call('com.atproto.space.clearRecords', { body: { space, repo: authority.did } }).catch((e) => dropped("clearing an eval scratch space's records as its authority: the space is deleted next", e))
       await authority.call('com.atproto.space.deleteSpace', { body: { space } })
       gone.push(space)
     } catch (e) {
@@ -1035,7 +1032,7 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
   const close = async () => {
     try {
       // The agent's records go first (as the agent), then the space and the authority's repo in it.
-      await session.call('com.atproto.space.clearRecords', { body: { space, repo: entry.agent.did } }).catch(() => {})
+      await session.call('com.atproto.space.clearRecords', { body: { space, repo: entry.agent.did } }).catch((e) => dropped("clearing an eval trial's records: the space is deleted next", e))
       await authority.call('com.atproto.space.deleteSpace', { body: { space } })
     } catch (e) {
       // Kept, and deleted at the authority's next eval (removeLeftoverTrials): a sign-in from before OAUTH_SCOPE
@@ -1053,7 +1050,7 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
     // with 300 of them (CPU on the host and the PDS, 2026-12-10).
     await new SpaceRepo(session, space).applyWritesChunked(records.map((r) => ({ op: 'create' as const, ...r })))
   } catch (e) {
-    await close().catch(() => {})
+    await close().catch((e) => dropped('closing an eval trial after it failed to open', e))
     throw e
   }
   return { entry: { ...entry, space }, session, close }

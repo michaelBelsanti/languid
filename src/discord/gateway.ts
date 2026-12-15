@@ -2,6 +2,7 @@
 // the bots in bots.ts need, with no dependency: identify, heartbeat, resume, reconnect.
 
 import { refuseInEval } from '../eval-guard.ts'
+import { dropped } from '../dropped.ts'
 
 const API = 'https://discord.com/api/v10'
 const GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
@@ -124,7 +125,9 @@ export class Gateway {
     this.stopHeartbeat()
     try {
       this.ws?.close(1000)
-    } catch {}
+    } catch (e) {
+      dropped('closing a Discord gateway socket that was already closing', e)
+    }
     this.ws = undefined
     this.o.onStatus?.({ online: false })
   }
@@ -182,7 +185,7 @@ export class Gateway {
       this.log(`gateway closed (${ev.code}); reconnecting in ${wait}ms`)
       this.reconnectTimer = setTimeout(() => this.connect(canResume), wait)
     })
-    ws.addEventListener('error', () => {})
+    ws.addEventListener('error', (e) => dropped('a Discord gateway socket error: the close after it reconnects', e))
   }
 
   private onMessage(msg: { op: number; d: any; s: number | null; t: string | null }, resume: boolean) {

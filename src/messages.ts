@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto'
 import type { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
+import { noop } from './noop.ts'
 
 export const MESSAGE_COLLECTION = 'ai.languid.ops.message'
 export const MESSAGE_READ_COLLECTION = 'ai.languid.ops.messageRead'
@@ -57,7 +58,7 @@ export class OpsMessages {
   private log: (line: string) => void
   private clock: () => number
 
-  constructor(space: () => Promise<SpaceRepo>, log: (line: string) => void = () => {}, clock: () => number = Date.now) {
+  constructor(space: () => Promise<SpaceRepo>, log: (line: string) => void = noop, clock: () => number = Date.now) {
     this.space = space
     this.log = log
     this.clock = clock

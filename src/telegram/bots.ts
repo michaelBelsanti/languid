@@ -27,6 +27,8 @@ import { sendText } from '../inbound/outbox.ts'
 import type { InboundMessage, Outlet, Place as InboundPlace, Question } from '../inbound/types.ts'
 import { safeName } from '../inbound/render.ts'
 import { addPaired, isPaired, PAIRING_FULL, pairedReply, pairingReply, pending, requestPairing, takePairing, type DmPolicy, type PairedSender, type PairingRequest, type PairingRow } from '../inbound/pairing.ts'
+import { dropped } from '../dropped.ts'
+import { noop } from '../noop.ts'
 
 /** The key of Languid's own bot in webhook paths and link codes. */
 export const SHARED = 'languid'
@@ -275,7 +277,7 @@ export class TelegramBots {
    * Languid thread can be its own topic in the DM. Older Bot APIs refuse it; that's fine.
    */
   private async configure(bot: string, token: string, topics = true) {
-    await this.api(token, 'setMyCommands', { commands: COMMANDS }).catch(() => {})
+    await this.api(token, 'setMyCommands', { commands: COMMANDS }).catch((e) => dropped("setting a Telegram bot's commands (older Bot APIs refuse topics)", e))
     await this.api(token, 'setMySettings', { can_join_groups: true, can_read_all_group_messages: false, ...topicSettings(topics) }).catch((err) =>
       this.host.log(`telegram ${bot}: couldn't apply the bot settings: ${err?.message ?? err}`),
     )
@@ -572,7 +574,7 @@ export class TelegramBots {
   remove(owner: string, key: string): TelegramEntry | undefined {
     const e = this.entry(key)
     if (!e || e.owner !== owner) return undefined
-    if (e.token) void this.api(e.token, 'deleteWebhook').catch(() => {})
+    if (e.token) void this.api(e.token, 'deleteWebhook').catch((e) => dropped("removing a Telegram bot's webhook", e))
     this.host.update((s) => {
       if (s.telegramBots) delete s.telegramBots[key]
     })
@@ -916,7 +918,7 @@ export class TelegramBots {
       },
       // Never in a group, where anyone can read it: in the linked account's DM, unless approvals on Telegram are off.
       askOwner: (q) => (e.approvals !== false && e.user ? this.ask(e, q) : Promise.resolve(undefined)),
-      typing: (p) => this.api(this.tokenOf(e), 'sendChatAction', { ...where(p), action: 'typing' }).then(() => {}),
+      typing: (p) => this.api(this.tokenOf(e), 'sendChatAction', { ...where(p), action: 'typing' }).then(noop),
     }
   }
 
@@ -1077,7 +1079,7 @@ export class TelegramBots {
   private async onCallback(bot: string, q: any) {
     const token = this.botToken(bot)
     if (!token) return
-    const reply = (text?: string) => this.api(token, 'answerCallbackQuery', { callback_query_id: q.id, ...(text ? { text } : {}) }).catch(() => {})
+    const reply = (text?: string) => this.api(token, 'answerCallbackQuery', { callback_query_id: q.id, ...(text ? { text } : {}) }).catch((e) => dropped('answering a Telegram callback query', e))
     const e = this.entryFor(bot, q.from?.id)
     const data = String(q.data ?? '')
     const agentPick = /^g:(\d+):([\w-]+)$/.exec(data)
@@ -1087,7 +1089,7 @@ export class TelegramBots {
       if (!a || crypto.createHash('sha256').update(a.name).digest('base64url').slice(0, 10) !== agentPick[2]) return reply('That list is out of date. Send /agent again.')
       const changed = this.setAgent(e.owner, e.key, a.name)
       await reply()
-      if (q.message) await this.api(token, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: changed ? `Switched to ${a.label}. The next message starts a new thread.` : `Already talking to ${a.label}.` }).catch(() => {})
+      if (q.message) await this.api(token, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: changed ? `Switched to ${a.label}. The next message starts a new thread.` : `Already talking to ${a.label}.` }).catch((e) => dropped('editing a Telegram message after switching agent', e))
       return
     }
     const b = parseButton(data, 'l')
@@ -1102,7 +1104,7 @@ export class TelegramBots {
     }
     if (res.status === 'gone') {
       await reply('This was already answered.')
-      if (q.message) await this.api(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id }).catch(() => {})
+      if (q.message) await this.api(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id }).catch((e) => dropped("clearing a Telegram message's buttons after an answered approval", e))
       return
     }
     await reply()

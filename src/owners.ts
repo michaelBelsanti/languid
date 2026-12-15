@@ -22,6 +22,7 @@ import { recordUsage, usageBook, usageTag } from './usage.ts'
 import { FairUseError, fairUseLimit, fairUseRefusal, meterCall, meterStep, STEP_OPTION } from './meter.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
+import { noop } from './noop.ts'
 
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
@@ -276,7 +277,7 @@ function meterUpdate(read: () => State, save: (s: State) => void, fn: (s: State)
  * (STEP_OPTION) counts as a step, failed or not, and is refused once the agent has taken today's
  * fair-use steps (LANGUID_FAIR_USE_STEPS, when set); other calls count their tokens only.
  */
-export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = '', peek: () => StateView = readState): Models {
+export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = noop, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = '', peek: () => StateView = readState): Models {
   const streamSimple: Models['streamSimple'] = (model, context, opts) => {
     let options = opts
     const step = !!(options as Record<string, unknown> | undefined)?.[STEP_OPTION]

@@ -13,6 +13,7 @@ import { lettaBackendDir, lettaConfigDir } from './letta-memfs.ts'
 import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
 import { checkRules, stripText, type StripRules } from './import/strip.ts'
 import type { ImportTally } from './import/write.ts'
+import { dropped } from './dropped.ts'
 
 export interface ImportClient {
   importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number; stream?: boolean }>
@@ -158,8 +159,8 @@ async function* codex(roots: string[], f: Filters): AsyncGenerator<LocalTranscri
         try {
           const l = JSON.parse(await firstLine(p))
           cwd = String(l?.payload?.cwd ?? l?.cwd ?? '')
-        } catch {
-          // No first line to read the project from: the service will say what it is.
+        } catch (e) {
+          dropped('No first line to read the project from: the service will say what it is', e)
         }
         if (!projectOk(f, cwd)) continue
       }
@@ -201,8 +202,8 @@ function lettaCodeAgentOf(root: string, dir: string): string | undefined {
   try {
     const id = JSON.parse(fs.readFileSync(path.join(dir, 'conversation.json'), 'utf8'))?.agent_id
     if (typeof id === 'string' && id) return id
-  } catch {
-    // No conversation.json: the folder says.
+  } catch (e) {
+    dropped('No conversation.json: the folder says', e)
   }
   return path.relative(root, dir).split(path.sep)[0] || undefined
 }
@@ -256,8 +257,8 @@ async function* chatgpt(root: string, f: Filters): AsyncGenerator<LocalTranscrip
           const t = Number(c?.update_time ?? c?.create_time ?? 0) * 1000
           if (!inWindow(f, t)) continue
           if (!projectOk(f, String(c?.title ?? ''))) continue
-        } catch {
-          // Sent as it is: the service reports what it can't read.
+        } catch (e) {
+          dropped("Sent as it is: the service reports what it can't read", e)
         }
       }
       yield { name: `${l.name}#${i}`, files: [{ name: 'conversation.json', read: () => text }] }
@@ -472,8 +473,8 @@ async function* hermes(root: string, f: Filters): AsyncGenerator<LocalTranscript
     let first: Row = {}
     try {
       first = JSON.parse(await firstLine(root))
-    } catch {
-      // The service says what it is.
+    } catch (e) {
+      dropped("an import's first line that isn't JSON: the service works out the format", e)
     }
     if (!Array.isArray(first?.messages)) return yield { name: path.basename(root), files: [fileOf(root)] }
     const rl = createInterface({ input: fs.createReadStream(root, 'utf8'), crlfDelay: Infinity })
@@ -484,8 +485,8 @@ async function* hermes(root: string, f: Filters): AsyncGenerator<LocalTranscript
       if (filtering(f)) {
         try {
           if (!keep(JSON.parse(l))) continue
-        } catch {
-          // Sent as it is: the service reports what it can't read.
+        } catch (e) {
+          dropped("Sent as it is: the service reports what it can't read", e)
         }
       }
       yield { name: `${path.basename(root)}#${i}`, files: [{ name: 'session.json', read: () => l }] }

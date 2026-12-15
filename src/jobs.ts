@@ -19,6 +19,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
 
 /** How long a bash call waits before leaving its command running as a background job. */
 export const YIELD_MS = 10_000
@@ -170,7 +171,9 @@ export class JobManager {
     let ids: string[] = []
     try {
       ids = fs.readdirSync(this.dir)
-    } catch {}
+    } catch (e) {
+      dropped("a job directory that isn't there yet", e)
+    }
     return ids.map((id) => this.get(id)).filter((m): m is JobMeta => !!m)
   }
 
@@ -262,7 +265,9 @@ export class JobManager {
       const stopped = this.kill(id)
       try {
         fs.appendFileSync(this.logPath(id), `\n[languid: stopped this job: its output passed ${MAX_LOG_BYTES / 1024 ** 3} GiB]\n`)
-      } catch {}
+      } catch (e) {
+        dropped('noting a stopped job in its log', e)
+      }
       return stopped
     }
     return meta
@@ -294,12 +299,16 @@ export class JobManager {
     }
     try {
       process.kill(-meta.pgid, 'SIGTERM')
-    } catch {}
+    } catch (e) {
+      dropped("signalling a job's process group that already exited", e)
+    }
     const pgid = meta.pgid
     setTimeout(() => {
       try {
         if (alive(pgid)) process.kill(-pgid, 'SIGKILL')
-      } catch {}
+      } catch (e) {
+        dropped("killing a job's process group that already exited", e)
+      }
     }, 5_000).unref()
     return updated
   }

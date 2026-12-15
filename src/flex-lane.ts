@@ -22,6 +22,7 @@ import { DEFAULT_MAX_OUTPUT_TOKENS, FLEX_LANE, FLEX_TRIES, flexKey, flexListPric
 import { managedPrice } from './owners.ts'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
+import { dropped } from './dropped.ts'
 
 /** Flexible steps one owner may have waiting at once; more run on the model's own provider. */
 export const MAX_FLEX_STEPS = 32
@@ -79,8 +80,8 @@ export function replyOf(model: Model<Api>, sailId: string, j: SailResponse, now 
       try {
         const parsed = JSON.parse(typeof item.arguments === 'string' && item.arguments ? item.arguments : '{}')
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed
-      } catch {
-        // Unreadable arguments: run with none, so validation says what's missing.
+      } catch (e) {
+        dropped("Unreadable arguments: run with none, so validation says what's missing", e)
       }
       content.push({ type: 'toolCall', id: String(item.call_id ?? item.id ?? crypto.randomUUID()), name: item.name, arguments: args })
     }

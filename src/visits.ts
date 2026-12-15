@@ -11,6 +11,7 @@
 
 import type { SpaceRepo } from './atproto/space.ts'
 import { RETENTION_DAYS } from './ops.ts'
+import { noop } from './noop.ts'
 
 export const VISIT_COLLECTION = 'ai.languid.ops.visit'
 
@@ -62,7 +63,7 @@ export class Visits {
   private log: (line: string) => void
   private clock: () => number
 
-  constructor(log: (line: string) => void = () => {}, clock: () => number = Date.now) {
+  constructor(log: (line: string) => void = noop, clock: () => number = Date.now) {
     this.log = log
     this.clock = clock
   }

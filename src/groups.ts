@@ -27,6 +27,7 @@ import type { AgentSession } from './atproto/xrpc.ts'
 import { formatSpaceUri, parseSpaceUri, sameSpaceUri, spaceUriForm } from './space-uri.ts'
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
 
 /** The Atmosphere Groups methods and records Languid uses. Host-specific ones (org.atgrp.internal.*) are the reference host's. */
 export const ATGRP = {
@@ -458,8 +459,8 @@ function credentialLifetime(jwt: string): number {
   try {
     const claims = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString('utf8'))
     if (typeof claims.exp === 'number') return Math.max(60_000, claims.exp * 1000 - Date.now())
-  } catch {
-    // fall through
+  } catch (e) {
+    dropped("a group token whose expiry won't parse: use the default lifetime", e)
   }
   return 10 * 60_000
 }

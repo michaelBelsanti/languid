@@ -6,6 +6,7 @@
 import { languidVersion, scrub } from './telemetry.ts'
 import { loadState, registrations, type State } from './state.ts'
 import { installedClient } from './client-update.ts'
+import { dropped } from './dropped.ts'
 
 export const REPORT_SOURCES = ['runner', 'tray', 'setup'] as const
 export type ReportSource = (typeof REPORT_SOURCES)[number]
@@ -79,9 +80,11 @@ export async function reportComputerError(
         headers: { authorization: `Bearer ${r.token}`, 'content-type': 'application/json' },
         body: JSON.stringify(report),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 5000),
-      }).catch(() => {}),
+      }).catch((e) => dropped("a computer report that couldn't be sent", e)),
     ))
-  } catch {}
+  } catch (e) {
+    dropped("a computer report that couldn't be sent", e)
+  }
 }
 
 /** What ai.languid.ops.report takes (src/ops.ts reportEvent). `log` and `note` only with the person's yes. */

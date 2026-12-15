@@ -9,6 +9,7 @@
 // really lives (Cameron, 2026-12-10: no made-up /memories root). They're stored without that root.
 
 import type { ImportOrigin } from './records.ts'
+import { dropped } from './dropped.ts'
 
 export const FILE_NSID = 'ai.languid.file'
 export const FILE_REVISION_NSID = 'ai.languid.file.revision'
@@ -139,8 +140,8 @@ function parseValue(raw: string, line: number): PropValue {
     try {
       const s = JSON.parse(v)
       if (typeof s === 'string') return s
-    } catch {
-      // Not JSON: refused below.
+    } catch (e) {
+      dropped('Not JSON: refused below', e)
     }
     throw new Error(`frontmatter line ${line}: a quoted value must be one "..." string`)
   }
@@ -150,8 +151,8 @@ function parseValue(raw: string, line: number): PropValue {
     try {
       const a = JSON.parse(v)
       if (Array.isArray(a) && a.every((x) => typeof x === 'string')) return a
-    } catch {
-      // Not JSON: read as a YAML flow list below.
+    } catch (e) {
+      dropped('Not JSON: read as a YAML flow list below', e)
     }
     const inner = v.slice(1, -1).trim()
     return inner ? inner.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean) : []

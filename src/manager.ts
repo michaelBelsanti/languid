@@ -25,6 +25,7 @@ import { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
 import { formatSpaceUri, sameSpaceUri, spaceDidOf, spaceUriForm } from './space-uri.ts'
 import { installDefaultModel } from './owners.ts'
+import { dropped } from './dropped.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
@@ -649,7 +650,7 @@ export async function createAgent(
       if (refusesPasswordSessions(e)) throw new Error(oauthOnlyAgentPds(state.pds, e as XrpcError))
     })
   } catch (e) {
-    await deleteAccount(state.pds, agent.did).catch(() => {})
+    await deleteAccount(state.pds, agent.did).catch((e) => dropped('deleting a half-made agent account after a failed create', e))
     throw e
   }
 

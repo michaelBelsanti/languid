@@ -12,6 +12,7 @@
 import { piBranch, piTurns } from './pi.ts'
 import { TurnBuilder } from './turns.ts'
 import { argsText, bump, isObj, isoTime, jsonLines, mainModel, parseJson, str, textOf, titleFrom, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript, type UploadedFile } from './types.ts'
+import { dropped } from '../dropped.ts'
 
 const base = (name: string) => name.split('/').pop() ?? name
 const find = (t: Transcript, file: string) => t.files.find((f) => base(f.name) === file)
@@ -61,8 +62,8 @@ function lettaRows(rows: Record<string, unknown>[], skipped: Record<string, numb
               const v = JSON.parse(args)
               const r = b.reply(o)
               if (typeof v?.message === 'string') said.set(r, [...(said.get(r) ?? []), v.message])
-            } catch {
-              // Arguments that aren't JSON: the call is kept as it is.
+            } catch (e) {
+              dropped("Arguments that aren't JSON: the call is kept as it is", e)
             }
           }
         }

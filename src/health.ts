@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import { writeFileAtomic, writeFileAtomicQuiet } from './durable.ts'
+import { dropped } from './dropped.ts'
 
 export const THRESHOLDS = {
   /** The event loop was blocked this long at least once in a minute. */
@@ -207,7 +208,9 @@ export class Health {
     this.startedAt = this.clock()
     try {
       this.lastAlertAt = opts.lastAlert?.read()
-    } catch {}
+    } catch (e) {
+      dropped('reading the last health alert time: alert as if none was sent', e)
+    }
     this.clientGate = new Gate(CLIENT_GAP_MS, this.clock)
     this.runGate = new Gate(ALERT_GAP_MS, this.clock)
   }
@@ -220,7 +223,9 @@ export class Health {
     try {
       this.loop = monitorEventLoopDelay({ resolution: 20 })
       this.loop.enable()
-    } catch {}
+    } catch (e) {
+      dropped('event-loop delay monitoring is unavailable here', e)
+    }
     this.lastStat = this.stat()
     this.timer = setInterval(() => this.tick(), 60_000)
     this.timer.unref?.()
@@ -341,8 +346,8 @@ export class Health {
     let mem: MemorySample | undefined
     try {
       mem = this.opts.memory ? this.opts.memory() : memorySample()
-    } catch {
-      // No memory figures this minute.
+    } catch (e) {
+      dropped('No memory figures this minute', e)
     }
     if (mem) Object.assign(m, mem)
     this.done.push(m)
@@ -364,8 +369,8 @@ export class Health {
     for (const key of [...this.clients.keys()]) this.flushClient(key)
     try {
       this.opts.onMinute?.(m)
-    } catch {
-      // The marker is best effort.
+    } catch (e) {
+      dropped('a health minute listener that threw', e)
     }
   }
 
@@ -401,7 +406,9 @@ export class Health {
     this.lastAlertAt = now
     try {
       this.opts.lastAlert?.write(now)
-    } catch {}
+    } catch (e) {
+      dropped('saving the last health alert time', e)
+    }
     return true
   }
 
@@ -411,7 +418,9 @@ export class Health {
     if (this.recentEvents.length > RECENT) this.recentEvents.shift()
     try {
       this.opts.event(ev)
-    } catch {}
+    } catch (e) {
+      dropped('a health event listener that threw', e)
+    }
   }
 
   private stat() {
@@ -456,8 +465,8 @@ export class RunMarker {
     try {
       const v = JSON.parse(fs.readFileSync(this.file, 'utf8'))
       if (v && typeof v.startedAt === 'string') prior = v
-    } catch {
-      // None, or unreadable: nothing to report.
+    } catch (e) {
+      dropped('None, or unreadable: nothing to report', e)
     }
     const at = new Date(this.clock()).toISOString()
     this.state = { pid: process.pid, ...(version ? { version } : {}), startedAt: at, lastAt: at }
@@ -480,8 +489,8 @@ export class RunMarker {
     this.state = undefined
     try {
       fs.rmSync(this.file, { force: true })
-    } catch {
-      // Best effort.
+    } catch (e) {
+      dropped("removing the health state file on stop", e)
     }
   }
 

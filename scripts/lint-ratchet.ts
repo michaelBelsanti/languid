@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { silentCatches } from './silent-catch.ts'
 
 type Counts = Record<string, number>
 type Baseline = { rules: Counts; files: Record<string, Counts> }
@@ -35,8 +36,10 @@ function run(): Baseline & { warnings: Warning[] } {
   }
   const errors = report.diagnostics.filter((d) => d.severity === 'error')
   if (errors.length) {
-    for (const d of errors) console.error(`${d.location?.path ?? '?'}: ${d.category ?? 'error'}`)
-    throw new Error(`biome reported ${errors.length} error(s)`)
+    // Errors aren't ratcheted: biome.json makes a rule an error where its count is already zero (empty blocks in shipped code).
+    for (const d of errors) console.error(`✗ ${d.location?.path ?? '?'}:${d.location?.start?.line ?? '?'}  ${d.category ?? 'error'}: ${d.message ?? ''}`)
+    console.error(`\nBiome reported ${errors.length} error(s): fix them (an empty catch: dropped('why', e) from src/dropped.ts).`)
+    process.exit(1)
   }
   const rules: Counts = {}
   const files: Record<string, Counts> = {}
@@ -68,26 +71,26 @@ const shipped = (f: string) =>
   /^(src|scripts|evals)\/.*\.ts$|^packages\/[^/]+\/(src\/.*|[^/]+)\.ts$/.test(f) && !/(^|\/)(node_modules|dist|build|vendor)\/|\.d\.ts$|\.generated\./.test(f)
 
 /**
- * Our own rules, line patterns ratcheted like the Biome rules:
+ * Our own rules, ratcheted like the Biome rules:
  *
- * - languid/silentCatch: a `.catch` whose arrow returns only undefined, null or void 0 in shipped code
- *   swallows a failure without a word, the way an empty block does (Biome's noEmptyBlockStatements
- *   already counts `.catch(() => {})`). Log it, report it to ops, or say why it's fine to drop.
+ * - languid/silentCatch (scripts/silent-catch.ts): an empty or comment-only catch, or a .catch that returns
+ *   nothing, in shipped TypeScript, swallows a failure without a word. Use dropped('why', e) or
+ *   alreadyReported from src/dropped.ts, or handle it.
  * - languid/rawStackSkip: a test that skips on its own check of the dev PDS (`skip: !up && …`) skips
  *   quietly even under LANGUID_REQUIRE_STACK=1, so `just check` and CI can pass without running it.
  *   Use skipWithoutStack(up) from test/stack.ts.
  */
-const OUR_RULES: { rule: string; files: (f: string) => boolean; pattern: RegExp; message: string }[] = [
+const OUR_RULES: { rule: string; files: (f: string) => boolean; find: (text: string) => number[]; message: string }[] = [
   {
     rule: 'languid/silentCatch',
-    files: shipped,
-    pattern: /\.catch\(\s*(?:\(\s*_?\w*\s*\)|_?\w+)\s*=>\s*(?:undefined|null|void 0)\s*\)/g,
-    message: 'a failure swallowed without a word: log it or report it to ops',
+    files: (f) => shipped(f) && f !== 'scripts/silent-catch.ts',
+    find: (text) => silentCatches(text).map((c) => c.index),
+    message: "a failure swallowed without a word: dropped('why', e) from src/dropped.ts, or handle it",
   },
   {
     rule: 'languid/rawStackSkip',
     files: (f) => /^test\/.*\.ts$/.test(f) && f !== 'test/stack.ts',
-    pattern: /skip:\s*\(?\s*!\s*(?:up|stackUp|pdsUp)\b|'dev PDS not running'/g,
+    find: (text) => [...text.matchAll(/skip:\s*\(?\s*!\s*(?:up|stackUp|pdsUp)\b|'dev PDS not running'/g)].map((m) => m.index),
     message: 'a stack test skipping on its own check: use skipWithoutStack(up) from test/stack.ts',
   },
 ]
@@ -95,17 +98,20 @@ const OUR_RULES: { rule: string; files: (f: string) => boolean; pattern: RegExp;
 function ourRules(): Warning[] {
   const out: Warning[] = []
   const files = listed()
-  for (const { rule, files: matches, pattern, message } of OUR_RULES) {
+  for (const { rule, files: matches, find, message } of OUR_RULES) {
     for (const file of files.filter(matches)) {
       let text: string
       try {
         text = fs.readFileSync(path.join(root, file), 'utf8')
-      } catch {
-        continue // listed but deleted in the working tree
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue // listed but deleted in the working tree
+        throw e
       }
-      text.split('\n').forEach((line, i) => {
-        for (const m of line.matchAll(pattern)) out.push({ rule, file, line: i + 1, column: (m.index ?? 0) + 1, message })
-      })
+      for (const at of find(text)) {
+        const before = text.slice(0, at)
+        const line = before.split('\n').length
+        out.push({ rule, file, line, column: at - before.lastIndexOf('\n'), message })
+      }
     }
   }
   return out

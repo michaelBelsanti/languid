@@ -1,12 +1,11 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 2,
-    "suspicious/noEmptyBlockStatements": 215,
+    "suspicious/noEmptyBlockStatements": 110,
     "suspicious/noExplicitAny": 1235
   },
   "files": {
     "packages/pi-languid/index.ts": {
-      "suspicious/noEmptyBlockStatements": 5,
       "suspicious/noExplicitAny": 19
     },
     "scripts/eval.ts": {
@@ -16,11 +15,9 @@
       "suspicious/noExplicitAny": 4
     },
     "scripts/loadtest.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 1
     },
     "scripts/model-check.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 3
     },
     "src/atproto/identity.ts": {
@@ -57,11 +54,9 @@
       "suspicious/noExplicitAny": 1
     },
     "src/client-retry.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 2
     },
     "src/client-update.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 2
     },
     "src/client.ts": {
@@ -74,47 +69,31 @@
       "suspicious/noExplicitAny": 13
     },
     "src/computer-report.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 1
     },
     "src/dbus.ts": {
       "suspicious/noExplicitAny": 8
     },
     "src/desktop.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 9
     },
     "src/discord/bots.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 10
     },
     "src/discord/gateway.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 8
     },
-    "src/durable.ts": {
-      "suspicious/noEmptyBlockStatements": 1
-    },
     "src/evals.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 45
     },
     "src/factory.ts": {
       "suspicious/noExplicitAny": 13
     },
     "src/funnel.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/harness.ts": {
-      "suspicious/noEmptyBlockStatements": 4,
       "suspicious/noExplicitAny": 38
-    },
-    "src/health.ts": {
-      "suspicious/noEmptyBlockStatements": 4
-    },
-    "src/home-page.ts": {
-      "suspicious/noEmptyBlockStatements": 1
     },
     "src/home-suggest.ts": {
       "suspicious/noExplicitAny": 8
@@ -126,40 +105,24 @@
       "suspicious/noExplicitAny": 1
     },
     "src/jobs.ts": {
-      "suspicious/noEmptyBlockStatements": 4,
       "suspicious/noExplicitAny": 1
     },
-    "src/machine-card.ts": {
-      "suspicious/noEmptyBlockStatements": 1
-    },
-    "src/machines-page.ts": {
-      "suspicious/noEmptyBlockStatements": 1
-    },
     "src/machines.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 12
     },
     "src/main.ts": {
-      "suspicious/noEmptyBlockStatements": 6,
       "suspicious/noExplicitAny": 37
     },
     "src/manager.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/mcp-client.ts": {
-      "suspicious/noEmptyBlockStatements": 8,
       "suspicious/noExplicitAny": 20
     },
-    "src/mcp-config.ts": {
-      "suspicious/noEmptyBlockStatements": 1
-    },
     "src/mcp-host.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 5
     },
     "src/mcp-local.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 6
     },
     "src/mcp-net.ts": {
@@ -172,7 +135,6 @@
       "suspicious/noExplicitAny": 3
     },
     "src/messages.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/methods.ts": {
@@ -182,32 +144,24 @@
       "suspicious/noExplicitAny": 1
     },
     "src/model-keys.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/notify.ts": {
       "suspicious/noExplicitAny": 6
     },
     "src/oauth.ts": {
-      "suspicious/noEmptyBlockStatements": 4,
       "suspicious/noExplicitAny": 7
     },
     "src/ops-issues.ts": {
       "suspicious/noExplicitAny": 4
     },
     "src/ops.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 9
     },
     "src/owners.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 3
     },
-    "src/pi-approval.ts": {
-      "suspicious/noEmptyBlockStatements": 1
-    },
     "src/provider-diagnostics.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 4
     },
     "src/records-page.ts": {
@@ -241,7 +195,6 @@
       "suspicious/noExplicitAny": 2
     },
     "src/runner.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 7
     },
     "src/runs.ts": {
@@ -250,11 +203,7 @@
     "src/sail.ts": {
       "suspicious/noExplicitAny": 7
     },
-    "src/sandboxes.ts": {
-      "suspicious/noEmptyBlockStatements": 4
-    },
     "src/sealed-credentials.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/sensitive-paths.ts": {
@@ -263,14 +212,8 @@
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
     },
-    "src/service-health.ts": {
-      "suspicious/noEmptyBlockStatements": 1
-    },
     "src/sites.ts": {
       "suspicious/noExplicitAny": 8
-    },
-    "src/skills.ts": {
-      "suspicious/noEmptyBlockStatements": 1
     },
     "src/state.ts": {
       "suspicious/noExplicitAny": 2
@@ -279,7 +222,6 @@
       "suspicious/noExplicitAny": 16
     },
     "src/store.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 20
     },
     "src/strict-tools.ts": {
@@ -289,7 +231,6 @@
       "suspicious/noExplicitAny": 2
     },
     "src/telegram/bots.ts": {
-      "suspicious/noEmptyBlockStatements": 6,
       "suspicious/noExplicitAny": 18
     },
     "src/telemetry.ts": {
@@ -305,19 +246,15 @@
       "suspicious/noExplicitAny": 1
     },
     "src/tray.ts": {
-      "suspicious/noEmptyBlockStatements": 9,
       "suspicious/noExplicitAny": 4
     },
     "src/visits.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 2
     },
     "src/wakeups.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 2
     },
     "src/web-search.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 6
     },
     "src/work-index.ts": {

@@ -16,6 +16,7 @@ import type { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { FUNNEL_COLLECTION } from './ops.ts'
 import { now } from './records.ts'
+import { noop } from './noop.ts'
 
 /** In the order an owner meets them. */
 export const FUNNEL_STEPS = [
@@ -82,7 +83,7 @@ export class Funnel {
   /** Told each step once it's written (product analytics writes it too: src/analytics-events.ts). */
   private onRecord?: (event: FunnelEvent) => void
 
-  constructor(open: () => Promise<SpaceRepo>, log: (line: string) => void = () => {}, onRecord?: (event: FunnelEvent) => void) {
+  constructor(open: () => Promise<SpaceRepo>, log: (line: string) => void = noop, onRecord?: (event: FunnelEvent) => void) {
     this.open = open
     this.log = log
     this.onRecord = onRecord

@@ -11,6 +11,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Bus, Variant, variant } from './dbus.ts'
+import { dropped } from './dropped.ts'
+import { noop } from './noop.ts'
 
 export const TRAY_NAME = 'ai.languid.Tray'
 const ITEM_PATH = '/StatusNotifierItem'
@@ -138,7 +140,9 @@ export function runnerAccount(home: string): { handle: string; service?: string 
   let state: any = {}
   try {
     state = JSON.parse(fs.readFileSync(path.join(home, 'state.json'), 'utf8'))
-  } catch {}
+  } catch (e) {
+    dropped("a tray state file that won't read: start empty", e)
+  }
   const accounts = (Array.isArray(state.accounts) ? state.accounts : []).filter((a: any) => a?.runner)
   const handles = accounts.map((a: any) => a.handle).filter((h: unknown) => typeof h === 'string')
   const handle = handles.length ? handles.join(', ') : (state.login?.handle ?? path.basename(home))
@@ -164,7 +168,9 @@ export function trayRunners(dir = systemdUserDir()): TrayRunner[] {
   let files: string[] = []
   try {
     files = fs.readdirSync(dir).filter((f) => RUNNER_UNIT.test(f)).sort()
-  } catch {}
+  } catch (e) {
+    dropped("a systemd user directory that isn't there", e)
+  }
   return files.flatMap((unit) => {
     const { home, log } = parseUnit(fs.readFileSync(path.join(dir, unit), 'utf8'))
     if (!home) return []
@@ -264,7 +270,9 @@ export function buildMenu(views: RunnerView[], startsAtLogin: boolean, act: Menu
     let host = 'Languid'
     try {
       if (runner.service) host = new URL(runner.service).host
-    } catch {}
+    } catch (e) {
+      dropped("a runner service URL that won't parse: show Languid", e)
+    }
     items.push({ label: statusLine(status, host), enabled: false })
     if (lastCall) items.push({ label: `Last tool call: ${lastCall.tool}, ${ago(now - lastCall.at)}`, enabled: false })
     for (const line of imports ?? []) items.push({ label: line, enabled: false })
@@ -327,7 +335,7 @@ function unitStates(units: string[]): Map<string, Record<string, string>> {
 }
 
 function openDetached(target: string) {
-  spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+  spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).on('error', (e) => dropped('xdg-open is missing or failed to open a link', e)).unref()
 }
 
 /** The desktop's autostart entry that starts the tray at login. */
@@ -422,7 +430,9 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
         const file = autostartFile()
         const text = fs.readFileSync(file, 'utf8')
         fs.writeFileSync(file, text.replace(/^X-GNOME-Autostart-enabled=.*$/m, `X-GNOME-Autostart-enabled=${on}`).replace(/^Hidden=.*$/m, `Hidden=${!on}`))
-      } catch {}
+      } catch (e) {
+        dropped('editing the autostart file to match the setting', e)
+      }
       refresh()
     },
     quit: () => {
@@ -459,10 +469,10 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
 
   bus.export(ITEM_PATH, SNI, {
     methods: {
-      Activate: { in: 'ii', fn: () => {} },
-      SecondaryActivate: { in: 'ii', fn: () => {} },
-      ContextMenu: { in: 'ii', fn: () => {} },
-      Scroll: { in: 'is', fn: () => {} },
+      Activate: { in: 'ii', fn: noop },
+      SecondaryActivate: { in: 'ii', fn: noop },
+      ContextMenu: { in: 'ii', fn: noop },
+      Scroll: { in: 'is', fn: noop },
     },
     properties: {
       Category: { sig: 's', get: () => 'ApplicationStatus' },
@@ -590,16 +600,16 @@ export function importLines(languidHome: string, now = Date.now()): string[] {
   try {
     const s = JSON.parse(fs.readFileSync(path.join(languidHome, 'imports', 'sync.json'), 'utf8')) as { shown?: unknown; at?: string }
     if (Array.isArray(s.shown) && s.at && now - Date.parse(s.at) < 15 * 60_000) for (const t of s.shown) if (typeof t === 'string') out.push(`Sync: ${t}`)
-  } catch {
-    // No syncs on this computer.
+  } catch (e) {
+    dropped('No syncs on this computer', e)
   }
   for (const f of names.sort()) {
     if (!f.endsWith('.json') || f === 'runner.json' || f === 'sync.json') continue
     try {
       const r = JSON.parse(fs.readFileSync(path.join(languidHome, 'imports', f), 'utf8')) as { status?: string; line?: string }
       if ((r.status === 'queued' || r.status === 'running') && typeof r.line === 'string') out.push(`Importing ${r.line}`)
-    } catch {
-      // Being written: the next look reads it.
+    } catch (e) {
+      dropped('Being written: the next look reads it', e)
     }
   }
   return out

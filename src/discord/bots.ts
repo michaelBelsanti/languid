@@ -24,6 +24,8 @@ import { GuestLimits, Lru } from '../inbound/guard.ts'
 import { withRetry } from '../inbound/outbox.ts'
 import type { InboundMessage, Outlet, Policy, Question } from '../inbound/types.ts'
 import { addPaired, isPaired, PAIRING_FULL, pairedReply, pairingReply, pending, requestPairing, takePairing, type DmPolicy, type PairedSender, type PairingRequest, type PairingRow } from '../inbound/pairing.ts'
+import { dropped } from '../dropped.ts'
+import { noop } from '../noop.ts'
 
 /** After a new gateway session, messages at most this old that it missed are answered (catchUp). */
 const MISSED_MS = 10 * 60_000
@@ -909,7 +911,7 @@ export class DiscordBots {
       ended: async (r, lastText) => {
         if (!parent) return
         const line = r.status === 'done' && !r.stopped ? `✅ <#${parent.thread}>: ${summaryLine(lastText) || 'done'}` : `⚠️ <#${parent.thread}> stopped`
-        await this.post(e, parent.channel, line).catch(() => {})
+        await this.post(e, parent.channel, line).catch((e) => dropped("posting a Discord task's end line to its parent channel", e))
       },
       typingMs: 8000,
       gone: () => !this.entry(appId),
@@ -935,7 +937,7 @@ export class DiscordBots {
         if (!dm) return undefined
         return this.ask(e, dm.id, q)
       },
-      typing: (p) => rest(e.token, 'POST', `/channels/${p.id}/typing`).then(() => {}),
+      typing: (p) => rest(e.token, 'POST', `/channels/${p.id}/typing`).then(noop),
     }
   }
 

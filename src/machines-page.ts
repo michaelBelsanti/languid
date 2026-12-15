@@ -13,6 +13,7 @@ import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { shortWhen } from './activity-page.ts'
 import { CHEVRON, emptyState, KIT_CSS, kv, section, tag } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
+import { dropped } from './dropped.ts'
 
 type Notice = { text: string; error?: boolean }
 type Row<T> = { rkey: string; uri: string; value: T }
@@ -208,7 +209,9 @@ export function zoneName(z: string, now = Date.now()): string {
   let off = ''
   try {
     off = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'shortOffset' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value ?? ''
-  } catch {}
+  } catch (e) {
+    dropped("a timezone Intl can't name: no offset shown", e)
+  }
   const parts = z.split('/').map((p) => p.replace(/_/g, ' '))
   const place = parts[parts.length - 1]
   const name = z === 'UTC' ? 'UTC' : off && off !== 'GMT' ? `${place} (${off})` : `${place} (GMT)`

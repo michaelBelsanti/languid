@@ -9,6 +9,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { dropped } from './dropped.ts'
 
 export interface DurableWriteOptions {
   /** File mode for a new file. 0o600 unless given: most of what the service writes holds something private. */
@@ -23,8 +24,8 @@ export function fsyncDir(dir: string) {
   try {
     fd = fs.openSync(dir, 'r')
     fs.fsyncSync(fd)
-  } catch {
-    // Windows (EISDIR/EPERM) or a filesystem that won't: the file itself is already flushed.
+  } catch (e) {
+    dropped("Windows (EISDIR/EPERM) or a filesystem that won't: the file itself is already flushed", e)
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -54,7 +55,9 @@ export function writeFileAtomic(file: string, data: string | Uint8Array, o: Dura
   } catch (e) {
     try {
       fs.rmSync(tmp, { force: true })
-    } catch {}
+    } catch (e) {
+      dropped('removing a temporary file after a failed durable write', e)
+    }
     throw e
   }
   fsyncDir(dir)
@@ -98,8 +101,8 @@ export function sweepTempFiles(dir: string, o: { olderThanMs?: number; depth?: n
       if (now - st.mtimeMs < olderThanMs) continue
       fs.rmSync(p, { force: true })
       removed++
-    } catch {
-      // Gone already, or not ours to remove.
+    } catch (e) {
+      dropped('Gone already, or not ours to remove', e)
     }
   }
   return removed

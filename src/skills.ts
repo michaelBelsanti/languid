@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { parseFrontmatter } from '@earendil-works/pi-coding-agent'
+import { dropped } from './dropped.ts'
 
 export interface InstalledSkill {
   name: string
@@ -33,10 +34,10 @@ export async function discoverSkills(home = os.homedir()): Promise<InstalledSkil
       const { frontmatter: fm } = parseFrontmatter<Record<string, unknown>>(header)
       if (fm['disable-model-invocation'] === true) continue
       skills.push(...sanitizeSkills([{ name: fm.name, description: fm.description, path: file }]))
-    } catch {
-      // Missing, unreadable or malformed skills do not prevent the runner connecting.
+    } catch (e) {
+      dropped('Missing, unreadable or malformed skills do not prevent the runner connecting', e)
     } finally {
-      await handle?.close().catch(() => {})
+      await handle?.close().catch((e) => dropped('closing a skill file handle', e))
     }
   }
   return sanitizeSkills(skills)

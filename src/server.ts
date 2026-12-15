@@ -29,6 +29,7 @@ import { configureToolSchemaReport } from './strict-tools.ts'
 import { JUDGE_INPUT as JUDGE_INPUT_NOW, messageOf as messageOfEp, replyOf as replyOfEp } from './episode-checks.ts'
 import { AnnotateError, annotateService } from './annotate-service.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
+import { configureDropped, dropped } from './dropped.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
@@ -707,6 +708,10 @@ export function createService(opts: ServeOptions) {
     log,
   })
   const ops = new OpsLog(() => opsSpace.open(), log)
+  // A failure code chose to drop (src/dropped.ts): the first of each reason in an hour, so one that stops being rare shows.
+  configureDropped((why, error, count) =>
+    ops.event({ level: 'info', kind: 'dropped', message: `${why}${count > 1 ? ` (${count} times since it was last noted)` : ''}${error === undefined ? '' : `: ${error instanceof Error ? error.message : String(error)}`}` }),
+  )
   // Evals are just evals (src/eval-guard.ts): a write or send an eval run tried, refused, is a breach of the layers above.
   setBreachHandler((b) => {
     log(`EVAL BREACH refused: ${b.what} (${b.run.kind}${b.run.agent ? ` for ${b.run.agent}` : ''})`)
@@ -1661,8 +1666,8 @@ export function createService(opts: ServeOptions) {
               try {
                 const m = h.model(w.value.thread)
                 model = `${m.provider}/${m.id}`
-              } catch {
-                // No model to name: the record says so by leaving it empty.
+              } catch (e) {
+                dropped('No model to name: the record says so by leaving it empty', e)
               }
               writeRunRecord(h, runRecord(tally, {
                 kind: 'wakeup',
@@ -4483,7 +4488,9 @@ export function createService(opts: ServeOptions) {
     let intention: unknown
     try {
       intention = JSON.parse(call.argumentsJson)?.call_intention
-    } catch { /* ignored */ }
+    } catch (e) {
+      dropped("a tool call's arguments that aren't JSON: no intention shown", e)
+    }
     const value: ApprovalRequest = {
       thread: rec.value.thread,
       call: { uri: rec.uri, cid: rec.cid },
@@ -4664,8 +4671,8 @@ export function createService(opts: ServeOptions) {
     let card: unknown
     try {
       card = JSON.parse(r.value.arguments)?.card
-    } catch {
-      // Not JSON: no card.
+    } catch (e) {
+      dropped('Not JSON: no card', e)
     }
     return JSON.stringify({ ...change, summary: change.requests.map(describeRequest), ...(card ? { card } : {}) })
   }
@@ -4708,8 +4715,8 @@ export function createService(opts: ServeOptions) {
         let asked: { from?: unknown; via?: unknown; text?: unknown; clientMessageId?: unknown } = {}
         try {
           asked = JSON.parse(req.value.arguments)
-        } catch {
-          // Not JSON: nothing to deliver; the answer is still recorded.
+        } catch (e) {
+          dropped('Not JSON: nothing to deliver; the answer is still recorded', e)
         }
         const from = typeof asked.from === 'string' ? asked.from : ''
         await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always && approved ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
@@ -5009,8 +5016,8 @@ export function createService(opts: ServeOptions) {
       try {
         const { call_intention: _i, ...rest } = JSON.parse(a.arguments) as Record<string, unknown>
         args = rest
-      } catch {
-        // The request's arguments are the service's own JSON; unreadable, the method's own checks refuse it.
+      } catch (e) {
+        dropped("The request's arguments are the service's own JSON; unreadable, the method's own checks refuse it", e)
       }
       // The owner allowed this exact call: it runs once, through the policy's other checks as ever.
       const r = await callMethod(h, a.method, args, a.id, undefined, undefined, async () => true)
@@ -5051,7 +5058,9 @@ export function createService(opts: ServeOptions) {
             let args: unknown = {}
             try {
               args = JSON.parse(call.value.argumentsJson)
-            } catch { /* ignored */ }
+            } catch (e) {
+              dropped("a tool call's arguments that aren't JSON: checked as empty", e)
+            }
             // The owner said yes to this call: an MCP tool that asks runs once (store.ts runMcpTool).
             if (isMcpName(call.value.tool)) {
               await h.prepareMcp()
@@ -5232,7 +5241,9 @@ export function createService(opts: ServeOptions) {
           const target = parseServiceTarget(parsed?.service)
           const xrpc = typeof parsed?.nsid === 'string' ? parsed.nsid : undefined
           allowedNow = decide(policy, { method: XRPC_CALL_METHOD, repo: 'network', service: target.canonical, xrpc, write: parsed?.method === 'POST' || parsed?.body !== undefined }).effect === 'allow'
-        } catch { /* ignored */ }
+        } catch (e) {
+          dropped("an xrpc call's arguments that don't parse: the policy decides without them", e)
+        }
         if (!allowedNow) continue
         const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
         if (req && h.requestOpen(req) && !answering.has(req.uri)) {
@@ -5741,7 +5752,7 @@ export function createService(opts: ServeOptions) {
         input = await readJson(req, 2048)
       }
       let agent = ''
-      try { agent = decodeURIComponent(segment) } catch { /* ignored */ }
+      try { agent = decodeURIComponent(segment) } catch (e) { dropped("an agent name in the path that isn't valid URL encoding: not found", e) }
       send(200, await agentAppPasswordOperation(agent, { did: who.did, via: 'session' }, operation, input?.name))
     } catch (e) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
@@ -10727,7 +10738,7 @@ export function createService(opts: ServeOptions) {
         // The rail shows one agent: the one whose page this is, else the last one opened (a cookie), else the first.
         const m = /^\/agents\/([^/]+)/.exec(path)
         let here: string | undefined
-        try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch { /* ignored */ }
+        try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch (e) { dropped("an agent name in the path that isn't valid URL encoding: the rail picks another agent", e) }
         const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
         const agent = here && names.includes(here) ? here : currentAgent(names, req.headers.cookie)
         if (agent && agent !== remembered) {
@@ -11753,7 +11764,7 @@ export function createService(opts: ServeOptions) {
     const unnamed = h.entry.agent.did === did && !h.entry.displayName?.trim()
     const fallback = staticSuggestions({ name: unnamed ? '' : name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { rkey: first.rkey, name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
-    try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch { /* ignored */ }
+    try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch (e) { dropped("a timezone Intl can't format: use the UTC day", e) }
     // Turned off: the fixed ideas, with no request to a model.
     if (reads.preferences(did)?.homeIdeas === false) return fallback
     const key = `${did}\0${h.entry.name}`
@@ -11792,7 +11803,7 @@ export function createService(opts: ServeOptions) {
     // The owner's time of day, from the zone their browser told us (the same cookie Machines read).
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch { /* ignored */ }
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch (e) { dropped("a timezone cookie that isn't valid: use UTC", e) }
     let suggestions: Suggestion[] = []
     let picker: ModelPickerView | undefined
     let approval: HomeView['approval']
@@ -11861,8 +11872,8 @@ export function createService(opts: ServeOptions) {
             let m: { from?: string; handle?: string } = {}
             try {
               m = JSON.parse(a.arguments)
-            } catch {
-              // Not JSON: Someone.
+            } catch (e) {
+              dropped('Not JSON: Someone', e)
             }
             title = `${m.handle ? `@${m.handle}` : (m.from ?? 'Someone')} wants to talk to ${who}`
             simple = false
@@ -13564,7 +13575,9 @@ export function createService(opts: ServeOptions) {
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     try {
       if (cookieZone && validZone(decodeURIComponent(cookieZone))) return decodeURIComponent(cookieZone)
-    } catch { /* ignored */ }
+    } catch (e) {
+      dropped("a timezone cookie that isn't valid: use UTC", e)
+    }
     return 'UTC'
   }
 
@@ -15452,7 +15465,9 @@ export function createService(opts: ServeOptions) {
       let seg = ''
       try {
         seg = decodeURIComponent(agentSeg[1])
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       const state = reads.view()
       const name = agentNameOf(state, seg)
       const entry = name ? state.agents[name] : undefined
@@ -15488,8 +15503,8 @@ export function createService(opts: ServeOptions) {
       try {
         name = decodeURIComponent(colibriOf[1])
         space = colibriOf[2] ? decodeURIComponent(colibriOf[2]) : undefined
-      } catch {
-        // Not a name: the page answers 404.
+      } catch (e) {
+        dropped('Not a name: the page answers 404', e)
       }
       return colibriSettingsRequest(name, url, req, res, ip, space)
     }
@@ -15498,8 +15513,8 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(connectOf)
-      } catch {
-        // Not a name: the page answers 404.
+      } catch (e) {
+        dropped('Not a name: the page answers 404', e)
       }
       return connectRequest(name, url, req, res, ip)
     }
@@ -15508,7 +15523,9 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(settingsOf)
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       return agentSettingsRequest(name, url, req, res, ip)
     }
     const memoryOf = /^\/agents\/([^/]+)\/memory$/.exec(url.pathname)?.[1]
@@ -15516,7 +15533,9 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(memoryOf)
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       return memoryRequest(name, url, req, res, ip)
     }
     // Schedules became Machines, Machines became Wake-ups (2026-12-01) and Wake-ups became Routines
@@ -15527,7 +15546,9 @@ export function createService(opts: ServeOptions) {
       let name = oldWakeups[1]
       try {
         name = decodeURIComponent(oldWakeups[1])
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       const getting = req.method === 'GET' || req.method === 'HEAD'
       res.writeHead(getting ? 301 : 308, { location: `${agentBase(name)}/routines${oldWakeups[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
@@ -15537,7 +15558,9 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(activityOfPath[1])
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       return activityRequest(name, url, req, res, ip)
     }
     const threadsOfPath = /^\/agents\/([^/]+)\/threads$/.exec(url.pathname)
@@ -15559,7 +15582,9 @@ export function createService(opts: ServeOptions) {
       try {
         name = decodeURIComponent(machinesOfPath[1])
         rkey = machinesOfPath[2] === undefined ? undefined : decodeURIComponent(machinesOfPath[2])
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       return machinesRequest(name, rkey, url, req, res, ip)
     }
     const recordsOf = /^\/agents\/([^/]+)\/records(?:\/(.*))?$/.exec(url.pathname)
@@ -15567,7 +15592,9 @@ export function createService(opts: ServeOptions) {
       let name = ''
       try {
         name = decodeURIComponent(recordsOf[1])
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       return recordsRequest(name, (recordsOf[2] ?? '').replace(/\/+$/, ''), url, req, res, ip)
     }
     // Standards are Evals again (Cameron, 2026-12-10): the old /standards pages move to /evals.
@@ -15589,7 +15616,9 @@ export function createService(opts: ServeOptions) {
         if (evalsOf[3]) editor = {}
         else if (evalsOf[4] !== undefined) editor = { rkey: decodeURIComponent(evalsOf[4]), grader: true }
         else if (evalsOf[5] !== undefined) editor = { rkey: decodeURIComponent(evalsOf[5]) }
-      } catch { /* ignored */ }
+      } catch (e) {
+        dropped("a path segment that isn't valid URL encoding: not found", e)
+      }
       return evalsRequest(name, url, req, res, ip, rkey, editor)
     }
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)

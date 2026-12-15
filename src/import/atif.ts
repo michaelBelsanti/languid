@@ -6,14 +6,15 @@
 
 import { TurnBuilder } from './turns.ts'
 import { argsText, bump, isObj, isoTime, mainModel, num, str, TranscriptError, titleFrom, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
+import { dropped } from '../dropped.ts'
 
 function trajectoriesOf(text: string, name: string): Record<string, unknown>[] {
   const t = text.trim()
   try {
     const v = JSON.parse(t)
     return (Array.isArray(v) ? v : [v]).filter(isObj)
-  } catch {
-    // JSON lines.
+  } catch (e) {
+    dropped("an ATIF file that isn't one JSON value: read as JSON lines", e)
   }
   const out: Record<string, unknown>[] = []
   for (const line of t.split('\n')) {

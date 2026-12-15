@@ -33,5 +33,11 @@
 				"noEmptyBlockStatements": "warn"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["src/**/*.ts", "scripts/**/*.ts", "packages/*/src/**/*.ts", "packages/*/*.ts", "evals/**/*.ts"],
+			"linter": { "rules": { "suspicious": { "noEmptyBlockStatements": "error" } } }
+		}
+	]
 }

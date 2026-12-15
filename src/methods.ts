@@ -36,6 +36,7 @@ import { hostAllowed, hostOf, normalizeDomain } from './fetch-domains.ts'
 import type { AgentStore } from './store.ts'
 import { FILE_ROOT, limitOf as fileLimit, normalizePath, shown } from './files.ts'
 import { whereParam } from './xrpc-params.ts'
+import { dropped } from './dropped.ts'
 
 type Schema = Record<string, unknown>
 
@@ -789,8 +790,8 @@ function dropDraft(args: Record<string, unknown> | undefined, store: AgentStore)
   if (!drafts) return
   try {
     drafts.discard(draftId(store.entry.agent.did, siteNameOf(args?.site), filesOf(args?.files)))
-  } catch {
-    // Files that never made a draft.
+  } catch (e) {
+    dropped('Files that never made a draft', e)
   }
 }
 

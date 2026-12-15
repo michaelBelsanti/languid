@@ -20,6 +20,8 @@ import { HttpMcpClient, StdioMcpClient, type McpResult, type McpTool } from './m
 import { home } from './state.ts'
 import type { RunResponse, ToolContent } from './runner.ts'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
+import { noop } from './noop.ts'
 
 export interface LocalServerEntry {
   command?: string
@@ -84,7 +86,9 @@ export function writeMcpConfig(servers: Record<string, LocalServerEntry>, file =
   let rest: Record<string, unknown> = {}
   try {
     rest = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch {}
+  } catch (e) {
+    dropped("a local MCP config file that won't read: start empty", e)
+  }
   writeFileAtomic(file, JSON.stringify({ ...rest, mcpServers: servers }, null, 2) + '\n', { mkdir: true })
 }
 
@@ -151,10 +155,12 @@ export class LocalMcp {
     let mtime = 0
     try {
       mtime = fs.statSync(this.file).mtimeMs
-    } catch {}
+    } catch (e) {
+      dropped("a local MCP config file that isn't there", e)
+    }
     if (!this.listing && (mtime !== this.mtime || Date.now() - this.listedAt > LIST_EVERY_MS)) {
       this.mtime = mtime
-      this.listing = this.list().then(() => {}).finally(() => (this.listing = undefined))
+      this.listing = this.list().then(noop).finally(() => (this.listing = undefined))
     }
     this.stopIdle()
     return this.reports

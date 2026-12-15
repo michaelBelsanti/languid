@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { cliLedger } from './client-retry.ts'
+import { dropped } from './dropped.ts'
 
 const TIMEOUT_MS = 3000
 const RETRY_DELAY_MS = 250
@@ -28,7 +29,7 @@ export function connectivityGuidance(error: unknown, endpoint: URL): string | un
 async function probe(endpoint: URL): Promise<HealthResult> {
   try {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(TIMEOUT_MS) })
-    void response.body?.cancel().catch(() => {})
+    void response.body?.cancel().catch((e) => dropped("cancelling a health probe's response body", e))
     if (response.ok) return { ok: true }
     const { status } = response
     return { ok: false, detail: `HTTP ${status}`, retryable: status === 408 || status === 429 || (status >= 500 && status <= 599) }

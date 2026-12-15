@@ -8,6 +8,7 @@ import path from 'node:path'
 import type { ServiceModel } from './client.ts'
 import { home } from './state.ts'
 import { writeFileAtomic } from './durable.ts'
+import { dropped } from './dropped.ts'
 
 const file = () => path.join(home(), 'pi-models.json')
 
@@ -33,8 +34,8 @@ export function saveModels(agent: string, models: ServiceModel[]) {
     all[agent] = models
     fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
     writeFileAtomic(file(), JSON.stringify(all))
-  } catch {
-    // Unwritable home: the next resume warns again, nothing worse.
+  } catch (e) {
+    dropped('Unwritable home: the next resume warns again, nothing worse', e)
   }
 }
 

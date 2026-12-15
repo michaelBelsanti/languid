@@ -23,6 +23,7 @@ import path from 'node:path'
 import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
 import { safeDispatchFetchWrap } from '@atproto-labs/fetch-node'
 import { checkUrl, guardedLookup } from './net-guard.ts'
+import { alreadyReported, dropped } from './dropped.ts'
 
 /**
  * Each OAuth request signs a DPoP proof with the session's key, and the client makes that key anew from its stored
@@ -484,7 +485,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     requestLock: async (key, fn) => {
       const prev = locks.get(key) ?? Promise.resolve()
       const run = prev.then(fn, fn)
-      locks.set(key, run.catch(() => {}))
+      locks.set(key, run.catch(alreadyReported))
       return run
     },
   })
@@ -607,8 +608,8 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       live.delete(did)
       forgetting = new Set(forgetting).add(did)
       try {
-        await client.revoke(did).catch(() => {})
-        await sessions.del(did).catch(() => {})
+        await client.revoke(did).catch((e) => dropped('revoking an OAuth session at its server while forgetting it', e))
+        await sessions.del(did).catch((e) => dropped('deleting a stored OAuth session while forgetting it', e))
       } finally {
         forgetting.delete(did)
       }
@@ -871,8 +872,8 @@ export class Logins {
     try {
       const saved = JSON.parse(unseal(fs.readFileSync(this.file, 'utf8').trim())) as Login[]
       for (const l of saved) if (l && typeof l.id === 'string') this.pending.set(l.id, l)
-    } catch {
-      // None yet, or unreadable: start with none.
+    } catch (e) {
+      dropped('None yet, or unreadable: start with none', e)
     }
     this.sweep()
   }
@@ -886,7 +887,9 @@ export class Logins {
   private emit(e: LoginEvent) {
     try {
       this.onEvent?.(e)
-    } catch {}
+    } catch (e) {
+      dropped('a sign-in event listener that threw', e)
+    }
   }
 
   /** Fail a sign-in: say so to the funnel, and keep the reason for the CLI's poll. */
@@ -1295,8 +1298,8 @@ export class Logins {
     if (!l.handle || l.handle.toLowerCase() !== result.handle?.toLowerCase()) l.handle = result.handle ?? this.knownHandle?.(result.did) ?? result.did
     try {
       this.granted?.(result.did, result.scope)
-    } catch {
-      // What waits on a grant is the service's business; the sign-in goes on.
+    } catch (e) {
+      dropped("What waits on a grant is the service's business; the sign-in goes on", e)
     }
     const clearFlow = this.setCookie('', 0)
     // A PDS without Spaces drops the space: permissions it doesn't know and signs the account in with

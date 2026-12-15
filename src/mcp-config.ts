@@ -13,6 +13,7 @@
 // "changed"). Always never covers a call whose arguments are over 2,000 characters.
 
 import crypto from 'node:crypto'
+import { dropped } from './dropped.ts'
 
 export type McpMode = 'ask' | 'always' | 'never'
 export const MCP_MODES: readonly McpMode[] = ['ask', 'always', 'never']
@@ -100,7 +101,9 @@ export function slugFor(name: string, taken: Iterable<string> = []): string {
   try {
     const host = new URL(name).hostname.split('.').filter((p) => !/^(mcp|api|www|app|server|com|net|org|io|ai|dev|app|co)$/i.test(p))
     base = host[0] ?? new URL(name).hostname
-  } catch {}
+  } catch (e) {
+    dropped("an MCP server name that isn't a URL", e)
+  }
   base = clean(base).toLowerCase().slice(0, 24) || 'server'
   const used = new Set(taken)
   if (!used.has(base)) return base

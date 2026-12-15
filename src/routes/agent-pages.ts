@@ -29,6 +29,7 @@ import { isSpaceUri } from '../space-uri.ts'
 import type { Api, Model, Models } from '@earendil-works/pi-ai'
 import type { Harness } from '../harness.ts'
 import type { Run } from '../server.ts'
+import { dropped } from '../dropped.ts'
 
 export interface AgentMachineView extends SpaceRecord<Machine> {
   runsToday: number
@@ -131,7 +132,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows.</p>'))
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch { /* Invalid tz cookie: keep UTC */ }
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch (e) { dropped('Invalid tz cookie: keep UTC', e) }
     const h = await store(name, who.did)
     const all = h.runRecords()
     const filter = parseFilter(url.searchParams.get('show'))
@@ -180,7 +181,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
     let zoneKnown = false
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) (zone = decodeURIComponent(cookieZone)), (zoneKnown = true) } catch { /* Invalid tz cookie: keep UTC */ }
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) (zone = decodeURIComponent(cookieZone)), (zoneKnown = true) } catch (e) { dropped('Invalid tz cookie: keep UTC', e) }
     const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
@@ -202,7 +203,9 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
       let agentModel = h.config.model
       try {
         agentModel = h.models.getModel(h.config.provider as never, h.config.model)?.name || agentModel
-      } catch { /* Unknown model alias: fall back to configured id */ }
+      } catch (e) {
+        dropped('Unknown model alias: fall back to configured id', e)
+      }
       // The ops agent's form also offers its ops space and shared feedback under When something changes.
       const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...(h.feedback?.inbox ? { maintainer: true } : {}), ...notice }
       /** One routine's page. */

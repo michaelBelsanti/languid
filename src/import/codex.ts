@@ -7,6 +7,7 @@
 
 import { TurnBuilder } from './turns.ts'
 import { argsText, bump, isObj, isoTime, jsonLines, mainModel, num, str, textOf, titleFrom, TranscriptError, type ImportedSession, type ParsedTranscript, type Transcript } from './types.ts'
+import { dropped } from '../dropped.ts'
 
 const ITEM_TYPES = new Set(['message', 'reasoning', 'function_call', 'function_call_output', 'custom_tool_call', 'custom_tool_call_output', 'local_shell_call', 'local_shell_call_output', 'web_search_call', 'tool_search_call', 'tool_search_output'])
 /** User messages the CLI writes itself (the environment, AGENTS.md): context, not the owner's words. */
@@ -26,8 +27,8 @@ function output(v: unknown): { text: string; isError: boolean } {
       const code = isObj(j.metadata) ? j.metadata.exit_code : undefined
       return { text: j.output, isError: typeof code === 'number' && code !== 0 }
     }
-  } catch {
-    // Plain text.
+  } catch (e) {
+    dropped("a Codex tool output that isn't JSON: kept as plain text", e)
   }
   return { text: s, isError: false }
 }

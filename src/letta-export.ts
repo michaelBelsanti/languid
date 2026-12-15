@@ -25,6 +25,7 @@ import { createInterface } from 'node:readline'
 import { ofTotal, type Progress } from './cli-progress.ts'
 import { LettaConverter, type ImportWrite, type LettaRow } from './letta-import.ts'
 import { plural, readJson, RecordSender, type ImportTarget } from './letta-import-cli.ts'
+import { dropped } from './dropped.ts'
 
 export const LETTA_URL = 'https://api.letta.com'
 export const WITHOUT_RETURNS = ['system_message', 'user_message', 'assistant_message', 'reasoning_message', 'hidden_reasoning_message', 'tool_call_message', 'approval_request_message', 'approval_response_message', 'summary_message', 'event_message']
@@ -119,8 +120,8 @@ export async function returnFor(api: LettaApi, path: string, query: Query, call:
   let error = failure.body
   try {
     error = String(JSON.parse(failure.body)?.error ?? failure.body)
-  } catch {
-    // Not JSON: kept as it came.
+  } catch (e) {
+    dropped('Not JSON: kept as it came', e)
   }
   let payload: LettaRow = {}
   const stored = /^Invalid tool return: (.*)$/s.exec(error)?.[1]
@@ -163,8 +164,8 @@ async function* fileRows(file: string): AsyncGenerator<LettaRow> {
     if (!line.trim()) continue
     try {
       yield JSON.parse(line)
-    } catch {
-      // A line cut short by a crash: the cursor saved before it means it is read from Letta again.
+    } catch (e) {
+      dropped('A line cut short by a crash: the cursor saved before it means it is read from Letta again', e)
     }
   }
 }

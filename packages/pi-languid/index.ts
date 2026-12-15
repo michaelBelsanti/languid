@@ -46,6 +46,8 @@ import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName 
 import { footerLine, statusLine } from './status.ts'
 import { agentSummary, type AgentSummary } from './agent-summary.ts'
 import { registerToolIntentStatus } from './working-message.ts'
+import { dropped } from '../../src/dropped.ts'
+import { noop } from '../../src/noop.ts'
 
 const THREAD_ENTRY = 'languid-thread'
 /** How often the status line rechecks whether the agent's computers are online. */
@@ -315,7 +317,7 @@ export default function languid(pi: ExtensionAPI) {
                 if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }
                 return picked === 'Allow once'
               })
-              asking = turn.catch(() => {})
+              asking = turn.catch((e) => dropped('an approval prompt that failed: the next one still opens', e))
               return turn
             }, signal)
           : c.executeTool(toolCallId, spec.name, params, approved.has(toolCallId))).finally(() => {
@@ -362,7 +364,7 @@ export default function languid(pi: ExtensionAPI) {
       let expanded = false
       return {
         setExpanded(value: boolean) { expanded = value },
-        invalidate() {},
+        invalidate: noop,
         render(width: number) {
           // Pi resets the title after session_start; reapply it when the header renders.
           const sessionName = pi.getSessionName()
@@ -426,7 +428,7 @@ export default function languid(pi: ExtensionAPI) {
   function showLanguidFooter(ctx: ExtensionContext) {
     if (ctx.mode !== 'tui') return
     ctx.ui.setFooter((_tui, theme, footerData) => ({
-      invalidate() {},
+      invalidate: noop,
       render(width: number) {
         const statuses = [...footerData.getExtensionStatuses().entries()]
         // Ours first; other extensions' statuses still show, after it.
@@ -831,7 +833,7 @@ export default function languid(pi: ExtensionAPI) {
       const prompt = formatApprovalPrompt({ agent, tool: 'Rex', computer: call.computer, intention, what })
       const current = () => client === c && calls.get(event.toolCallId) === call
       const turn = asking.then(async () => current() && (await ctx.ui.select(prompt, ['Deny', 'Allow once'], { blockedKind: 'permission' })) === 'Allow once')
-      asking = turn.catch(() => { /* The caller sees the error. The next approval can still open. */ })
+      asking = turn.catch((e) => dropped('The caller sees the error. The next approval can still open', e))
       if (!(await turn) || !current()) return { block: true, reason: 'The owner did not approve this Rex job.' }
       approved.add(event.toolCallId)
       return
@@ -851,7 +853,7 @@ export default function languid(pi: ExtensionAPI) {
         const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, intention }), ['Yes', 'No'], { blockedKind: 'permission' })
         return picked === 'Yes'
       })
-      asking = turn.catch(() => {})
+      asking = turn.catch((e) => dropped('an approval prompt that failed: the next one still opens', e))
       if (!(await turn)) return { block: true, reason: 'the owner did not agree to share' }
       approved.add(event.toolCallId)
       return
@@ -886,7 +888,7 @@ export default function languid(pi: ExtensionAPI) {
       }
       return picked === ONCE || picked === SESSION || picked === ALWAYS
     })
-    asking = turn.catch(() => {})
+    asking = turn.catch((e) => dropped('an approval prompt that failed: the next one still opens', e))
     if (!(await turn)) return { block: true, reason: 'the owner denied this tool call' }
     approved.add(event.toolCallId)
   })

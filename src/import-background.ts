@@ -22,6 +22,7 @@ import { sourceName, type TranscriptSource } from './import/types.ts'
 import { tid } from './atproto/tid.ts'
 import { home } from './state.ts'
 import { QUIET_MS, SYNC_MS, type ShownSync } from './import-sync.ts'
+import { dropped } from './dropped.ts'
 
 /** What to import, as the CLI resolved it: the folder or file is absolute, the agent its name and handle. */
 export interface ImportSpec {
@@ -326,8 +327,8 @@ export async function importWorker(o: WorkerHost): Promise<void> {
   const timer = setInterval(() => {
     try {
       if (beatAt) beat()
-    } catch {
-      // A full disk: the next beat tries again.
+    } catch (e) {
+      dropped('A full disk: the next beat tries again', e)
     }
   }, BEAT_MS)
   timer.unref()
@@ -357,8 +358,8 @@ export async function importWorker(o: WorkerHost): Promise<void> {
     clearInterval(timer)
     try {
       if (importRunner()?.pid === process.pid) fs.rmSync(beatFile(), { force: true })
-    } catch {
-      // Gone already.
+    } catch (e) {
+      dropped("removing the import runner's heartbeat file (gone already)", e)
     }
   }
 }
