@@ -130,13 +130,14 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // By time, not a count of polls: CI's runner is slower than a workstation (it ran out at 200 × 50 ms, 2026-12-15).
   async function until(run: string, done: (st: any) => boolean) {
     const deadline = Date.now() + 60_000
-    let st: any
+    let last = ''
     while (Date.now() < deadline) {
-      st = await getRun(run)
+      const st = await getRun(run)
       if (done(st)) return st
+      last = `${JSON.stringify(st?.events?.map((e: { type: string }) => e.type) ?? [])} ${st?.status}`
       await new Promise((r) => setTimeout(r, 50))
     }
-    throw new Error(`timed out waiting for the run: ${JSON.stringify(st?.events?.map((e: any) => e.type) ?? [])} ${st?.status}`)
+    throw new Error(`timed out waiting for the run: ${last}`)
   }
 
   // Home links to her chat in the agent switcher, and its composer can start a thread with her agent.
