@@ -2,6 +2,12 @@
 
 [Download Languid Desktop](https://languid.ai/docs/desktop#download) · [How to update](https://languid.ai/docs/desktop#updates) · [Source tags](https://tangled.org/cameron.stream/languid/tags)
 
+## 0.0.13
+
+December 15, 2026
+
+- **Step counts are just counts.** The line above an agent’s steps reads like “5 steps”, without how many didn’t work. Open the steps to see any that failed.
+
 ## 0.0.12
 
 December 15, 2026

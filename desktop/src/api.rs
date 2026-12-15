@@ -399,11 +399,8 @@ pub struct Step {
     pub output: Option<String>,
 }
 
-pub fn step_count(steps: usize, calls: &[Step]) -> String {
-    let failed = calls.iter().filter(|c| c.status == "failed").count();
-    let mut label = format!("{steps} step{}", if steps == 1 { "" } else { "s" });
-    if failed > 0 { label.push_str(&format!(" · {failed} didn't work")); }
-    label
+pub fn step_count(steps: usize) -> String {
+    format!("{steps} step{}", if steps == 1 { "" } else { "s" })
 }
 
 impl Turn {
@@ -904,12 +901,13 @@ mod tests {
             {"kind":"reply", "text":"Checking.", "steps":1, "calls":[{"status":"running"}]}
         ]})).unwrap();
         let Turn::Reply { steps, calls, error, error_tone, .. } = &h.items[0] else { panic!() };
-        assert_eq!(step_count(*steps, calls), "34 steps · 1 didn't work");
+        assert_eq!(step_count(*steps), "34 steps");
         assert_eq!(calls[0].output.as_deref(), Some("log"));
         assert_eq!(error.as_deref(), Some("Reached the 40-step limit"));
         assert_eq!(error_tone.as_deref(), Some("quiet"));
         let Turn::Reply { steps, calls, error, .. } = &h.items[2] else { panic!() };
-        assert_eq!(step_count(*steps, calls), "1 step");
+        assert_eq!(step_count(*steps), "1 step");
+        assert_eq!(calls[0].status, "running");
         assert!(error.is_none());
     }
 

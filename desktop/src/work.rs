@@ -86,7 +86,7 @@ impl Languid {
             .when(live && !waiting, |d| d.child(div().flex_none().child(running(t))))
             .when(!what.is_empty(), |d| d.child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis()
                 .text_color(t.ink2).child(what.to_owned())))
-            .child(div().flex_none().child(api::step_count(steps, calls)))
+            .child(div().flex_none().child(api::step_count(steps)))
             .when(!calls.is_empty(), |d| d.cursor_pointer().hover(move |s| s.text_color(t.fg))
                 .child(div().flex_none().text_color(t.faint).child(if open { "▴" } else { "▾" }))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -145,7 +145,7 @@ mod tests {
         let mut l = run();
         for i in 1..=6 { l.apply(call(&i.to_string())); }
         assert_eq!(heading(&l.calls, true), ("Read 6", false));
-        assert_eq!(api::step_count(l.calls.len(), &l.calls), "6 steps");
+        assert_eq!(api::step_count(l.calls.len()), "6 steps");
         for i in (2..=6).rev() { l.apply(event("tool_result", &i.to_string())); }
         assert_eq!(heading(&l.calls, true), ("Read 1", false));
         l.apply(from_value(json!({"type":"tool_result","id":"1","isError":true,"output":"missing"})).unwrap());
