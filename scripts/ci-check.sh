@@ -71,7 +71,7 @@ for i in $(seq 1 60); do
 done
 
 # CI_SHARD=k/n: one of n containers (.tangled/workflows/ci*.yaml), each with its own stack and 15 minutes, running
-# its share of the stack files. Shard 1 also typechecks and lints. The unit files run in unit.yaml (scripts/ci-unit.sh).
+# its share of the stack and unit files. Shard 1 also typechecks and lints.
 shard=${CI_SHARD:-1/1}
 if [[ $shard == 1/* ]]; then
 step 'typecheck'
@@ -83,10 +83,15 @@ npm install --prefix .dev/biome --no-save --no-audit --no-fund --silent --force 
 BIOME_BINARY=$repo/.dev/biome/node_modules/@biomejs/cli-linux-x64-musl/biome node scripts/lint-ratchet.ts
 fi
 step "test (shard $shard)"
-# The Chrome layout tests skip here: .tangled/workflows/chrome.yaml runs them in a container of their own, so
-# Chrome doesn't starve the stack tests of CPU (with them here, a stack test took 6 minutes and the run hit
-# Tangled's 15-minute limit, 2026-12-15).
-unset CHROME
+# The Chrome layout tests run here too, with Nix's chromium. The container has no /etc/fonts and a small /dev/shm:
+# a fontconfig file points at the DejaVu fonts, and a wrapper gives chromium --disable-dev-shm-usage.
+mkdir -p .dev/chrome
+fonts=$(dirname "$(find /nix/store -maxdepth 6 -name 'DejaVuSans.ttf' 2>/dev/null | head -1)")
+printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig><dir>%s</dir><cachedir>%s/.dev/chrome/fc-cache</cachedir></fontconfig>\n' "$fonts" "$repo" > .dev/chrome/fonts.conf
+export FONTCONFIG_FILE=$repo/.dev/chrome/fonts.conf
+printf '#!/usr/bin/env bash\nexec "%s" --disable-dev-shm-usage "$@"\n' "$(command -v chromium)" > .dev/chrome/chromium
+chmod +x .dev/chrome/chromium
+export CHROME=$repo/.dev/chrome/chromium
 # How many files run at once: run-tests.ts sizes it from the CPU quota (cpuBudget), but this runner is shared and
 # its load comes from other jobs too (load 18 before our tests began, 2026-12-15), so CI keeps the stack pool at 3,
 # where it ran in 317 s on a quiet runner and 744 s at 5 on a busy one.

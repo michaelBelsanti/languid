@@ -1,7 +1,8 @@
-# `just check`'s typecheck, lint and stack tests on every push and pull request to main, in three containers
-# (ci.yaml, ci-2.yaml, ci-3.yaml), each against its own dev stack (PDS + PLC) with Tangled's 15 minutes. This one
-# also typechecks and lints; each runs a third of the stack files by their measured time (test/timings.json).
-# unit.yaml runs the unit and Chrome tests. The deploy gate waits for every workflow.
+# `just check` on every push and pull request to main, in four containers (ci.yaml, ci-2.yaml, ci-3.yaml,
+# ci-4.yaml), each against its own dev stack (PDS + PLC) with Tangled's 15 minutes, running a quarter of the stack
+# files and a quarter of the unit files (the Chrome tests among them) by their measured time (test/timings.json).
+# Four because Tangled ran at most four of our workflows at once (2026-12-15): more would only queue. This one also
+# typechecks and lints. The deploy gate waits for every workflow.
 when:
   - event: ["push"]
     branch: ["main"]
@@ -27,9 +28,12 @@ dependencies:
     - which
     - diffutils
     - tini
+    - chromium
+    - fontconfig
+    - dejavu_fonts
 
 steps:
   - name: "Check"
     # tini -s reaps orphaned processes, which the step's PID 1 here doesn't: the job tests wait for
     # killed process groups to go away.
-    command: "CI_SHARD=1/3 tini -s -- bash scripts/ci-check.sh"
+    command: "CI_SHARD=1/4 tini -s -- bash scripts/ci-check.sh"

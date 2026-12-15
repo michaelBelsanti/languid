@@ -9,12 +9,12 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 const TEST_DIR = path.join(ROOT, 'test')
 const ENV_FILE = path.join(ROOT, '.dev/stack.env')
 
-// Stack files' seconds on Tangled CI (median of a day's runs, 2026-12-15), for sharding and for running the slowest
+// Test files' seconds on Tangled CI (median of a day's runs, 2026-12-15), for sharding and for running the slowest
 // first, so a pool's last minutes aren't one long file alone. A file not listed counts as TIMING_DEFAULT. Refresh
 // from a CI run's "slowest test files" lines when the balance drifts.
 const TIMINGS: Record<string, number> = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/timings.json'), 'utf8'))
-const TIMING_DEFAULT = 8
-const timeOf = (f: string) => TIMINGS[f] ?? TIMING_DEFAULT
+const TIMING_DEFAULT = { stack: 8, unit: 1 }
+const timeOf = (f: string, pool: 'stack' | 'unit' = 'stack') => TIMINGS[f] ?? TIMING_DEFAULT[pool]
 
 const HEAVY_UNIT = [
   'test/eval-fixtures.test.ts',
@@ -107,17 +107,17 @@ async function main() {
   const argv = process.argv.slice(2)
   const unitOnly = argv.includes('--unit')
   const explicit = argv.filter((a) => !a.startsWith('--'))
-  // --shard=k/n: CI's k-th of n containers (.tangled/workflows/ci*.yaml), running a share of the stack files by their
-  // measured time (test/timings.json); the unit files run in unit.yaml.
+  // --shard=k/n: CI's k-th of n containers (.tangled/workflows/ci*.yaml), running its share of the stack files and of
+  // the unit files by their measured time (test/timings.json).
   const shardArg = /^--shard=(\d+)\/(\d+)$/.exec(argv.find((a) => a.startsWith('--shard=')) ?? '')
   const shard = shardArg ? { k: Number(shardArg[1]), n: Number(shardArg[2]) } : { k: 1, n: 1 }
   // Longest first, each to the shard with the least time so far: the shards finish together.
-  const mine = (files: string[]) => {
+  const mine = (files: string[], pool: 'stack' | 'unit') => {
     const load = Array.from({ length: shard.n }, () => 0)
     const out: string[] = []
-    for (const f of files) {
+    for (const f of [...files].sort((a, b) => timeOf(b, pool) - timeOf(a, pool) || a.localeCompare(b))) {
       const k = load.indexOf(Math.min(...load))
-      load[k] += timeOf(f)
+      load[k] += timeOf(f, pool)
       if (k === shard.k - 1) out.push(f)
     }
     return out
@@ -135,10 +135,10 @@ async function main() {
 
   const allStack = all.filter(isStackTest).sort((a, b) => timeOf(b) - timeOf(a) || a.localeCompare(b))
   const stackSet = new Set(allStack)
-  const stack = mine(allStack)
-  // In CI the unit files run in a workflow of their own (unit.yaml): a shard runs only stack files.
-  const unit = shardArg ? [] : orderFiles(all.filter((f) => !stackSet.has(f)), HEAVY_UNIT)
-  if (shard.n > 1) console.log(`shard ${shard.k} of ${shard.n}: ${stack.length} of ${allStack.length} stack files${unit.length ? ', and the unit files' : ''}`)
+  const stack = mine(allStack, 'stack')
+  const allUnit = orderFiles(all.filter((f) => !stackSet.has(f)), HEAVY_UNIT)
+  const unit = shardArg ? mine(allUnit, 'unit') : allUnit
+  if (shard.n > 1) console.log(`shard ${shard.k} of ${shard.n}: ${stack.length} of ${allStack.length} stack files, ${unit.length} of ${allUnit.length} unit files`)
   if (argv.includes('--list')) {
     for (const f of stack) console.log(`stack ${f}`)
     for (const f of unit) console.log(`unit  ${f}`)

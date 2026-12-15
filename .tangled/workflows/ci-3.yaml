@@ -1,4 +1,4 @@
-# The stack tests' shard 3 of 3: see ci.yaml.
+# Tests, shard 3 of 4: see ci.yaml.
 when:
   - event: ["push"]
     branch: ["main"]
@@ -24,9 +24,12 @@ dependencies:
     - which
     - diffutils
     - tini
+    - chromium
+    - fontconfig
+    - dejavu_fonts
 
 steps:
-  - name: "Stack tests 3 of 3"
+  - name: "Tests 3 of 4"
     # tini -s reaps orphaned processes, which the step's PID 1 here doesn't: the job tests wait for
     # killed process groups to go away.
-    command: "CI_SHARD=3/3 tini -s -- bash scripts/ci-check.sh"
+    command: "CI_SHARD=3/4 tini -s -- bash scripts/ci-check.sh"
