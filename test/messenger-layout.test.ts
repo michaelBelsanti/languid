@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import type http from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -58,7 +61,11 @@ test('latestMessage is the newest thread\'s last words, the owner\'s marked, kep
   assert.equal(store.latestMessage(), undefined)
 })
 
-test('Layout is in Settings under Account; the switch is off by default and the POST flips it for that owner only', async () => {
+test('Layout is in Settings under Account; the switch is off by default and the POST flips it for that owner only', async (t) => {
+  // The switch saves state: a home of its own (CI's Chrome job runs without test/setup-home.ts).
+  const before = process.env.LANGUID_HOME
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-layout-'))
+  t.after(() => { fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true }); if (before === undefined) delete process.env.LANGUID_HOME; else process.env.LANGUID_HOME = before })
   assert.match(settingsNav('/settings/layout'), /<h2>Account<\/h2>[^]*<a href="\/settings\/layout" aria-current="page">Layout<\/a>[^]*<h2>Connections/)
   const off = String(layoutPage({ messenger: false }).body)
   assert.match(off, /role="switch" aria-checked="false" aria-label="Messenger layout"/)
