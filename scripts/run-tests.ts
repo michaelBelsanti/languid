@@ -157,10 +157,11 @@ async function main() {
   const unitConc = poolConcurrency('LANGUID_UNIT_CONCURRENCY', clamp(budget.cpus - stackConc - 1, 2, 8))
   console.log(`running ${unit.length} unit files (concurrency ${unitConc}) + ${stack.length} stack files (concurrency ${stackConc}) on ${budget.cpus} CPUs (${budget.from})`)
 
-  const [unitRes, stackRes] = await Promise.all([
-    spawnPool('unit', unit, unitConc, true),
-    spawnPool('stack', stack, stackConc, false),
-  ])
+  // In a CI shard the unit files (Chrome among them) run first, then the stack files: run side by side, chromium and
+  // eight unit workers took the CPU the dev PDS needed, and stack files ran 4 to 8 times slower (2026-12-15).
+  const [unitRes, stackRes] = shardArg
+    ? [await spawnPool('unit', unit, unitConc, true), await spawnPool('stack', stack, stackConc, false)]
+    : await Promise.all([spawnPool('unit', unit, unitConc, true), spawnPool('stack', stack, stackConc, false)])
   if (unitRes.output) {
     process.stdout.write(`\n--- unit pool (${unit.length} files, exit ${unitRes.code}) ---\n${unitRes.output}`)
   }
