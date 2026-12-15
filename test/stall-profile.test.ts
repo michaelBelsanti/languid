@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { busyStretches, describeStretch, StallProfiler, type CpuProfile } from '../src/stall-profile.ts'
+import { burnCpu, sleep } from './wait.ts'
 
 const frame = (functionName: string, url = '') => ({ functionName, url, lineNumber: 9 })
 const profile: CpuProfile = {
@@ -33,9 +34,8 @@ test('the profiler reports a blocked loop and keeps the profile', async () => {
   const reports: string[] = []
   const p = new StallProfiler({ dir, log: () => undefined, report: (m) => reports.push(m), minMs: 150, windowMs: 400, intervalUs: 1000 })
   await p.start()
-  const until = Date.now() + 300
-  while (Date.now() < until) void 0
-  await new Promise((r) => setTimeout(r, 600))
+  burnCpu(300)
+  await sleep(600)
   p.stop()
   assert.equal(reports.length, 1, reports.join('\n'))
   assert.match(reports[0], /the event loop was busy for 0\.\ds: .*stall-profile\.test\.ts/)

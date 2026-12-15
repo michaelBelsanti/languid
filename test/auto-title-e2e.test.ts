@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { ownerUsage } from '../src/usage.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -46,11 +47,10 @@ test('a new thread is titled from its first message before its run ends, and onl
   const client = new LanguidClient(url, token, entry.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
   const finish = async (run: string) => {
-    let st = await client.getRun(run)
-    while (st.status === 'running') {
-      await new Promise((r) => setTimeout(r, 50))
-      st = await client.getRun(run)
-    }
+    const st = await waitFor(async () => {
+      const s = await client.getRun(run)
+      return s.status !== 'running' && s
+    }, { label: `run ${run} to finish` })
     assert.equal(st.status, 'done', st.error ?? '')
   }
   const thread = async (rkey: string) => (await client.listThreads()).find((x) => x.rkey === rkey)!

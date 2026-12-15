@@ -14,6 +14,7 @@ import { type ImportJob, loadImportJob } from '../src/import-jobs.ts'
 import { uploadTranscripts, type ImportClient, type LocalTranscript } from '../src/import-cli.ts'
 import { createImportRunner, type ImportStore } from '../src/import-run.ts'
 import { XrpcHttpError } from '../src/xrpc-error.ts'
+import { waitFor } from './wait.ts'
 
 const ENV = ['LANGUID_HOME', 'LANGUID_IMPORT_WINDOW_MB', 'LANGUID_IMPORT_MIN_FREE_MB'] as const
 let saved: Record<string, string | undefined> = {}
@@ -54,13 +55,7 @@ const chunkFiles = (job: string) => fs.readdirSync(path.join(process.env.LANGUID
 /** Transcripts the worker has read (each, not being in the format, is noted as an error). */
 const read = (j: ImportJob | undefined) => (j?.errors ?? []).map((e) => e.transcript)
 
-async function until(what: string, ok: () => boolean, ms = 5000) {
-  const end = Date.now() + ms
-  while (!ok()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 10))
-  }
-}
+const until = (what: string, ok: () => boolean, ms = 5000) => waitFor(ok, { label: what, timeoutMs: ms, everyMs: 10 })
 
 test('a streamed job is written while it uploads: whole transcripts read, read chunks dropped, the last one waits for more', async () => {
   const r = runner()

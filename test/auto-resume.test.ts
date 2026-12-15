@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { MAX_AUTO_RESUMES, nextResumes, pickUpDecision, type OpenRun } from '../src/open-runs.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -40,7 +41,7 @@ test('pick-up decisions: what resumes, what waits, what is dropped', () => {
   assert.deepEqual(pickUpDecision(note({ resumes: MAX_AUTO_RESUMES, clean: true }), thread), { do: 'resume', resumes: MAX_AUTO_RESUMES }, 'deploys never use up the cap')
 })
 
-test('boot picks up every noted run, not one the owner stopped, and holds the crash cap', { skip: skipWithoutStack(up), timeout: 180_000 }, async (t) => {
+test('boot picks up every noted run, not one the owner stopped, and holds the crash cap', { skip: skipWithoutStack(up), timeout: scaled(60_000) }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-autoresume-'))
   process.env.LANGUID_HOME = home
   const { loadState, saveState } = await import('../src/state.ts')
@@ -116,11 +117,10 @@ test('boot picks up every noted run, not one the owner stopped, and holds the cr
   // A run saves its reply a moment before it drops its note, so wait for both (CI, 2026-12-13: a slow runner
   // checked in between).
   const notesGone = () => [midCall, unanswered, deployed].every((th) => hs.getKv(OPEN_RUNS_NS, `${entry.name}/${th}`) === undefined)
-  for (let i = 0; i < 150; i++) {
+  await waitFor(async () => {
     after = await fresh()
-    if (last(after, midCall)?.role === 'assistant' && last(after, midCall)?.stopReason !== 'toolUse' && last(after, unanswered)?.role === 'assistant' && last(after, deployed)?.role === 'assistant' && notesGone()) break
-    await new Promise((r) => setTimeout(r, 100))
-  }
+    return last(after, midCall)?.role === 'assistant' && last(after, midCall)?.stopReason !== 'toolUse' && last(after, unanswered)?.role === 'assistant' && last(after, deployed)?.role === 'assistant' && notesGone()
+  }, { label: 'every noted run picked up and its note gone', everyMs: 100 })
   assert.deepEqual(last(after, midCall)?.parts[0], { type: 'text', text: 'picked up after the call' }, 'the cut-off call got its Interrupted result and the agent went on')
   assert.match(after.results.find((r) => r.value.thread === midCall)!.value.output, /Interrupted/)
   assert.deepEqual(last(after, unanswered)?.parts[0], { type: 'text', text: 'picked up' })
@@ -140,16 +140,16 @@ test('boot picks up every noted run, not one the owner stopped, and holds the cr
   // Live: a run notes itself while it goes, and the owner's Stop drops the note, so nothing resumes it.
   const held = await client.run('hold-this-run', { approval: 'deny' })
   const key = `${entry.name}/${held.thread}`
-  for (let i = 0; i < 50 && !hs.getKv(OPEN_RUNS_NS, key); i++) await new Promise((r) => setTimeout(r, 40))
+  await waitFor(() => hs.getKv(OPEN_RUNS_NS, key), { label: 'hs.getKv(OPEN_RUNS_NS, key)', timeoutMs: 30_000 })
   assert.equal(hs.getKv<OpenRun>(OPEN_RUNS_NS, key)?.resumes, 0)
   assert.equal((await client.stopRun(held.run)).stopped, true)
-  for (let i = 0; i < 50 && hs.getKv(OPEN_RUNS_NS, key); i++) await new Promise((r) => setTimeout(r, 40))
+  await waitFor(() => !(hs.getKv(OPEN_RUNS_NS, key)), { label: '!(hs.getKv(OPEN_RUNS_NS, key))', timeoutMs: 30_000 })
   assert.equal(hs.getKv(OPEN_RUNS_NS, key), undefined, 'a run the owner stopped is not picked up')
 
   // A deploy's stop keeps the note of a run it cuts off, marked clean.
   const cut = await client.run('hold-this-run again', { approval: 'deny' })
   const cutKey = `${entry.name}/${cut.thread}`
-  for (let i = 0; i < 50 && !hs.getKv(OPEN_RUNS_NS, cutKey); i++) await new Promise((r) => setTimeout(r, 40))
+  await waitFor(() => hs.getKv(OPEN_RUNS_NS, cutKey), { label: 'hs.getKv(OPEN_RUNS_NS, cutKey)', timeoutMs: 30_000 })
   // The faux model ignores the stop's abort, so the stopped run above still counts as going here.
   assert.ok((await svc.interruptRuns('a test stop', 2000)) >= 1)
   assert.equal(hs.getKv<OpenRun>(OPEN_RUNS_NS, cutKey)?.clean, true)

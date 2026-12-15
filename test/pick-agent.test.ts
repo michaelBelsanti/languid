@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -109,7 +110,7 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (out += d))
   const hint = `pka${sfx} can't use this computer ("box") yet. Allow pka${sfx} with: languid computer attach box --agent pka${sfx}`
-  for (let i = 0; i < 200 && !out.includes(hint) && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(() => !(!out.includes(hint) && child.exitCode === null), { label: '!(!out.includes(hint) && child.exitCode === null)', timeoutMs: 30_000 })
   child.kill()
   // The CLI can still write client/retries.json until it exits. Don't race the cleanup hook.
   await closed

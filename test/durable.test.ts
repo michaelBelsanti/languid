@@ -11,6 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fsyncDir, sweepTempFiles, writeFileAtomic } from '../src/durable.ts'
 import { shownEvalRun, EVAL_RUN_STALE_MS } from '../src/evals.ts'
+import { scaled, sleep } from './wait.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 
@@ -27,7 +28,7 @@ test('writeFileAtomic replaces a file whole, with its mode, and leaves no temp f
   fsyncDir(path.join(dir, 'missing')) // never throws
 })
 
-test('a process killed mid-write leaves the old file or the new one, never a broken one', { timeout: 60_000 }, async (t) => {
+test('a process killed mid-write leaves the old file or the new one, never a broken one', { timeout: scaled(60_000) }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-durable-kill-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const file = path.join(dir, 'state.json')
@@ -43,7 +44,7 @@ test('a process killed mid-write leaves the old file or the new one, never a bro
   for (let i = 0; i < 12; i++) {
     const child = spawn(process.execPath, ['--input-type=module', '--eval', script], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
     await once(child, 'message')
-    await new Promise((r) => setTimeout(r, 20 + Math.random() * 80))
+    await sleep(20 + Math.random() * 80)
     child.kill('SIGKILL')
     await once(child, 'exit')
     const v = JSON.parse(fs.readFileSync(file, 'utf8'))

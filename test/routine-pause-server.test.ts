@@ -10,6 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -146,7 +147,7 @@ test('routines pause on a lost model sign-in, with one Inbox card, and resume', 
   signedOut = false
   faux.setResponses(Array.from({ length: 10 }, () => fauxAssistantMessage([fauxText('Done.')])))
   await client.runToCompletion('hello')
-  for (let i = 0; i < 100 && pauses(); i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(() => !(pauses()), { label: '!(pauses())', timeoutMs: 30_000 })
   assert.equal(pauses(), undefined, JSON.stringify(pauses()))
   assert.equal(await enabled(other), true)
   assert.equal(await enabled(first[0]), false, 'a routine its owner turned off stays off')

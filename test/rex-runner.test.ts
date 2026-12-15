@@ -4,23 +4,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { JobManager } from '../src/jobs.ts'
 import { rexStatus, setRexEnabled } from '../src/rex.ts'
 import { logFilter } from '../src/rex-pty.ts'
 import { callSummary, connect, execute, type RunResponse } from '../src/runner.ts'
+import { waitFor } from './wait.ts'
 
 const posix = process.platform === 'darwin' || process.platform === 'linux'
 const pty = posix && spawnSync('python3', ['-c', 'import pty']).status === 0
 const origin = { agent: 'test-agent', thread: 'test-thread', call: 'test-call' }
 const read = (p: string) => fs.readFileSync(p, 'utf8')
-const until = async (check: () => boolean) => {
-  for (let i = 0; i < 200; i++) {
-    if (check()) return
-    await sleep(40)
-  }
-  assert.fail('Timed out waiting for the test job')
-}
+const until = (check: () => boolean) => waitFor(check, { label: 'the test job', everyMs: 40 })
 
 // No Rex installation, no real sessions. Model only the server calls we permit.
 // Give the real worker a real foreground PTY on both macOS and Linux.

@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pollLoops } from './poll-loop.ts'
 import { codeOnly, silentCatches } from './silent-catch.ts'
 
 type Counts = Record<string, number>
@@ -78,6 +79,8 @@ const shipped = (f: string) =>
  *   alreadyReported from src/dropped.ts, or handle it.
  * - languid/rawEnv: process.env in src/ outside src/config.ts, where every variable is listed with its kind and
  *   checked when the service starts.
+ * - languid/pollLoop (scripts/poll-loop.ts): a test polling in its own loop, by a count of tries or a Date.now()
+ *   deadline; CI's slower runner kept running them out. waitFor in test/wait.ts waits by a scaled deadline.
  * - languid/rawStackSkip: a test that skips on its own check of the dev PDS (`skip: !up && …`) skips
  *   quietly even under LANGUID_REQUIRE_STACK=1, so `just check` and CI can pass without running it.
  *   Use skipWithoutStack(up) from test/stack.ts.
@@ -94,6 +97,12 @@ const OUR_RULES: { rule: string; files: (f: string) => boolean; find: (text: str
     files: (f) => /^src\/.*\.ts$/.test(f) && f !== 'src/config.ts',
     find: (text) => [...codeOnly(text).code.matchAll(/\bprocess\.env\b/g)].map((m) => m.index),
     message: "process.env outside src/config.ts: getEnv('NAME') (listed in ENV there), setEnv or processEnv()",
+  },
+  {
+    rule: 'languid/pollLoop',
+    files: (f) => /^test\/.*\.ts$/.test(f) && f !== 'test/wait.ts',
+    find: pollLoops,
+    message: 'a hand-rolled polling loop (tries counted, or a Date.now() deadline): waitFor from test/wait.ts',
   },
   {
     rule: 'languid/rawStackSkip',

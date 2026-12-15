@@ -10,6 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -76,7 +77,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
   void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
-  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(async () => (await client.listComputers()).find((m) => m.name === 'box')?.online, { label: 'the computer box online', timeoutMs: 30_000 })
 
   const started = await fetch(`${url}/oauth/web/start`, {
     method: 'POST',
@@ -190,11 +191,13 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const checkKey = new URL(checkAt, url).searchParams.get('check')!
   // The trial runs on the faux model, which says "Done." and pins nothing, so it fails; either way the page says which.
   let checked = ''
-  for (let i = 0; i < 240; i++) {
-    checked = await (await fetch(new URL(checkAt, url), { headers: { cookie, accept: 'text/html' } })).text()
-    if (!/Reload to see how it went/.test(checked)) break
-    await new Promise((res) => setTimeout(res, 250))
-  }
+  await waitFor(
+    async () => {
+      checked = await (await fetch(new URL(checkAt, url), { headers: { cookie, accept: 'text/html' } })).text()
+      return !/Reload to see how it went/.test(checked)
+    },
+    { label: 'the check to finish', timeoutMs: 60_000, everyMs: 250 },
+  )
   const outcome = /Passes ([01]) of 1 eval<\/b> on the new instructions\./.exec(checked)
   assert.ok(outcome, checked.match(/<section class="card">.*?<\/section>/s)?.[0] ?? checked.slice(0, 500))
   if (outcome[1] === '0') assert.match(checked, /Failed:<\/p><ul class="failing"><li>Pin a block<\/li>/)

@@ -19,6 +19,7 @@ import { test } from 'node:test'
 import { jsonToLex, Lexicons, type LexiconDoc } from '@atproto/lexicon'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { scaled } from './wait.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const siteDir = path.join(root, 'docs/site')
@@ -322,7 +323,7 @@ test('the checks catch a wrong example', () => {
 /** Only the keys of a documented answer: its values are examples. */
 const keysOf = (json: string) => Object.keys(JSON.parse(json) as object).sort()
 
-test('the Developer API examples run against the service', { skip: skipWithoutStack(up), timeout: 120_000 }, async (t) => {
+test('the Developer API examples run against the service', { skip: skipWithoutStack(up), timeout: scaled(120_000) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-docs-run-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')

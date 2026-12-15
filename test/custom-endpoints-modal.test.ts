@@ -13,6 +13,7 @@ import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { CustomEndpoints, EndpointError, isModal, MAX_CHECK_RESUMES, MODAL_WAIT_MS, modalName, normalizeBaseUrl, proxyHeaders, withHeaders } from '../src/custom-endpoints.ts'
 import { modalPage, modalWaitingPage, ownServerRows } from '../src/own-server-section.ts'
 import { welcomePage } from '../src/web.ts'
+import { waitFor } from './wait.ts'
 
 const KEY = 'vllm-key-' + 'z9'.repeat(12)
 const TOKEN = 'wk-' + 'a1'.repeat(10)
@@ -176,14 +177,14 @@ test('begin: the check runs in the background, then says how it ended (without t
   assert.equal(endpoints.check('alice')?.state, 'checking')
   // One at a time per owner.
   assert.equal(endpoints.begin('alice', { preset: 'modal', baseUrl: srv.url }, rt), false)
-  while (endpoints.check('alice')?.state === 'checking') await new Promise((r) => setTimeout(r, 10))
+  await waitFor(() => !(endpoints.check('alice')?.state === 'checking'), { label: "!(endpoints.check('alice')?.state === 'checking')" })
   const done = endpoints.check('alice')
   assert.equal(done?.state, 'done')
   endpoints.clearCheck('alice')
   assert.equal(endpoints.check('alice'), undefined)
 
   endpoints.begin('bob', { preset: 'modal', baseUrl: srv.url, key: KEY, proxyKey: TOKEN, proxySecret: 'ws-wrong' }, rt)
-  while (endpoints.check('bob')?.state === 'checking') await new Promise((r) => setTimeout(r, 10))
+  await waitFor(() => !(endpoints.check('bob')?.state === 'checking'), { label: "!(endpoints.check('bob')?.state === 'checking')" })
   const failed = endpoints.check('bob')
   assert.equal(failed?.state, 'failed')
   if (failed?.state !== 'failed') return
@@ -217,7 +218,7 @@ test('a check outlives a restart: kept sealed on disk, resumed by the next proce
   const hold = new Promise<void>((r) => (release = r))
   const srv = await fakeModal(t, { proxy: true, hold })
   endpoints.begin('alice', { preset: 'modal', baseUrl: srv.url, key: KEY, proxyKey: TOKEN, proxySecret: SECRET }, rt)
-  while (!srv.seen.some((s) => s.method === 'POST')) await new Promise((r) => setTimeout(r, 10))
+  await waitFor(() => srv.seen.some((s) => s.method === 'POST'), { label: "srv.seen.some((s) => s.method === 'POST')" })
   const kept = fs.readFileSync(fs.readdirSync(path.join(dir, 'checks')).map((n) => path.join(dir, 'checks', n))[0], 'utf8')
   assert.doesNotMatch(kept, /b2b2b2|z9z9z9/)
   // A deploy: the first process stops cleanly mid-check, and its cut-off call is an interruption, not a result.
@@ -229,7 +230,7 @@ test('a check outlives a restart: kept sealed on disk, resumed by the next proce
   const next = make()
   assert.equal(next.check('alice')?.state, 'checking')
   assert.equal(await next.resumeChecks(async () => rt), 1)
-  while (next.check('alice')?.state === 'checking') await new Promise((r) => setTimeout(r, 10))
+  await waitFor(() => !(next.check('alice')?.state === 'checking'), { label: "!(next.check('alice')?.state === 'checking')" })
   const done = next.check('alice')
   assert.equal(done?.state, 'done')
   if (done?.state !== 'done') return
@@ -246,7 +247,7 @@ test('a check that keeps coming back from crashes ends as failed', async (t) => 
   let release!: () => void
   const srv = await fakeModal(t, { hold: new Promise<void>((r) => (release = r)) })
   endpoints.begin('alice', { preset: 'modal', baseUrl: srv.url }, rt)
-  while (!srv.seen.some((s) => s.method === 'POST')) await new Promise((r) => setTimeout(r, 10))
+  await waitFor(() => srv.seen.some((s) => s.method === 'POST'), { label: "srv.seen.some((s) => s.method === 'POST')" })
   // Crashes: each new process starts with no clean stop before it (resumed runs wait on the same held server).
   for (let i = 0; i < MAX_CHECK_RESUMES - 1; i++) await make().resumeChecks(async () => rt)
   const last = make()

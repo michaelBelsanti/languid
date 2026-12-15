@@ -11,6 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 /** A JSON value read field by field in asserts. */
 type Json = ReturnType<typeof JSON.parse>
@@ -58,14 +59,11 @@ test('people other than the owner message an agent through the owner’s list', 
     const r = await fetch(`${url}/xrpc/${nsid}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
     return { status: r.status, body: (await r.json()) as Json }
   }
-  const waitFor = async <T>(f: () => Promise<T | undefined>) => {
-    for (let i = 0; i < 100; i++) {
+  const whenDefined = async <T>(f: () => Promise<T | undefined>): Promise<T> =>
+    (await waitFor(async () => {
       const v = await f()
-      if (v !== undefined) return v
-      await new Promise((r) => setTimeout(r, 100))
-    }
-    throw new Error('timed out')
-  }
+      return v !== undefined && { v }
+    }, { label: String(f), everyMs: 100 })).v
 
   // Only me (the default): turned away.
   await assert.rejects(svc.deliverMessage(sender, { agent: entry.agent.handle, text: 'hi' }), /isn't taking messages/)
@@ -97,14 +95,14 @@ test('people other than the owner message an agent through the owner’s list', 
   ])
   const answered = await xrpc('ai.languid.approval.answer', { agent: entry.name, request: asks[0].uri, approved: true, always: true })
   assert.equal(answered.status, 200, JSON.stringify(answered.body))
-  const first = await waitFor(async () => {
+  const first = await whenDefined(async () => {
     const r = await svc.messageReply(sender, { agent: entry.agent.handle })
     return r.status === 'done' ? r : undefined
   })
   assert.equal(first.reply, 'hi w')
   const now = await svc.deliverMessage(sender, { agent: entry.agent.handle, text: 'and now?' })
   assert.equal(now.status, 'sent')
-  const second = await waitFor(async () => {
+  const second = await whenDefined(async () => {
     const r = await svc.messageReply(sender, { message: (now as Json).message_id })
     return r.status === 'done' ? r : undefined
   })
@@ -133,11 +131,10 @@ test('people other than the owner message an agent through the owner’s list', 
   // Tool packs (src/tools.ts TOOL_PACKS): message_agent isn't offered until the thread loads its pack, then it is.
   const client = new LanguidClient(url, token, entry.name)
   const finish = async (run: string) => {
-    let st = await client.getRun(run)
-    for (let i = 0; i < 200 && st.status === 'running'; i++) {
-      await new Promise((r) => setTimeout(r, 50))
-      st = await client.getRun(run)
-    }
+    const st = await waitFor(async () => {
+      const s = await client.getRun(run)
+      return s.status !== 'running' && s
+    }, { label: `run ${run} to finish` })
     assert.equal(st.status, 'done', st.error ?? '')
   }
   const toolNames = (ctx: Json) => {

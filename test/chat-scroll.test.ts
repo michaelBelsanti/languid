@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium, type Browser } from 'playwright-core'
 import { historyItems, openChat, scrollState, type ChatFixture } from './chat-fixture.ts'
+import { waitFor } from './wait.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-scroll.test.ts.
 const skip = !process.env.CHROME
@@ -17,7 +18,7 @@ const sendText = async (fx: ChatFixture, text: string) => {
 }
 /** Waits for the run to hand out its last batch and the page to settle on Done. */
 const runDone = async (fx: ChatFixture) => {
-  while (fx.polls.length) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(() => !(fx.polls.length), { label: '!(fx.polls.length)' })
   await fx.page.waitForSelector('#stop[hidden]', { state: 'attached' })
   await fx.page.waitForTimeout(700)
 }

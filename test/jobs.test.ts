@@ -10,15 +10,10 @@ import { test } from 'node:test'
 import { JobManager, MAX_READ_BYTES } from '../src/jobs.ts'
 import { callSummary, execute } from '../src/runner.ts'
 import { AgentStore, tagSafe } from '../src/store.ts'
+import { waitFor } from './wait.ts'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const until = async (fn: () => boolean, ms = 10_000) => {
-  const end = Date.now() + ms
-  while (!fn()) {
-    if (Date.now() > end) throw new Error('timed out')
-    await sleep(50)
-  }
-}
+const until = (fn: () => boolean, ms = 10_000) => waitFor(fn, { label: String(fn), timeoutMs: ms })
 // Match src/jobs.ts: EPERM counts as alive. On macOS a group whose leader is an unreaped zombie
 // answers EPERM, and the manager rightly still sees it as running until it is reaped.
 const alive = (pgid: number) => {

@@ -16,6 +16,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { asGroup } from '../src/groups-admin.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const host = process.env.LANGUID_GROUP_HOST
@@ -29,24 +30,11 @@ const freePort = () =>
     })
   })
 
-async function eventually<T>(what: string, check: () => Promise<T | undefined | false>, ms = 30_000): Promise<T> {
-  const until = Date.now() + ms
-  let last: unknown
-  while (Date.now() < until) {
-    try {
-      const v = await check()
-      if (v) return v
-    } catch (e) {
-      last = e
-    }
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  throw new Error(`timed out waiting for ${what}${last ? `: ${last instanceof Error ? last.message : last}` : ''}`)
-}
+const eventually = <T>(what: string, check: () => Promise<T | undefined | false>, ms = 30_000): Promise<T> => waitFor(check, { label: what, timeoutMs: ms, everyMs: 200 }) as Promise<T>
 
 type Call = Parameters<typeof asGroup>[2]
 
-test('an agent in a group: invite, join, mention, task and card, approved post, leave', { skip, timeout: 300_000 }, async (t) => {
+test('an agent in a group: invite, join, mention, task and card, approved post, leave', { skip, timeout: scaled(300_000) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-groups-'))
   process.env.LANGUID_GROUPS = '1'
   process.env.LANGUID_GROUP_HOSTS = host!

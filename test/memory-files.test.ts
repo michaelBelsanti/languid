@@ -13,6 +13,7 @@ import { skipWithoutStack } from './stack.ts'
 import { fileTree, labelOf, listing, normalizePath, parseDocument, pathOfLabel, renderDocument, shown } from '../src/files.ts'
 import { FileIndex, ftsQuery, PassageIndexer, passageDoc } from '../src/file-index.ts'
 import { decide, DEFAULT_POLICY } from '../src/policy.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -96,7 +97,7 @@ test('the index: search ranks and snippets, frontmatter queries, passages read a
   }
   const indexer = new PassageIndexer(ix, { pauseMs: 0 })
   indexer.request('s1', async (cursor) => pages[cursor ?? ''])
-  for (let i = 0; i < 50 && indexer.pending('s1'); i++) await new Promise((ok) => setTimeout(ok, 10))
+  await waitFor(() => !(indexer.pending('s1')), { label: "!(indexer.pending('s1'))", timeoutMs: 30_000 })
   assert.deepEqual(ix.passageState('s1'), { count: 2, done: true })
   assert.deepEqual(ix.archiveMonths('s1'), [{ month: '2025-03', count: 1 }, { month: '2025-04', count: 1 }])
   assert.deepEqual(ix.search('s1', 'kestrel').map((h) => [h.path, h.kind]), [['archive/2025-03/3k1.md', 'passage']])
@@ -270,7 +271,7 @@ test('blocks become files once, the memory tool works on them, and every change 
   assert.match(reread.memorySearchTool({ query: 'Cy' }), /people\/cy\.md/, 'a write after the first search is in the index')
   await repo.put(NSID.passage, '3jzzzzzzzzz22', { text: 'An old note about kestrels.', tags: ['bird'], createdAt: '2025-03-02T10:00:00.000Z' })
   reread.reindexPassages()
-  for (let i = 0; i < 100 && reread.passagesPending(); i++) await new Promise((ok) => setTimeout(ok, 20))
+  await waitFor(() => !(reread.passagesPending()), { label: '!(reread.passagesPending())', timeoutMs: 30_000 })
   assert.match(reread.memorySearchTool({ query: 'kestrels' }), /ai\.languid\.file\/archive\/2025-03\/3jzzzzzzzzz22\.md \(archive, read only\)/)
   const mem2 = (args: Record<string, unknown>) => reread.exclusive(() => reread.memoryTool(args))
   assert.match(await mem2({ command: 'view', path: 'archive' }), /ai\.languid\.file\/archive\/2025-03\/ \(1 passage\)/)

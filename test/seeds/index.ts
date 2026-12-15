@@ -9,6 +9,7 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { FAUX_MODEL, FAUX_PROVIDER } from '../../src/faux-models.ts'
+import { waitFor } from '../wait.ts'
 
 export const SEED_NAMES = ['owner', 'thread', 'approval'] as const
 export type SeedName = (typeof SEED_NAMES)[number]
@@ -47,16 +48,13 @@ export async function seed(name: SeedName, url: string, token: string, accounts:
   if (name === 'thread') return out
   await client.setApproval('ask')
   const started = await client.run('Keep it in memory please.', { thread: out.thread })
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
+  const got = await waitFor(async () => {
     const [open] = await client.listApprovals(out.thread)
-    if (open) {
-      out.approval = open.uri
-      return out
-    }
+    if (open) return { open }
     const st = await client.getRun(started.run)
-    if (st.status !== 'running') throw new Error(`the approval seed's run ended ${st.status} without asking`)
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  throw new Error('the approval seed never asked')
+    return st.status !== 'running' && { ended: st.status }
+  }, { label: 'the approval seed to ask', everyMs: 200 })
+  if (!('open' in got) || !got.open) throw new Error(`the approval seed's run ended ${'ended' in got ? got.ended : '?'} without asking`)
+  out.approval = got.open.uri
+  return out
 }

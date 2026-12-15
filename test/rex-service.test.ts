@@ -6,10 +6,10 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import type { PollResponse } from '../src/runner.ts'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then(r => r.ok).catch(() => false)
@@ -51,7 +51,7 @@ test('Rex inherits bash denials and never inherits a standing yes', async () => 
   assert.ok(agentShellProblem('rex_run', 'languid agent app-password create'))
 })
 
-test('real service: permission under Allow all, thread-bound Open, no client-supplied shell or terminal', { skip: skipWithoutStack(up), timeout: 45000 }, async t => {
+test('real service: permission under Allow all, thread-bound Open, no client-supplied shell or terminal', { skip: skipWithoutStack(up), timeout: scaled(45000) }, async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-rex-api-'))
   process.env.LANGUID_HOME = home
   const { loadState } = await import('../src/state.ts')
@@ -98,8 +98,10 @@ test('real service: permission under Allow all, thread-bound Open, no client-sup
   assert.equal((await c.executeTool(recorded.callId, tool, {}, false)).isError, true)
   faux.setResponses([msg(), fauxAssistantMessage([fauxText('Done')])])
   const { thread } = await c.run('Run the tests in Rex', { computer: 'box', approval: 'allow' })
-  let asks = await c.listApprovals(thread)
-  for (let i = 0; !asks.length && i < 100; i++) { await delay(60); asks = await c.listApprovals(thread) }
+  const asks = await waitFor(async () => {
+    const a = await c.listApprovals(thread)
+    return a.length > 0 && a
+  }, { label: 'the Rex ask', everyMs: 60 })
   assert.equal(asks[0]?.tool, tool)
   assert.equal(asks[0]?.always, undefined)
   await assert.rejects(c.answerApproval(asks[0].uri, true, { always: true }))
@@ -112,8 +114,10 @@ test('real service: permission under Allow all, thread-bound Open, no client-sup
   assert.equal(run.origin?.thread, thread)
   const job = 'job_aa11aa11aa'
   await post('result', { id: run.id, output: 'Started.', isError: false, details: { session: 'languid-0123456789ab', job: { id: job, command: args.command, logPath: '/private/output.log', startedAt: new Date().toISOString(), interactive: true } } })
-  let view = await c.threadItems(thread)
-  for (let i = 0; !view.rexJobs && i < 70; i++) { await delay(60); view = await c.threadItems(thread) }
+  const view = await waitFor(async () => {
+    const v = await c.threadItems(thread)
+    return v.rexJobs && v
+  }, { label: "the thread's Rex job", everyMs: 60 })
   assert.deepEqual(view.rexJobs, [{ job, computer: 'box', label: args.call_intention, interactive: true, running: true }])
   assert.equal((await c.threadItems(other)).rexJobs, undefined)
   await assert.rejects(c.openRex(other, job), /JobNotFound/)

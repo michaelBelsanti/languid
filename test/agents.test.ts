@@ -14,6 +14,7 @@ import { type AssistantMessage, type ToolResultMessage, createModels, fauxAssist
 import { skipWithoutStack } from './stack.ts'
 import { isContextUpdate } from '../src/prompt-context.ts'
 import { hostStore } from '../src/host-store.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -62,16 +63,7 @@ const lastToolResult = (ctx: any) => {
 const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
 
 /** Poll until `check` gives something truthy. */
-// By time, not a count of tries: CI's runner is slower than a workstation (2026-12-15).
-async function eventually<T>(what: string, check: () => Promise<T | undefined | false>, ms = 60_000): Promise<T> {
-  const deadline = Date.now() + ms
-  while (Date.now() < deadline) {
-    const v = await check()
-    if (v) return v
-    await new Promise((r) => setTimeout(r, 50))
-  }
-  throw new Error(`timed out waiting for ${what}`)
-}
+const eventually = <T>(what: string, check: () => Promise<T | undefined | false>, ms = 60_000): Promise<T> => waitFor(check, { label: what, timeoutMs: ms }) as Promise<T>
 
 test('tasks return at once, run on child threads, wake their thread with the result, and are kept until deleted', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-'))

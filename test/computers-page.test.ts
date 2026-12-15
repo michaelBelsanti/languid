@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -70,7 +71,7 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
   void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
-  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(async () => (await client.listComputers()).find((m) => m.name === 'box')?.online, { label: 'the computer box online', timeoutMs: 30_000 })
 
   const started = await fetch(`${url}/oauth/web/start`, {
     method: 'POST',

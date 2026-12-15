@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { scoreModel, type ScoreProgress } from '../src/train-eval.ts'
 import type { Scores } from '../src/training.ts'
+import { waitFor } from './wait.ts'
 
 const set = {
   contexts: { c: { system: 's', tools: [] } },
@@ -49,7 +50,7 @@ test('a restart mid-evaluation: the job is kept on disk, resumes from its progre
   const first = scoreModel('m/ck10', deps(9, { max: 2, spent: 0 }))
   void first
   // Let the first process run until it hangs.
-  for (let i = 0; i < 50 && calls.length <= 9; i++) await new Promise((r) => setTimeout(r, 5))
+  await waitFor(() => !(calls.length <= 9), { label: '!(calls.length <= 9)', timeoutMs: 30_000 })
   await new Promise((r) => setTimeout(r, 20))
   const kept = ej.unfinishedJobs()
   assert.equal(kept.length, 1, 'the job is on disk')

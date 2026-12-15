@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
 import { connect } from '../src/runner.ts'
+import { waitFor } from './wait.ts'
 
 // The trays read the runner's log: "poll failed" shows Reconnecting, so a good poll after it must log "connected to" again.
 test('the runner says it is connected again after a failed poll', async () => {
@@ -19,8 +20,7 @@ test('the runner says it is connected again after a failed poll', async () => {
   const lines: string[] = []
   const stop = new AbortController()
   const done = connect({ serviceUrl: url, token: 't', signal: stop.signal, log: (l: string) => lines.push(l) })
-  const deadline = Date.now() + 10_000
-  while (lines.filter((l) => l.startsWith('connected to')).length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20))
+  await waitFor(() => lines.filter((l) => l.startsWith('connected to')).length >= 2, { label: 'a second connection', timeoutMs: 10_000, everyMs: 20 }).catch((e: Error) => lines.push(e.message))
   stop.abort()
   await done.catch(() => {})
   server.closeAllConnections()

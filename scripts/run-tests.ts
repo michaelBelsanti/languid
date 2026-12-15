@@ -8,28 +8,31 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 const TEST_DIR = path.join(ROOT, 'test')
 const ENV_FILE = path.join(ROOT, '.dev/stack.env')
 
+// Slowest first, so the pool's last minutes aren't one long file alone: Tangled CI's per-file times, 2026-12-15
+// (scripts/test-timing-reporter.ts prints them at the end of every run).
 const HEAVY_STACK = [
-  'test/approval-records.test.ts',
-  'test/wakeups-e2e.test.ts',
-  'test/agent-settings.test.ts',
-  'test/evals.test.ts',
-  'test/routine-pause-server.test.ts',
-  'test/server.test.ts',
-  'test/chat.test.ts',
-  'test/remote-jobs.test.ts',
   'test/agents.test.ts',
-  'test/wakeups-server.test.ts',
-  'test/xrpc-malformed.test.ts',
-  'test/computers.test.ts',
-  'test/space-access.test.ts',
+  'test/approval-records.test.ts',
   'test/resume-after-restart.test.ts',
-  'test/store-eviction.test.ts',
-  'test/oauth.test.ts',
-  'test/messaging-e2e.test.ts',
+  'test/wakeups-e2e.test.ts',
+  'test/machine-turn.test.ts',
+  'test/chat.test.ts',
+  'test/agent-settings.test.ts',
+  'test/server.test.ts',
   'test/stub-service.test.ts',
-  'test/routines-page.test.ts',
-  'test/import-run.test.ts',
-  'test/files.test.ts',
+  'test/memory-files.test.ts',
+  'test/letta-import.test.ts',
+  'test/telemetry.test.ts',
+  'test/link-agent.test.ts',
+  'test/messaging-e2e.test.ts',
+  'test/computers.test.ts',
+  'test/grading-e2e.test.ts',
+  'test/authority.test.ts',
+  'test/routine-pause-server.test.ts',
+  'test/evals.test.ts',
+  'test/wakeups-server.test.ts',
+  'test/compaction.test.ts',
+  'test/oauth.test.ts',
 ]
 
 const HEAVY_UNIT = [

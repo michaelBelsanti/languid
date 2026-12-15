@@ -14,6 +14,7 @@ import { skipWithoutStack } from './stack.ts'
 import { flexLane, flexPrice, responsesBody, type FlexDeps } from '../src/flex-lane.ts'
 import { Sail } from '../src/sail.ts'
 import { directLane, pickLane, priceCap } from '../src/step.ts'
+import { scaled } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -136,7 +137,7 @@ test('a Slow step never turns Fast: it waits with no deadline, goes to Sail agai
   }
 })
 
-test('a Machine run on the flex lane survives a restart between submit and answer, and goes on through its tool calls', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+test('a Machine run on the flex lane survives a restart between submit and answer, and goes on through its tool calls', { skip: skipWithoutStack(up), timeout: scaled(60_000) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-flex-run-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
@@ -291,7 +292,7 @@ test("a saved Sail key lists Sail's models on the owner's own runtime, which has
   assert.equal((await other.getAvailable('sail')).length, 0)
 })
 
-test('a Slow chat turn waits at Sail, writes nothing, and a restarted harness answers the same message', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+test('a Slow chat turn waits at Sail, writes nothing, and a restarted harness answers the same message', { skip: skipWithoutStack(up), timeout: scaled(60_000) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-slow-chat-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
@@ -375,7 +376,7 @@ test('the picker: a Speed row with what to expect, Slow narrowing the list to mo
   assert.deepEqual([latencyOf('slow', true), latencyOf('fast', true), latencyOf('fast', false)], ['whenever', 'now', 'soon'])
 })
 
-test('Slow stays on models that can run slow: a model that can’t takes the saved speed to Fast', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+test('Slow stays on models that can run slow: a model that can’t takes the saved speed to Fast', { skip: skipWithoutStack(up), timeout: scaled(60_000) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-slow-only-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')

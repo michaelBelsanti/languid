@@ -12,6 +12,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -99,16 +100,11 @@ test('feedback_share in an allow-all chat asks the owner, and their yes shares',
   const base = `${url}/agents/${entry.agent.handle}`
   const post = (p: string, body: unknown) => fetch(`${base}${p}`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const getRun = async (run: string) => (await (await fetch(`${base}/runs/${run}?since=0`, { headers: { cookie } })).json()) as RunState
-  // By time, not a count of polls: CI's runner is slower than a workstation (2026-12-15).
-  async function until(run: string, done: (s: RunState) => boolean) {
-    const deadline = Date.now() + 60_000
-    while (Date.now() < deadline) {
+  const until = (run: string, done: (s: RunState) => boolean): Promise<RunState> =>
+    waitFor(async () => {
       const s = await getRun(run)
-      if (done(s)) return s
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    throw new Error('timed out waiting for the run')
-  }
+      return done(s) && s
+    }, { label: `run ${run}`, timeoutMs: 60_000 })
 
   // ---- No: asked in an allow-all chat (the call written as text, as Inkling does), and the owner says no ----
   faux.setResponses([

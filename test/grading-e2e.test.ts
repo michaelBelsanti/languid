@@ -12,6 +12,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -111,7 +112,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   await client().setGrading(true)
   faux.setResponses([fauxAssistantMessage([fauxText('About 10 g of salt.')])])
   const sent = await client().run('How much salt for 500 g of flour?')
-  for (let st = await client().getRun(sent.run); st.status === 'running'; st = await client().getRun(sent.run)) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(async () => (await client().getRun(sent.run)).status !== 'running', { label: 'the run to finish' })
 
   const handle = entry.agent.handle
   const grades = async () => {
@@ -120,10 +121,10 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
     return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; html: string }[] }
   }
   let g = await grades()
-  for (let i = 0; i < 200 && (g.pending || !g.marks.some((m) => !m.pending)); i++) {
-    await new Promise((r) => setTimeout(r, 100))
+  await waitFor(async () => {
     g = await grades()
-  }
+    return !g.pending && g.marks.some((m) => !m.pending)
+  }, { label: 'a graded mark', everyMs: 100 })
   const mark = g.marks.find((m) => !m.pending)
   assert.ok(mark, `graded: ${JSON.stringify(g)}`)
   assert.equal(g.pending, false)
@@ -162,7 +163,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   else fs.writeFileSync(path.join(process.env.LANGUID_HOME!, 'grade-queue.json'), JSON.stringify([job]))
   ;({ svc, url } = await boot())
   const queued = () => (hostStore() ? (hostStore()!.getKv<unknown[]>('gradeQueue', 'queue') ?? []) : JSON.parse(fs.readFileSync(path.join(process.env.LANGUID_HOME!, 'grade-queue.json'), 'utf8') || '[]'))
-  for (let i = 0; i < 200 && (judged === after || queued().length); i++) await new Promise((r) => setTimeout(r, 100))
+  await waitFor(() => !((judged === after || queued().length)), { label: '!((judged === after || queued().length))', timeoutMs: 30_000 })
   assert.ok(judged > after, 'graded again after the restart')
   assert.equal(queued().length, 0, 'taken off the queue once graded')
   // Kept in the agent's space, linked to the reply; the page still shows one grade for it.
@@ -172,7 +173,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.equal(again.marks.filter((m) => m.message === mark.message).length, 1)
   // Migrated: the same links open the stored graders.
   await evalsAt('')
-  for (let i = 0; i < 100 && (await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length < 3; i++) await new Promise((r) => setTimeout(r, 100))
+  await waitFor(async () => !((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length < 3), { label: '!((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length < 3)', timeoutMs: 30_000 })
   assert.equal((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length, 3, 'migrated')
   await clickThrough('migrated')
 })

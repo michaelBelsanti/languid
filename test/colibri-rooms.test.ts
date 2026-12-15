@@ -12,6 +12,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -95,14 +96,11 @@ test('Colibri rooms: the owner sets them in words; an agent asks, and only the o
   const ask = (value: string) =>
     fauxAssistantMessage([fauxToolCall('colibri_send', { call_intention: 'Ask to hear all of #news', action: 'request', channel: 'news', value, reason: 'People ask me questions there.' })], { stopReason: 'toolUse' })
   type RunState = { status: string; events: { type: string; tool?: string; request?: string }[] }
-  async function until(run: string, done: (st: RunState) => boolean) {
-    for (let i = 0; i < 300; i++) {
+  const until = (run: string, done: (st: RunState) => boolean): Promise<RunState> =>
+    waitFor(async () => {
       const st = (await client.getRun(run, 0)) as unknown as RunState
-      if (done(st)) return st
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    throw new Error('timed out waiting for the run')
-  }
+      return done(st) && st
+    }, { label: `run ${run}` })
   let seen = ''
   faux.setResponses([ask('all'), (context) => ((seen = JSON.stringify(context)), fauxAssistantMessage([fauxText('Asked.')]))])
   const one = await client.run('can you join #news?', { approval: 'allow' })

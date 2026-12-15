@@ -14,6 +14,7 @@ import { opsLogText, type OpsEvent } from '../src/ops.ts'
 import { DEFAULT_POLICY, floor, narrow, XRPC_CALL_METHOD } from '../src/policy.ts'
 import { MAINTAINER_TOOLS } from '../src/tools.ts'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -128,7 +129,7 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   // Boot adopts it: same DID and credentials as the ops account, owned by the installation owner.
   let entry
   // Up to 30 s: boot does this among its other work, which takes longer on a slow CI runner.
-  for (let i = 0; i < 300 && !(entry = loadState().agents[OPS_AGENT]); i++) await new Promise((r) => setTimeout(r, 100))
+  entry = await waitFor(() => loadState().agents[OPS_AGENT], { label: 'the ops agent in state', timeoutMs: 30_000 })
   assert.ok(entry, 'the ops agent exists after boot')
   let s = loadState()
   assert.equal(entry.agent.did, opsDid)
@@ -147,10 +148,10 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   const wanted = ['Error triage', 'Triage']
   const names = (ms: { value: { name: string } }[]) => ms.map((m) => m.value.name).sort()
   let machines: any[] = []
-  for (let i = 0; i < 100 && names(machines).length < 2; i++) {
+  await waitFor(async () => {
     machines = await repo.list(NSID.machine)
-    if (names(machines).length < 2) await new Promise((r) => setTimeout(r, 100))
-  }
+    return names(machines).length >= 2
+  }, { label: 'both machines written', everyMs: 100 })
   assert.deepEqual(names(machines), wanted)
   assert.equal(machines.find((m) => m.value.name === 'Triage').value.enabled, false)
   assert.equal(machines.find((m) => m.value.name === 'Error triage').value.enabled, true)

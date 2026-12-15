@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { chromium, type Browser, type Frame } from 'playwright-core'
 import { openChat } from './chat-fixture.ts'
 import { tileFilesOf } from '../src/tiles.ts'
+import { scaled } from './wait.ts'
 
 const skip = !process.env.CHROME
 let browser: Browser
@@ -30,7 +31,7 @@ const view = {
 
 const at = '2026-12-10T00:00:00Z'
 
-test('a tile URI on its own line runs as the tile, cut off from the network', { skip, timeout: 60_000 }, async () => {
+test('a tile URI on its own line runs as the tile, cut off from the network', { skip, timeout: scaled(60_000) }, async () => {
   const fx = await openChat(await launch(), {
     width: 1280,
     height: 900,

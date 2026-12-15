@@ -7,11 +7,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
+import { scaled } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('the approval seed leaves an owner, an agent on the scripted model, a thread with a tool call, and an open approval', { skip: skipWithoutStack(up), timeout: 90_000 }, async (t) => {
+test('the approval seed leaves an owner, an agent on the scripted model, a thread with a tool call, and an open approval', { skip: skipWithoutStack(up), timeout: scaled(90_000) }, async (t) => {
   const home = process.env.LANGUID_HOME
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-seeds-'))
   const { FAUX_FIXTURE, seed, seedAccounts } = await import('./seeds/index.ts')

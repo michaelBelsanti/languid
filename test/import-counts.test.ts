@@ -19,6 +19,7 @@ import { NSID } from '../src/records.ts'
 import { localTranscripts } from '../src/import-cli.ts'
 import { hermesHome } from './fixtures/hermes.ts'
 import type { ImportBudget } from '../src/import-budget.ts'
+import { waitFor } from './wait.ts'
 
 let saved: string | undefined
 beforeEach(() => {
@@ -97,13 +98,7 @@ function runner(store: unknown, budget = freeBudget) {
   return createImportRunner({ store: async () => store as ImportStore, withLock: (_a, fn) => fn(), log: () => undefined, budget })
 }
 
-async function until(what: string, ok: () => boolean, ms = 5000) {
-  const end = Date.now() + ms
-  while (!ok()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 10))
-  }
-}
+const until = (what: string, ok: () => boolean, ms = 5000) => waitFor(ok, { label: what, timeoutMs: ms, everyMs: 10 })
 
 const caller = { did: 'did:plc:owner' }
 const COUNTED = ['sessions', 'threads', 'subagents', 'messages', 'calls', 'results', 'summaries', 'records'] as const

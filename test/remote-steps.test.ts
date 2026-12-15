@@ -6,6 +6,7 @@ import { createAssistantMessageEventStream, type AssistantMessage, type Assistan
 import { REMOTE_OK, RemoteSteps, workerAuthorized } from '../src/remote-steps.ts'
 import { advance, directLane } from '../src/step.ts'
 import { work } from '../src/step-worker.ts'
+import { waitFor } from './wait.ts'
 
 type Stream = NonNullable<Parameters<typeof work>[0]['stream']>
 
@@ -246,7 +247,7 @@ test('a `now` step goes to a polling worker and streams its text back as it come
   const worker = work({ host: s.host, secret, idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
   try {
     // Wait until the worker is polling.
-    while (!steps.status().workers) await new Promise((r) => setTimeout(r, 5))
+    await waitFor(() => steps.status().workers, { label: 'steps.status().workers' })
     await new Promise((r) => setTimeout(r, 20))
     const { models, local } = fakeModels()
     const deltas: { text: string; at: number }[] = []
@@ -282,7 +283,7 @@ test('stopping a streamed step stops the call on the worker', async () => {
     }) as unknown as Stream,
   })
   try {
-    while (!steps.status().workers) await new Promise((r) => setTimeout(r, 5))
+    await waitFor(() => steps.status().workers, { label: 'steps.status().workers' })
     await new Promise((r) => setTimeout(r, 20))
     const { models } = fakeModels()
     const ac = new AbortController()
@@ -292,9 +293,7 @@ test('stopping a streamed step stops the call on the worker', async () => {
       0,
     )
     await assert.rejects(done)
-    const t = Date.now()
-    while (!aborted && Date.now() - t < 2000) await new Promise((r) => setTimeout(r, 20))
-    assert.ok(aborted, 'the worker stopped its model call')
+    await waitFor(() => aborted, { label: 'the worker stopping its model call', timeoutMs: 2000, everyMs: 20 })
   } finally {
     await worker
     s.server.close()
@@ -320,7 +319,7 @@ test("a streamed step's events that don't get through once are sent again, and t
   const s = await serve(steps, secret, { dropEvents: 1 })
   const worker = work({ host: s.host, secret, idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
   try {
-    while (!steps.status().workers) await new Promise((r) => setTimeout(r, 5))
+    await waitFor(() => steps.status().workers, { label: 'steps.status().workers' })
     await new Promise((r) => setTimeout(r, 20))
     const { models, local } = fakeModels()
     const deltas: string[] = []

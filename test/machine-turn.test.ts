@@ -11,11 +11,12 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { scaled } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('a Machine run is a conversation in the turn loop: its tools, the same asks, a named wakeup, no step cap outside eval trials, resume', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
+test('a Machine run is a conversation in the turn loop: its tools, the same asks, a named wakeup, no step cap outside eval trials, resume', { skip: skipWithoutStack(up), timeout: scaled(60_000) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machine-turn-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')

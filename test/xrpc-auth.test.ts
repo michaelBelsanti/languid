@@ -15,6 +15,7 @@ import { Session } from '../src/atproto/xrpc.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, narrow, parsePolicy, serviceRule, visible, withBuiltins, XRPC_CALL_METHOD, type Policy } from '../src/policy.ts'
 import { ServiceAuth } from '../src/service-auth.ts'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -430,12 +431,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
 
   const started = await client.run('check pds status', { approval: 'ask' })
   // Wait for the approval request to appear.
-  let approval: any
-  for (let i = 0; i < 200 && !approval; i++) {
-    const list = await client.listApprovals(started.thread)
-    approval = list[0]
-    if (!approval) await new Promise((r) => setTimeout(r, 50))
-  }
+  const approval: any = await waitFor(async () => (await client.listApprovals(started.thread))[0], { label: 'the approval request' })
   assert.ok(approval, 'expected an approval request for unapproved service "pds"')
   assert.equal(approval.tool, XRPC_CALL_METHOD)
   assert.deepEqual(approval.always, { xrpc: 'com.atproto.sync.getRepoStatus' })
@@ -444,11 +440,10 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.deepEqual(ans.rule, { tool: XRPC_CALL_METHOD, xrpc: 'com.atproto.sync.getRepoStatus' })
 
   // Wait for the run to finish: the second call in the same script should NOT ask!
-  let status = await client.getRun(started.run)
-  for (let i = 0; i < 200 && status.status === 'running'; i++) {
-    await new Promise((r) => setTimeout(r, 50))
-    status = await client.getRun(started.run)
-  }
+  const status = await waitFor(async () => {
+    const s = await client.getRun(started.run)
+    return s.status !== 'running' && s
+  }, { label: 'the run to finish' })
   assert.equal(status.status, 'done')
   const toolResult = status.events.find((e: any) => e.type === 'tool_result') as any
   assert.equal(toolResult.isError, false, toolResult.output)

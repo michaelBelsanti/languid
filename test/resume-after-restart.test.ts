@@ -12,6 +12,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -71,7 +72,7 @@ test('a thread cut off mid-call is picked up after a restart', { skip: skipWitho
 })
 
 
-test('SIGKILL: boot resumes accepted chat only, without repeating tool effects', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+test('SIGKILL: boot resumes accepted chat only, without repeating tool effects', { skip: skipWithoutStack(up), timeout: scaled(45_000) }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-sigkill-'))
   process.env.LANGUID_HOME = home
   const { loadState, saveState } = await import('../src/state.ts')
@@ -122,14 +123,11 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
     await h.load()
     return h
   }
-  const until = async <T>(fn: () => Promise<T | undefined>, why: string): Promise<T> => {
-    for (let i = 0; i < 200; i++) {
+  const until = async <T>(fn: () => Promise<T | undefined>, why: string): Promise<T> =>
+    (await waitFor(async () => {
       const result = await fn()
-      if (result !== undefined) return result
-      await new Promise((resolve) => setTimeout(resolve, 40))
-    }
-    throw new Error(`timed out: ${why}`)
-  }
+      return result !== undefined && { result }
+    }, { label: why, everyMs: 40 })).result
   async function service(phase: 'before' | 'after') {
     const child = spawn(process.execPath, ['--input-type=module', '--eval', `
       import { createService } from './src/server.ts'
@@ -261,7 +259,7 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   assert.equal(duplicate.message, pending.message)
 })
 
-test('a chat turn in a Machine thread whose run finished is recovered like any chat', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+test('a chat turn in a Machine thread whose run finished is recovered like any chat', { skip: skipWithoutStack(up), timeout: scaled(45_000) }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machinechat-'))
   process.env.LANGUID_HOME = home
   const { loadState, saveState } = await import('../src/state.ts')
@@ -321,7 +319,7 @@ test('a chat turn in a Machine thread whose run finished is recovered like any c
   assert.ok(intents.some((r) => r.rkey === thread), 'a chat intent marks the turn for recovery')
 })
 
-test('a graceful stop lets a run going finish, then gives up on one that would not', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+test('a graceful stop lets a run going finish, then gives up on one that would not', { skip: skipWithoutStack(up), timeout: scaled(45_000) }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-drain-'))
   process.env.LANGUID_HOME = home
   const { loadState, saveState } = await import('../src/state.ts')
@@ -379,7 +377,7 @@ test('a graceful stop lets a run going finish, then gives up on one that would n
   assert.match(stopped?.message ?? '', /\(1 run\(s\) going, to resume after the restart\)/)
 })
 
-test('a graceful stop waits for a pi model call streaming, and turns new ones away to the next process', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+test('a graceful stop waits for a pi model call streaming, and turns new ones away to the next process', { skip: skipWithoutStack(up), timeout: scaled(45_000) }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-drain-stream-'))
   process.env.LANGUID_HOME = home
   const { loadState } = await import('../src/state.ts')

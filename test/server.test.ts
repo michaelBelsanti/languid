@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, PI_ATTRIBUTION, type AssistantMessage } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { ownerUsage } from '../src/usage.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -87,7 +88,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
     const r = await fetch(`${url}/xrpc/ai.languid.runner.poll`, { method: 'POST', headers: { authorization: `Bearer ${bad}` }, body: '{}' })
     assert.equal(r.status, 401)
   }
-  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(async () => (await client.listComputers()).find((m) => m.name === 'box')?.online, { label: 'the computer box online', timeoutMs: 30_000 })
   assert.deepEqual((await client.listComputers()).map((m) => [m.name, m.online]), [['box', true]])
   const info = await client.describe()
   assert.deepEqual(info.computers, ['box'])
@@ -259,11 +260,10 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.equal(started.thread, thread, 'continue picks the latest thread')
   // While it runs, pi can't write into its thread (the run is its one writer).
   await assert.rejects(client.recordMessage(thread, { role: 'user', content: 'hi', timestamp: Date.now() }), /ThreadBusy/)
-  let st = await client.getRun(started.run)
-  while (st.status === 'running') {
-    await new Promise((r) => setTimeout(r, 50))
-    st = await client.getRun(started.run)
-  }
+  let st = await waitFor(async () => {
+    const s = await client.getRun(started.run)
+    return s.status !== 'running' && s
+  }, { label: 'the run to finish' })
   assert.equal(st.status, 'done', st.error ?? '')
   assert.deepEqual(st.events.map((e) => e.type), ['text', 'tool_call', 'tool_call', 'tool_result', 'tool_result', 'text'])
   const shellResult = st.events.find((e) => e.type === 'tool_result' && e.tool === 'bash') as any
@@ -297,11 +297,10 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.notEqual(done.thread, thread, 'a run without thread/continue gets a new thread')
 
   // ---- each run leaves an ai.languid.run record in the agent's space, read with listRuns ----
-  let runList = await client.listRuns()
-  for (let i = 0; i < 100 && !runList.runs.some((r) => r.value.thread === done.thread); i++) {
-    await new Promise((r) => setTimeout(r, 50))
-    runList = await client.listRuns()
-  }
+  const runList = await waitFor(async () => {
+    const l = await client.listRuns()
+    return l.runs.some((r) => r.value.thread === done.thread) && l
+  }, { label: "the run's record" })
   const ran = runList.runs.find((r) => r.value.thread === done.thread)
   assert.ok(ran, 'the run has a record')
   assert.equal(ran.value.kind, 'chat')
@@ -345,11 +344,10 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.equal(late.accepted, 'queued')
   assert.equal(late.run, slow.run)
   release()
-  let slowDone = await client.getRun(slow.run)
-  while (slowDone.status === 'running') {
-    await new Promise((r) => setTimeout(r, 50))
-    slowDone = await client.getRun(slow.run)
-  }
+  let slowDone = await waitFor(async () => {
+    const s = await client.getRun(slow.run)
+    return s.status !== 'running' && s
+  }, { label: 'the run to finish' })
   assert.equal(slowDone.status, 'done', slowDone.error ?? '')
   // The first answer was written without the late message, so the run went round again for it.
   assert.deepEqual(slowDone.events.map((e) => (e as any).text), ['slow answer', 'both answered'])
@@ -518,11 +516,10 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
     const sent = await runWithImages([{ data: png, mimeType: 'image/png' }], prompt)
     assert.equal(sent.status, 200, await sent.clone().text())
     const run = await sent.json() as { run: string; thread: string }
-    let status = await client.getRun(run.run)
-    while (status.status === 'running') {
-      await new Promise((r) => setTimeout(r, 50))
-      status = await client.getRun(run.run)
-    }
+    let status = await waitFor(async () => {
+      const s = await client.getRun(run.run)
+      return s.status !== 'running' && s
+    }, { label: 'the run to finish' })
     assert.equal(status.status, 'done', status.error ?? '')
     // A completely new service has no optimistic state or warm image cache.
     const coldSvc = createService({ host: '127.0.0.1', port: 0, token, models: async () => fauxModels })

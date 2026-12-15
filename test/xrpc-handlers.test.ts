@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider } from '@earendil-works/pi-ai'
 import { boolParam, intParam, whereParam, withoutInternalKeys } from '../src/xrpc-params.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -129,10 +130,9 @@ test('file methods, schedule methods, forged routines and __job over HTTP', { sk
   assert.equal(checks.status, 200, JSON.stringify(checks.body))
   assert.equal(typeof checks.body.job, 'string')
   assert.notEqual(checks.body.job, 'mine')
-  for (let i = 0; i < 100; i++) {
+  await waitFor(async () => {
     const j = (await get('ai.languid.train.getJob', { job: checks.body.job })).body
-    if (j.status !== 'running' && j.status !== 'queued') break
-    await new Promise((r) => setTimeout(r, 100))
-  }
+    return j.status !== 'running' && j.status !== 'queued'
+  }, { label: 'the check job to end', everyMs: 100 })
   assert.ok(!fs.existsSync(path.join(process.env.LANGUID_HOME!, 'train-cursors', 'mine.json')))
 })

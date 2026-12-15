@@ -14,6 +14,7 @@ import { addMember, COLIBRI_MOD_SCOPE, parseRequestPath, requestKey, requestPath
 import { XrpcError } from '../src/atproto/xrpc.ts'
 import { describeRequest, onlySpaces, requestsOf, scopeChangeView } from '../src/scope-change.ts'
 import { checkScopeChange } from '../src/scope-check.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -235,7 +236,7 @@ test("a Space's owner approves or denies on the request page, signing in there",
   const allow = await fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie }, body: new URLSearchParams({ request: asking, agent: entry.name, action: 'allow' }) })
   assert.equal(allow.status, 303, await allow.clone().text())
   const inHome = async () => ((await owner.call('com.atproto.memberspace.listMembers', { params: { space: home } })).members as { did: string; read: boolean; write: boolean }[]).find((m) => m.did === entry.agent.did)
-  for (let i = 0; i < 50 && !(await inHome()); i++) await new Promise((r) => setTimeout(r, 100))
+  await waitFor(async () => await inHome(), { label: 'await inHome()', timeoutMs: 30_000 })
   assert.deepEqual(await inHome(), { did: entry.agent.did, read: true, write: false })
   const made = (await mine.list(NSID.spaceAccessRequest)).find((r) => r.value.space === home)
   assert.ok(made, 'the request is in the agent space')
@@ -245,11 +246,7 @@ test("a Space's owner approves or denies on the request page, signing in there",
   const carols = `at:space/${carolAccount.did}/${NSID.spaceAgent}/other${sfx}`
   const asking2 = await svc.raiseScopeChange(entry.name, state.owner!.did, { requests: [{ kind: 'space', space: carols, access: 'write' }], reason: 'Help Carol.' })
   await fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie }, body: new URLSearchParams({ request: asking2, agent: entry.name, action: 'allow' }) })
-  let waiting
-  for (let i = 0; i < 50 && !waiting; i++) {
-    waiting = (await mine.list(NSID.spaceAccessRequest)).find((r) => r.value.space === carols)
-    if (!waiting) await new Promise((r) => setTimeout(r, 100))
-  }
+  const waiting = await waitFor(async () => (await mine.list(NSID.spaceAccessRequest)).find((r) => r.value.space === carols), { label: "the request for Carol's space", everyMs: 100 })
   assert.ok(waiting)
   assert.equal(await mine.get(NSID.spaceAccessDecision, waiting.rkey), null)
   assert.equal((await fetch(`${url}${requestPath(entry.agent.did, waiting.rkey)}`)).status, 200)
@@ -262,24 +259,21 @@ test("a Space's owner approves or denies on the request page, signing in there",
     const res = await fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie }, body: new URLSearchParams({ request: r, agent: entry.name, action: 'allow' }) })
     assert.equal(res.status, 303, await res.clone().text())
   }
-  const requestFor = async (n: number) => {
-    for (let i = 0; i < 50; i++) {
+  const requestFor = (n: number) =>
+    waitFor(async () => {
       const all = (await mine.list(NSID.spaceAccessRequest)).filter((r) => r.value.space === chan)
-      if (all.length >= n) return all
-      await new Promise((r) => setTimeout(r, 100))
-    }
-    throw new Error('no request')
-  }
+      return all.length >= n && all
+    }, { label: `${n} request(s) for the Colibri channel`, everyMs: 100 })
   await allowIt({ requests: [{ kind: 'space', space: chan, invite: 'abcd1234' }], reason: 'Join the club chat.' })
   const [first] = await requestFor(1)
-  for (let i = 0; i < 50 && !(await mine.get(NSID.spaceAccessDecision, first.rkey)); i++) await new Promise((r) => setTimeout(r, 100))
+  await waitFor(async () => await mine.get(NSID.spaceAccessDecision, first.rkey), { label: 'await mine.get(NSID.spaceAccessDecision, first.rkey)', timeoutMs: 30_000 })
   assert.equal((await mine.get(NSID.spaceAccessDecision, first.rkey))?.value.by, community)
   assert.deepEqual(colibriCalls.at(-1), { as: entry.agent.did, nsid: 'social.colibri.beta.community.join', body: { community, invitation: 'abcd1234' } })
 
   // Without one, Colibri files an application; a moderator approves it on the request page.
   await allowIt({ requests: [{ kind: 'space', space: chan }], reason: 'Join the club chat.' })
   const pendingReq = (await requestFor(2)).find((r) => r.rkey !== first.rkey)!
-  for (let i = 0; i < 50 && colibriCalls.length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  await waitFor(() => !(colibriCalls.length < 2), { label: '!(colibriCalls.length < 2)', timeoutMs: 30_000 })
   assert.deepEqual(colibriCalls.at(-1), { as: entry.agent.did, nsid: 'social.colibri.beta.community.join', body: { community } })
   assert.equal(await mine.get(NSID.spaceAccessDecision, pendingReq.rkey), null)
   const colibriPage = await (await fetch(`${url}${requestPath(entry.agent.did, pendingReq.rkey)}`)).text()

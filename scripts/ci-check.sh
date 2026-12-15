@@ -26,7 +26,7 @@ if [[ ! -x $root/usr/local/bin/node ]]; then
   mkdir -p "$root"
   crane export --platform linux/amd64 "$image" - | tar -x -C "$root" lib usr app
 fi
-pds_node() { "$root/lib/ld-musl-x86_64.so.1" --library-path "$root/lib:$root/usr/lib:$root/usr/local/lib" "$root/usr/local/bin/node" "$@"; }
+pds_node() { exec "$root/lib/ld-musl-x86_64.so.1" --library-path "$root/lib:$root/usr/lib:$root/usr/local/lib" "$root/usr/local/bin/node" "$@"; }
 
 step 'dev stack'
 mkdir -p .dev/pds/blobs .dev/plc
@@ -82,7 +82,14 @@ step 'test'
 # Chrome doesn't starve the stack tests of CPU (with them here, a stack test took 6 minutes and the run hit
 # Tangled's 15-minute limit, 2026-12-15).
 unset CHROME
-# The runner is slower than a workstation: at the default 5 stack files at once, a different timing-sensitive
-# stack test missed its wait on each run (2026-12-13), so CI runs 3.
-LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-3} LANGUID_REQUIRE_STACK=1 npm test
+# Waits are by time now (test/wait.ts, scaled below), so the stack pool runs 5 files at once like a workstation;
+# at 5 with waits counted in tries, a different stack test missed its wait each run (2026-12-13).
+# Waits (test/wait.ts) and test timeouts stretch by this much here: the runner is several times slower than a workstation.
+export LANGUID_TEST_TIME_SCALE=${LANGUID_TEST_TIME_SCALE:-4}
+status=0
+LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-5} LANGUID_REQUIRE_STACK=1 npm test || status=$?
+# How long the PDS and PLC spent on CPU: near the stack pool's wall time means the PDS is the bottleneck.
+cpu() { awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" '{printf "%.0fs", ($14 + $15) / hz}' "/proc/$1/stat" 2>/dev/null || echo '?'; }
+echo "PDS CPU $(cpu $pds_pid), PLC CPU $(cpu $plc_pid), load $(cut -d' ' -f1-3 /proc/loadavg)"
+[[ $status -eq 0 ]] || exit $status
 step 'done'

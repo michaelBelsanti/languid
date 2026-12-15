@@ -4,10 +4,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunStatus } from '../src/client.ts'
 import { type ThreadActivity, WakeWatcher } from '../src/pi-wake.ts'
+import { waitFor } from './wait.ts'
 
 const status = (s: Partial<RunStatus>): RunStatus => ({ run: 'r1', agent: 'blip', thread: 't1', status: 'done', events: [], next: 0, startedAt: '', ...s })
 const until = async (what: string, ok: () => boolean) => {
-  for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5))
+  await waitFor(() => ok(), { label: 'ok()', timeoutMs: 30_000 })
   assert.ok(ok(), `timed out waiting for ${what}`)
 }
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))

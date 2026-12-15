@@ -11,6 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -77,7 +78,7 @@ test('messages sent during a run wait for its next step, and can be edited or re
   const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
   void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
-  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(async () => (await client.listComputers()).find((m) => m.name === 'box')?.online, { label: 'the computer box online', timeoutMs: 30_000 })
 
   const started = await fetch(`${url}/oauth/web/start`, {
     method: 'POST',
@@ -98,14 +99,11 @@ test('messages sent during a run wait for its next step, and can be edited or re
     assert.equal(r.status, 200)
     return (await r.json()) as any
   }
-  async function until(run: string, done: (st: any) => boolean) {
-    for (let i = 0; i < 200; i++) {
+  const until = (run: string, done: (st: any) => boolean) =>
+    waitFor(async () => {
       const s = await getRun(run)
-      if (done(s)) return s
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    throw new Error('timed out waiting for the run')
-  }
+      return done(s) && s
+    }, { label: `run ${run}` })
 
   // ---- queued, edited, removed, then delivered before the next model request ----
   let secondRequest = ''
@@ -236,11 +234,7 @@ test('queued messages persisted in host.sqlite are flushed and answered on the n
   t.after(() => svc.close())
 
   const client = new LanguidClient(url, token, entry.name)
-  for (let i = 0; i < 100; i++) {
-    const msgs = await client.getContext(th.rkey)
-    if (JSON.stringify(msgs).includes('Handled after crash.')) break
-    await new Promise((r) => setTimeout(r, 50))
-  }
+  await waitFor(async () => JSON.stringify(await client.getContext(th.rkey)).includes('Handled after crash.'), { label: 'the reply after the crash' })
   assert.match(sawPrompt, /Crash-recovered follow-up/)
   const checkHs = new HostStore(path.join(home, 'host.sqlite'))
   try {

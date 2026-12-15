@@ -15,6 +15,7 @@ import type { ImportClient, ImportStatus } from '../src/import-cli.ts'
 import { loadImportJob, saveImportJob, newImportJob } from '../src/import-jobs.ts'
 import { createImportRunner, type ImportStore } from '../src/import-run.ts'
 import { importLines } from '../src/tray.ts'
+import { waitFor } from './wait.ts'
 
 const ENV = ['LANGUID_HOME', 'LANGUID_IMPORT_MIN_FREE_MB'] as const
 let saved: Record<string, string | undefined> = {}
@@ -86,13 +87,7 @@ const lines = () => {
   return { out, ui: { step: () => undefined, line: (t: string) => void out.push(t) } }
 }
 
-async function until(what: string, ok: () => boolean, ms = 10_000) {
-  const end = Date.now() + ms
-  while (!ok()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 10))
-  }
-}
+const until = (what: string, ok: () => boolean, ms = 10_000) => waitFor(ok, { label: what, timeoutMs: ms, everyMs: 10 })
 
 test('without a runner: the import runs here, as before, and a rerun finds its messages there', async () => {
   assert.equal(importRunner(), undefined, 'no runner for this home')

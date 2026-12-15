@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, afterEach, beforeEach, test } from 'node:test'
+import { waitFor } from './wait.ts'
 
 // Claude Code's folder, where a sync looks (src/import-cli.ts DEFAULT_PATHS reads it once, on import).
 const claude = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-import-sync-claude-'))
@@ -84,13 +85,7 @@ function service() {
   return { r, client, records }
 }
 
-async function until(what: string, ok: () => boolean, ms = 15_000) {
-  const end = Date.now() + ms
-  while (!ok()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 10))
-  }
-}
+const until = (what: string, ok: () => boolean, ms = 15_000) => waitFor(ok, { label: what, timeoutMs: ms, everyMs: 10 })
 
 test('a sync is turned on once per tool, keeps when it began, and goes off', () => {
   const at = new Date('2026-12-11T06:00:00Z')

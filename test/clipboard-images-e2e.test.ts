@@ -7,6 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, type Message } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -72,11 +73,10 @@ test('image-only web messages reach the model and persist as private retrievable
   assert.equal(response.status, 200)
   const sent = await response.json() as any
   let run: any
-  for (let i = 0; i < 200; i++) {
+  await waitFor(async () => {
     run = await (await fetch(`${base}/runs/${sent.run}`, { headers: { cookie } })).json()
-    if (run.status !== 'running') break
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
+    return run.status !== 'running'
+  }, { label: 'the run to finish' })
   assert.equal(run.status, 'done', run.error)
   const user = seen.findLast((m) => m.role === 'user')!
   assert.ok(Array.isArray(user.content))

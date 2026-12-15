@@ -13,6 +13,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -76,26 +77,15 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
   void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, reconnectMs: 25, log: () => {} })
-  const online = async () => {
-    for (let i = 0; i < 200; i++) {
-      // Right after a restart, a connection kept from the old process may be refused once.
-      const seen = await client.listComputers().catch(() => [])
-      if (seen.find((m) => m.name === 'box')?.online) return
-      await new Promise((r) => setTimeout(r, 50))
-    }
-  }
+  // Right after a restart, a connection kept from the old process may be refused once.
+  const online = () => waitFor(async () => (await client.listComputers()).find((m) => m.name === 'box')?.online, { label: 'the computer box online' })
   await online()
 
-  // By time, not a count of polls: CI's runner is slower than a workstation (2026-12-15).
-  async function until(run: string, done: (st: any) => boolean) {
-    const deadline = Date.now() + 60_000
-    while (Date.now() < deadline) {
+  const until = (run: string, done: (st: any) => boolean) =>
+    waitFor(async () => {
       const st = (await client.getRun(run, 0)) as any
-      if (done(st)) return st
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    throw new Error('timed out waiting for the run')
-  }
+      return done(st) && st
+    }, { label: `run ${run}`, timeoutMs: 60_000 })
   const status = (p: Promise<unknown>) => p.then(() => 200, (e: any) => e.status as number)
   /** The agent's records as a fresh process sees them. */
   async function fresh() {
@@ -324,10 +314,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
       return true
     }, AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])), { name: 'AbortError' })
     assert.ok(cancelledRequest)
-    for (let i = 0; i < 100; i++) {
-      if (!(await client.listApprovals(thread)).length) break
-      await new Promise((resolve) => setTimeout(resolve, 10))
-    }
+    await waitFor(async () => !(await client.listApprovals(thread)).length, { label: 'no open approvals', everyMs: 10 })
     assert.deepEqual(await client.listApprovals(thread), [])
     assert.equal(await status(client.answerApproval(cancelledRequest, true)), 409)
     await absent('aborted')
@@ -392,10 +379,10 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     await svc.listen()
     await online()
     let open: Awaited<ReturnType<typeof client.listApprovals>>[number] | undefined
-    for (let i = 0; i < 100 && !open?.run; i++) {
+    await waitFor(async () => {
       ;[open] = await client.listApprovals(waiting.thread)
-      if (!open?.run) await new Promise((r) => setTimeout(r, 15))
-    }
+      return open?.run
+    }, { label: "the script's question with a run waiting on it", everyMs: 15 })
     assert.ok(open?.run, "the script's question is still open after the restart, with a run waiting on it")
     assert.equal(open.uri, askedS.request)
     assert.equal(open.method, 'com.atproto.repo.putRecord')
@@ -425,10 +412,10 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   await online()
   // The new process picks the question up as it loads the agent (the owner's answers are read first).
   let after: Awaited<ReturnType<typeof client.listApprovals>>[number] | undefined
-  for (let i = 0; i < 100 && !after?.run; i++) {
+  await waitFor(async () => {
     ;[after] = await client.listApprovals(third.thread)
-    if (!after?.run) await new Promise((r) => setTimeout(r, 15))
-  }
+    return after?.run
+  }, { label: 'the question with a new run waiting on it', everyMs: 15 })
   assert.ok(after, 'the question is still open after the restart')
   assert.equal(after.uri, asked3.request)
   assert.notEqual(after.run, third.run, 'a new run waits with it')

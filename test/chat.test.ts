@@ -11,6 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -96,7 +97,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
   void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
-  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(async () => (await client.listComputers()).find((m) => m.name === 'box')?.online, { label: 'the computer box online', timeoutMs: 30_000 })
 
   /** The browser's sign-in: the form, the PDS, the callback. Returns its session cookie. */
   async function signIn(handle: string) {
@@ -127,18 +128,11 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
     assert.equal(r.status, 200)
     return (await r.json()) as any
   }
-  // By time, not a count of polls: CI's runner is slower than a workstation (it ran out at 200 × 50 ms, 2026-12-15).
-  async function until(run: string, done: (st: any) => boolean) {
-    const deadline = Date.now() + 60_000
-    let last = ''
-    while (Date.now() < deadline) {
+  const until = (run: string, done: (st: any) => boolean) =>
+    waitFor(async () => {
       const st = await getRun(run)
-      if (done(st)) return st
-      last = `${JSON.stringify(st?.events?.map((e: { type: string }) => e.type) ?? [])} ${st?.status}`
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    throw new Error(`timed out waiting for the run: ${last}`)
-  }
+      return done(st) && st
+    }, { label: `run ${run}`, timeoutMs: 60_000 })
 
   // Home links to her chat in the agent switcher, and its composer can start a thread with her agent.
   const homeResponse = await fetch(`${url}/`, { headers: { cookie: `${cookie}; languid_about_skip=1` } })

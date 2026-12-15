@@ -14,6 +14,7 @@ import { promisify } from 'node:util'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { NSID } from '../src/records.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -308,7 +309,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
     ])
     const m = (await client.createMachine({ name, goal: 'Study the feed.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString(), intervalSeconds: 3600 }, permissions: { rules: [{ method: 'ai.languid.xrpc.call', effect: 'allow' }] } })).machine
     await svc.tickWakeups()
-    for (let i = 0; i < 100 && !results.length; i++) await new Promise((r) => setTimeout(r, 50))
+    await waitFor(() => results.length, { label: 'results.length', timeoutMs: 30_000 })
     return m
   }
   const feedMachine = await study('Feed study')
@@ -345,7 +346,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
     ])
     const m = (await client.createMachine({ name, goal: 'Read https://releases.invalid/acme/widget?tab=latest and tell me what is new.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString(), intervalSeconds: 3600 }, permissions: { rules: [{ method: 'ai.languid.web.fetch', effect: 'allow' }] } })).machine
     await svc.tickWakeups()
-    for (let i = 0; i < 100 && !results.length; i++) await new Promise((r) => setTimeout(r, 50))
+    await waitFor(() => results.length, { label: 'results.length', timeoutMs: 30_000 })
     return m
   }
   await watch('Watch')

@@ -11,6 +11,7 @@ import { statusLine, waitingLine, type ImportStatus } from '../src/import-cli.ts
 import { ImportBudget } from '../src/import-budget.ts'
 import { loadImportJob } from '../src/import-jobs.ts'
 import { createImportRunner, type ImportStore } from '../src/import-run.ts'
+import { waitFor } from './wait.ts'
 
 const ENV = ['LANGUID_HOME', 'LANGUID_IMPORT_JOBS', 'LANGUID_IMPORT_MIN_FREE_MB'] as const
 let saved: Record<string, string | undefined> = {}
@@ -70,13 +71,7 @@ function memoryStore(name: string, did: string, hold?: (call: number) => Promise
 /** A time as hhmm prints it: HH:MM today, or YYYY-MM-DD HH:MM on another day (a pause that ends after midnight). */
 const WHEN = String.raw`(?:\d{4}-\d\d-\d\d )?\d\d:\d\d`
 
-async function until(what: string, ok: () => boolean, ms = 10_000) {
-  const end = Date.now() + ms
-  while (!ok()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 10))
-  }
-}
+const until = (what: string, ok: () => boolean, ms = 10_000) => waitFor(ok, { label: what, timeoutMs: ms, everyMs: 10 })
 
 const owner = { did: 'did:plc:owner' }
 
@@ -120,10 +115,7 @@ test('two imports into one paced account: the smaller goes first, and the bigger
   await until('small writing', () => loadImportJob(small.job)?.status === 'running')
   // The big one's write goes through; at its next session it finds the smaller one going and lets it first.
   gates[0]()
-  let said: string | undefined
-  for (const end = Date.now() + 10_000; Date.now() < end && !/letting/.test(said ?? ''); await new Promise((res) => setTimeout(res, 20))) {
-    said = ((await r.getImport({ job: big.job }, owner)) as unknown as ImportStatus).waiting
-  }
+  await waitFor(async () => /letting/.test(((await r.getImport({ job: big.job }, owner)) as unknown as ImportStatus).waiting ?? ''), { label: 'the big import letting the small one go first', timeoutMs: 10_000, everyMs: 20 })
   const st = (await r.getImport({ job: big.job }, owner)) as unknown as ImportStatus
   assert.equal(st.waiting, `letting your smaller import into fern (Claude Code, job ${small.job}) go first: they share fern's PDS write budget`)
   assert.equal(st.counts.transcripts, 1, 'the big one waits after its first session')

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { LoginPollReply } from '../src/main.ts'
+import { waitFor } from './wait.ts'
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -92,7 +93,7 @@ test('a terminal signs in without naming an account', async (t) => {
   child.stdout.on('data', add)
   child.stderr.on('data', add)
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve))
-  while (!/Terminal code\s+(\S+)/.test(out)) await new Promise((r) => setTimeout(r, 50))
+  await waitFor(() => /Terminal code\s+(\S+)/.test(out), { label: '/Terminal code\s+(\S+)/.test(out)' })
   assert.match(out, /^Sign in your terminal\n/)
   assert.match(out, /Open the link in your browser\. Approve when the codes match\./)
   const link = out.match(/(http:\/\/127\.0\.0\.1:\d+\/oauth\/login\?flow=\S+)/)![1]
