@@ -1,0 +1,32 @@
+# The stack tests' shard 3 of 3: see ci.yaml.
+when:
+  - event: ["push"]
+    branch: ["main"]
+  - event: ["pull_request"]
+    branch: ["main"]
+  - event: ["manual"]
+
+engine: "nixery"
+
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bash
+    - coreutils
+    - gnused
+    - gnutar
+    - crane
+    - git
+    - gnugrep
+    - gawk
+    - findutils
+    - gzip
+    - which
+    - diffutils
+    - tini
+
+steps:
+  - name: "Stack tests 3 of 3"
+    # tini -s reaps orphaned processes, which the step's PID 1 here doesn't: the job tests wait for
+    # killed process groups to go away.
+    command: "CI_SHARD=3/3 tini -s -- bash scripts/ci-check.sh"

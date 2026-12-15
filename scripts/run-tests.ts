@@ -125,6 +125,15 @@ async function main() {
   const argv = process.argv.slice(2)
   const unitOnly = argv.includes('--unit')
   const explicit = argv.filter((a) => !a.startsWith('--'))
+  // --shard=k/n: CI's k-th of n containers (.tangled/workflows/ci*.yaml). The stack files are dealt out slowest
+  // first, back and forth, so each shard gets a like share of the slow ones; unit files run in shard 1 only.
+  const shardArg = /^--shard=(\d+)\/(\d+)$/.exec(argv.find((a) => a.startsWith('--shard=')) ?? '')
+  const shard = shardArg ? { k: Number(shardArg[1]), n: Number(shardArg[2]) } : { k: 1, n: 1 }
+  const mine = (files: string[]) => files.filter((_, i) => {
+    const round = Math.floor(i / shard.n)
+    const seat = i % shard.n
+    return (round % 2 === 0 ? seat : shard.n - 1 - seat) === shard.k - 1
+  })
 
   if (explicit.length > 0) {
     const res = await spawnPool('explicit', explicit, poolConcurrency('LANGUID_STACK_CONCURRENCY', 5), false)
@@ -136,9 +145,16 @@ async function main() {
     .sort()
     .map((f) => `test/${f}`)
 
-  const stack = orderFiles(all.filter(isStackTest), HEAVY_STACK)
-  const stackSet = new Set(stack)
-  const unit = orderFiles(all.filter((f) => !stackSet.has(f)), HEAVY_UNIT)
+  const allStack = orderFiles(all.filter(isStackTest), HEAVY_STACK)
+  const stackSet = new Set(allStack)
+  const stack = mine(allStack)
+  const unit = shard.k === 1 ? orderFiles(all.filter((f) => !stackSet.has(f)), HEAVY_UNIT) : []
+  if (shard.n > 1) console.log(`shard ${shard.k} of ${shard.n}: ${stack.length} of ${allStack.length} stack files${unit.length ? ', and the unit files' : ''}`)
+  if (argv.includes('--list')) {
+    for (const f of stack) console.log(`stack ${f}`)
+    for (const f of unit) console.log(`unit  ${f}`)
+    process.exit(0)
+  }
 
   if (unitOnly) {
     const res = await spawnPool('unit', unit, poolConcurrency('LANGUID_UNIT_CONCURRENCY', 8), false)

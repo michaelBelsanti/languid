@@ -70,6 +70,10 @@ for i in $(seq 1 60); do
   sleep 1
 done
 
+# CI_SHARD=k/n: one of n containers (.tangled/workflows/ci*.yaml), each with its own stack and 15 minutes. Shard 1
+# also typechecks, lints and runs the unit files.
+shard=${CI_SHARD:-1/1}
+if [[ $shard == 1/* ]]; then
 step 'typecheck'
 npx tsc -p .
 step 'lint'
@@ -77,7 +81,8 @@ step 'lint'
 biome=$(node -p "require('@biomejs/biome/package.json').version")
 npm install --prefix .dev/biome --no-save --no-audit --no-fund --silent --force "@biomejs/cli-linux-x64-musl@$biome"
 BIOME_BINARY=$repo/.dev/biome/node_modules/@biomejs/cli-linux-x64-musl/biome node scripts/lint-ratchet.ts
-step 'test'
+fi
+step "test (shard $shard)"
 # The Chrome layout tests skip here: .tangled/workflows/chrome.yaml runs them in a container of their own, so
 # Chrome doesn't starve the stack tests of CPU (with them here, a stack test took 6 minutes and the run hit
 # Tangled's 15-minute limit, 2026-12-15).
@@ -89,7 +94,7 @@ export LANGUID_STACK_CONCURRENCY=${LANGUID_STACK_CONCURRENCY:-3}
 # Waits (test/wait.ts) and test timeouts stretch by this much here: the runner is several times slower than a workstation.
 export LANGUID_TEST_TIME_SCALE=${LANGUID_TEST_TIME_SCALE:-4}
 status=0
-LANGUID_REQUIRE_STACK=1 npm test || status=$?
+LANGUID_REQUIRE_STACK=1 npm test -- "--shard=$shard" || status=$?
 # How long the PDS and PLC spent on CPU: near the stack pool's wall time means the PDS is the bottleneck.
 cpu() { awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" '{printf "%.0fs", ($14 + $15) / hz}' "/proc/$1/stat" 2>/dev/null || echo '?'; }
 echo "PDS CPU $(cpu $pds_pid), PLC CPU $(cpu $plc_pid), load $(cut -d' ' -f1-3 /proc/loadavg)"
