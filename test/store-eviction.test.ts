@@ -97,4 +97,14 @@ test('evictIdleStores drops LRU idle stores, respects pins/admissions, and reloa
   // Evicted store reloads transparently on next access.
   await c1.listThreads()
   assert.deepEqual(svc.loadedAgents(), [a1.name])
+
+  // A background poll's session doesn't load the agent's records (2026-12-15: polls kept every store in memory).
+  const polled = await svc.pollSession(a2.name)
+  assert.equal(polled.did, a2.agent.did)
+  assert.equal(await svc.pollSession(a2.name), polled, 'the session is kept between polls')
+  assert.deepEqual(svc.loadedAgents(), [a1.name])
+  // A loaded agent's poll uses its store's session.
+  await c2.listThreads()
+  assert.notEqual(await svc.pollSession(a2.name), polled)
+  await assert.rejects(svc.pollSession('no-such-agent'), /no agent named/)
 })

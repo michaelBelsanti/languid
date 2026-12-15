@@ -696,7 +696,7 @@ export function createService(opts: ServeOptions) {
       return a ? { name: a.name, owner: a.owner ?? reads.installOwner() ?? '', did: a.agent.did, handle: a.agent.handle } : undefined
     },
     store: (agent) => store(agent, null),
-    session: async (agent) => (await store(agent, null)).session,
+    session: (agent) => pollSession(agent),
     withLock: (agent, fn) => withLock(agent, fn),
     startRun: (owner, input, approval) => startRun({ did: owner, via: 'token' }, { ...input, via: 'group' }, approval),
     startTask: (agent, from, args) => startTask(agent, from, args),
@@ -1108,6 +1108,27 @@ export function createService(opts: ServeOptions) {
   const stores = new Map<string, Promise<Harness>>()
   /** The stores that have loaded, for what must be read without waiting (the sidebar's Inbox count). */
   const loadedStores = new Map<string, Harness>()
+  /**
+   * An agent's session for background reads such as notification polls: its loaded store's, or one kept here.
+   * Polls used store(), which loaded every listening agent's records and marked them used, so none was ever
+   * evicted and the host ran out of memory (2026-12-15). Only a poll that finds something loads the store.
+   */
+  const pollSessions = new Map<string, { space: string; session: Promise<AgentSession> }>()
+  function pollSession(agent: string): Promise<AgentSession> {
+    const loaded = loadedStores.get(agent)
+    if (loaded) return Promise.resolve(loaded.session)
+    const entry = reads.agent(agent)
+    if (!entry) return Promise.reject(new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`))
+    const kept = pollSessions.get(agent)
+    if (kept && kept.space === entry.space) return kept.session
+    const session = agentSession(reads.view(), entry)
+    pollSessions.set(agent, { space: entry.space, session })
+    session.catch((e: unknown) => {
+      if (pollSessions.get(agent)?.session === session) pollSessions.delete(agent)
+      dropped('a poll session that failed to open is opened again next time', e)
+    })
+    return session
+  }
   /** Each agent's error reports (src/telemetry.ts), with its own login, apart from its store. */
   const telemetries = new Map<string, Promise<AgentTelemetry>>()
   /**
@@ -1594,11 +1615,12 @@ export function createService(opts: ServeOptions) {
         if (wakeupRetry.holding(name)) continue
         try {
           // Reading the space is slow; do it before taking the lock chat turns wait on.
-          const before = await store(name, null)
+          // The sweep visits every loaded agent each tick: that isn't use, or no store would ever be evicted (2026-12-15).
+          const before = await store(name, null, { touch: false })
           const opLog = opLogFor(name)
           const listing = await listWakeupInputs(before, undefined, opLog)
           const claimed = await withLock(name, async () => {
-            const h = await store(name, null)
+            const h = await store(name, null, { touch: false })
             // After a restart, calls still waiting on the owner's answer get a run that waits with them.
             adoptAllParked(h)
             const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
@@ -1951,12 +1973,13 @@ export function createService(opts: ServeOptions) {
     if (saved) log(`moved ${saved} saved approvals for ${st.entry.name} into its computer permissions records`)
   }
 
-  function store(agent: unknown, owner: string | null): Promise<Harness> {
+  /** An agent's records in memory, loading them if they aren't. `touch: false` (the background sweep) doesn't count as use, so an idle store is still evicted. */
+  function store(agent: unknown, owner: string | null, o: { touch?: boolean } = {}): Promise<Harness> {
     if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
     const agents = reads.view().agents
     const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
     if (owner !== null && (!known || known.owner !== owner)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
-    storeLastUsed.set(agent, Date.now())
+    if (o.touch !== false || !storeLastUsed.has(agent)) storeLastUsed.set(agent, Date.now())
     let s = stores.get(agent)
     // The agent's space can move (admin migrate-authority): drop a store opened on the old one.
     if (s && known && storeSpaces.get(agent) !== known.space) {
@@ -12940,9 +12963,9 @@ export function createService(opts: ServeOptions) {
   const bskyInbound = socialInbound('bluesky')
   const delveInbound = socialInbound('delve')
   const bskyCall = async (agent: string, nsid: string, params: Record<string, unknown>, appView = BSKY_APPVIEW) => {
-    const h = await store(agent, null)
+    const session = await pollSession(agent)
     return callAuthenticatedXrpc({
-      session: h.session,
+      session,
       localPds: reads.view().pds,
       nsid,
       target: parseServiceTarget(appView),
@@ -12950,6 +12973,10 @@ export function createService(opts: ServeOptions) {
       params,
       selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
       signal: AbortSignal.timeout(20_000),
+    }).catch((e: unknown) => {
+      // A password or sign-in that changed: the next poll opens a fresh session.
+      if (e instanceof XrpcError && e.status === 401) pollSessions.delete(agent)
+      throw e
     })
   }
   const postEmbeds = new PostEmbeds({ log })
@@ -15800,6 +15827,8 @@ export function createService(opts: ServeOptions) {
       await opsMessages.load(true)
       return opsMessages.for(owner)
     },
+    /** An agent's session for background polls, without loading its records (tests). */
+    pollSession,
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
     /** Evict least-recently-used idle agent stores past `storeIdleMs` or above `maxLoadedStores` (tests). */
