@@ -14,7 +14,7 @@ import { promisify } from 'node:util'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { NSID } from '../src/records.ts'
-import { waitFor } from './wait.ts'
+import { scaled, waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -66,7 +66,8 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
     (await new SpaceRepo(await agentSession(state, agent), agent.space).list<any>(NSID.message)).filter((m) => m.value.wakeup)
 
   // Created from the CLI shortly ahead: nothing before its time, exactly one step after.
-  const soon = new Date(Date.now() + 4000)
+  // Far enough ahead that the CLI calls before the sweep finish first, on a slow runner too.
+  const soon = new Date(Date.now() + scaled(4000))
   const made = JSON.parse(await languid('routines', 'add', a.name, '--at', soon.toISOString(), 'Check', 'the', 'garden.'))
   assert.equal(made.schedule.value.prompt, 'Check the garden.')
   assert.equal(made.schedule.value.startsAt, soon.toISOString())
