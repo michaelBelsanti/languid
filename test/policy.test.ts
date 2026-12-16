@@ -116,7 +116,7 @@ test('record keys and foreign repos', () => {
   assert.equal(decide({ rules: [p.rules[0]] }, { ...put, rkey: undefined }).effect, 'deny', 'a key rule never matches a request without a key')
   const foreign = decide(p, { ...put, foreign: true })
   assert.equal(foreign.effect, 'deny')
-  assert.match(foreign.reason, /own space and its own public repo/)
+  assert.match(foreign.reason, /only to the agent's own public repo/, 'Bluesky records never go into another account')
   assert.ok(visible({ rules: [p.rules[0]] }, 'com.atproto.repo.putRecord', { collection: true, repos: ['self', 'network'] }))
   assert.deepEqual(parsePolicy({ rules: [p.rules[0]] }), { rules: [p.rules[0]] })
   assert.throws(() => parsePolicy({ rules: [{ method: 'x', rkey: '', effect: 'allow' }] }), /rkey must be a non-empty string/)

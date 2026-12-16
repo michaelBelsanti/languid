@@ -39,6 +39,9 @@ export const ABILITIES: readonly Ability[] = [
   // web). Never takes the tool away. Always still asks before a page that no search, listed site or owner gave it.
   { id: 'web-search', group: 'Web', label: 'Search the web', rules: [{ method: 'ai.languid.web.search' }], fallback: 'always' },
   { id: 'web-fetch', group: 'Web', label: 'Read web pages', rules: [{ method: 'ai.languid.web.fetch' }], fallback: 'always' },
+  // Issues, pull requests and comments are records in the repository's own account, written through its knot
+  // (src/foreign-write.ts; 2026-12-16, Schromp). The row is every org.tangled.* record in another account's repo.
+  { id: 'tangled-write', group: 'Tangled', label: 'Open issues, pull requests and comments', rules: [{ method: WRITE_METHOD, collection: 'org.tangled.*', repo: 'network', foreign: true }], fallback: 'ask' },
 ]
 
 /**
@@ -52,7 +55,7 @@ export const DELVE_ABILITIES: readonly Ability[] = [
   { id: 'delve-follow', group: 'Delvetown', label: 'Follow', rules: bskyWrite('town.delve.graph.follow'), fallback: 'ask' },
 ]
 
-const KEYS = ['method', 'collection', 'rkey', 'repo', 'service', 'xrpc', 'public'] as const
+const KEYS = ['method', 'collection', 'rkey', 'repo', 'service', 'xrpc', 'public', 'foreign'] as const
 /** Whether a rule is one of a row's, whatever its effect. A rule saved before rules had `write` (undefined) still counts. */
 const sameShape = (r: PolicyRule, t: Omit<PolicyRule, 'effect'>) => KEYS.every((k) => r[k] === t[k]) && (r.write === undefined || r.write === t.write)
 /** Whether a rule belongs to the row. */

@@ -612,7 +612,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</section>`
 
   // ---- record writes
-  const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in the private space' : r.repo === 'network' ? 'on the public account' : 'in the private space and on the public account')
+  const whereLabel = (r: PolicyRule) => (r.foreign ? 'in other accounts’ repos, such as Tangled repositories' : r.repo === 'self' ? 'in the private space' : r.repo === 'network' ? 'on the public account' : 'in the private space and on the public account')
   const writeList = v.writeRules.length
     ? `<ul class="rows">` +
       v.writeRules
@@ -628,7 +628,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     : `<p class="muted">None.</p>`
   const writesCard =
     `<section class="card" id="writes"><h3>Data scripts can save</h3>` +
-    `<p class="muted">Kinds of data ${esc(shown)}’s scripts may create, change and delete. Data in the private space stays private; data on ${esc(v.handle)}’s public account anyone can read. Other people’s accounts and Languid’s own data are always off limits.</p>` +
+    `<p class="muted">Kinds of data ${esc(shown)}’s scripts may create, change and delete. Data in the private space stays private; data on ${esc(v.handle)}’s public account anyone can read. Languid’s own data is always off limits.</p>` +
     writeList +
     form(
       'write-add',
@@ -636,7 +636,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<small>Its ID, such as <code>app.bsky.feed.like</code> for Bluesky likes. <code>*</code> matches any.</small></div>` +
         `<div class="num"><label for="write-rkey">One item’s key (optional)</label><input id="write-rkey" name="rkey" placeholder="self" spellcheck="false" autocapitalize="off">` +
         `<small>Leave empty for every item.</small></div>` +
-        `<div class="field"><select name="where" aria-label="Where"><option value="network">Public account</option><option value="self">Private space</option><option value="both">Both</option></select>` +
+        `<div class="field"><select name="where" aria-label="Where"><option value="network">Public account</option><option value="self">Private space</option><option value="both">Both</option><option value="other">Other accounts’ repos</option></select>` +
         `<select name="effect" aria-label="Ask first"><option value="approve">Ask me first</option><option value="allow">Without asking</option></select>` +
         `<button class="small">Allow</button></div>`,
     ) +

@@ -26,6 +26,11 @@ export interface PolicyRule {
   public?: boolean
   /** true: matches only writes (POST procedures, record writes); false: only reads. Omit to match both. */
   write?: boolean
+  /**
+   * true: matches only record writes into a repo that isn't the agent's own (a Tangled repository's account, written
+   * through its knot). An allow rule without it never matches those writes; an ask or deny rule does.
+   */
+  foreign?: boolean
   effect: Effect
 }
 
@@ -61,6 +66,8 @@ export interface PolicyRequest {
   write: boolean
   /** A write aimed at a repo that isn't the agent's own (its space or its public repo). */
   foreign?: boolean
+  /** The repo a foreign write names, as the agent named it: for the approval card. */
+  target?: string
   /** An unauthenticated GET query (ai.languid.xrpc.call with auth "none"): no identity sent, nothing written. */
   public?: boolean
 }
@@ -135,7 +142,7 @@ export const PUBLIC_READ_RULES: PolicyRule[] = ['did:web:public.api.bsky.app', '
  * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
  * repo, asking the owner before each write, upload the blobs those records reference, publish
  * static sites, asking once per publish, and set up its own routines, asking once per change. The
- * floor still refuses generic writes to ai.languid.* and foreign repos.
+ * same ask covers records in other accounts' repos (Tangled, src/foreign-write.ts); the floor refuses ai.languid.* writes.
  */
 export const DEFAULT_POLICY: Policy = {
   rules: [
@@ -210,6 +217,9 @@ const FLOOR_METHODS = [
   'com.atproto.temp.*',
   'tools.ozone.*',
 ]
+/** The record writes that may name another account's repo (src/methods.ts foreignWrite). */
+export const FOREIGN_WRITE_METHODS = ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord']
+
 /** Collections only the service writes; generic record writes to them are refused (case-insensitively). */
 const isServiceCollection = (collection: string) => collection.toLowerCase().startsWith('ai.languid.')
 
@@ -259,13 +269,19 @@ export function floor(req: PolicyRequest): string | undefined {
     const inner = floorMethod(req.xrpc)
     if (inner) return `${req.xrpc} is never allowed (${inner})`
     if (req.xrpc.toLowerCase().startsWith('com.atproto.repo.')) {
-      return `${req.xrpc} cannot be called through ${XRPC_CALL_METHOD}; use the com.atproto.repo.* methods directly`
+      const into = FOREIGN_WRITE_METHODS.includes(req.xrpc) ? ', with `repo` the DID of the repo to write in (a Tangled repository\'s DID writes through its knot, asking your principal first)' : ''
+      return `${req.xrpc} cannot be called through ${XRPC_CALL_METHOD}; call ${req.xrpc} directly${into}`
     }
     if (isServiceCollection(req.xrpc)) {
       return `${req.xrpc} cannot be called through ${XRPC_CALL_METHOD}`
     }
   }
-  if (req.write && req.foreign) return `${req.method}: an agent writes only to its own space and its own public repo`
+  if (req.write && req.foreign) {
+    // Records in another account's repo (a Tangled repository's, through its knot): only the record writes, keyed on
+    // their collection, never Bluesky's (2026-12-16, Schromp: agents couldn't open Tangled issues or pull requests).
+    if (!FOREIGN_WRITE_METHODS.includes(req.method)) return `${req.method}: an agent writes only to its own space and its own public repo`
+    if (req.collection && /^app\.bsky\./i.test(req.collection)) return `${req.collection} records are written only to the agent's own public repo`
+  }
   // uploadBlob names no collection: its bytes only last if a record (checked here) references them.
   const unnamedOk = req.method === 'com.atproto.repo.uploadBlob' && req.collection === undefined
   if (req.write && req.method.toLowerCase().startsWith('com.atproto.repo.') && !unnamedOk && (req.collection === undefined || isServiceCollection(req.collection))) {
@@ -283,6 +299,9 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
   if (rule.xrpc !== undefined && (req.xrpc === undefined || !glob(rule.xrpc, req.xrpc))) return false
   if (rule.public && !req.public) return false
   if (rule.write !== undefined && rule.write !== req.write) return false
+  if (rule.foreign === true && !req.foreign) return false
+  // An allow made for the agent's own repos never lets it write into someone else's: that takes a rule saying so.
+  if (req.foreign && rule.foreign !== true && rule.effect === 'allow') return false
   return true
 }
 
@@ -391,6 +410,8 @@ export function parsePolicy(value: unknown): Policy {
       if (r.public) rule.public = true
       if (r.write !== undefined && typeof r.write !== 'boolean') throw new Error(`${at}.write must be true or false`)
       if (r.write !== undefined) rule.write = r.write
+      if (r.foreign !== undefined && typeof r.foreign !== 'boolean') throw new Error(`${at}.foreign must be true or false`)
+      if (r.foreign) rule.foreign = true
       return rule
     }),
   }
@@ -406,7 +427,7 @@ export function isWriteRule(r: PolicyRule): boolean {
 const COLLECTION_GLOB = /^[a-zA-Z*][a-zA-Z0-9*-]*(\.[a-zA-Z0-9*][a-zA-Z0-9*-]*)*$/
 const RKEY_GLOB = /^[A-Za-z0-9._:~*-]{1,512}$/
 
-/** A record-write rule from the card's fields. Throws, with a sentence for the owner, on anything off. */
+/** A record-write rule from the card's fields. Throws, with a sentence for the owner, on anything off. `where` "other" is other accounts' repos (Tangled repositories). */
 export function writeRule(collection: string, rkey: string, where: string, effect: string): PolicyRule {
   collection = collection.trim()
   rkey = rkey.trim()
@@ -414,8 +435,13 @@ export function writeRule(collection: string, rkey: string, where: string, effec
   if (!COLLECTION_GLOB.test(collection) || !collection.includes('.') && collection !== '*') throw new Error(`${collection} isn't a collection NSID (app.bsky.feed.post, or app.bsky.feed.* for several)`)
   if (collection.toLowerCase().startsWith('ai.languid')) throw new Error("languid's own ai.languid.* records can't be written by scripts")
   if (rkey && !RKEY_GLOB.test(rkey)) throw new Error(`${rkey} isn't a record key`)
-  if (where !== 'self' && where !== 'network' && where !== 'both') throw new Error('Pick where it may write')
+  if (where !== 'self' && where !== 'network' && where !== 'both' && where !== 'other') throw new Error('Pick where it may write')
   if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')
+  if (where === 'other') {
+    if (/^app\.bsky\./i.test(collection)) throw new Error("Bluesky records go only to the agent's own account")
+    if (collection === '*') throw new Error('Name the kind of data, like org.tangled.*: other accounts never take every kind')
+    return { method: WRITE_METHOD, collection, ...(rkey ? { rkey } : {}), repo: 'network', foreign: true, effect }
+  }
   return { method: WRITE_METHOD, collection, ...(rkey ? { rkey } : {}), ...(where === 'both' ? {} : { repo: where }), effect }
 }
 

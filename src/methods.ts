@@ -5,8 +5,9 @@
 // on. The com.atproto.repo reads serve the agent's own space from the store's copy when `repo` is
 // omitted or "self", and query other accounts' public repos otherwise. The ai.languid.memory methods
 // are languid's own: block edits with the same checks as the block tools, and record search.
-// The com.atproto.repo writes reach two repos only: the agent's own space ("self") and its own
-// public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
+// The com.atproto.repo writes reach the agent's own space ("self") and its own public repo (its DID or
+// handle), and records in another account's repo that a knot hosts (a Tangled repository's, src/foreign-write.ts),
+// asking first by collection. The policy floor refuses ai.languid.*, and app.bsky.* anywhere but the agent's own repo.
 
 import { withoutSpend } from './spend-fields.ts'
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
@@ -14,6 +15,7 @@ import { getOwnRecord, listApps, listOwnRecords, needCollection, ownRecordUri, t
 import { applyWrites, inverseOf, newestFirst, parseWrites, planWrites, toUndo, undoChanges, writesSentence, type AccountWrite, type Plan, type RunWrites, type WriteEnv } from './account-writes.ts'
 import { currentRun } from './runs.ts'
 import { refuseInEval } from './eval-guard.ts'
+import { foreignWrite } from './foreign-write.ts'
 import { requestTileIndex, tileChanged, tileFilesOf, tileMetaOf, tilePageUrl, tileRecord, TILE_NSID, uploadTileFiles } from './tiles.ts'
 import { gateAt } from './account-gates.ts'
 import { checkPostLength, finishPost, POST_COLLECTION, recordTypeError } from './bsky-post.ts'
@@ -622,7 +624,7 @@ export const MAX_RECORD_BYTES = 64 * 1024
 const NSID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
 const RKEY_RE = /^[A-Za-z0-9._:~-]{1,512}$/
 
-const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. Bluesky records (app.bsky.*) always go to your public repo. No other repo can be written.')
+const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. Bluesky records (app.bsky.*) always go to your public repo. A Tangled repository\'s DID writes there, as you.')
 
 /** Whether `repo` names the agent's own public repo. */
 const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo === self.did || repo.replace(/^@/, '').toLowerCase() === self.handle.toLowerCase())
@@ -640,7 +642,20 @@ function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
   // A Bluesky post that's too long is refused before anyone is asked to approve it.
   if (collection === POST_COLLECTION && typeof args?.record?.text === 'string') checkPostLength(args.record.text)
   if (writesSelf(args)) return { repo: 'self', collection, rkey, write: true }
-  return { repo: 'network', collection, rkey, write: true, ...(isSelf(args?.repo) || isOwn(args?.repo, self) ? {} : { foreign: true }) }
+  return { repo: 'network', collection, rkey, write: true, ...(isSelf(args?.repo) || isOwn(args?.repo, self) ? {} : { foreign: true, target: String(args?.repo) }) }
+}
+
+/** Whether a write names a repo that isn't the agent's own: a knot-hosted one (src/foreign-write.ts). */
+const writesForeign = (args: { repo?: unknown; collection?: unknown } | undefined, store: AgentStore) => !writesSelf(args) && !isSelf(args?.repo) && !isOwn(args?.repo, { did: store.entry.agent.did, handle: store.entry.agent.handle })
+
+/** A write into another account's repo, through its knot. */
+function knotWrite(ctx: MethodContext, nsid: Parameters<typeof foreignWrite>[1], args: Record<string, unknown>, body: Parameters<typeof foreignWrite>[3]) {
+  return foreignWrite(
+    { session: ctx.store.session, agentDid: ctx.store.entry.agent.did, localPds: ctx.store.state.pds, selfOrigins: ctx.store.state.server?.url ? [ctx.store.state.server.url] : [], ...(ctx.signal ? { signal: ctx.signal } : {}) },
+    nsid,
+    need(args, 'repo'),
+    body,
+  )
 }
 
 function collectionOf(args: any): string {
@@ -684,7 +699,7 @@ const createRecord: Method = {
   nsid: 'com.atproto.repo.createRecord',
   kind: 'procedure',
   description:
-    'Create a record in your own space, or in your own public repo (where other atproto apps, like Bluesky or atstore, read it). Omit rkey for a new TID. ' +
+    'Create a record in your own space, or in your own public repo (where other atproto apps, like Bluesky or atstore, read it), or a Tangled repository. Omit rkey for a new TID. ' +
     'A Bluesky post is collection app.bsky.feed.post in your public repo, record { text (at most 300 graphemes), reply?: { root, parent } as { uri, cid } }: createdAt is added, and @handles and links become mentions and links unless you pass facets.',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key; omit for a new TID'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'record']),
   output: writeOut,
@@ -694,6 +709,7 @@ const createRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, false)
     let record = recordOf(args, collection)
+    if (writesForeign(args, ctx.store)) return knotWrite(ctx, 'com.atproto.repo.createRecord', args, { collection, ...(rkey ? { rkey } : {}), record })
     if (collection === POST_COLLECTION && !writesSelf(args)) record = await finishPost(record)
     if (writesSelf(args)) {
       const r = await ctx.store.putOtherRecord(collection, rkey ?? tid(), record, true)
@@ -715,6 +731,7 @@ const putRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
     let record = recordOf(args, collection)
+    if (writesForeign(args, ctx.store)) return knotWrite(ctx, 'com.atproto.repo.putRecord', args, { collection, rkey, record })
     if (collection === POST_COLLECTION && !writesSelf(args)) record = await finishPost(record)
     if (writesSelf(args)) {
       const r = await ctx.store.putOtherRecord(collection, rkey, record, false)
@@ -736,6 +753,10 @@ const deleteRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
     if (writesSelf(args)) return { deleted: await ctx.store.deleteOtherRecord(collection, rkey) }
+    if (writesForeign(args, ctx.store)) {
+      await knotWrite(ctx, 'com.atproto.repo.deleteRecord', args, { collection, rkey })
+      return { deleted: true }
+    }
     await publicWrite(ctx, deleteRecord.nsid, { collection, rkey })
     return { deleted: true }
   },

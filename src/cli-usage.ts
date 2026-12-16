@@ -146,7 +146,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid permissions tool <handle> <computer> bash|edit|write ask|allow|deny  ask first (the default), always allow, or never allow',
     'languid permissions command <handle> <computer> allow|deny|remove <command…>  a bash command, by its first words, that runs without asking or never',
     'languid permissions reset <handle> <computer>  back to asking before every bash, edit and write there',
-    'languid permissions write <handle> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]  let scripts create, change and delete data of one kind (for developers)',
+    'languid permissions write <handle> <collection> [--rkey k] [--repo self|network|other] [--ask] [--remove]  let scripts create, change and delete data of one kind (for developers); other: Tangled repositories, as in org.tangled.*',
     'languid permissions method <handle> <nsid> [--ask] [--remove]  a method the agent calls on other services without asking, like app.bsky.feed.getTimeline, or app.bsky.feed.* for a namespace',
     'languid permissions service <handle> <service> [--ask] [--remove]  every method on one atproto service, or "pds" (older rules; prefer method)',
     'languid permissions policy <handle> [file|-] [--default]  print the script rules as JSON, replace them from a file or stdin, or reset them',

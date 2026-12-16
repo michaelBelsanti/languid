@@ -301,9 +301,9 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.match((await run(`return await tools.com_atproto_repo_uploadBlob({ data: 'aGk=', mimeType: 'image/*' })`)).text, /mimeType must be one type/)
   assert.match((await run(`return await tools.com_atproto_repo_uploadBlob({ data: '${'A'.repeat(1_500_000)}', mimeType: 'image/png' })`)).text, /at most 1048576/)
 
-  // Never someone else's repo, and never languid's own records, whatever the rules say.
+  // Someone else's repo only by a rule that asks or names other accounts (src/foreign-write.ts), and never languid's own records, whatever the rules say.
   const foreign = await run(`return await tools.com_atproto_repo_createRecord({ repo: '${state.owner!.did}', collection: 'com.example.note', record: {} })`)
-  assert.match(foreign.text, /denied: .*only to its own space and its own public repo/)
+  assert.match(foreign.text, /denied: .*no policy rule allows it/)
   const own = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.agentConfig}', rkey: 'self', record: {} })`)
   assert.match(own.text, /denied: .*never allowed/)
   const ownPublic = await run(`return await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: '${NSID.agentOwner}', rkey: 'self' })`)

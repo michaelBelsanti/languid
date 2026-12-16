@@ -64,7 +64,8 @@ export function describeCall(req: PolicyRequest): string {
   const what = req.collection ? `${req.collection}${req.rkey ? `/${req.rkey}` : ''}` : ''
   const verb = verbs[req.method]
   if (!verb) return `call ${req.method}${what ? ` on ${what}` : ''}`
-  return `${verb} a ${what} record in ${req.repo === 'self' ? 'the private space' : 'the public repo'}`
+  const where = req.repo === 'self' ? 'the private space' : req.foreign ? `the repo of ${req.target ?? 'another account'}, through its knot` : 'the public repo'
+  return `${verb} a ${what} record in ${where}`
 }
 
 /** In an eval run: a query runs; a write runs only on the agent's own records (its scratch copy in a trial). */

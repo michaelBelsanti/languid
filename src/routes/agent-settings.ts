@@ -1185,7 +1185,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
               const rules = [...h.policy().rules]
               if (action === 'write-add') {
                 const rule = writeRule(form.get('collection') ?? '', form.get('rkey') ?? '', form.get('where') ?? '', form.get('effect') ?? '')
-                const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo)
+                const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo && !r.foreign === !rule.foreign)
                 if (same >= 0) rules.splice(same, 1)
                 // First, so it decides before any rule further down.
                 rules.unshift(rule)

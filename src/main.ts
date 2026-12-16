@@ -1710,8 +1710,8 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
       throw new UsageError(e.message, cmd)
     }
     const rules = [...perms.policy.rules]
-    const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo)
-    const what = `${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.repo ? ` (${rule.repo === 'self' ? 'private space' : 'public repo'})` : ''}`
+    const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo && !r.foreign === !rule.foreign)
+    const what = `${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.foreign ? " (other accounts' repos)" : rule.repo ? ` (${rule.repo === 'self' ? 'private space' : 'public repo'})` : ''}`
     if (values.remove) {
       if (same < 0) throw new Error(`there's no record-write rule for ${what}`)
       rules.splice(same, 1)
