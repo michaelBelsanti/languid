@@ -14,8 +14,12 @@ chmod 700 "$conf" "$data"
 
 # The spindle: Tangled ships no image or binary, only a Nix flake. Build its static binary in a nix container.
 if [ ! -x "$bin/spindle" ] || [ "${1:-}" = --rebuild ]; then
-  if [ -d "$src/tangled-core/.git" ]; then git -C "$src/tangled-core" pull -q --ff-only
+  if [ -d "$src/tangled-core/.git" ]; then git -C "$src/tangled-core" reset -q --hard && git -C "$src/tangled-core" pull -q --ff-only
   else git clone -q --depth 1 https://tangled.org/tangled.org/core "$src/tangled-core"; fi
+  # Our patches (deploy/spindle/patches): staged, since the flake builds what git tracks.
+  for p in "$here"/patches/*.patch; do
+    git -C "$src/tangled-core" apply --index "$p" || { echo "spindle: $p no longer applies to Tangled's source; update it" >&2; exit 1; }
+  done
   mkdir -p "$src/spindle-build"
   docker volume create spindle-nix >/dev/null
   docker run --rm -v spindle-nix:/nix -v "$src/tangled-core:/src:ro" -v "$src/spindle-build:/out" nixos/nix:latest sh -c '

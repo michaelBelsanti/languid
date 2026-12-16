@@ -1,0 +1,84 @@
+diff --git a/spindle/server.go b/spindle/server.go
+index 804b208..004fe76 100644
+--- a/spindle/server.go
++++ b/spindle/server.go
+@@ -1099,6 +1099,9 @@ func (s *Spindle) runAuthorizedPipeline(ctx context.Context, grant repoaccess.Ru
+ 	if err != nil {
+ 		return "", err
+ 	}
++	if !blocked {
++		s.supersedeEarlierPushes(context.WithoutCancel(ctx), record)
++	}
+ 	return pipelineId, nil
+ }
+ 
+diff --git a/spindle/supersede.go b/spindle/supersede.go
+new file mode 100644
+index 0000000..8acf0e2
+--- /dev/null
++++ b/spindle/supersede.go
+@@ -0,0 +1,64 @@
++package spindle
++
++// Languid's patch (deploy/spindle/patches in cameron.stream/languid): a push cancels the unfinished
++// workflows of earlier push pipelines on the same repository and ref, so only the newest commit on a
++// busy branch gets a full run. Cancelled workflows show as cancelled, never as passed. The refs it
++// applies to are SPINDLE_SUPERSEDE_PUSH_REFS (comma-separated, e.g. refs/heads/main); unset, it is off.
++
++import (
++	"context"
++	"os"
++	"slices"
++	"strings"
++
++	"tangled.org/core/spindle/engine"
++	"tangled.org/core/spindle/models"
++)
++
++func supersedeRefs() []string {
++	var refs []string
++	for _, r := range strings.Split(os.Getenv("SPINDLE_SUPERSEDE_PUSH_REFS"), ",") {
++		if r = strings.TrimSpace(r); r != "" {
++			refs = append(refs, r)
++		}
++	}
++	return refs
++}
++
++func (s *Spindle) supersedeEarlierPushes(ctx context.Context, record *models.PipelineRecord) {
++	push := record.Trigger.Push
++	if record.Trigger.Kind != "push" || push == nil || !slices.Contains(supersedeRefs(), push.Ref) {
++		return
++	}
++	records, _, _, err := s.db.QueryRepoPipelines(ctx, record.RepoDID, nil, "", []string{"push"}, 50, true, true)
++	if err != nil {
++		s.l.Warn("supersede: listing pipelines failed", "repo", record.RepoDID, "err", err)
++		return
++	}
++	reason := "Superseded by a newer push to " + push.Ref + " (" + push.NewCommit + ")"
++	for _, p := range records {
++		if p.ID >= record.ID || p.Trigger.Push == nil || p.Trigger.Push.Ref != push.Ref {
++			continue
++		}
++		for _, wf := range p.Workflows {
++			if wf == nil {
++				continue
++			}
++			wid := models.WorkflowId{PipelineId: p.ID, Name: wf.Name}
++			if st, err := s.db.GetStatus(wid); err == nil && st.IsFinish() {
++				continue
++			}
++			if err := s.db.StatusCancelled(wid, reason, -1, s.n); err != nil {
++				s.l.Warn("supersede: cancelling failed", "workflow", wid.String(), "err", err)
++				continue
++			}
++			engine.CancelWorkflow(wid)
++			for _, eng := range s.engs {
++				if err := eng.DestroyWorkflow(ctx, wid); err != nil {
++					s.l.Warn("supersede: destroying failed", "workflow", wid.String(), "err", err)
++				}
++			}
++			s.l.Info("superseded workflow cancelled", "workflow", wid.String(), "commit", p.Commit, "by", push.NewCommit)
++		}
++	}
++}
