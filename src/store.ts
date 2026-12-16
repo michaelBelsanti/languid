@@ -479,7 +479,7 @@ export class AgentStore {
     this.summaries = byRkey(of<Summary>(NSID.summary))
     this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, { ...r, value: upgradeToolJob(r.value) }]))
     this.callsById = new Map(this.calls.map((c) => [c.value.callId, c]))
-    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.file, NSID.fileRevision, NSID.computer, NSID.legacyMachine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
+    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.file, NSID.fileRevision, NSID.computer, NSID.legacyMachine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary, NSID.toolJob])
     this.otherRecords = new Map()
     for (const r of all) {
       if (tracked.has(r.collection)) continue
@@ -866,6 +866,8 @@ export class AgentStore {
     out.set(NSID.toolCall, this.calls)
     out.set(NSID.toolResult, this.results)
     out.set(NSID.summary, this.summaries)
+    // Jobs from this.jobs, which new and finished ones go to (getRecord on a job just started found nothing, 2026-12-16).
+    out.set(NSID.toolJob, [...this.jobs.values()].sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0)))
     for (const [c, rs] of this.otherRecords) out.set(c, rs)
     return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   }
@@ -2329,8 +2331,8 @@ export class AgentStore {
       startedAt: String(job.startedAt ?? now()).slice(0, 64),
     }
     await this.exclusive(async () => {
-      await this.repo.put(NSID.toolJob, job.id, value as unknown as Record<string, unknown>)
-      this.jobs.set(job.id, { uri: '', cid: '', collection: NSID.toolJob, rkey: job.id, value })
+      const { uri, cid } = await this.repo.put(NSID.toolJob, job.id, value as unknown as Record<string, unknown>)
+      this.jobs.set(job.id, { uri, cid, collection: NSID.toolJob, rkey: job.id, value })
     })
     const early = this.earlyEnds.get(job.id)
     if (early) {

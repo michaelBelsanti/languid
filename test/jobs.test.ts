@@ -10,6 +10,10 @@ import { test } from 'node:test'
 import { JobManager, MAX_READ_BYTES } from '../src/jobs.ts'
 import { callSummary, execute } from '../src/runner.ts'
 import { AgentStore, tagSafe } from '../src/store.ts'
+import { METHODS, type MethodContext } from '../src/methods.ts'
+import { NSID, type ToolCall, type ToolJob } from '../src/records.ts'
+import type { Rec } from '../src/store-types.ts'
+import type { SpaceRepo } from '../src/atproto/space.ts'
 import { waitFor } from './wait.ts'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -245,4 +249,34 @@ test('runner logs and prompts never carry a command verbatim', async (t) => {
       process.kill(-old.pgid, 'SIGKILL')
     } catch {}
   }
+})
+
+test('a job just started is a record getRecord and listRecords find, and its end updates it', async () => {
+  const entry = {
+    name: 'scout',
+    owner: 'did:plc:owner',
+    space: 'at://did:plc:owner/space/ai.languid.space.agent/scout',
+    agent: { handle: 'scout.test', did: 'did:plc:agent', password: 'pw' },
+  }
+  const store = new AgentStore({ pds: 'http://127.0.0.1:1', agents: { scout: entry }, runners: {} }, entry, { did: 'did:plc:agent' } as unknown as ConstructorParameters<typeof AgentStore>[2])
+  let n = 0
+  store.repo = { put: async (collection: string, rkey: string) => ({ uri: `at://did:plc:agent/${collection}/${rkey}`, cid: `cid${++n}` }) } as unknown as SpaceRepo
+  const call: Rec<ToolCall> = { uri: 'at://x/call/c1', cid: 'cid', collection: NSID.toolCall, rkey: 'c1', value: { thread: 't1', message: 'm1', callId: 'tc1', index: 0, tool: 'bash', argumentsJson: '{}', assignedComputer: 'laptop', createdAt: '' } as ToolCall }
+  store.calls.push(call)
+  const recordJob = Reflect.get(store, 'recordJob') as (c: Rec<ToolCall>, computer: string, job: { id: string; command: string; logPath: string; startedAt: string }, scoped: boolean) => Promise<void>
+  await recordJob.call(store, call, 'laptop', { id: 'job_00000a', command: 'sleep 60', logPath: '/tmp/j.log', startedAt: '2026-12-16T00:00:00Z' }, false)
+  const ctx: MethodContext = { store, allowed: () => true }
+  const method = (nsid: string) => METHODS.find((m) => m.nsid === nsid)!
+  type Got = { uri: string; cid: string; value: ToolJob }
+  const get = async () => (await method('com.atproto.repo.getRecord').run({ collection: NSID.toolJob, rkey: 'job_00000a' }, ctx)) as Got
+  const got = await get()
+  assert.equal(got.uri, 'at://did:plc:agent/ai.languid.tool.job/job_00000a')
+  assert.equal(got.cid, 'cid1')
+  assert.equal(got.value.status, 'running')
+  const listed = (await method('com.atproto.repo.listRecords').run({ collection: NSID.toolJob }, ctx)) as { records: Got[] }
+  assert.deepEqual(listed.records.map((r) => r.uri), [got.uri])
+  assert.equal(await store.finishJob('laptop', { id: 'job_00000a', status: 'exited', exitCode: 0, startedAt: '', finishedAt: '2026-12-16T00:01:00Z', tail: 'ok', logPath: '' }), true)
+  const ended = await get()
+  assert.equal(ended.value.status, 'exited')
+  assert.equal(ended.cid, 'cid2')
 })
