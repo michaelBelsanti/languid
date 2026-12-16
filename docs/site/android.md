@@ -30,7 +30,7 @@ When your agent's replies are graded against its evals, a reply's grade shows be
 
 Under a reply, **N steps** opens the agent's work: each step's whole title, with the tool and computer under it. Tap a step to see what it ran and what came back.
 
-In the Inbox, each approval request says when it was asked; tap it to open its thread, and **Details** to see what the call would run. An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.
+In the Inbox, each approval request says when it was asked; tap it to open its thread, and **Details** to see what the call would run. **Done** lists the requests you answered lately, on any device, with your answer. An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.
 
 ## Your agent's settings
 

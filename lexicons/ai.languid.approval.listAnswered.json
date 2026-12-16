@@ -1,0 +1,88 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.approval.listAnswered",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Approval requests the owner answered lately, newest first: the Inbox's Done. The question in the same words as approval.list, and the answer. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "answered"
+          ],
+          "properties": {
+            "answered": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#answered"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    },
+    "answered": {
+      "type": "object",
+      "required": [
+        "uri",
+        "question",
+        "sub",
+        "answer",
+        "answeredAt"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "description": "The request."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The thread it was asked in."
+        },
+        "question": {
+          "type": "string",
+          "description": "\"Scout would like to reply on Bluesky\"."
+        },
+        "sub": {
+          "type": "string",
+          "description": "Where and with what."
+        },
+        "answer": {
+          "type": "string",
+          "description": "Allowed, Always allowed or Denied."
+        },
+        "answeredAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

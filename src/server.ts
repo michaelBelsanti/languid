@@ -6198,6 +6198,29 @@ export function createService(opts: ServeOptions) {
         }))
       return { approvals }
     }),
+    // The Inbox's Done: requests the owner answered lately, newest first, in the same words, with the answer.
+    'ai.languid.approval.listAnswered': async ({ agent, limit }, caller) => {
+      const h = await store(agent, caller.did)
+      const n = Math.min(50, Math.max(1, Number(limit) || 20))
+      const who = whoFor(h, caller.did)
+      const answered = h.approvalRequests().flatMap((r) => {
+        const a = h.approvalOf(r.rkey)
+        return a ? [{ r, a }] : []
+      }).sort((x, y) => y.a.value.createdAt.localeCompare(x.a.value.createdAt)).slice(0, n)
+      return {
+        answered: answered.map(({ r, a }) => {
+          const words = approvalWords(who, { ...r.value, arguments: shownArguments(r) })
+          return {
+            uri: r.uri,
+            ...(r.value.thread ? { thread: r.value.thread } : {}),
+            question: words.question,
+            sub: words.sub,
+            answer: a.value.approved ? (a.value.always ? 'Always allowed' : 'Allowed') : 'Denied',
+            answeredAt: a.value.createdAt,
+          }
+        }),
+      }
+    },
     // The full transcript for the next model request: system message (prompt, blocks, tools), then the thread.
     'ai.languid.agent.getContext': async ({ agent, thread, ...session }, caller) => {
       const s = await store(agent, caller.did)

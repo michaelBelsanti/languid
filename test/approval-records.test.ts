@@ -135,6 +135,11 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(again.status, 409)
   assert.equal(again.error, 'NotWaiting')
   assert.deepEqual(await client.listApprovals(), [])
+  // The Inbox's Done: the answered request, in the same words, with its answer.
+  const doneList = await fetch(`${url}/xrpc/ai.languid.approval.listAnswered?agent=${entry.name}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json()) as { answered: { uri: string; answer: string; question: string }[] }
+  assert.equal(doneList.answered[0]?.uri, asked.request)
+  assert.equal(doneList.answered[0]?.answer, 'Allowed')
+  assert.match(doneList.answered[0]?.question ?? '', / would like to /)
   assert.equal(await status(client.answerApproval(asked.request.replace(/[a-z0-9]+$/, 'nosuchkey'), true)), 409)
   const h1 = await fresh()
   const req1 = h1.approvalRequest(asked.request.split('/').pop())!

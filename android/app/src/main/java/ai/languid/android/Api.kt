@@ -88,7 +88,7 @@ data class Picture(val data: String, val mimeType: String)
 /** One entry in a thread as the service lays it out (ai.languid.thread.getItems). */
 sealed interface Turn {
     /** A message of yours; `from` is someone else's handle when they wrote it. */
-    data class User(val text: String, val from: String? = null) : Turn
+    data class User(val text: String, val from: String? = null, /** How many pictures came with it. */ val images: Int = 0) : Turn
     /** A routine's run starting: its name and goal. */
     data class Routine(val name: String, val goal: String) : Turn
     /** A task's result coming back. */
@@ -142,6 +142,9 @@ data class Approval(
     /** When it was asked. */
     val createdAt: String = "",
 )
+
+/** A request the owner answered (approval.listAnswered), in the service's words: the question, where, and the answer. */
+data class Done(val agent: String, val uri: String, val thread: String?, val question: String, val sub: String, val answer: String, val at: String)
 
 /** A memory file as ai.languid.file.list gives it: its path, its name as shown, what it's for, how long, and whether it's pinned or read-only. */
 data class MemoryFile(val path: String, val name: String, val description: String, val chars: Int, val pinned: Boolean, val readOnly: Boolean)
@@ -415,7 +418,7 @@ class Client(val login: Login) {
     private fun turnsOf(a: JSONArray): List<Turn> =
         List(a.length()) { a.getJSONObject(it) }.mapNotNull {
             when (it.optString("kind")) {
-                "you" -> Turn.User(it.str("text"), it.strOrNull("from"))
+                "you" -> Turn.User(it.str("text"), it.strOrNull("from"), it.optInt("images", 0))
                 "routine" -> Turn.Routine(it.str("name"), it.str("goal"))
                 "task" -> Turn.Task(it.str("title"), it.str("outcome"), it.str("reply"))
                 "reply" -> {
@@ -494,6 +497,12 @@ class Client(val login: Login) {
                 link = it.optJSONObject("link")?.let { l -> l.str("label").takeIf(String::isNotBlank)?.let { label -> l.str("url").takeIf { u -> u.startsWith("https://") }?.let { label to it } } },
             )
         }
+    }
+
+    /** What the owner answered lately for this agent, newest first. */
+    fun answered(agent: String): List<Done> {
+        val a = get("ai.languid.approval.listAnswered", "agent" to agent).optJSONArray("answered") ?: JSONArray()
+        return List(a.length()) { a.getJSONObject(it) }.map { Done(agent, it.str("uri"), it.strOrNull("thread"), it.str("question"), it.str("sub"), it.str("answer"), it.str("answeredAt")) }
     }
 
     /** Allow (once or always) or deny one waiting action. The service saves any always-allow rule. */

@@ -384,7 +384,7 @@ fun InboxScreen(m: AppModel) {
     LaunchedEffect(Unit) { m.refreshInbox() }
     Column(Modifier.fillMaxSize()) {
         Header(m, "Inbox")
-        Segments(listOf("Approvals", "Done"), if (m.inboxDone) 1 else 0, { m.inboxDone = it == 1 }, Modifier.padding(start = 16.dp, top = 2.dp, bottom = 8.dp))
+        Segments(listOf("Approvals", "Done"), if (m.inboxDone) 1 else 0, { m.pickInboxTab(it == 1) }, Modifier.padding(start = 16.dp, top = 2.dp, bottom = 8.dp))
         Refreshable(m) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 if (!m.inboxDone) {
@@ -392,7 +392,7 @@ fun InboxScreen(m: AppModel) {
                     items(m.approvals, key = { it.uri }) { ApprovalRow(m, it, full = true) }
                 } else {
                     if (m.answered.isEmpty()) item { Empty(Icons.done) }
-                    items(m.answered, key = { "d" + it.approval.uri }) { AnsweredRow(m, it) }
+                    items(m.answered, key = { "d" + it.uri }) { AnsweredRow(m, it) }
                 }
             }
         }
@@ -466,14 +466,19 @@ fun ApprovalButtons(m: AppModel, a: Approval, always: Boolean = true, modifier: 
 @Composable
 fun Code(text: String) = Text(text, T.code.copy(color = T.c.fg), Modifier.fillMaxWidth().clip(Block).background(T.c.code).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 8)
 
+/** A request answered: the answer and when, who asked and what; tap it for its thread. */
 @Composable
-fun AnsweredRow(m: AppModel, d: Answered) {
+fun AnsweredRow(m: AppModel, d: Done) {
     val c = T.c
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().let { r -> d.thread?.let { t -> r.clickable { m.openFrom(d.agent, t) } } ?: r }) {
         Column(Modifier.padding(start = 32.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(m.label(d.approval.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
-            Text(d.approval.question, T.md.copy(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp))
-            Text(if (d.allowed) "Allowed" else "Denied", T.xs.copy(color = c.muted))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(d.answer, T.label.copy(color = c.muted))
+                Text(age(d.at), T.xs.copy(color = c.faint))
+            }
+            Text(m.label(d.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+            Text(d.question, T.md.copy(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp))
+            if (d.sub.isNotBlank()) Text(d.sub, T.xs.copy(color = c.faint))
         }
         Hairline()
     }
@@ -629,8 +634,14 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
                 // Reply actions go under the turn's last reply only, never under in-between lines.
                 val final = !going && (i == m.turns.lastIndex || m.turns[i + 1] is Turn.User)
                 when (val t = m.turns[i]) {
-                    is Turn.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Text(t.text, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 22.sp), Modifier.widthIn(max = 300.dp).clip(Panel).background(c.tint2).padding(horizontal = 14.dp, vertical = 9.dp))
+                    // Yours on the right; someone else's (a guest, another account) under their handle. Pictures as their count.
+                    is Turn.User -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        t.from?.let { Text(it, T.xs.copy(color = c.muted), Modifier.padding(end = 6.dp), maxLines = 1) }
+                        if (t.images > 0) Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Glyph(Icons.photo, c.muted, 15.dp)
+                            if (t.images > 1) Text("${t.images}", T.xs.copy(color = c.muted))
+                        }
+                        if (t.text.isNotBlank()) Text(t.text, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 22.sp), Modifier.widthIn(max = 300.dp).clip(Panel).background(c.tint2).padding(horizontal = 14.dp, vertical = 9.dp))
                     }
                     is Turn.Routine -> Text("Routine · ${t.name}", T.sm.copy(color = c.muted))
                     is Turn.Task -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

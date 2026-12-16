@@ -33,9 +33,6 @@ enum class Screen { Threads, Inbox, New, Chat, Settings, Memory, MemoryFile, Mod
 /** A run being followed: its reply so far, as getRun streams it. Its steps are drawn from getItems, never twice. */
 data class Live(val run: String, val thread: String, val partial: String = "")
 
-/** An approval answered from this phone, for Inbox's Done tab. */
-data class Answered(val approval: Approval, val allowed: Boolean)
-
 /** A picture waiting to go with the next message. */
 data class Attached(val picture: Picture, val preview: ImageBitmap)
 
@@ -58,7 +55,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What Threads shows when there are none, in the service's words. */
     var threadsEmpty by mutableStateOf(""); private set
     val approvals = mutableStateListOf<Approval>()
-    val answered = mutableStateListOf<Answered>()
+    /** The Inbox's Done: every agent's answered requests, newest first, from the service. */
+    val answered = mutableStateListOf<Done>()
     var home by mutableStateOf<Home?>(null); private set
     var thread by mutableStateOf<String?>(null); private set
     var threadName by mutableStateOf(""); private set
@@ -81,7 +79,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var refreshing by mutableStateOf(false); private set
     /** Threads' tab: 0 Active, 1 All, 2 Archived. */
     var threadsTab by mutableStateOf(0); private set
-    var inboxDone by mutableStateOf(false)
+    var inboxDone by mutableStateOf(false); private set
     var search by mutableStateOf<String?>(null); private set
     /** What an action just did, in the service's words (a toast), and Undo when it can be taken back. */
     var notice by mutableStateOf<String?>(null)
@@ -286,6 +284,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (refreshing) return
         refreshing = true
         viewModelScope.launch {
+            if (inboxDone) loadAnswered()
             listOfNotNull(loadThreads(), loadHome(), refreshInbox()).joinAll()
             refreshing = false
         }
@@ -303,12 +302,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(a: Approval, approved: Boolean, always: Boolean = false) {
         approvals.remove(a)
-        answered.add(0, Answered(a, approved))
         Notifier.answered(ctx, a)
         call {
             io { client!!.answer(a, approved, always) }
             refreshInbox()
+            if (inboxDone) loadAnswered()
         }
+    }
+
+    /** The Done tab: what was answered lately, on any agent, newest first. */
+    fun loadAnswered() {
+        val c = client ?: return
+        val agents = session?.agents ?: return
+        call {
+            val all = io { agents.flatMap { c.answered(it) } }.sortedByDescending { it.at }.take(50)
+            answered.clear(); answered.addAll(all)
+        }
+    }
+
+    fun pickInboxTab(done: Boolean) {
+        inboxDone = done
+        if (done) loadAnswered()
     }
 
     fun go(s: Screen) {
