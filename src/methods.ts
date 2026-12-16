@@ -799,10 +799,7 @@ const getBlob: Method = {
   nsid: 'com.atproto.sync.getBlob',
   kind: 'query',
   description:
-    'Read a blob (an image or file) by its CID, as base64. Your own: images your principal sent you in chat (their CID is shown with each image) and blobs your records reference. ' +
-    "Anyone's public blob: pass their handle or DID as repo, with a CID from one of their records (like the avatar of their app.bsky.actor.profile). " +
-    'To reuse it, pass data and mimeType to com.atproto.repo.uploadBlob and put the blob it returns in a record (e.g. avatar in app.bsky.actor.profile/self). ' +
-    `At most ${MAX_BLOB_READ_BYTES / 1024 / 1024} MB.`,
+    'A blob as base64: yours (chat images show their CID) or a public one in repo. Reuse it with uploadBlob.',
   input: obj({ repo: str('Handle or DID whose blob it is. Omit, or "self", for your own.'), cid: str('The blob CID (ref.$link in a blob ref)') }, ['cid']),
   output: obj({ cid: str('The CID'), mimeType: str('Content type'), size: { type: 'number', description: 'Bytes' }, data: str('The bytes, base64') }, ['cid', 'mimeType', 'size', 'data']),
   target: (args) => ({ repo: selfOrNetwork(args?.repo), write: false }),
