@@ -127,7 +127,7 @@ import { cardsFor as mcpCardsFor, clearCard as clearMcpCard, serverName, setCard
 import { guardedMcpFetch } from './mcp-net.ts'
 import { appsHubPage } from './apps-page.ts'
 import { CONNECT_APPS, PendingConnects, } from './mcp-connect.ts'
-import { authWords, CONNECTIONS, DELVE_APPVIEW, } from './connections.ts'
+import { authWords, connection, CONNECTIONS, DELVE_APPVIEW } from './connections.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
 import { isMcpName, modeOf, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, } from './mcp-client.ts'
@@ -463,6 +463,8 @@ export interface ServeOptions {
   telegram?: boolean
   /** Agents in Colibri Spaces listen for mentions (src/colibri-listen.ts). Default: on, except with a given state (tests). */
   colibriListen?: boolean
+  /** Whether Delvetown has an agent as a member (tests; otherwise it asks Delvetown as the agent). */
+  delveMember?: (agent: string) => Promise<boolean | undefined>
   /** Network routines' Jetstream socket (src/network-listen.ts): tests pass a fake, and the listener starts even with a given state. */
   networkSocket?: (url: string) => NetworkSocket
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
@@ -13753,6 +13755,32 @@ export function createService(opts: ServeOptions) {
       throw e
     })
   }
+  /**
+   * Whether the agent's account is in Delvetown, as Delvetown says (town.delve.membership.getMembership as the agent):
+   * an agent that joined in the browser (docs/site/join-delvetown.md) has no Languid connection until its owner connects
+   * it, and Settings → Apps shows it as joined. Kept 10 minutes; undefined when Delvetown couldn't say (kept a minute).
+   */
+  const delveMembers = new Map<string, { member: boolean | undefined; at: number }>()
+  const delveMember = async (agent: string): Promise<boolean | undefined> => {
+    if (opts.delveMember) return opts.delveMember(agent)
+    const had = delveMembers.get(agent)
+    if (had && Date.now() - had.at < (had.member === undefined ? 60_000 : 600_000)) return had.member
+    let member: boolean | undefined
+    try {
+      const r = (await Promise.race([
+        bskyCall(agent, 'town.delve.membership.getMembership', {}, DELVE_APPVIEW),
+        new Promise((_, no) => setTimeout(() => no(new Error('Delvetown took too long')), 5_000).unref?.()),
+      ])) as { membership?: { joined?: boolean; status?: string } } | undefined
+      member = !!r?.membership && r.membership.joined !== false && r.membership.status !== 'withdrawn'
+    } catch (e) {
+      // Not a member reads as an error on some AppViews; an outage reads the same: say nothing either way.
+      if (e instanceof XrpcError && (e.status === 400 || e.status === 404)) member = false
+      else dropped("Delvetown membership unknown: Apps shows the invite form", e)
+    }
+    delveMembers.set(agent, { member, at: Date.now() })
+    return member
+  }
+  const delveConn = connection('delve')
   const postEmbeds = new PostEmbeds({ log })
   const tileReader = new TileReader({ localPds: () => reads.pds(), log })
   const bskyListener = new BskyListener({
@@ -14433,7 +14461,12 @@ export function createService(opts: ServeOptions) {
         base: agentBase(name),
         bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
         tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
-        delve: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.delveWakeReasons().has(r)), post: abilityChoice(rules, DELVE_ABILITIES[0]) },
+        delve: {
+          wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.delveWakeReasons().has(r)),
+          post: abilityChoice(rules, DELVE_ABILITIES[0]),
+          // Joined in the browser, not connected here: Delvetown says so (cached).
+          ...(delveConn && !atprotoConnected(h, delveConn) && (await delveMember(name)) ? { member: true } : {}),
+        },
         ...(colibriEnabled()
           ? {
               colibri: {
@@ -15774,7 +15807,7 @@ export function createService(opts: ServeOptions) {
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
     ...layoutRoutes(pageCtx),
-    ...blueskyRoutes(pageCtx, { store, withLock }),
+    ...blueskyRoutes(pageCtx, { store, withLock, delveMember: (h) => delveMember(h.entry.name) }),
     ...bskyClientRoutes(pageCtx, { ...bskyDeps, service: bskyService }),
     ...tangledRoutes(pageCtx, {
       store,

@@ -63,8 +63,9 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   })
   const url = `http://127.0.0.1:${port}`
   let onMessage: ((ev: { data?: unknown }) => void) | undefined
+  let member: boolean | undefined = false
   const socket = (): SocketLike => ({ readyState: 1, close: () => undefined, addEventListener: (type, fn) => void (type === 'message' && (onMessage = fn)) })
-  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, wakeups: false, log: () => undefined, networkSocket: socket } as never)
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, wakeups: false, log: () => undefined, networkSocket: socket, delveMember: async () => member } as never)
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -86,7 +87,15 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   const post = (body: Record<string, string>) => fetch(`${url}/settings/apps/delvetown`, { method: 'POST', redirect: 'manual', headers: { ...cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ agent: entry.name, ...body }) })
   assert.equal((await post({ wake: 'quote', value: 'off' })).status, 404)
 
-  // Joined: Delve's read rules, as joining adds them.
+  // In Delvetown already (joined in the browser), not connected here: the row says so, and the page offers Connect, no invite.
+  member = true
+  const joinedElsewhere = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  assert.match(joinedElsewhere, /Delvetown<\/span><span class="k-sub">[^<]* · Joined · Not connected/)
+  html = await delvePage()
+  assert.match(html, />Joined<\/h2>[\s\S]*<input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="\/settings\/apps\/delvetown"><button>Connect<\/button>/)
+  assert.doesNotMatch(html, /name="invite"/)
+
+  // Connected: Delve's read rules, as connecting adds them.
   const c = connection('delve')!
   await client.setPolicy({ rules: c.reads!.map((n) => xrpcRule(n, 'allow')) } as never)
   html = await delvePage()

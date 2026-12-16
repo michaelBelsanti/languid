@@ -18,6 +18,8 @@ import type { PageCtx, Route } from './ctx.ts'
 export interface BlueskyDeps {
   store: (agent: string, owner: string) => Promise<Harness>
   withLock: <T>(name: string, fn: () => Promise<T>) => Promise<T>
+  /** Whether Delvetown has the agent as a member already (joined in the browser); undefined when it couldn't say. */
+  delveMember?: (h: Harness) => Promise<boolean | undefined>
 }
 
 /** One app's page: its rows, which agents it lists, and how its wakes are read and set. */
@@ -96,7 +98,8 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
     const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
     const stores = await Promise.all(mine.map((name) => deps.store(name, who.did)))
-    const agents = stores.map((h) => {
+    const members = await Promise.all(stores.map(async (h) => (app.page.disconnect && !app.listed(h) && deps.delveMember ? (await deps.delveMember(h)) === true : false)))
+    const agents = stores.map((h, i) => {
         const wake = app.wakes(h)
         const rules = h.policy().rules
         return {
@@ -104,7 +107,7 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
           handle: h.entry.agent.handle,
           wake: { mention: wake.has('mention'), reply: wake.has('reply'), quote: wake.has('quote') },
           abilities: app.rows.map((a) => ({ id: a.id, label: a.label, choice: abilityChoice(rules, a) })),
-          ...(app.page.disconnect ? { joined: app.listed(h) } : {}),
+          ...(app.page.disconnect ? { joined: app.listed(h), ...(members[i] ? { member: true } : {}) } : {}),
         }
       })
     return writePage(req, res, blueskyPage({ agents, ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }, app.page))

@@ -27,8 +27,10 @@ export interface BlueskyAgentView {
   wake: Record<BskyReason, boolean>
   /** The Bluesky rows of abilities.ts, in order. */
   abilities: { id: string; label: string; choice: Choice }[]
-  /** Delvetown: whether the agent has joined. Not yet, the page offers the invite form instead of its settings. */
+  /** Delvetown: whether the agent is connected here. Not yet, the page offers Connect (a member already) or the invite form instead of its settings. */
   joined?: boolean
+  /** Delvetown: in the town already (joined in the browser), so connecting needs no invite. */
+  member?: boolean
 }
 
 const WAKE_ROWS: [BskyReason, string][] = [
@@ -80,7 +82,12 @@ function menu(path: string, agent: string, ability: string, current: Choice, lab
 export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: string; error?: boolean } }, app: SocialPageApp = BLUESKY_APP): Page {
   const many = v.agents.length > 1
   const join = (a: BlueskyAgentView) =>
-    section(
+    a.member
+      ? section(
+          'Joined',
+          `<form class="b-join" method="post" action="${esc(app.disconnect!(a.name))}">${hidden('action', 'mcp-connection')}${hidden('id', 'delve')}${hidden('to', app.path)}<button>Connect</button></form>`,
+        )
+      : section(
       'Join',
       `<form class="b-join" method="post" action="${esc(app.disconnect!(a.name))}">${hidden('action', 'mcp-connection')}${hidden('id', 'delve')}${hidden('to', app.path)}` +
         `<input name="invite" placeholder="Invite code" aria-label="${esc(a.handle)}: ${esc(app.title)} invite code" required spellcheck="false" autocapitalize="off" autocomplete="off"><button>Join</button></form>`,
