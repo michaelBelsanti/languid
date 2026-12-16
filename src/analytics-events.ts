@@ -62,7 +62,7 @@ export const LANGUID_EVENTS: EventType[] = [
 ]
 
 /** The clients run.finished names; any other is "other". */
-export const RUN_VIAS = ['web', 'cli', 'api', 'mcp', 'app', 'discord', 'telegram', 'colibri', 'tangled', 'email', 'group', 'task', 'memory', 'agent', 'desktop'] as const
+export const RUN_VIAS = ['web', 'cli', 'api', 'mcp', 'app', 'discord', 'telegram', 'colibri', 'tangled', 'email', 'group', 'task', 'memory', 'agent', 'desktop', 'pi'] as const
 
 const TRAFFIC_SINCE = '2026-12-11T23:30:00Z'
 const PLAN_NAMES = ['sandbox', 'volume', 'familiar', 'support']

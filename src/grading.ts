@@ -134,8 +134,8 @@ export function liveCode(code: string, final: string, calls: { name: string; arg
 /** What a turn did, in order: its words and its calls, each call a send or not (src/outbound-sends.ts). */
 export type TurnEvent = { kind: 'text' } | { kind: 'call'; send: boolean }
 
-/** Whether a turn came from the owner's own chat (web, the CLI, MCP, the API), not a channel. */
-export const ownerChat = (via?: string) => !via || via === 'web' || via === 'cli' || via === 'mcp' || via === 'api'
+/** Whether a turn came from the owner's own chat (web, the CLI, pi, an editor over ACP, MCP, the API), not a channel. */
+export const ownerChat = (via?: string) => !via || via === 'web' || via === 'cli' || via === 'pi' || via === 'acp' || via === 'mcp' || via === 'api'
 
 const parsed = (s: string): Record<string, unknown> => {
   try {

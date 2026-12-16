@@ -320,6 +320,37 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   const next = await waitFor(() => listRuns({ limit: 1, cursor: first.cursor }), { label: 'the next page of runs' })
   assert.notEqual(next.runs[0]?.rkey, first.runs[0].rkey)
 
+  // ---- a turn the client ran itself (pi) leaves one run record too, written when its last reply is recorded ----
+  client.via = 'pi'
+  const piThread = await client.createThread('pi turn')
+  const piRuns = async () => (await waitFor(() => listRuns({ limit: 100 }), { label: 'the runs' })).runs.filter((r) => r.value.thread === piThread)
+  await client.recordMessage(piThread, { role: 'user', content: 'note it', timestamp: Date.now() })
+  await client.recordMessage(piThread, assistant([{ type: 'text', text: 'Noting.' }, { type: 'toolCall', id: 'pi1', name: 'block_append', arguments: { call_intention: 'Test the tool', label: 'notes', text: 'pi' } }]))
+  await client.recordMessage(piThread, { role: 'toolResult', toolCallId: 'pi1', toolName: 'block_append', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: Date.now() })
+  assert.deepEqual(await piRuns(), [], 'a reply that asks for tools: the turn goes on')
+  // A failed try ends the turn for now; the client's retry that answers rewrites the same record.
+  await client.recordMessage(piThread, { ...assistant([], 'error'), errorMessage: 'overloaded' })
+  let piRun = await piRuns()
+  assert.deepEqual(piRun.map((r) => [r.value.status, r.value.via, r.value.error]), [['error', 'pi', 'overloaded']])
+  const finalReply = assistant([{ type: 'text', text: 'Noted.' }], 'stop')
+  await client.recordMessage(piThread, finalReply)
+  // Sent again (its answer lost to a restart): recorded once, and still one run.
+  await client.recordMessage(piThread, finalReply)
+  piRun = await piRuns()
+  assert.equal(piRun.length, 1, 'one record for the turn')
+  assert.equal(piRun[0].value.kind, 'chat')
+  assert.equal(piRun[0].value.status, 'done')
+  assert.equal(piRun[0].value.modelCalls, 3)
+  assert.equal(piRun[0].value.toolCalls, 1)
+  assert.equal(piRun[0].value.inputTokens, 3)
+  assert.equal((await client.getContext(piThread)).filter((m) => m.role === 'assistant' && JSON.stringify(m.content).includes('Noted.')).length, 1, 'the reply sent again is recorded once')
+  // Stopped by its owner (pi's Esc): a run that says so.
+  await client.recordMessage(piThread, { role: 'user', content: 'again', timestamp: Date.now() })
+  await client.recordMessage(piThread, assistant([{ type: 'text', text: 'Partial' }], 'aborted'))
+  piRun = await piRuns()
+  assert.deepEqual(piRun.map((r) => r.value.status).sort(), ['done', 'stopped'])
+  client.via = 'api'
+
   // ---- threads run at the same time; a running thread answers messages sent into it ----
   let requested!: () => void
   const slowAsked = new Promise<void>((r) => (requested = r))

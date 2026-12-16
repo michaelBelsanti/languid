@@ -921,10 +921,17 @@ export class AgentStore {
     return { uri, cid, collection, rkey, value }
   }
 
-  /** Write a run's record (src/runs.ts) and keep it for the Activity tab. */
-  async writeRun(value: RunRecord): Promise<Rec<RunRecord>> {
-    const rec = await this.create(NSID.run, value)
-    const list = this.otherRecords.get(NSID.run) ?? []
+  /**
+   * Write a run's record (src/runs.ts) and keep it for the Activity tab. With `rkey`, the record goes at that key,
+   * replacing one already there: a client's turn is keyed by where it started, so a retry writes it once.
+   */
+  async writeRun(value: RunRecord, rkey?: string): Promise<Rec<RunRecord>> {
+    let rec: Rec<RunRecord>
+    if (rkey) {
+      const { uri, cid } = await this.repo.put(NSID.run, rkey, { ...value } as Record<string, unknown>)
+      rec = { uri, cid, collection: NSID.run, rkey, value }
+    } else rec = await this.create(NSID.run, value)
+    const list = (this.otherRecords.get(NSID.run) ?? []).filter((r) => r.rkey !== rec.rkey)
     list.push(rec)
     this.otherRecords.set(NSID.run, list)
     return rec
@@ -3199,6 +3206,7 @@ export class AgentStore {
       this.callsById.set(rec.value.callId, rec)
       hooks.onToolCall?.(rec.value, rec.rkey)
     }
+    return msgRec
   }
 
   async persistToolResult(thread: string, msg: ToolResultMessage) {

@@ -146,6 +146,23 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
     }
   }
   await clickThrough('read out of the cases')
+
+  // A turn pi ran itself (its replies recorded, not run here) gets a run record when its last reply is recorded, and so a grade.
+  const pi = client()
+  pi.via = 'pi'
+  const piThread = await pi.createThread('pi')
+  const reply = (text: string, stopReason: 'stop' | 'toolUse' | 'error') => ({
+    role: 'assistant' as const, content: [{ type: 'text' as const, text }], api: 'faux', provider: 'faux', model: 'faux-1', stopReason, timestamp: Date.now(),
+    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  })
+  await pi.recordMessage(piThread, { role: 'user', content: 'How much sugar for 500 g of flour?', timestamp: Date.now() })
+  await pi.recordMessage(piThread, reply('About 100 g of sugar.', 'stop'))
+  const piGrades = async () => {
+    const r = await fetch(`${url}/agents/${handle}/grades?thread=${piThread}`, { headers: { cookie: `languid_session=${web}`, accept: 'application/json' } })
+    return (await r.json()) as { pending: boolean; marks: { message: string; pending?: boolean; html: string }[] }
+  }
+  await waitFor(async () => (await piGrades()).marks.some((m) => !m.pending), { label: "pi's reply graded", everyMs: 100 })
+  assert.match((await piGrades()).marks.find((m) => !m.pending)!.html, /aria-label="Evals 1 of 2 passed"/)
   const after = judged
 
   // The chat page has it in the reply's row.

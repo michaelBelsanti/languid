@@ -2,7 +2,7 @@
 // tallies while it goes, the record it leaves, and how a page of them reads.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentRun, RUN_EVENT_CHARS, RUN_EVENTS, runKey, Runs, RunTally, runRecord, runTotals, trimRunEvents, withRunTally, type RunRecord } from '../src/runs.ts'
+import { clientTurnRun, currentRun, RUN_EVENT_CHARS, RUN_EVENTS, runKey, Runs, RunTally, runRecord, runTotals, trimRunEvents, withRunTally, type RunRecord } from '../src/runs.ts'
 import { activityPage, costText, duration, matches, parseFilter, startedBy, tokens } from '../src/activity-page.ts'
 import { usageTag } from '../src/usage.ts'
 
@@ -28,6 +28,39 @@ test('a run tallies its calls across awaits, and keeps an outer Machine tag', as
   assert.deepEqual(r.approvals, { asked: 1, approved: 1, denied: 0, auto: 0 })
   assert.equal(r.events?.length, 2)
   assert.ok(Object.values(r).every((v) => typeof v !== 'number' || Number.isInteger(v)), 'no floats in a record')
+})
+
+test("a client's turn (pi): one record from its replies since the user's message, keyed by that message", () => {
+  const msg = (rkey: string, role: 'user' | 'assistant', at: string, extra: Record<string, unknown> = {}) => ({
+    rkey,
+    value: { thread: 't1', role, author: 'did:plc:a', parts: [], createdAt: `2026-12-15T10:00:${at}Z`, ...extra } as never,
+  })
+  const step = { provider: 'p', model: 'm', usage: { input: 10, output: 2, cacheRead: 4, cacheWrite: 0 }, costUsdMicros: 1000, chargedUsdMicros: 1100 }
+  const messages = [
+    msg('u0', 'user', '00'),
+    msg('a0', 'assistant', '01', { ...step, stopReason: 'stop' }),
+    msg('u1', 'user', '10'),
+    msg('a1', 'assistant', '11', { ...step, stopReason: 'toolUse' }),
+    msg('a2', 'assistant', '12', { ...step, stopReason: 'error', errorMessage: 'overloaded' }),
+    msg('a3', 'assistant', '15', { ...step, stopReason: 'stop' }),
+    msg('x', 'assistant', '16', { ...step, thread: 't2', stopReason: 'stop' }),
+  ]
+  const calls = [{ value: { thread: 't1', message: 'a1', callId: 'c', index: 0, tool: 'bash', argumentsJson: '{}', assignedComputer: 'box', createdAt: '' } }]
+  assert.equal(clientTurnRun('t1', messages, calls, 'a1', 'pi'), undefined, 'a reply that asks for tools ends nothing')
+  assert.equal(clientTurnRun('t1', messages, calls, 'nope', 'pi'), undefined)
+  const failed = clientTurnRun('t1', messages.slice(0, 5), calls, 'a2', 'pi')!
+  assert.equal(failed.rkey, 'u1')
+  assert.equal(failed.record.status, 'error')
+  assert.equal(failed.record.error, 'overloaded')
+  const done = clientTurnRun('t1', messages, calls, 'a3', 'pi')!
+  assert.equal(done.rkey, 'u1', 'the retry that answered rewrites the same record')
+  assert.deepEqual([done.record.kind, done.record.via, done.record.status, done.record.model], ['chat', 'pi', 'done', 'p/m'])
+  assert.deepEqual([done.record.startedAt, done.record.finishedAt, done.record.durationMs], ['2026-12-15T10:00:10Z', '2026-12-15T10:00:15Z', 5000])
+  assert.deepEqual([done.record.modelCalls, done.record.inputTokens, done.record.outputTokens, done.record.cachedTokens], [3, 30, 6, 12])
+  assert.deepEqual([done.record.costUsdMicros, done.record.chargedUsdMicros, done.record.toolCalls, done.tally.tools.runner], [3000, 3300, 1, 1])
+  assert.equal(clientTurnRun('t1', messages, calls, 'a0', 'pi')!.rkey, 'u0')
+  const stopped = clientTurnRun('t1', [msg('a9', 'assistant', '20', { ...step, stopReason: 'aborted' })], [], 'a9', 'cli')!
+  assert.deepEqual([stopped.rkey, stopped.record.status, stopped.record.via], ['a9', 'stopped', 'cli'])
 })
 
 test('events stop at the cap, counts go on; errors are scrubbed', () => {

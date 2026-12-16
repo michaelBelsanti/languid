@@ -15,6 +15,7 @@ import { tid } from './atproto/tid.ts'
 import { usageTag, type UsageSource } from './usage.ts'
 import { placementOf, type Placement } from './meter.ts'
 import { scrub } from './telemetry.ts'
+import type { Message, ToolCall } from './records.ts'
 
 export type RunKind = 'chat' | 'helper' | 'machine' | 'wakeup'
 /** done: finished. error: failed. stopped: the owner stopped it. waiting: parked on the owner's answer. */
@@ -174,6 +175,58 @@ export function runRecord(
     ...(t.events.length ? { events: t.events } : {}),
     createdAt: finishedAt,
   }
+}
+
+/**
+ * The run of a turn a client ran itself (pi, the CLI): it streamed each step through ai.languid.model.stream and
+ * recorded each message with ai.languid.message.record, so no run went by on the service to write a record. Made from
+ * the thread's records when `reply`, a reply that asks for no tools, ends the turn: the turn is the replies since the
+ * latest user message before it. Keyed by that user message (or, with none, the turn's first reply), so a reply after
+ * a failed try, or the same reply recorded again, rewrites the turn's one record. Undefined when `reply` asks for
+ * tools (the turn goes on) or isn't in the thread.
+ */
+export function clientTurnRun(
+  thread: string,
+  messages: readonly { rkey: string; value: Message }[],
+  calls: readonly { value: ToolCall }[],
+  reply: string,
+  via: string,
+): { rkey: string; record: RunRecord; tally: RunTally } | undefined {
+  const inThread = messages.filter((m) => m.value.thread === thread).sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt))
+  const end = inThread.findIndex((m) => m.rkey === reply)
+  const last = inThread[end]
+  if (!last || last.value.role !== 'assistant' || last.value.stopReason === 'toolUse') return undefined
+  let start = end
+  while (start > 0 && inThread[start - 1]!.value.role !== 'user') start--
+  const asked = start > 0 ? inThread[start - 1] : undefined
+  const steps = inThread.slice(start, end + 1)
+  const tally = new RunTally()
+  for (const m of steps) {
+    const v = m.value
+    tally.addCall({
+      model: v.provider && v.model ? `${v.provider}/${v.model}` : (v.model ?? ''),
+      input: v.usage?.input ?? 0,
+      output: v.usage?.output ?? 0,
+      cached: v.usage?.cacheRead ?? 0,
+      cost: (v.costUsdMicros ?? 0) / 1_000_000,
+      charged: (v.chargedUsdMicros ?? 0) / 1_000_000,
+    })
+    for (const c of calls) if (c.value.thread === thread && c.value.message === m.rkey) tally.tool(c.value.assignedComputer)
+  }
+  const first = steps[0]!.value
+  const stop = last.value.stopReason
+  const status: RunOutcome = stop === 'aborted' ? 'stopped' : stop === 'error' ? 'error' : 'done'
+  const record = runRecord(tally, {
+    kind: chatKind(via),
+    via,
+    thread,
+    model: tally.model ?? '',
+    status,
+    ...(status === 'error' ? { error: last.value.errorMessage ?? 'the model call failed' } : {}),
+    startedAt: asked?.value.createdAt ?? first.requestStartedAt ?? first.createdAt,
+    finishedAt: last.value.createdAt,
+  })
+  return { rkey: asked?.rkey ?? steps[0]!.rkey, record, tally }
 }
 
 /** A chat run's kind, from the client that started it. */

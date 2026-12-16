@@ -184,7 +184,7 @@ import { adminLifecycleRoutes } from './routes/admin-lifecycle.ts'
 import { FileIndex, PassageIndexer } from './file-index.ts'
 import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, NEVER_EXPIRES, askingThreads, parked, parkedView, recordKey, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
-import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
+import { chatKind, clientTurnRun, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
 import type { ElicitAction } from './mcp-elicit.ts'
@@ -2507,6 +2507,14 @@ export function createService(opts: ServeOptions) {
     const text = (parts: { type: string; text?: string }[]) => parts.flatMap((p) => (p.type === 'text' && p.text ? [p.text] : [])).join('\n')
     return text(last.value.parts) === text(msg.content) && (last.value.stopReason ?? 'stop') === msg.stopReason
   }
+  /** The rkey of the reply a client recorded before, found by its words and how it ended: the latest that matches. */
+  const recordedReplyKey = (s: Harness, thread: string, msg: AssistantMessage): string | undefined => {
+    const words = (parts: { type: string; text?: string }[]) => parts.flatMap((p) => (p.type === 'text' && p.text ? [p.text] : [])).join('\n')
+    const want = words(msg.content)
+    return s.messages
+      .filter((m) => m.value.thread === thread && m.value.role === 'assistant' && words(m.value.parts) === want && (m.value.stopReason ?? 'stop') === msg.stopReason)
+      .sort((a, b) => b.value.createdAt.localeCompare(a.value.createdAt))[0]?.rkey
+  }
   /**
    * The last reply each thread's client recorded, by the client's own timestamp and content. A run the reply
    * started (a task's result waking the thread) may write after it, so recordedReply no longer sees it last.
@@ -3952,6 +3960,26 @@ export function createService(opts: ServeOptions) {
     // A rubric-aware agent's run says which <graders> block its prompt held.
     if (h.config.evals?.rubricAware && h.rubric && !rec.rubric) rec = { ...rec, rubric: h.rubric.version }
     void h.writeRun(rec).catch((e: unknown) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${errMsg(e)}`))
+    runEnded(h, rec, tally)
+  }
+
+  /**
+   * Write the run of a client's turn that `reply` ended (runs.ts clientTurnRun), once: a reply recorded again finds
+   * its record already there. Awaited, so a failed write fails the recording and the client's retry writes it.
+   */
+  async function writeClientTurnRun(h: Harness, thread: string, reply: string, via: string) {
+    const turn = clientTurnRun(thread, h.messages, h.calls, reply, via)
+    if (!turn) return
+    let rec = turn.record
+    if (h.config.evals?.rubricAware && h.rubric && !rec.rubric) rec = { ...rec, rubric: h.rubric.version }
+    const had = h.runRecords().find((r) => r.rkey === turn.rkey)?.value
+    if (had && had.finishedAt === rec.finishedAt && had.status === rec.status) return
+    await h.writeRun(rec, turn.rkey)
+    runEnded(h, rec, turn.tally)
+  }
+
+  /** What follows a run's record: counting it, metering it and grading its reply. */
+  function runEnded(h: Harness, rec: RunRecord, tally?: RunTally) {
     // Counted with nobody attached (src/site-traffic.ts); an evaluation's runs aren't real use.
     if (!evalRun()) {
       analytics.track('run.finished', undefined, runFinishedProps(rec, tally?.lastStepOwnKey))
@@ -7217,13 +7245,21 @@ export function createService(opts: ServeOptions) {
           if (!s.results.some((x) => x.value.thread === th && x.value.callId === r.toolCallId)) await s.persistToolResult(th, r)
         } else if (msg.role === 'assistant') {
           await refreshRunners(s)
-          const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
+          const reply = message as AssistantMessage
+          const calls = reply.content.filter((b) => b.type === 'toolCall')
+          let saved: string | undefined
           if (!wasDuplicate) {
             // A reply to a call this service made for the client (ai.languid.model.stream): its record keeps what the call was sent.
-            const held = s.takeStepContext(th, (message as AssistantMessage).timestamp)
-            await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }), held ?? {})
+            const held = s.takeStepContext(th, reply.timestamp)
+            saved = (await s.persistAssistant(th, reply, sessionOf(s, { computer, cwd }), held ?? {})).rkey
           }
-          noteClientReply(runKey(s.entry.name, th), message as AssistantMessage)
+          noteClientReply(runKey(s.entry.name, th), reply)
+          // A reply that asks for no tools ends the client's turn: its run record, as a service run writes one (and grading
+          // from it). Sent again (its answer lost to a restart), the record is written if the first try didn't get to it.
+          if (reply.stopReason !== 'toolUse') {
+            const key = saved ?? recordedReplyKey(s, th, reply)
+            if (key) await writeClientTurnRun(s, th, key, sender.via).catch((e: unknown) => log(`${s.entry.name}: run record for ${th} not written: ${errMsg(e)}`))
+          }
           return {
             calls: calls.map((tc) => {
               const recorded = s.getCall(tc.id)
