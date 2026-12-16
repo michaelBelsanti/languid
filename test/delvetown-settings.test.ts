@@ -28,6 +28,23 @@ test('the notification a post makes for an agent: reply, quote, mention, or none
   assert.equal(postNotification('not a record', AGENT), undefined)
 })
 
+test('a Delvetown record goes to the public repo, where Delvetown reads it, and Post and reply: Always covers it', async () => {
+  // spelunker's reply to Cameron (2026-12-16): createRecord of a town.delve.feed.post with no repo went to its private space,
+  // asked for approval (the Always rule is for the public repo), and never showed on Delvetown.
+  const { writesSelf } = await import('../src/methods.ts')
+  const { DELVE_ABILITIES, setAbility } = await import('../src/abilities.ts')
+  const { decide, DEFAULT_POLICY, parsePolicy } = await import('../src/policy.ts')
+  assert.equal(writesSelf({ collection: 'town.delve.feed.post' }), false)
+  assert.equal(writesSelf({ repo: 'self', collection: 'town.delve.feed.like' }), false)
+  assert.equal(writesSelf({ collection: 'app.bsky.feed.post' }), false)
+  // Anything else stays private unless the agent names its repo.
+  assert.equal(writesSelf({ collection: 'org.example.note' }), true)
+  const always = { rules: setAbility(parsePolicy(DEFAULT_POLICY).rules, DELVE_ABILITIES[0], 'always') }
+  const req = { method: 'com.atproto.repo.createRecord', collection: 'town.delve.feed.post', repo: writesSelf({ collection: 'town.delve.feed.post' }) ? 'self' : 'network', write: true }
+  assert.equal(decide(always as never, req as never).effect, 'allow')
+  assert.equal(decide(parsePolicy(DEFAULT_POLICY) as never, req as never).effect, 'approve')
+})
+
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
