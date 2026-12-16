@@ -55,6 +55,7 @@ import { timedPds } from './request-timing.ts'
 import { guardXrpc } from './eval-guard.ts'
 import { guardReplyTargets } from './reply-guard.ts'
 import { spaceArgsInForm } from './space-uri.ts'
+import { retryRead } from './atproto/read-retry.ts'
 import { agentAccountPage, esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
 import { writeFileAtomic, writeFileAtomicQuiet } from './durable.ts'
 
@@ -603,7 +604,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
         async download(nsid, params) {
           params = spaceArgsInForm(nsid, { params }).params
           const session = await liveSession(did)
-          const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}?${new URLSearchParams(params)}`, { method: 'GET' }))
+          const res = await timedPds(() => retryRead('GET', () => session.fetchHandler(`/xrpc/${nsid}?${new URLSearchParams(params)}`, { method: 'GET' })))
           if (!res.ok) {
             const err = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
             throw new XrpcError(nsid, res.status, err.error, err.message)
@@ -642,12 +643,13 @@ async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params
   }
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')
   const headers: Record<string, string> = { ...opts.headers, ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}) }
-  const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
+  // A query whose connection dropped before any answer is tried again (src/atproto/read-retry.ts); never a POST.
+  const res = await timedPds(() => retryRead(method, () => session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
     method,
     headers,
     ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
-  }))
+  }), { signal: opts.signal }))
   const text = await res.text()
   let data: any = {}
   try {

@@ -8,6 +8,7 @@ import { spaceArgsInForm } from '../space-uri.ts'
 import { guardXrpc } from '../eval-guard.ts'
 import { guardReplyTargets } from '../reply-guard.ts'
 import { dropped } from '../dropped.ts'
+import { retryRead } from './read-retry.ts'
 
 export class XrpcError extends Error {
   status: number
@@ -99,7 +100,8 @@ export async function xrpc<T = any>(
     (retry) => {
       const headers: Headers = { ...opts.headers, ...retry }
       if (opts.body !== undefined) headers['content-type'] = 'application/json'
-      return fetch(url, { method, headers, signal: opts.signal, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
+      // A query whose connection dropped before any answer is tried again (src/atproto/read-retry.ts); never a POST.
+      return retryRead(method, () => fetch(url, { method, headers, signal: opts.signal, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined }), { signal: opts.signal })
     },
     (r) => r.status,
   ))
@@ -280,7 +282,7 @@ export class Session implements AgentSession {
   async download(nsid: string, params: Record<string, string>): Promise<{ data: Buffer; contentType: string }> {
     params = spaceArgsInForm(nsid, { params }).params
     return this.authed(async (token) => {
-      const res = await timedPds(() => fetch(`${new URL(`/xrpc/${nsid}`, this.service)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } }))
+      const res = await timedPds(() => retryRead('GET', () => fetch(`${new URL(`/xrpc/${nsid}`, this.service)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } })))
       if (!res.ok) {
         const err: any = await res.json().catch(() => ({}))
         throw new XrpcError(nsid, res.status, err.error, err.message)
