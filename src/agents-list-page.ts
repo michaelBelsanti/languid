@@ -15,7 +15,7 @@ export function agentsListPage(v: { agents: { name: string; label: string; handl
     'Agents · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Agents</h1></div><div class="k-acts"><a class="k-btn" href="/agents/new">New agent</a></div></div>` +
+      `<div class="k-head"><div><h1>Agents</h1></div></div>` +
       `<label class="ag-find"><input type="search" placeholder="Search" aria-label="Search agents" autocomplete="off" spellcheck="false"></label>` +
       (v.agents.length ? `<ul class="k-list ag-list">${v.agents.map(row).join('')}</ul>` : '<p class="k-empty">No agents yet</p>'),
     { path: '/settings/agents', app: true, settings: true },
