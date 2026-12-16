@@ -89,6 +89,7 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid import cancel [job]` | Stop an import on Languid. What it already saved stays |
 | `languid agent instructions <handle>` | Show the agent's instructions. `--set "…"` replaces them, `--append "…"` adds lines, and `--undo` puts back the text before the last change |
 | `languid agent grading <handle> on\|off` | Grade each reply against the agent's [evals](evals.md) after each run (the same as `languid grade on\|off`) |
+| `languid agent inbox <handle> [--allow a,b] [--domains "*.x.y"] [--follows on\|off] [--mutuals on\|off]` | Show or change whose [inbox messages](records.md#inbox-messages) wake the agent. Anyone can write to its inbox, and only the agent reads it |
 | `languid grade status <handle> [--json]` | Whether replies are graded, the cap, what grading spent this period, and where grades go |
 | `languid grade on\|off <handle>` | Grade each reply against the agent's evals, or stop |
 | `languid grade cap <handle> <usd>\|none [--per day\|week\|month]` | What grading the agent may spend a period (default $0.10 a day) |
