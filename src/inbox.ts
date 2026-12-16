@@ -6,7 +6,9 @@
 //
 // Who wakes the agent (Cameron, 2026-12-16): the owner's allowlist (InboxPolicy) of handle domains, accounts, and the
 // agent's Bluesky follows or mutuals. A message from anyone else wakes nothing; it stays in the inbox, and the agent can
-// read every inbox record with inbox_read. A reply to a message the agent sent always comes back to the thread that sent it.
+// read every inbox record with inbox_read. A reply to a message the agent sent comes back to the thread that sent it,
+// whoever wrote it, but only once per message: replyTo must name a record in `sent` (one the agent wrote into that
+// sender's inbox and that wasn't answered yet), which it then leaves. Anything else goes through the allowlist.
 //
 // Durable (rules.md, async first): what was handed on is an ai.languid.dm.seen record per sender in the agent's private
 // space, written after each message, so a restart or a missed notice reads on from there. Notices are only a hint: the
@@ -198,9 +200,12 @@ export interface SeenRecord {
   lastRkey?: string
   /** Their repo's revision in the inbox when last read through. */
   repoRev?: string
-  /** The thread that last wrote to them: a reply to a message of the agent's not in `sent` goes there. */
+  /** The thread that last wrote to them. Not used to route replies: only `sent` makes a message a reply. */
   thread?: string
-  /** The agent's latest messages to them, by record key, and the thread that wrote each: their reply goes to that thread. */
+  /**
+   * The agent's latest messages to them not yet answered, by record key, and the thread that wrote each: their one reply
+   * goes to that thread and takes the key out. A replyTo not in here is no reply, whatever it names.
+   */
   sent?: Record<string, string>
   /** Older records held this; read no more (replies go by `answeredAt` now). */
   awaiting?: string
@@ -414,48 +419,64 @@ export function createInbox(deps: InboxDeps) {
     const { policy, deny } = await deps.policy(agent)
     let admitted: { ok: boolean; why: string } | undefined
     const handle = await deps.verifiedHandle(writer).catch((e) => dropped('no verified handle: the DID alone counts', e))
+    // Records skipped (not for the agent, denied, not admitted, over the limit) move lastRkey here only, and it is written
+    // once, with the next handing on or at the end: a sender with 500 messages costs one write, not 1,000 PDS calls.
+    let skipTo: string | undefined
+    const skip = (rkey: string) => void (skipTo = rkey)
+    let sent = { ...(seen?.sent ?? {}) }
     for (const r of fresh) {
       const v = r.value
       const text = typeof v.text === 'string' ? v.text.trim().slice(0, MAX_TEXT) : ''
-      const replyTo = typeof v.replyTo === 'string' ? parseSpaceUri(v.replyTo) : undefined
       const id = `dm:${r.rkey}`
       if (!text || v.to !== me || deny.includes(writer)) {
-        await putSeen(agent, writer, { lastRkey: r.rkey })
+        skip(r.rkey)
         continue
       }
-      // A reply to the agent's own message, in the sender's inbox: back to the thread that wrote that message.
-      const isReply = !!replyTo && replyTo.authorDid === me && replyTo.spaceDid === writer
-      const from = isReply ? (seen?.sent?.[replyTo!.rkey ?? ''] ?? seen?.thread) : undefined
-      // A reply in a conversation the sender started (their visitor thread): handed on as their next message, and answered again.
-      if (from && (await deps.threadVisitor(agent, from)) === writer) {
-        if (limit.take(agent, writer)) await deps.deliver(me, writer, text, id, { source: r.uri, admitted: 'reply' })
-        await putSeen(agent, writer, { lastRkey: r.rkey })
-        continue
-      }
-      if (from) {
-        if (limit.take(agent, writer)) {
+      // A reply to the agent's own message, in the sender's inbox, not answered yet: back to the thread that wrote it.
+      // Only a record the agent wrote counts (by `sent`, never by the URI's shape), and each buys one reply.
+      const replyTo = typeof v.replyTo === 'string' ? parseSpaceUri(v.replyTo) : undefined
+      const repliedKey =
+        replyTo && replyTo.authorDid === me && replyTo.spaceDid === writer && replyTo.spaceType === DM.space && replyTo.collection === DM.message && replyTo.rkey && Object.hasOwn(sent, replyTo.rkey) ? replyTo.rkey : undefined
+      const from = repliedKey ? sent[repliedKey] : undefined
+      if (from && repliedKey) {
+        if (!limit.take(agent, writer)) {
+          log(`inbox: ${agent}: ${handle ?? writer} is over the hourly limit; their reply stays in the inbox`)
+          skip(r.rkey)
+          continue
+        }
+        const { [repliedKey]: _answered, ...rest } = sent
+        sent = rest
+        // In a conversation the sender started (their visitor thread): handed on as their next message, and answered again.
+        if ((await deps.threadVisitor(agent, from)) === writer) await deps.deliver(me, writer, text, id, { source: r.uri, admitted: 'reply' })
+        else {
           await deps.wake(agent, from, writer, text, id, { source: r.uri, admitted: 'reply' })
           log(`inbox: ${agent} got a reply from ${handle ?? writer} in ${from}`)
-        } else log(`inbox: ${agent}: ${handle ?? writer} is over the hourly limit; their reply stays in the inbox`)
-        await putSeen(agent, writer, { lastRkey: r.rkey })
+        }
+        skipTo = undefined
+        await putSeen(agent, writer, (old) => {
+          // Only this key leaves: a send since this pass began added its own.
+          const { [repliedKey]: _gone, ...left } = old?.sent ?? {}
+          return { lastRkey: r.rkey, sent: Object.keys(left).length ? left : undefined }
+        })
         continue
       }
       admitted ??= await admits(policy, { did: writer, handle }, deny, () => deps.relationship(me, writer))
       if (!admitted.ok) {
         log(`inbox: ${agent} has a message from ${handle ?? writer} (${admitted.why}): it stays in the inbox`)
-        await putSeen(agent, writer, { lastRkey: r.rkey })
+        skip(r.rkey)
         continue
       }
       if (!limit.take(agent, writer)) {
         log(`inbox: ${agent}: ${handle ?? writer} is over the hourly limit; their message stays in the inbox`)
-        await putSeen(agent, writer, { lastRkey: r.rkey })
+        skip(r.rkey)
         continue
       }
       await deps.deliver(me, writer, text, id, { source: r.uri, admitted: admitted.why })
+      skipTo = undefined
       await putSeen(agent, writer, { lastRkey: r.rkey })
       log(`inbox: ${agent} got a message from ${handle ?? writer} (${admitted.why})`)
     }
-    if (repoRev) await putSeen(agent, writer, { repoRev })
+    if (skipTo || repoRev) await putSeen(agent, writer, { ...(skipTo ? { lastRkey: skipTo } : {}), ...(repoRev ? { repoRev } : {}) })
   }
 
   /** confirmRegistration for an inbox: echo the challenge for a token this service made. */
