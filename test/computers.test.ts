@@ -11,6 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { scaled, waitFor as waitUntil } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -31,7 +32,7 @@ const output = (child: ChildProcess) =>
 const waitFor = async (child: ChildProcess, re: RegExp) =>
   new Promise<string>((resolve, reject) => {
     let out = ''
-    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${re}: ${out}`)), 20_000)
+    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${re}: ${out}`)), scaled(20_000))
     const on = (d: Buffer) => {
       out += d
       if (re.test(out)) {
@@ -178,13 +179,18 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
     const text = typeof sys.content === 'string' ? sys.content : sys.content.map((c: any) => c.text ?? '').join('')
     return (text.match(/<jobs>[\s\S]*<\/jobs>/) ?? [''])[0]
   }
-  const long = await call('t3', 'bash', { command: 'echo begin; sleep 3; echo end' }, true)
+  // The job runs until the test lets it end (a gate file), not for a fixed time a slow machine can outlast.
+  const gate = path.join(tmp, 'gate')
+  const long = await call('t3', 'bash', { command: `echo begin; while [ ! -e '${gate}' ]; do sleep 0.1; done; echo end` }, true)
   assert.equal(long.isError, false, long.output)
   const job = (long.details as any).job.id as string
   assert.match(long.output, /begin[\s\S]*Still running as background job job_/)
   assert.match(await jobsBlock(), new RegExp(`${job} on joined \\[running`))
   rerun.kill()
-  await new Promise((r) => setTimeout(r, 3_000))
+  await new Promise((r) => rerun.exitCode !== null || rerun.signalCode !== null ? r(undefined) : rerun.once('close', r))
+  fs.writeFileSync(gate, '')
+  const jobLog = path.join(computerHome, 'jobs', job, 'output.log')
+  await waitUntil(() => fs.existsSync(jobLog) && /end/.test(fs.readFileSync(jobLog, 'utf8')), { label: `job ${job} to end while the runner is down` })
   rerun = cli(computerHome, ['computer', 'run'])
   children.push(rerun)
   await waitFor(rerun, new RegExp(`job ${job} exited with code 0`))
