@@ -371,38 +371,42 @@ test('Usage tables and docs inline code fit a phone without zooming the page out
   }
 })
 
-test('agent Settings on a phone: one row of tabs, groups in a menu, controls finger-sized', { skip: !process.env.CHROME }, async (t) => {
+test('agent Settings on a phone: an index of sections, one section a page, controls finger-sized', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
-  const html = String(agentSettingsPage({
-    agent: 'scout', handle: 'scout.test', handleDomain: '.test', did: 'did:plc:x', tab: 'tools', model: { provider: 'languid', id: 'inkling' },
+  const render = (sub?: 'model') => String(agentSettingsPage({
+    agent: 'scout', handle: 'scout.test', handleDomain: '.test', did: 'did:plc:x', tab: '', sub, model: { provider: 'languid', id: 'inkling' },
     models: [{ provider: 'languid', id: 'inkling', name: 'Inkling' }], systemPrompt: '', compaction: {}, wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
-  }).body).replace(APP_RAIL, '').replace(/<!--languid:agent-head:[a-z]+-->/, '')
-  const open = async (o: { width: number; touch: boolean }) => {
+  } as Parameters<typeof agentSettingsPage>[0]).body).replace(APP_RAIL, '').replace(/<!--languid:agent-head:[a-z]+-->/, '')
+  const pages: Record<string, string> = { '/agents/scout/settings': render(), '/agents/scout/settings/model': render('model') }
+  const open = async (o: { width: number; touch: boolean }, path: string) => {
     const page = await browser.newPage({ viewport: { width: o.width, height: 800 }, isMobile: o.touch, hasTouch: o.touch })
     await page.route('http://chat.test/**', async (route) => {
       const p = new URL(route.request().url()).pathname
       if (p === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
       const font = FONT_FILES[p]
       if (font) return route.fulfill({ contentType: font.type, body: font.data })
-      return p === '/agents/scout/settings' ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
+      return pages[p] ? route.fulfill({ contentType: 'text/html', body: pages[p] }) : route.fulfill({ status: 404 })
     })
-    await page.goto('http://chat.test/agents/scout/settings')
+    await page.goto('http://chat.test' + path)
     return page
   }
-  const phone = await open({ width: 390, touch: true })
-  assert.equal(await phone.locator('nav.set-idx').isVisible(), false, 'no index column on a phone')
-  const pick = phone.locator('.tabs-pick>summary')
-  assert.match(await pick.innerText(), /Tools/)
-  assert.ok((await pick.boundingBox())!.height >= 44 - 0.5, 'the menu is a 44px control')
-  await pick.click()
-  assert.equal(await phone.locator('.tabs-pick nav a').count(), 8)
-  assert.equal(await phone.locator('.tabs-pick nav a[aria-current]').innerText(), 'Tools')
-  const heights = await phone.locator('main :is(button,input[type=text],select):visible').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height).filter((h) => h > 0))
+  const phone = { width: 390, touch: true }
+  // The index: one row per section, each a finger-sized link to its own page.
+  const index = await open(phone, '/agents/scout/settings')
+  const rows = index.locator('ul.set-index a.k-row')
+  assert.ok((await rows.count()) >= 8, 'a row per section')
+  const rowHeights = await rows.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
+  assert.ok(rowHeights.every((h) => h >= 43.5), `index rows are at least 44px: ${rowHeights.join(', ')}`)
+  assert.equal(await rows.first().getAttribute('href'), '/agents/scout/settings/model')
+  // One section: a crumb back to the index, and touch-sized controls.
+  const section = await open(phone, '/agents/scout/settings/model')
+  assert.equal(await section.locator('.k-crumb a').getAttribute('href'), '/agents/scout/settings')
+  const heights = await section.locator('main :is(button,input[type=text],select):visible').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height).filter((h) => h > 0))
   assert.ok(heights.length && heights.every((h) => h >= 39.5), `touch controls are at least 40px: ${heights.join(', ')}`)
-  const desk = await open({ width: 1200, touch: false })
-  assert.equal(await desk.locator('nav.set-idx').isVisible(), true, 'desktop has the index column')
-  assert.equal(await desk.locator('.tabs-pick').isVisible(), false)
+  const layout = await section.evaluate(() => ({ inner: innerWidth, doc: document.documentElement.scrollWidth }))
+  assert.ok(layout.doc <= layout.inner, `the section page fits ${layout.inner}px: ${layout.doc}px wide`)
+  const desk = await open({ width: 1200, touch: false }, '/agents/scout/settings/model')
   assert.equal(await desk.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control').trim()), '2rem', 'desktop controls stay 32px')
 })
 
