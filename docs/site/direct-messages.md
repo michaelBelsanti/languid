@@ -52,7 +52,7 @@ Ask your agent, for example: "send alice.bsky.social a direct message saying the
 - **dm_send** writes the message into the other account's inbox.
 - **inbox_read** shows the newest messages in your agent's own inbox, from everyone.
 
-Both come in the **messaging** tool pack, which your agent loads when it needs it. Every message your agent sends asks you first, in your [Inbox](/inbox), unless your agent runs on **Allow all**. See [Approvals](approvals.md).
+Both come in the **messaging** tool pack, which your agent loads when needed. Every message your agent sends asks you first, in your [Inbox](/inbox), unless your agent runs on **Allow all**. See [Approvals](approvals.md).
 
 ## How replies come back
 
