@@ -75,7 +75,7 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "description": "Bumped whenever the text, kind or settings change; grades record the version they used."
+            "description": "Bumped whenever the text, kind, settings, judge or guidance (scope, when, passWhen, failWhen, notes, examples) change; grades record the version they used."
           },
           "provenance": {
             "type": "object",
@@ -92,7 +92,8 @@
                   "examiner",
                   "feedback",
                   "migration",
-                  "import"
+                  "import",
+                  "split"
                 ]
               },
               "from": {
@@ -130,6 +131,41 @@
             "type": "ref",
             "ref": "ai.languid.eval.defs#judgeContext",
             "description": "What the judge reads for this grader, in place of the agent's setting."
+          },
+          "scope": {
+            "type": "string",
+            "knownValues": [
+              "always",
+              "when"
+            ],
+            "description": "`always`: it comes up on every reply, so the judge answers pass or fail. `when`: only in the situation `when` describes. Absent: as `when` with `when` set, else the judge decides."
+          },
+          "passWhen": {
+            "type": "string",
+            "maxLength": 2400,
+            "maxGraphemes": 600,
+            "description": "What a passing reply does, for the judge."
+          },
+          "failWhen": {
+            "type": "string",
+            "maxLength": 2400,
+            "maxGraphemes": 600,
+            "description": "What a failing reply does, for the judge."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4000,
+            "maxGraphemes": 1000,
+            "description": "Anything else the judge should know."
+          },
+          "examples": {
+            "type": "array",
+            "maxLength": 6,
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.eval.defs#graderExample"
+            },
+            "description": "Replies labelled pass, fail or not applicable, shown to the judge."
           },
           "judge": {
             "type": "string",

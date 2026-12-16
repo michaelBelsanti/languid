@@ -3736,6 +3736,108 @@ export function createService(opts: ServeOptions) {
       movingGrades.delete(h.entry.name)
     }
   }
+  /** What the judge reads around a reply besides the turn: the message it answered, and the full context, made once when asked (src/grading.ts judgeText). */
+  const judgeInputsOf = (h: Harness, job: { thread: string; startedAt: string }) => {
+    const text = (m: import('./records.ts').Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
+    const askedMsg = [...h.messages].filter((m) => m.value.thread === job.thread && m.value.role === 'user' && m.value.createdAt <= job.startedAt).sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)
+    let full: ReturnType<Parameters<typeof import('./grading.ts').judgeText>[2]> | undefined
+    const fullOf = () =>
+      (full ??= {
+        system: h.renderSystemPrompt({}, job.thread),
+        ...(h.latestSummary(job.thread)?.value.summary ? { summary: h.latestSummary(job.thread)!.value.summary } : {}),
+        before: h
+          .liveMessages(job.thread)
+          .filter((m) => m.value.createdAt < job.startedAt)
+          .map((m) => ({
+            role: m.value.role,
+            text: text(m.value).slice(0, 4000),
+            calls: h.calls
+              .filter((c) => c.value.message === m.rkey)
+              .map((c) => {
+                const r = h.results.find((x) => x.value.call === c.rkey)
+                return `${c.value.tool}(${c.value.argumentsJson.slice(0, 300)})${r ? ` -> ${String(r.value.output).slice(0, 300)}` : ''}`
+              }),
+          })),
+      })
+    return { askedText: askedMsg ? text(askedMsg.value) : '', fullOf }
+  }
+  /**
+   * The grader editor's service side (src/grader-editor.ts, src/routes/agent-pages.ts): each grader's record so far,
+   * recent replies to pick examples from and to Try, Try itself (the real judge path, in two choice orders, writing
+   * nothing), Check (Jev's yes/no questions about each line) and Split (the house model's parts for a bundled line).
+   */
+  const recentTurns = (h: Harness, n: number, g: typeof import('./grading.ts')) => {
+    const out: { job: GradeJob; turn: ReturnType<typeof g.turnText> }[] = []
+    for (const r of h.runRecords()) {
+      if (out.length >= n) break
+      const v = r.value
+      if (v.status !== 'done' || v.kind === 'helper' || !v.startedAt || !v.finishedAt) continue
+      const job: GradeJob = { name: h.entry.name, owner: h.entry.owner, thread: v.thread, ...(v.via ? { via: v.via } : {}), startedAt: v.startedAt, finishedAt: v.finishedAt }
+      const turn = g.turnText(h, v.thread, job)
+      if (turn.reply && turn.final) out.push({ job, turn })
+    }
+    return out
+  }
+  const graderEditor: import('./routes/agent-pages.ts').GraderEditorDeps = {
+    judgeName: (h) => h.config.evals?.gradeJudge?.trim().replace(/^agent:/, '') || 'Jev',
+    stats: async (h) => {
+      const out = new Map<string, import('./grader-editor.ts').GraderStat>()
+      const at = (uri: string) => out.get(uri) ?? (out.set(uri, { pass: 0, fail: 0, na: 0 }), out.get(uri)!)
+      for (const grade of await cachedGrades(h).catch((e: unknown) => (dropped('Editor stats without grades', e), [] as import('./grading.ts').Grade[]))) {
+        for (const r of grade.results) if (r.grader) at(r.grader)[r.passed ? 'pass' : 'fail']++
+        for (const r of grade.notApplicable ?? []) if (r.grader) at(r.grader).na++
+      }
+      return out
+    },
+    replies: async (h, n) => {
+      const g = await import('./grading.ts')
+      return recentTurns(h, n, g).map(({ job, turn }) => ({ uri: turn.reply!.uri, cid: turn.reply!.cid ?? '', message: judgeInputsOf(h, job).askedText, reply: turn.final, at: job.finishedAt }))
+    },
+    tryLine: async (h, grader) => {
+      const [g, dj, gr] = await Promise.all([import('./grading.ts'), import('./decision-judge.ts'), import('./graders.ts')])
+      // The judge this grader is graded with live (its own, else the agent's, else Jev), asked as live grading asks it.
+      const picked = await gradingJudgeFor(h, grader.judge).catch((e: unknown) => (log(`grader editor: ${h.entry.name}'s judge not usable: ${errMsg(e)}`), undefined))
+      if (!picked?.judge.grade) return { error: 'No judge you can use: check your credit or the judge.' }
+      const question = g.graderPrompt(grader)
+      const twoWay = gr.scopeOf(grader) === 'always'
+      const ctx = g.judgeContextOf(grader.context) ?? g.judgeContextOf(h.config.evals?.judgeContext) ?? g.DEFAULT_JUDGE_CONTEXT
+      // The choices rotated: fail, not applicable, pass (pass and fail swapped for a two-way grader).
+      const rotated = dj.choicesIn(['fail', 'not_applicable', 'pass'])
+      const ask = async (step: string, choices?: Partial<Record<import('./decision-judge.ts').GradeChoice, string>>) => (await picked.judge.grade!([question], step, { maxChars: g.MAX_JUDGE_CHARS, twoWay: [twoWay], ...(choices ? { choices } : {}) }))[0] ?? 'unclear'
+      try {
+        return await Promise.all(
+          recentTurns(h, 5, g).map(async ({ job, turn }) => {
+            const { askedText, fullOf } = judgeInputsOf(h, job)
+            const step = g.judgeText(ctx, turn, fullOf, askedText)
+            const [verdict, again] = await Promise.all([ask(step), ask(step, rotated)])
+            return { message: askedText, reply: turn.final, verdict, rotated: again, href: `${agentBase(h.entry.name)}?thread=${encodeURIComponent(job.thread)}` }
+          }),
+        )
+      } catch (e) {
+        log(`grader editor: ${h.entry.name}: the judge failed: ${errMsg(e)}`)
+        return { error: 'The judge didn’t answer. Try again.' }
+      }
+    },
+    check: async (h, lines) => {
+      const [{ decisionJudge, decisionUsable }, help] = await Promise.all([import('./decision-judge.ts'), import('./grader-help.ts')])
+      const judge = decisionUsable(reads.view(), h.entry.owner) ? decisionJudge(h.entry.owner, h.entry.name) : undefined
+      if (!judge) return { error: 'No credit for Jev.' }
+      try {
+        return await Promise.all(lines.map(async (l) => (l.text ? help.checkHints(await judge.askAll(help.CHECK_QUESTIONS.map((c) => c.q), help.checkState(l)), l.text) : [])))
+      } catch (e) {
+        log(`grader editor: ${h.entry.name}: the judge failed: ${errMsg(e)}`)
+        return { error: 'Jev didn’t answer. Try again.' }
+      }
+    },
+    split: async (h, text) => {
+      const help = await import('./grader-help.ts')
+      const model = h.models.getModel('languid' as never, 'inkling-2-small') ?? h.models.getModel(h.config.provider as never, h.config.model)
+      if (!model) return []
+      const res = await h.models.streamSimple(model, { systemPrompt: 'You split graders into one behaviour each.', messages: [{ role: 'user', content: help.splitPrompt(text), timestamp: Date.now() }] } as never, { maxTokens: 800, signal: AbortSignal.timeout(60_000) } as never).result()
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') return []
+      return help.parseSplit(res.content.filter((x) => x.type === 'text').map((x) => (x as { text: string }).text).join(''))
+    },
+  }
   const gradeOne = async (job: GradeJob) => {
     const { cpuRoom } = await import('./cpu-room.ts')
     await cpuRoom()
@@ -3766,27 +3868,7 @@ export function createService(opts: ServeOptions) {
     const agentCtx = g.judgeContextOf(h.config.evals?.judgeContext) ?? g.DEFAULT_JUDGE_CONTEXT
     const graderCtx = new Map((gradeQuestionsCache.get(job.name)?.graders ?? []).flatMap((x) => (x.value.context ? [[x.uri, g.judgeContextOf(x.value.context)] as const] : [])))
     const ctxOf = (q: (typeof questions)[number]) => (q.grader && graderCtx.get(q.grader)) || agentCtx
-    const text = (m: import('./records.ts').Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
-    const askedMsg = [...h.messages].filter((m) => m.value.thread === job.thread && m.value.role === 'user' && m.value.createdAt <= job.startedAt).sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)
-    let full: ReturnType<Parameters<typeof g.judgeText>[2]> | undefined
-    const fullOf = () =>
-      (full ??= {
-        system: h.renderSystemPrompt({}, job.thread),
-        ...(h.latestSummary(job.thread)?.value.summary ? { summary: h.latestSummary(job.thread)!.value.summary } : {}),
-        before: h
-          .liveMessages(job.thread)
-          .filter((m) => m.value.createdAt < job.startedAt)
-          .map((m) => ({
-            role: m.value.role,
-            text: text(m.value).slice(0, 4000),
-            calls: h.calls
-              .filter((c) => c.value.message === m.rkey)
-              .map((c) => {
-                const r = h.results.find((x) => x.value.call === c.rkey)
-                return `${c.value.tool}(${c.value.argumentsJson.slice(0, 300)})${r ? ` -> ${String(r.value.output).slice(0, 300)}` : ''}`
-              }),
-          })),
-      })
+    const { askedText, fullOf } = judgeInputsOf(h, job)
     // One request per judge and kind of context: a grader may name its own judge (src/llm-judge.ts).
     const judges = new Map<string, Awaited<ReturnType<typeof gradingJudgeFor>>>()
     for (const spec of new Set(asked.map((q) => q.judge ?? ''))) judges.set(spec, await gradingJudgeFor(h, spec || undefined).catch((e: unknown) => (log(`grading: ${job.name}'s judge ${spec || 'default'} not usable: ${errMsg(e)}`), undefined)))
@@ -3799,7 +3881,7 @@ export function createService(opts: ServeOptions) {
       const k = `${picked.spec}|${g.contextLabel(c)}`
       const had = groups.get(k)
       if (had) had.qs.push(q)
-      else groups.set(k, { ctx: c, qs: [q], step: g.judgeText(c, turn, fullOf, askedMsg ? text(askedMsg.value) : ''), judge: picked })
+      else groups.set(k, { ctx: c, qs: [q], step: g.judgeText(c, turn, fullOf, askedText), judge: picked })
     }
     // Caps (src/grade-caps.ts): the agent's own over its period, then the owner's across all their agents. Spend is
     // counted from the grades themselves, so a restart doesn't reset it.
@@ -3823,7 +3905,8 @@ export function createService(opts: ServeOptions) {
     // One pick per judge question: pass, fail, or not something this turn is about (left out of the score).
     const picked = new Map<(typeof asked)[number], import('./decision-judge.ts').GradeAnswer>()
     for (const x of groups.values()) {
-      const got = x.judge.judge.grade ? await x.judge.judge.grade(x.qs.map((q) => q.question), x.step, { maxChars: g.MAX_JUDGE_CHARS }) : []
+      // An every-reply grader (graders.ts scopeOf) is asked pass or fail only.
+      const got = x.judge.judge.grade ? await x.judge.judge.grade(x.qs.map((q) => q.question), x.step, { maxChars: g.MAX_JUDGE_CHARS, twoWay: x.qs.map((q) => !!q.always) }) : []
       x.qs.forEach((q, i) => picked.set(q, got[i]))
     }
     const picks = asked.map((q) => picked.get(q))
@@ -15847,6 +15930,7 @@ export function createService(opts: ServeOptions) {
     migrateGraders,
     regradeLatest,
     titlesMade,
+    graderEditor,
     graderSignInUrl,
     setGrading,
     startDurableEval,

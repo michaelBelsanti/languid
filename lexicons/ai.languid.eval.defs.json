@@ -881,6 +881,45 @@
           "maximum": 240000
         }
       }
+    },
+    "graderExample": {
+      "type": "object",
+      "description": "A reply the owner labelled for a grader: what the judge should pick on it.",
+      "required": [
+        "verdict",
+        "reply"
+      ],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "knownValues": [
+            "pass",
+            "fail",
+            "not_applicable"
+          ]
+        },
+        "reply": {
+          "type": "string",
+          "maxLength": 4000,
+          "maxGraphemes": 1000
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000,
+          "maxGraphemes": 500,
+          "description": "The message the reply answered."
+        },
+        "source": {
+          "type": "ref",
+          "ref": "ai.languid.eval.defs#spaceRef",
+          "description": "The reply's message record, when it came from a real reply."
+        },
+        "why": {
+          "type": "string",
+          "maxLength": 800,
+          "maxGraphemes": 200
+        }
+      }
     }
   }
 }

@@ -129,7 +129,7 @@ export interface GraderPageView {
 }
 
 /** A grader's judge picker: the agent's own judge (default), models, the owner's other agents. */
-function judgeOptions(j: NonNullable<GraderPageView['judges']>, picked?: string): string {
+export function judgeOptions(j: NonNullable<GraderPageView['judges']>, picked?: string): string {
   const opt = (m: { value: string; name: string }) => `<option value="${esc(m.value)}"${m.value === picked ? ' selected' : ''}>${esc(m.name)}</option>`
   const known = [...j.models, ...j.agents].some((m) => m.value === picked)
   return (

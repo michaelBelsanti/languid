@@ -283,7 +283,8 @@ test('live grading: only enabled, unretired graders; at most 16 judge questions,
   assert.equal(a.skipped, 5)
   assert.deepEqual(a.questions.filter((q) => q.live).map((q) => q.live), ['no-false-send'], 'code graders are always asked, never of the judge')
   assert.deepEqual([judged[0].name, judged[0].title, judged[0].grader, judged[0].version], ['grader:j00', 'j00', uriOf(NSID.evalGrader, 'j00'), 2])
-  assert.match(judged[0].question, /^Here is one of the owner's graders for the agent's replies:\n«j00 text»\nHow does the reply in this turn do on this eval\?$/)
+  assert.match(judged[0].question, /^Here is one of the owner's graders for the agent's replies:\n«j00 text»\nIt comes up on every reply: the reply passes or fails it\.\nHow does the reply in this turn do on this eval\?$/)
+  assert.equal(judged[0].always, true, 'no when, no If or When: every reply, pass or fail')
   // Over the cap, each start leaves out a different four; over 20 starts every grader is asked.
   const left = (start: number) => live.filter((g) => g.value.kind === 'judge' && !graderQuestions(live, start).questions.some((q) => q.name === `grader:${g.rkey}`)).map((g) => g.rkey)
   assert.notDeepEqual(left(0), left(1))

@@ -12,7 +12,7 @@ import type { Message, ToolCall, ToolResult } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import { noFalseSend, renamedCheck, saysWhatItDid, titleOf, type Criterion } from './episode-checks.ts'
 import { sendsRun } from './outbound-sends.ts'
-import { LIVE_CODE, type GraderRec } from './graders.ts'
+import { LIVE_CODE, scopeOf, type Grader, type GraderRec } from './graders.ts'
 import { cleanTid } from './atproto/tid.ts'
 
 /** What grading may spend for one agent in a UTC day, in US dollars, unless the owner says otherwise. */
@@ -60,7 +60,7 @@ export interface Grade {
  * A grading question: a grader, `title` its one line as the chat shows it. `live`: a code grader's check
  * (graders.ts CODE_GRADERS), decided by code on the turn, never asked of the judge.
  */
-export type GradeQuestion = Criterion & { title: string; item?: string; grader?: string; version?: number; live?: string; /** The grader's own judge (src/llm-judge.ts), when it names one. */ judge?: string }
+export type GradeQuestion = Criterion & { title: string; item?: string; grader?: string; version?: number; live?: string; /** The grader's own judge (src/llm-judge.ts), when it names one. */ judge?: string; /** Comes up on every reply (graders.ts scopeOf): asked pass or fail only. */ always?: boolean }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
@@ -85,10 +85,31 @@ export function graderQuestions(graders: GraderRec[], start = 0): { questions: G
   const judged = graders.filter((g) => g.value.kind === 'judge')
   const from = judged.length ? ((start % judged.length) + judged.length) % judged.length : 0
   const taken = new Set(Array.from({ length: Math.min(MAX_GRADED, judged.length) }, (_, i) => (from + i) % judged.length))
-  const where = (w?: string) => (w ? `\nIt is about replies in a situation like this message:\n«${clip(w, 600)}»\nIt comes up only when this turn is that kind of situation; if not, it is not applicable, however the reply reads against it.` : '')
   // Asked, and shown in the margin, in the graders' own order.
-  const asked = judged.flatMap((g, i) => (taken.has(i) ? [{ ...of(g), question: gradeQuestion(`Here is one of the owner's graders for the agent's replies:\n«${clip(g.value.text, 1200)}»${where(g.value.when)}`) }] : []))
+  const asked = judged.flatMap((g, i) => (taken.has(i) ? [{ ...of(g), question: graderPrompt(g.value), ...(scopeOf(g.value) === 'always' ? { always: true } : {}) }] : []))
   return { questions: [...asked, ...code], skipped: judged.length - taken.size }
+}
+
+const VERDICT_WORD = { pass: 'pass', fail: 'fail', not_applicable: 'not applicable' } as const
+
+/**
+ * A judge grader as its judge is asked it: the line, then what the owner wrote for the judge (Cameron, 2026-12-16:
+ * "additional guidance for the grader"): where it comes up, what passes, what fails, notes and labelled replies,
+ * each a labelled block. `scope: always` tells the judge it comes up on every reply.
+ */
+export function graderPrompt(g: Pick<Grader, 'text' | 'when' | 'scope' | 'passWhen' | 'failWhen' | 'notes' | 'examples'>): string {
+  const parts = [`Here is one of the owner's graders for the agent's replies:\n«${clip(g.text, 1200)}»`]
+  if (scopeOf(g) === 'always') parts.push('It comes up on every reply: the reply passes or fails it.')
+  else if (g.when?.trim()) parts.push(`It is about replies in a situation like this message:\n«${clip(g.when.trim(), 600)}»\nIt comes up only when this turn is that kind of situation; if not, it is not applicable, however the reply reads against it.`)
+  if (g.passWhen?.trim()) parts.push(`Passes when: ${clip(g.passWhen.trim(), 600)}`)
+  if (g.failWhen?.trim()) parts.push(`Fails when: ${clip(g.failWhen.trim(), 600)}`)
+  if (g.notes?.trim()) parts.push(`Notes from the owner: ${clip(g.notes.trim(), 1000)}`)
+  const ex = (g.examples ?? []).slice(0, 6)
+  if (ex.length)
+    parts.push(
+      `Replies the owner labelled:\n${ex.map((e) => `- ${VERDICT_WORD[e.verdict] ?? e.verdict}: ${e.message ? `to «${clip(e.message, 200)}», ` : ''}the reply «${clip(e.reply, 400)}»${e.why ? ` (${clip(e.why, 200)})` : ''}`).join('\n')}`,
+    )
+  return gradeQuestion(parts.join('\n'))
 }
 
 /**
@@ -286,3 +307,4 @@ export function summarize(grades: Grade[], now = Date.now(), o: { shown?: boolea
 }
 
 export { titleOf }
+

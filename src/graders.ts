@@ -21,7 +21,32 @@ import type { SpaceRecord, SpaceRepo, SpaceWrite } from './atproto/space.ts'
 const DEFS = 'ai.languid.eval.defs'
 
 export type GraderKind = 'judge' | 'code' | 'style'
-export type GraderBy = 'owner' | 'agent' | 'sleep' | 'examiner' | 'feedback' | 'migration' | 'import'
+export type GraderBy = 'owner' | 'agent' | 'sleep' | 'examiner' | 'feedback' | 'migration' | 'import' | 'split'
+/** `always`: it comes up on every reply. `when`: only in the situation `when` describes. */
+export type GraderScope = 'always' | 'when'
+/** ai.languid.eval.defs#graderExample: a reply the owner labelled for a grader. */
+export interface GraderExample {
+  verdict: 'pass' | 'fail' | 'not_applicable'
+  reply: string
+  message?: string
+  source?: { uri: string; cid: string }
+  why?: string
+}
+/**
+ * Where a judge grader comes up: its own `scope`, else inferred (2026-12-16, from the chat margin's re-judged n/a picks,
+ * most of them a coin toss): `when` for a grader with a `when`, whose line starts "If", "When" or "On <channel>", or
+ * that has a when or if clause ("…when asked about the weather"), else `always`, which the judge answers pass or fail with no not-applicable to pick.
+ */
+export function scopeOf(g: { scope?: GraderScope; when?: string; text: string }): GraderScope {
+  if (g.scope === 'always' || g.scope === 'when') return g.scope
+  return g.when?.trim() || /^\s*(if|when|whenever|on\s+\S+)\b/i.test(g.text) || /\b(when|whenever|if)\s+(asked|told|someone|anyone|the|a|an|it|they|you|i|my|its|their)\b/i.test(g.text) ? 'when' : 'always'
+}
+
+/** What the judge is told besides the line: scope, when, what passes and fails, notes and examples. */
+export const GUIDANCE_KEYS = ['scope', 'when', 'passWhen', 'failWhen', 'notes', 'examples'] as const
+export type GraderGuidance = { scope?: GraderScope; when?: string; passWhen?: string; failWhen?: string; notes?: string; examples?: GraderExample[] }
+/** At most, as the lexicon says. */
+export const GUIDANCE_MAX = { when: 600, passWhen: 600, failWhen: 600, notes: 1000, exampleReply: 1000, exampleMessage: 500, exampleWhy: 200, examples: 6 } as const
 
 /** ai.languid.eval.grader */
 export interface Grader {
@@ -42,6 +67,14 @@ export interface Grader {
   judge?: string
   /** What the judge reads for it, in place of the agent's setting (src/grading.ts judgeText). */
   context?: import('./grading.ts').JudgeContext
+  /** `always`: every reply; `when`: only in the `when` situation. */
+  scope?: GraderScope
+  /** For the judge: what passing and failing replies do, and anything else to know. */
+  passWhen?: string
+  failWhen?: string
+  notes?: string
+  /** Replies the owner labelled, shown to the judge. */
+  examples?: GraderExample[]
   /** Written together (an eval of several items): the group's name. */
   group?: string
   /** Graded on live replies when the agent's grading is on. */
@@ -324,12 +357,21 @@ export function ownerGrader(o: { text: string; title?: string; kind?: GraderKind
 }
 
 /** A grader changed: its new text (the name follows), group, kind; the version goes up when what it checks changes. */
-export function editedGrader(g: Grader, o: { text?: string; title?: string | null; group?: string | null; enabled?: boolean; retired?: boolean; judge?: string | null }, now: string): Grader {
+export function editedGrader(g: Grader, o: { text?: string; title?: string | null; group?: string | null; enabled?: boolean; retired?: boolean; judge?: string | null; guidance?: { [K in keyof GraderGuidance]?: GraderGuidance[K] | null } }, now: string): Grader {
   const text = o.text !== undefined && g.kind === 'judge' ? norm(o.text) : g.text
   // Another judge is another grader as far as its grades go: a new version too.
   const judge = o.judge === null ? undefined : (o.judge?.trim() || g.judge)
-  const changed = text !== g.text
-  const { group: _g, retired: _r, title: _t, judge: _j, ...rest } = g
+  // Guidance given replaces what was there; null or empty takes it out. Any change to it is a new version.
+  const guidance: GraderGuidance = {}
+  for (const k of GUIDANCE_KEYS) {
+    const had = g[k]
+    const next = o.guidance && k in o.guidance ? o.guidance[k] : had
+    const empty = next === null || next === undefined || next === '' || (Array.isArray(next) && !next.length)
+    if (!empty) (guidance as Record<string, unknown>)[k] = next
+  }
+  const guidanceChanged = GUIDANCE_KEYS.some((k) => JSON.stringify(g[k] ?? null) !== JSON.stringify(guidance[k] ?? null))
+  const changed = text !== g.text || guidanceChanged || judge !== g.judge
+  const { group: _g, retired: _r, title: _t, scope: _s, when: _w, passWhen: _p, failWhen: _f, notes: _n, examples: _e, judge: _j, ...rest } = g
   const group = o.group === null ? undefined : (o.group ?? g.group)
   const retired = o.retired ?? g.retired
   // A new line keeps the title the owner gave it; a made one is made again (titlesMade).
@@ -338,7 +380,8 @@ export function editedGrader(g: Grader, o: { text?: string; title?: string | nul
     ...rest,
     ...(title ? { title } : {}),
     text,
-    name: changed ? graderName(text) : g.name,
+    ...guidance,
+    name: text !== g.text ? graderName(text) : g.name,
     ...(group ? { group } : {}),
     ...(judge ? { judge } : {}),
     ...(o.enabled !== undefined ? { enabled: o.enabled } : {}),

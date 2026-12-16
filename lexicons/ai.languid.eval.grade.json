@@ -66,6 +66,14 @@
                 "version": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "by": {
+                  "type": "string",
+                  "knownValues": [
+                    "judge",
+                    "owner"
+                  ],
+                  "description": "`judge`: a judge picked it. `owner`: the owner said so. Absent: judge."
                 }
               }
             }

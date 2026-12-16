@@ -89,14 +89,14 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   // Not migrated yet (as cameron.stream, waiting on a sign-in): the two graders are read out of their cases.
   const hsOf = hostStore()
   hsOf?.setKv('graderMigration', entry.name, { at: new Date().toISOString(), rule: 2 })
-  // The third, a grader written by hand on the Evals page (src/eval-editor.ts): one line, no case.
+  // The third, a grader written by hand in the grader editor (src/grader-editor.ts): one line, no case.
   const evalsAt = (p: string, body?: Record<string, string>) =>
     fetch(`${url}/agents/${entry.agent.handle}/evals${p}`, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie: `languid_session=${web}`, accept: 'text/html', ...(body ? { origin: url, 'content-type': 'application/x-www-form-urlencoded' } : {}) }, ...(body ? { body: new URLSearchParams(body) } : {}) })
   assert.equal((await evalsAt('/new')).status, 200)
-  const bad = await evalsAt('/new', { action: 'save', group: 'Weather', item: '' })
+  const bad = await evalsAt('/new', { action: 'save', group: 'Weather', 'g.0.text': '' })
   assert.equal(bad.status, 400, 'no lines: the form comes back')
   assert.match(await bad.text(), /Write at least one line/)
-  const added = await evalsAt('/new', { action: 'save', group: 'Weather', item: 'Gives temperatures in Celsius when asked about the weather.' })
+  const added = await evalsAt('/new', { action: 'save', done: '1', group: 'Weather', 'g.0.text': 'Gives temperatures in Celsius when asked about the weather.' })
   assert.equal(added.status, 303)
   const listed = await (await evalsAt('')).text()
   // The Graders tab: the two from the cases (read as new, or migrated) and the new one, each with its page and switch.
@@ -104,7 +104,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.ok(href, 'listed, opening its page')
   assert.match(listed, /<div class="sp-group"><span>Weather<\/span>/)
   assert.match(listed, /Answers in grams[^]*?One word|One word[^]*?Answers in grams/)
-  assert.match(await (await evalsAt(`/graders/${href[2]}`)).text(), /value="Gives temperatures in Celsius when asked about the weather\."/)
+  assert.match(await (await evalsAt(`/graders/${href[2]}`)).text(), />Gives temperatures in Celsius when asked about the weather\.<\/textarea>/)
   // The old hand-written eval address goes to the list.
   assert.equal((await evalsAt('/x/edit')).headers.get('location'), `/agents/${entry.agent.handle}/evals`)
 
@@ -142,7 +142,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
     for (const h of hrefs) {
       const r = await fetch(`${url}${h}`, { headers: { cookie: `languid_session=${web}`, accept: 'text/html' } })
       assert.equal(r.status, 200, `${why}: ${h}`)
-      assert.match(await r.text(), /<div class="ee-head"><h2>/)
+      assert.match(await r.text(), /<div class="ge" data-ge|<div class="ee-head"><h2>/, "the editor, or a grader's own page")
     }
   }
   await clickThrough('read out of the cases')

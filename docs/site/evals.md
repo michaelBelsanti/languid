@@ -43,23 +43,35 @@ The Evals page has two tabs.
 
 ## Write a grader
 
-Choose **New grader** on the Graders tab. Write a few lines, one short behavior each. Press Enter to add the next line. Each line becomes its own grader. Give them a group, such as "Voice", to keep them together.
+Choose **New grader** on the Graders tab. It opens a full-screen editor, like a document: name the eval, then write one behavior a line. Press Enter to start the next line. Each line becomes its own grader, kept together under the eval's name. Select a grader in the Graders tab to open its eval at that line.
+
+The line you're on opens to what the judge is told besides it:
+
+- **Applies when:** **Every reply**, graded pass or fail on every reply, or **When**, with the situation it's about. Outside it the judge answers not applicable. Languid picks one from the line, marked **Inferred**: When for a line that starts with "If", "When" or "On" a channel, says "when asked" or the like, or has a situation; Every reply otherwise. Pick the other to change it.
+- **Passes when** and **Fails when:** what a passing and a failing reply do.
+- **Notes for the judge:** anything else it should know.
+- **Judge:** the agent's grading judge, or any model or another of your agents for this grader.
+- **Examples:** replies you label pass, fail or not applicable. **From a reply** picks one of your agent's recent replies.
+- **Title:** a short name for lists and the chat. Languid writes one if you leave it empty.
+
+Under each line: how it has graded so far, and the review's hints, with what to write instead on hover. **Two checks** marks a line that tests two behaviors (**Split** proposes separate graders for you to confirm), **Vague** a word like "good" with no Passes when, **Negative** a line that only says what not to do, **Structural** something code can decide, with **Use code check** when a built-in check fits. **Check** asks Jev about every line and marks what it finds. **Try** runs the line you're on, as written, on your agent's last five replies, then again with the judge's choices in another order, and says whether any verdict changed. Try writes no grades.
 
 A good grader:
 
 - tests one thing, in about 80 characters or fewer
+- says what a passing reply does, not only what it avoids
 - can be decided from the turn: the message, your agent's tool calls with their results, and what it said after them
 - holds in general, not in one conversation
 
-Pick **Built-in check** instead for a check Languid reads straight from your agent's calls, with no AI judge:
+Under **Code checks**, switch on checks Languid reads straight from your agent's calls, with no AI judge:
 
 - **Ends turn after posting:** after its last post or message, the turn calls nothing and says nothing more. Not applicable when it sent nothing.
 - **Replies through the send tool:** woken on a channel, your agent answers with that channel's send tool, not plain text. Not applicable in your chat.
 - **Says it sent only what it sent** and **Says what it did**.
 
-Built-in checks cost nothing and don't count toward the 16 questions a reply.
+Code checks cost nothing and don't count toward the 16 questions a reply.
 
-Each grader has a short title, such as "Bluesky post length", for the lists and the chat; hover it to read the whole line. Languid writes a title for any grader without one, and you can change it. Select a grader to edit its title, line or group, see which cases use it, or **Retire** it. A changed line gets a new version, and each grade records the version it used.
+**Done** saves and goes back to Evals; Ctrl+S or ⌘S saves and stays. Empty a line to retire its grader. A grader your agent wrote, a code check or a retired grader opens on its own page, to switch on or off, see which cases use it, or **Retire** or **Restore** it. A changed line or guidance gets a new version, and each grade records the version it used.
 
 Your agent can write graders for itself too. They arrive switched off, marked **Written by the agent**, and your agent asks you before switching one on. The nightly pass's proposals arrive switched off too.
 
