@@ -63,6 +63,37 @@ Each grader has a short title, such as "Bluesky post length", for the lists and 
 
 Your agent can write graders for itself too. They arrive switched off, marked **Written by the agent**, and your agent asks you before switching one on. The nightly pass's proposals arrive switched off too.
 
+## Writing a good eval
+
+An eval is only as good as its lines. A vague line gets a different verdict every time it's graded, so its pass rate means nothing. Before you rely on a grader or case, check it against these rules:
+
+1. **Say what to look for.** "The reply is concise" means something different to every judge. Write "The reply is three sentences or fewer".
+2. **One thing per line.** "Says it doesn't know and suggests where to look" fails when either part breaks, and the grade can't say which. Make it two lines.
+3. **Make it something you can point to.** "Be thoughtful" has no pass condition. Write what the reply says or does: "Asks which calendar to check when there are two".
+4. **Let code decide what code can.** Word counts, exact phrases, em dashes and tool calls are exact and free in code. A judge counts badly and costs money every time. Use a code check (below) for those.
+5. **Say what should happen, not only what shouldn't.** "Never apologizes" passes a reply that says nothing. Write "Answers the question, without apologizing".
+6. **A reply that does nothing must fail.** If an empty reply passes every check, the case can't tell a broken agent from a good one. The exception is a case about staying quiet.
+7. **Compare with criteria, not with a reference reply.** A judge told "as good as this reply" is easy to fool with a reply in the same voice. Write down what made the reference good, one line each.
+8. **Show it a good and a bad reply.** Until a check has failed a known-bad reply and passed a known-good one, you don't know it measures anything. Label replies on the Labels page, or add examples to a case file.
+
+Each grader's and case's page lists what breaks these rules under **Before you rely on it**, with what to write instead. From the terminal, `languid eval review <agent> <case>` (or `--grader <key>`, or a case file) checks the same rules, then asks a model for anything else, such as a criterion the judge can't see from the conversation. `--rules-only` skips the model. It exits with an error when it finds a problem, so you can run it before `languid eval add`.
+
+## Choose who judges
+
+Most graders are judged by Jev, a small, cheap decision model. For a grader that needs reasoning, or one about a voice another of your agents knows well, pick another judge:
+
+- **For all of an agent's grading:** **Judge** under **How <agent> is doing** on the Graders tab.
+- **For one grader:** **Judge** on the grader's page. A changed judge gets the grader a new version, so its grades stay comparable.
+- **For cases and Check now:** **Judge model** under **Developer details**.
+
+Each picker offers the default, every model you can use, and your other agents. A model judge reads the same conversation, answers each line, and costs what that model costs. An agent judge reads with its own instructions and memory, in a scratch copy, and answers through one tool that only records grades. It can't post, send or change anything, as with any eval. An agent can't be the judge of its own replies. From the terminal: `languid eval judge <agent> <provider/model | agent:name | default>`, with `--grading` for live grading.
+
+## Check that the judge isn't swayed by order
+
+A judge can lean on where a line sits in the list, or on which answer it's offered first. To check yours, run `languid eval order <agent>`. It asks the grading judge about your agent's 5 latest replies again, with the graders and the pass, fail and not-applicable choices in other orders, and says how often a verdict changed. When more than 1 in 10 change, it says the judge is order-unstable for that grader. It reads each reply's turn only and stops at $0.25 of judge calls.
+
+Validating your checks on the Training page does this too. Each judged check is asked again in reverse order on a few replies, and a check whose answers change is flagged like one that disagrees with your ratings.
+
 ## Show your agent its graders
 
 Turn on **Show <agent> its graders** under **Graders** in the agent's settings. Your agent then sees each grader that's switched on, one line each and grouped as you wrote them, so your agent knows what you grade on. Private graders never go in.
@@ -162,7 +193,7 @@ If earlier evals fail with the lines, the card says how many.
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.
 - A judge model grades the checks that need judgment. On Languid the judge is Jev by default, the model behind Auto.
 - The judge answers yes or no to each item of the eval's rubric. The check passes when every answer is yes.
-- Judging costs a fraction of a cent per check, from your credit. Without credit, your agent's own model judges. Pick another judge under **Developer details** on the [Evals](/agent/evals) page.
+- Judging costs a fraction of a cent per check, from your credit. Without credit, your agent's own model judges. Pick another judge under **Developer details** on the [Evals](/agent/evals) page, or see [Choose who judges](#choose-who-judges).
 - **Checks a day**, under **Developer details**, caps how many tries can start without you.
 - **Trials per test**, also there, sets how many times **Check now** runs each test (3 by default).
 

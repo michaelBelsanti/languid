@@ -38,6 +38,8 @@ export interface Grader {
   style?: { mode?: string; threshold?: string }
   /** The situation it is about; outside it, the judge answers not applicable. */
   when?: string
+  /** Who judges it, in place of the agent's grading judge: provider/model, or agent:<name> (src/llm-judge.ts). */
+  judge?: string
   /** What the judge reads for it, in place of the agent's setting (src/grading.ts judgeText). */
   context?: import('./grading.ts').JudgeContext
   /** Written together (an eval of several items): the group's name. */
@@ -322,10 +324,12 @@ export function ownerGrader(o: { text: string; title?: string; kind?: GraderKind
 }
 
 /** A grader changed: its new text (the name follows), group, kind; the version goes up when what it checks changes. */
-export function editedGrader(g: Grader, o: { text?: string; title?: string | null; group?: string | null; enabled?: boolean; retired?: boolean }, now: string): Grader {
+export function editedGrader(g: Grader, o: { text?: string; title?: string | null; group?: string | null; enabled?: boolean; retired?: boolean; judge?: string | null }, now: string): Grader {
   const text = o.text !== undefined && g.kind === 'judge' ? norm(o.text) : g.text
+  // Another judge is another grader as far as its grades go: a new version too.
+  const judge = o.judge === null ? undefined : (o.judge?.trim() || g.judge)
   const changed = text !== g.text
-  const { group: _g, retired: _r, title: _t, ...rest } = g
+  const { group: _g, retired: _r, title: _t, judge: _j, ...rest } = g
   const group = o.group === null ? undefined : (o.group ?? g.group)
   const retired = o.retired ?? g.retired
   // A new line keeps the title the owner gave it; a made one is made again (titlesMade).
@@ -336,9 +340,10 @@ export function editedGrader(g: Grader, o: { text?: string; title?: string | nul
     text,
     name: changed ? graderName(text) : g.name,
     ...(group ? { group } : {}),
+    ...(judge ? { judge } : {}),
     ...(o.enabled !== undefined ? { enabled: o.enabled } : {}),
     ...(retired ? { retired: true } : {}),
-    version: changed ? g.version + 1 : g.version,
+    version: changed || judge !== g.judge ? g.version + 1 : g.version,
     updatedAt: now,
   }
 }

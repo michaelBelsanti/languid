@@ -659,6 +659,13 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
    * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
+  /** The owner's other agents, as judges (src/llm-judge.ts): agent:<name> with the name they see. */
+  const judgeAgentsOf = (owner: string, except: string) =>
+    Object.values(reads.view().agents)
+      .filter((a) => a.owner === owner && a.name !== except)
+      .map((a) => ({ value: `agent:${a.name}`, name: displayNameOf(a) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+
   async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string, editor?: { rkey?: string; grader?: boolean }) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
@@ -675,7 +682,15 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     const h = await store(name, who.did)
     const owner = await ownerActor(who.did)
     const readers = { owner, agent: h.session }
-    if (editor) return evalEditorRequest(name, url, req, res, who, h, owner, path, editor)
+    /** Why a judge can't be picked: a model this service can't call, or an agent that isn't another of the owner's. */
+    const judgeRefusal = async (judge: string) => {
+      const { agentJudgeName } = await import('../llm-judge.ts')
+      const other = agentJudgeName(judge)
+      if (other) return other === name ? `${displayNameOf(h.entry)} can’t judge itself.` : judgeAgentsOf(who.did, name).some((a) => a.value === `agent:${other}`) ? undefined : `You have no agent named ${other}.`
+      const available = await (await ownerModels(who.did)).getAvailable()
+      return available.some((m) => `${m.provider}/${m.id}` === judge) ? undefined : `This service can't call ${judge}.`
+    }
+    if (editor) return evalEditorRequest(name, url, req, res, who, h, owner, path, editor, judgeRefusal)
     // Cases written before graders are split for good on the way (once; the page reads them as new meanwhile). An
     // owner back from signing in again is tried at once.
     void migrateGraders(h, { force: req.method === 'GET' })
@@ -694,8 +709,8 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           const daily = Number(form.get('dailyTrials') ?? evals.DEFAULT_DAILY_TRIALS)
           if (!Number.isInteger(daily) || daily < 0 || daily > 1000) return back({ text: 'Checks a day must be a whole number from 0 to 1,000.', error: true })
           if (judge) {
-            const available = await (await ownerModels(who.did)).getAvailable()
-            if (!available.some((m) => `${m.provider}/${m.id}` === judge)) return back({ text: `This service can't call ${judge}.`, error: true })
+            const why = await judgeRefusal(judge)
+            if (why) return back({ text: why, error: true })
           }
           const { judge: _j, dailyTrials: _d, ...kept } = h.config.evals ?? {}
           const next = { ...kept, ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}) }
@@ -717,6 +732,16 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           await withLock(h.entry.name, () => h.updateConfig({ evals: cents === 10 ? rest : { ...rest, gradeDailyCents: cents } }))
           log(`${who.handle} set ${name}'s grading limit to $${(cents / 100).toFixed(2)} a day`)
           return back({ text: 'Saved.' })
+        }
+        if (action === 'grade-judge') {
+          // Who grades live replies (src/llm-judge.ts): the decision model unless the owner picks a model or an agent.
+          const judge = (form.get('judge') ?? '').trim()
+          const why = judge ? await judgeRefusal(judge) : undefined
+          if (why) return back({ text: why, error: true })
+          const { gradeJudge: _g, ...rest } = h.config.evals ?? {}
+          await withLock(h.entry.name, () => h.updateConfig({ evals: judge ? { ...rest, gradeJudge: judge } : rest }))
+          log(`${who.handle} set who grades ${name}'s replies: ${judge || 'the default'}`)
+          return back({ text: judge ? `Grading with ${judge.replace(/^agent:/, '')}.` : 'Grading with the default judge.' })
         }
         if (action === 'judge-context') {
           const { judgeContextOf } = await import('../grading.ts')
@@ -904,10 +929,14 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
       const textOf = (m: { parts?: { type: string; text?: string }[] }) => (m.parts ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n')
       const long = (name: string, v: string) => ['code', 'rubric'].includes(name) || v.length > 120 || v.includes('\n')
       const show = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))
+      // What would make it grade wrongly (src/eval-review.ts), rules only: free, and shown before anyone relies on it.
+      const named = (c.graders ?? []).flatMap((r) => graders.filter((g) => g.rkey === r.uri.slice(r.uri.lastIndexOf('/') + 1)).slice(0, 1).map((g) => ({ uri: g.uri, text: g.value.text, kind: g.value.kind, name: g.value.name })))
+      const review = await (await import('../eval-review.ts')).reviewCase(c, { graders: named }).catch((e: unknown) => (log(`eval review of ${name}'s case ${k.rkey} failed: ${errMsg(e)}`), undefined))
       return writePage(
         req,
         res,
         casePage({
+          ...(review?.findings.length ? { review: review.findings } : {}),
           agent: name,
           displayName: displayNameOf(h.entry),
           handle: h.entry.agent.handle,
@@ -1051,6 +1080,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         dailyTrials: h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS,
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
+        judgeAgents: judgeAgentsOf(who.did, name),
         learn,
         grading: await gradingView(h, graders, url.searchParams.get('shown') === 'yes' ? { shown: true } : url.searchParams.get('shown') === 'no' ? { shown: false } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
@@ -1063,14 +1093,22 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
    * to edit, turn on or off, or retire. Written by the owner in the agent's space (a held-out one in the holdout space).
    * The old `/evals/<rkey>/edit` of a hand-written eval goes to the list: its items are graders now.
    */
-  async function evalEditorRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, who: { did: string; handle: string }, h: Harness, owner: Actor, list: string, editor: { rkey?: string; grader?: boolean }) {
+  async function evalEditorRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, who: { did: string; handle: string }, h: Harness, owner: Actor, list: string, editor: { rkey?: string; grader?: boolean }, judgeRefusal: (judge: string) => Promise<string | undefined>) {
     const [ed, gr, evals] = await Promise.all([import('../eval-editor.ts'), import('../graders.ts'), import('../evals.ts')])
     if (editor.rkey && !editor.grader) return seeOther(res, list)
     const byHoldout = url.searchParams.get('by') === 'holdout'
     // A grader the agent proposed lives in its own repo (read and switched as the agent, for the owner).
     const byAgent = editor.grader && url.searchParams.get('by') === 'agent'
     const repo = byHoldout ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : byAgent ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
-    const view = { agent: name, handle: h.entry.agent.handle }
+    // Who may judge a grader (src/llm-judge.ts): the agent's grading judge by default, any model, another of your agents.
+    const judges = editor.rkey
+      ? {
+          default: h.config.evals?.gradeJudge?.replace(/^agent:/, '') ?? decisionName((await import('../auto-approve.ts')).AUTO_MODEL),
+          models: (await (await ownerModels(who.did)).getAvailable()).map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
+          agents: judgeAgentsOf(who.did, name),
+        }
+      : undefined
+    const view = { agent: name, handle: h.entry.agent.handle, ...(judges ? { judges } : {}) }
     const takeNoticeFor = (u: URL) => {
       const consume = req.method === 'GET'
       const done = takeNotice(who.did, u.pathname, 'done', u.searchParams.get('done'), consume)
@@ -1129,17 +1167,20 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
       const text = (form.get('text') ?? '').replace(/\s+/g, ' ').trim()
       const title = (form.get('title') ?? '').replace(/\s+/g, ' ').trim()
       const group = (form.get('group') ?? '').replace(/\s+/g, ' ').trim()
-      const error = !text ? 'Write the line.' : text.length > ed.MAX_ITEM ? `Keep it under ${ed.MAX_ITEM} characters.` : title && !gr.cleanTitle(title) ? 'Keep the title to a few words, at most 40 characters.' : group.length > ed.MAX_NAME ? `Keep the group under ${ed.MAX_NAME} characters.` : undefined
+      const judge = (form.get('judge') ?? '').trim()
+      const judgeWhy = judge && judge !== had.value.judge ? await judgeRefusal(judge) : undefined
+      const error = judgeWhy ? judgeWhy : !text ? 'Write the line.' : text.length > ed.MAX_ITEM ? `Keep it under ${ed.MAX_ITEM} characters.` : title && !gr.cleanTitle(title) ? 'Keep the title to a few words, at most 40 characters.' : group.length > ed.MAX_NAME ? `Keep the group under ${ed.MAX_NAME} characters.` : undefined
       if (error) return writePage(req, res, ed.graderPage({ ...view, rkey: key, author, grader: { ...had.value, text }, cases: using, error }))
       // Same key, new text: the version goes up, and grades say which version they used.
-      const next = gr.editedGrader(had.value, { text, title: title || null, group: group || null }, new Date().toISOString())
+      const next = gr.editedGrader(had.value, { text, title: title || null, group: group || null, ...(form.has('judge') ? { judge: judge || null } : {}) }, new Date().toISOString())
       const home = author === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : author === 'agent' ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
       await home.put(NSID.evalGrader, key, { $type: NSID.evalGrader, ...next } as unknown as Record<string, unknown>)
       invalidateWatch(name, NSID.evalGrader)
       log(`${who.handle} changed ${name}'s grader ${key} (version ${next.version})`)
       return goList('Saved.', self)
     }
-    return writePage(req, res, ed.graderPage({ ...view, rkey: key, author, grader: had.value, cases: using, ...(takeNoticeFor(url) ?? {}) }))
+    const review = (await import('../eval-review.ts')).reviewGrader(had.value, { cases: using.length }).findings
+    return writePage(req, res, ed.graderPage({ ...view, rkey: key, author, grader: had.value, cases: using, ...(review.length ? { review } : {}), ...(takeNoticeFor(url) ?? {}) }))
   }
 
   return { threadsListRequest, activityRequest, machinesRequest, memoryRequest, spaceRows, recordsRequest, evalsRequest }

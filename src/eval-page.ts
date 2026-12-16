@@ -2,6 +2,7 @@
 // cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
+import { reviewSection } from './eval-editor.ts'
 import { CHEVRON, KIT_CSS, emptyState, section } from './ui-kit.ts'
 import { AGENT_HEAD, VERDICT_ICONS, agentBase, esc, toast, page, plainCaseName, type Page } from './web.ts'
 
@@ -103,6 +104,8 @@ export interface EvalsView {
   usedToday: number
   /** Models for the judge picker, as provider/id with a name. */
   models: { value: string; name: string }[]
+  /** The owner's other agents, for the judge pickers: agent:<name> with a name (src/llm-judge.ts). */
+  judgeAgents?: { value: string; name: string }[]
   /** Learning from conversations (the sleep-time pass): whether it runs nightly, and the latest pass. */
   learn?: LearnView
   /** Grading replies against evals (src/grading.ts). */
@@ -124,6 +127,10 @@ export interface GradingView {
   capText?: string | null
   /** What the judge reads (src/grading.ts JudgeContext). */
   context?: { mode: 'full' | 'turn' | 'recent' | 'chars'; chars?: number }
+  /** Who grades (evals.gradeJudge): provider/model or agent:<name>; unset, the decision model, by its name. */
+  judge?: string
+  /** The default judge's name. Unset: Jev. */
+  judgeDefaultName?: string
   summary?: import('./grading.ts').GradingSummary
   /** Some replies were graded with the rubric in the agent's prompt (rubric-aware): the filter, and which is picked. */
   rubric?: { shown?: boolean }
@@ -390,7 +397,7 @@ export function evalsPage(v: EvalsView): Page {
   const learnSec = v.learn ? learnSection(v.learn, form, who) : ''
 
   // ---- how the agent is doing: each reply graded against the evals, the one-time question first.
-  const gradeSec = v.grading ? gradingSection(v.grading, form, who) : ''
+  const gradeSec = v.grading ? gradingSection(v.grading, form, who, judgeChoices(v.models, v.judgeAgents ?? [], v.grading.judge)) : ''
   const gradeAsk = v.grading?.ask
     ? `<section class="sp-ask" role="dialog" aria-labelledby="sp-ask-t"><p class="cc-head" id="sp-ask-t">Grade ${esc(who)} against its evals?</p>` +
       `<p class="sp-sub">About ${v.grading.ask.costPerDay < 0.01 ? 'a cent' : `$${v.grading.ask.costPerDay.toFixed(2)}`} a day${capLimit(v.grading) ? `, at most ${capLimit(v.grading)}` : ''}</p>` +
@@ -402,7 +409,7 @@ export function evalsPage(v: EvalsView): Page {
   // ---- developer details: the judge, the daily budget, tries per test and the CLI, folded away.
   const judgeOptions =
     `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `${esc(v.judgeDefaultName ?? v.judgeDefault)} (default)` : 'None'}</option>` +
-    v.models.map((m) => `<option value="${esc(m.value)}"${m.value === v.judge ? ' selected' : ''}>${esc(m.name)}</option>`).join('')
+    judgeChoices(v.models, v.judgeAgents ?? [], v.judge)
   const cli = `languid eval add ${v.handle} case.json`
   const dev =
     `<details class="cp-dev"><summary>Developer details</summary>` +
@@ -500,7 +507,13 @@ function trendLine(days: [number, number][]): string {
   return `<svg class="sp-trend" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 23.5H100" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>${lines.join('')}</svg>`
 }
 
-function gradingSection(g: GradingView, form: (act: string, body: string, attrs?: string) => string, who: string): string {
+/** A judge picker's options after its default: models, then the owner's other agents (src/llm-judge.ts). */
+function judgeChoices(models: { value: string; name: string }[], agents: { value: string; name: string }[], picked?: string): string {
+  const opt = (m: { value: string; name: string }) => `<option value="${esc(m.value)}"${m.value === picked ? ' selected' : ''}>${esc(m.name)}</option>`
+  return agents.length ? `<optgroup label="Models">${models.map(opt).join('')}</optgroup><optgroup label="Your agents">${agents.map(opt).join('')}</optgroup>` : models.map(opt).join('')
+}
+
+function gradingSection(g: GradingView, form: (act: string, body: string, attrs?: string) => string, who: string, judges: string): string {
   const sw = form(
     'grade',
     `${hidden('value', g.on ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${g.on}" aria-label="Grade ${esc(who)}’s replies against its evals"><span class="lbl">${g.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
@@ -526,6 +539,11 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
       ' class="sp-ctx-form"',
     ) +
     `</span></div></li>`
+  // Who grades (Cameron's call with a researcher, 2026-12-15: an LLM, or one of your agents, for complicated cases).
+  const judgeRow =
+    `<li><div class="k-row"><span class="k-main"><label class="k-title" for="sp-judge">Judge</label></span><span class="k-do">` +
+    form('grade-judge', `<select id="sp-judge" name="judge"><option value=""${g.judge ? '' : ' selected'}>${esc(g.judgeDefaultName ?? 'Jev')} (default)</option>${judges}</select><button class="small">Save</button>`, ' class="sp-ctx-form"') +
+    `</span></div></li>`
   const s = g.summary
   const share = (t: [number, number]) => (t[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : '<span class="muted">–</span>')
   const table = s?.evals.length
@@ -546,7 +564,7 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
       ([['', 'All'], ['yes', 'Shown'], ['no', 'Not shown']] as const).map(([v, l]) => `<a href="?${v ? `shown=${v}` : ''}"${(pick.shown === undefined ? '' : pick.shown ? 'yes' : 'no') === v ? ' aria-current="page"' : ''}>${l}</a>`).join('') +
       `</nav>`
     : ''
-  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}${capRow}${ctxRow}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
+  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}${capRow}${judgeRow}${ctxRow}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
 }
 
 function learnSection(l: LearnView, form: (act: string, body: string, attrs?: string) => string, who: string): string {
@@ -628,6 +646,8 @@ export interface CaseView {
   /** Saved from a conversation: which (and its title), what the owner said, and the reply they marked. */
   origin?: { thread?: string; threadTitle?: string; verdict?: string; note?: string; reply?: string; changedBlocks?: string[] }
   trials: CaseTrialView[]
+  /** What the review's rules found (src/eval-review.ts): problems and warnings are shown. */
+  review?: import('./eval-review.ts').ReviewFinding[]
   notice?: Notice
 }
 
@@ -789,6 +809,7 @@ export function casePage(v: CaseView): Page {
       toast(v.notice) +
       reply +
       how +
+      reviewSection(v.review) +
       acts +
       trials +
       dev,

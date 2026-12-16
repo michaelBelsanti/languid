@@ -161,6 +161,7 @@ These come from [evals](evals.md), training and sleep passes.
 | `404 JobNotFound` | No matching job is available in that thread. | Check the thread, computer and job before starting another copy. |
 | `409 RexUnavailable` | The runner couldn't confirm that the job opened in Rex. | Check Rex on that computer and the job's status, then use [Open in Rex](computers.md#open-a-job-in-rex) again. |
 | `404 CaseNotFound` | No eval case with that key. | List cases again. |
+| `404 GraderNotFound` | No grader with that key. | List graders again, or pass `--by agent` or `--by holdout` for one that lives there. |
 | `409 NotExamined` | A test set needs its practice set examined first. | Examine the practice set, then try again. |
 | `404 EpisodeNotFound` | No episode with that ID. | Check the ID. |
 | `404 DatasetNotFound` | That training run has no training data built. | Build the data first. |

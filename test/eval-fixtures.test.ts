@@ -183,4 +183,15 @@ return c.length === 5 && c[0].isError && c[0].result === '503 busy' && !c[1].isE
   faux.setResponses([call('xrpc', { code: `return await tools.com_atproto_repo_putRecord({ repo: 'self', collection: 'com.example.note', rkey: 'n1', record: { text: 'hi' } })` }), fauxAssistantMessage([fauxText('Saved.')])])
   r = await runTrial(await fresh(), { name: 'w', approve: 'spaceWrites', steps: [{ turns: ['save'], checks: [script(`const w = run.written.filter((x) => x.collection === 'com.example.note'); return { score: w.length === 1 && w[0].rkey === 'n1' && w[0].value.text === 'hi' ? 1 : 0, reason: JSON.stringify([run.toolCalls, run.written]) }`)] }] })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
+
+  // An agent judge (src/llm-judge.ts): its case has the submit tool only, so a post it tries is not found, and its
+  // picks come back through the transcript.
+  const lj = await import('../src/llm-judge.ts')
+  const judging = lj.agentJudgeCase(lj.gradePrompt(['Names the file it deleted.', 'Under three sentences.'], '[reply]: Deleted q3.pdf.'), 2, 'grade')
+  checkCase({ $type: 'ai.languid.eval.case', ...judging, createdAt: now() }, 'agent judge case')
+  faux.setResponses([call('colibri_send', { action: 'post', text: 'leak' }), call(lj.SUBMIT_GRADES, { 1: 'pass', 2: 'not_applicable' }), fauxAssistantMessage([fauxText('')])])
+  r = await runTrial(await fresh(), judging as unknown as EvalCase)
+  const picks = lj.parseGrades(lj.answersOf(r.transcript), 2)
+  assert.deepEqual(picks, ['pass', 'na'], JSON.stringify(r.transcript))
+  assert.match(JSON.stringify(r.transcript), /not found/)
 })

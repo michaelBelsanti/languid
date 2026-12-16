@@ -60,7 +60,7 @@ export interface Grade {
  * A grading question: a grader, `title` its one line as the chat shows it. `live`: a code grader's check
  * (graders.ts CODE_GRADERS), decided by code on the turn, never asked of the judge.
  */
-export type GradeQuestion = Criterion & { title: string; item?: string; grader?: string; version?: number; live?: string }
+export type GradeQuestion = Criterion & { title: string; item?: string; grader?: string; version?: number; live?: string; /** The grader's own judge (src/llm-judge.ts), when it names one. */ judge?: string }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
@@ -80,7 +80,7 @@ export function gradingOnly(c: { steps?: { turns?: string[]; inbound?: unknown[]
  * rest are counted in `skipped`. Code graders cost nothing and are always asked.
  */
 export function graderQuestions(graders: GraderRec[], start = 0): { questions: GradeQuestion[]; skipped: number } {
-  const of = (g: GraderRec) => ({ name: `grader:${g.rkey}`, title: g.value.title?.trim() || g.value.name, grader: g.uri, version: g.value.version })
+  const of = (g: GraderRec) => ({ name: `grader:${g.rkey}`, title: g.value.title?.trim() || g.value.name, grader: g.uri, version: g.value.version, ...(g.value.judge ? { judge: g.value.judge } : {}) })
   const code: GradeQuestion[] = graders.filter((g) => g.value.kind === 'code' && LIVE_CODE.has(g.value.code ?? '')).map((g) => ({ ...of(g), question: g.value.text, live: g.value.code }))
   const judged = graders.filter((g) => g.value.kind === 'judge')
   const from = judged.length ? ((start % judged.length) + judged.length) % judged.length : 0
@@ -218,7 +218,7 @@ export function judgeText(
 }
 
 /** What one grade costs at the judge's price: the turn and the questions, as input tokens. */
-export const gradeCost = (turn: string, questions: Criterion[]) => (Math.ceil((turn.length + questions.reduce((n, q) => n + q.question.length, 0)) / 4) * JUDGE_PER_M) / 1e6
+export const gradeCost = (turn: string, questions: { question: string }[]) => (Math.ceil((turn.length + questions.reduce((n, q) => n + q.question.length, 0)) / 4) * JUDGE_PER_M) / 1e6
 
 /** What grading would cost a day: the agent's replies a day over the last week, at about this turn's price. */
 export function costPerDay(repliesLastWeek: number, questions: Criterion[], cap = GRADE_DAILY_USD): number {

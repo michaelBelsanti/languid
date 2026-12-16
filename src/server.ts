@@ -3207,6 +3207,76 @@ export function createService(opts: ServeOptions) {
   }
   const gradeQuestionsCache = new Map<string, { at: number; graders: import('./graders.ts').GraderRec[] }>()
   let grading = false
+  /**
+   * The judge an agent's replies are graded with (src/llm-judge.ts), and what a request costs: a grader's own `judge`,
+   * else the agent's `evals.gradeJudge`, else the decision model (Auto's, the default: pennies per thousand replies).
+   * A language model (`provider/model`) the service can call on the owner's credit, or one of the owner's other agents
+   * (`agent:<name>`), judging in an eval trial of itself whose only tool records its picks. Undefined when the judge
+   * can't be used now (no credit, an unknown model, an agent that isn't the owner's).
+   */
+  const gradingJudgeFor = async (
+    h: Harness,
+    wanted?: string,
+  ): Promise<{ spec: string; judge: import('./decision-judge.ts').DecisionJudge; cost: (step: string, questions: { question: string }[]) => number } | undefined> => {
+    const [dj, g, lj, { AUTO_MODEL }] = await Promise.all([import('./decision-judge.ts'), import('./grading.ts'), import('./llm-judge.ts'), import('./auto-approve.ts')])
+    const spec = wanted?.trim() || h.config.evals?.gradeJudge?.trim() || AUTO_MODEL
+    if (dj.isDecisionModel(spec)) {
+      if (!dj.decisionUsable(reads.view(), h.entry.owner)) return undefined
+      const judge = dj.decisionJudge(h.entry.owner, h.entry.name)
+      return judge ? { spec, judge, cost: g.gradeCost } : undefined
+    }
+    const chars = (step: string, questions: { question: string }[]) => Math.min(step.length, lj.LLM_STEP_CHARS) + questions.reduce((n, q) => n + q.question.length, 0) + 1500
+    const evals = await import('./evals.ts')
+    const agentName = lj.agentJudgeName(spec)
+    if (agentName) {
+      // Never the agent grading itself, and only the owner's own agents.
+      if (agentName === h.entry.name) return undefined
+      const hj = await store(agentName, h.entry.owner).catch((e: unknown) => dropped('an agent judge that is not one of the owner\'s agents', e))
+      if (!hj) return undefined
+      const own = `${hj.config.provider}/${hj.config.model}`
+      const m = hj.models.getModel(hj.config.provider as never, hj.config.model)
+      if (!m || budgetRefusal(reads.view(), h.entry.owner, m, ownerFunded(h.entry.owner, m))) return undefined
+      let n = 0
+      const judge = lj.agentJudge(spec, async (c) => {
+        // An eval run (src/eval-guard.ts): an in-memory copy of the judging agent with one fixture tool, nothing sent.
+        const out = await withEvalRun({ kind: 'judge', agent: agentName }, async () =>
+          evals.memoryTrial({
+            state: hj.state,
+            entry: hj.entry,
+            key: `judge-${tid()}-${++n}`,
+            listed: await evals.forkedOf(hj.session, hj.entry),
+            c: c as never,
+            models: hj.models,
+            model: own,
+            ownModel: own,
+            untrustedScripts: true,
+            overrideModel: false,
+            agent: hj.session,
+            slowDown: () => undefined,
+          }),
+        )
+        return out.status === 'error' ? undefined : out.transcript
+      })
+      // An agent reads its own prompt and memory too: about three times what a bare model reads.
+      return { spec, judge, cost: (step, qs) => lj.llmCost(chars(step, qs) * 3, (m as { cost?: { input?: number; output?: number } }).cost, 400) }
+    }
+    const { provider, model: id } = evals.splitModel(spec)
+    const m = h.models.getModel(provider as never, id)
+    if (!m || budgetRefusal(reads.view(), h.entry.owner, m, ownerFunded(h.entry.owner, m))) return undefined
+    const judge = lj.languageJudge(spec, async (system, user) => {
+      const res = await withSource('eval', () => h.models.streamSimple(m, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 2_000 } as never).result())
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`${spec} failed: ${res.errorMessage ?? res.stopReason}`)
+      return res.content.filter((x) => x.type === 'text').map((x) => (x as { text: string }).text).join('')
+    })
+    return { spec, judge, cost: (step, qs) => lj.llmCost(chars(step, qs), (m as { cost?: { input?: number; output?: number } }).cost) }
+  }
+  // Trials judged by another of the owner's agents (evals.ts setAgentJudges): made as live grading makes them.
+  void import('./evals.ts').then((evals) =>
+    evals.setAgentJudges(async (entry, spec) => {
+      const h = await store(entry.name, entry.owner)
+      return (await gradingJudgeFor(h, spec))?.judge
+    }),
+  )
   const queueGrade = (h: Harness, rec: RunRecord) => {
     if (!h.config.evals?.grade || rec.status !== 'done' || rec.kind === 'helper') return
     if (gradeQueue.length >= 100) return log(`grading: queue full; ${h.entry.name}'s reply in ${rec.thread} isn't graded`)
@@ -3454,6 +3524,8 @@ export function createService(opts: ServeOptions) {
       ...(grades.length ? { summary: g.summarize(grades, Date.now(), o) } : {}),
       ...(grades.some((x) => x.rubricShown) ? { rubric: o } : {}),
       context: g.judgeContextOf(h.config.evals?.judgeContext) ?? g.DEFAULT_JUDGE_CONTEXT,
+      ...(h.config.evals?.gradeJudge ? { judge: h.config.evals.gradeJudge } : {}),
+      judgeDefaultName: (await import('./decision-judge.ts')).decisionName((await import('./auto-approve.ts')).AUTO_MODEL),
       threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
     }
   }
@@ -3641,9 +3713,8 @@ export function createService(opts: ServeOptions) {
     if (!h.config.evals?.grade) return
     // An agent graded live has its cases split into graders first (once; read as new until then).
     await migrateGraders(h)
-    const { decisionJudge, decisionUsable } = await import('./decision-judge.ts')
-    const { AUTO_MODEL } = await import('./auto-approve.ts')
-    // Decision models only (Cameron, 2026-12-10): pennies per thousand replies. No credit, no grading.
+    // A decision model by default (Cameron, 2026-12-10): pennies per thousand replies. Another judge only where the owner
+    // picked one, for the agent or a grader (gradingJudgeFor). No credit, no grading.
     // Each skip is logged: a reply that's never graded says why in the log (2026-12-14: grades missing with no trace).
     // Why a reply wasn't graded, kept for its margin: a skipped reply shows "Not graded", never a spinner (2026-12-16:
     // cypress's margin spun forever, its graders all off).
@@ -3653,9 +3724,6 @@ export function createService(opts: ServeOptions) {
       if (rkey) noteSkip(job.name, rkey, why)
       log(line)
     }
-    if (!decisionUsable(reads.view(), job.owner)) return skip('No credit for grading', `grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge or no credit`)
-    const judge = decisionJudge(job.owner, job.name)
-    if (!judge) return skip('No judge', `grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge`)
     const g = await import('./grading.ts')
     // A reply's finish time picks where the graders start: over the cap, each reply leaves out a different few.
     const { questions, skipped } = await gradeQuestionsOf(h, Math.floor((Date.parse(job.finishedAt) || Date.now()) / 1000))
@@ -3689,18 +3757,24 @@ export function createService(opts: ServeOptions) {
               }),
           })),
       })
-    const groups = new Map<string, { ctx: import('./grading.ts').JudgeContext; qs: typeof asked; step: string }>()
+    // One request per judge and kind of context: a grader may name its own judge (src/llm-judge.ts).
+    const judges = new Map<string, Awaited<ReturnType<typeof gradingJudgeFor>>>()
+    for (const spec of new Set(asked.map((q) => q.judge ?? ''))) judges.set(spec, await gradingJudgeFor(h, spec || undefined).catch((e: unknown) => (log(`grading: ${job.name}'s judge ${spec || 'default'} not usable: ${errMsg(e)}`), undefined)))
+    if (asked.length && ![...judges.values()].some(Boolean)) return skip('No credit for grading', `grading: ${job.name}'s reply in ${job.thread} skipped: no judge it can use (no credit, or none on this service)`)
+    const groups = new Map<string, { ctx: import('./grading.ts').JudgeContext; qs: typeof asked; step: string; judge: NonNullable<Awaited<ReturnType<typeof gradingJudgeFor>>> }>()
     for (const q of asked) {
+      const picked = judges.get(q.judge ?? '')
+      if (!picked) continue
       const c = ctxOf(q)
-      const k = g.contextLabel(c)
+      const k = `${picked.spec}|${g.contextLabel(c)}`
       const had = groups.get(k)
       if (had) had.qs.push(q)
-      else groups.set(k, { ctx: c, qs: [q], step: g.judgeText(c, turn, fullOf, askedMsg ? text(askedMsg.value) : '') })
+      else groups.set(k, { ctx: c, qs: [q], step: g.judgeText(c, turn, fullOf, askedMsg ? text(askedMsg.value) : ''), judge: picked })
     }
     // Caps (src/grade-caps.ts): the agent's own over its period, then the owner's across all their agents. Spend is
     // counted from the grades themselves, so a restart doesn't reset it.
     const gc = await import('./grade-caps.ts')
-    const cost = [...groups.values()].reduce((n, x) => n + g.gradeCost(x.step, x.qs), 0)
+    const cost = [...groups.values()].reduce((n, x) => n + x.judge.cost(x.step, x.qs), 0)
     const cap = gc.agentCap(h.config.evals, g.GRADE_DAILY_USD)
     if (cap) {
       const spent = await spentSince(h, gc.periodStart(cap.per))
@@ -3717,14 +3791,13 @@ export function createService(opts: ServeOptions) {
     if (to === 'owner' && !(await ownerGradesReady(job.owner))) return skip('Grades wait on your next sign-in', `grading: ${job.name}'s reply in ${job.thread} skipped: its owner's sign-in can't write grades to their space`)
     ;(await spendLog(h)).push({ at: Date.now(), usd: cost })
     // One pick per judge question: pass, fail, or not something this turn is about (left out of the score).
-    if (asked.length && !judge.grade) return skip('No judge', `grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
     const picked = new Map<(typeof asked)[number], import('./decision-judge.ts').GradeAnswer>()
     for (const x of groups.values()) {
-      const got = judge.grade ? await judge.grade(x.qs.map((q) => q.question), x.step, { maxChars: g.MAX_JUDGE_CHARS }) : []
+      const got = x.judge.judge.grade ? await x.judge.judge.grade(x.qs.map((q) => q.question), x.step, { maxChars: g.MAX_JUDGE_CHARS }) : []
       x.qs.forEach((q, i) => picked.set(q, got[i]))
     }
     const picks = asked.map((q) => picked.get(q))
-    const contexts = [...groups.keys()]
+    const contexts = [...new Set([...groups.values()].map((x) => g.contextLabel(x.ctx)))]
     // Code graders are decided by code on the turn's calls and reply, never asked.
     const answers = questions.map((q) => (q.live ? g.liveCode(q.live, turn.final, turn.calls, { events: turn.events, ...(job.via ? { via: job.via } : {}) }) : picks[asked.indexOf(q)]))
     const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), ...(q.grader ? { grader: q.grader } : {}), ...(q.version ? { version: q.version } : {}) })
@@ -3741,7 +3814,7 @@ export function createService(opts: ServeOptions) {
       ...(skipped ? { skipped } : {}),
       passed: results.length - failed,
       failed,
-      judge: AUTO_MODEL,
+      judge: [...new Set([...groups.values()].map((x) => x.judge.spec))].join(',') || (await import('./auto-approve.ts')).AUTO_MODEL,
       ...(contexts.length ? { context: contexts.join(',') } : {}),
       // Whether the reply's prompt held the <graders> block (its context records each section it had, graders=<hash>).
       ...(turn.reply.value.context?.prompt?.sections?.some((x) => x.startsWith('graders=')) ? { rubricShown: true, ...(h.rubric ? { rubric: h.rubric.version } : {}) } : { rubricShown: false }),
@@ -8668,6 +8741,7 @@ export function createService(opts: ServeOptions) {
           examine: procedures['ai.languid.eval.examine'],
           reply: procedures['ai.languid.train.scoreReply'],
           feedback: procedures['ai.languid.train.caseFromFeedback'],
+          order: procedures['ai.languid.eval.checkOrder'],
         }[job.kind]
         runTrainJob(job, (id) => handler({ ...job.input, __job: id }, caller))
       }
@@ -8695,7 +8769,7 @@ export function createService(opts: ServeOptions) {
   queries['ai.languid.train.getJob'] = async (input, caller) => {
     const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
     // Examining a case is any owner's; the other jobs are Training's.
-    if (j?.kind !== 'examine') trainingCaller(caller)
+    if (j?.kind !== 'examine' && j?.kind !== 'order') trainingCaller(caller)
     if (!j || j.owner !== caller.did) throw new XrpcHttpError(404, 'JobNotFound', 'no such job: the service may have restarted since it began; run it again')
     const { owner: _o, input: _i, savedAt: _s, ...shown } = j
     return shown
@@ -9172,6 +9246,52 @@ export function createService(opts: ServeOptions) {
   }
 
   // Validate an agent's episode checks again now (src/episode-checks.ts): each check on what the agent really did.
+  // Order stability (src/judge-order.ts): the agent's live judge graders asked again about its recent replies, with the
+  // graders and the pass / fail / not-applicable choices reordered, and how often a verdict flipped. The judge reads
+  // each reply's turn only (not the whole context), so a probe costs a few cents at most; `maxUsd` caps it. A job, as
+  // every long eval call is (async first), followed with ai.languid.train.getJob. Owner only.
+  procedures['ai.languid.eval.checkOrder'] = async (input, caller) => {
+    if (typeof input?.__job !== 'string') {
+      const { h } = await ownerEvals(input?.agent, caller)
+      return { job: startTrainJob('order', h.entry.name, caller.did, (id) => procedures['ai.languid.eval.checkOrder']({ ...input, __job: id }, caller), { ...input, agent: h.entry.name, key: `order:${typeof input?.grader === 'string' ? input.grader : ''}` }) }
+    }
+    const { h } = await ownerEvals(input?.agent, caller)
+    const replies = input?.replies === undefined ? 5 : Number(input.replies)
+    const rounds = input?.rounds === undefined ? 2 : Number(input.rounds)
+    const maxUsd = input?.maxUsd === undefined ? 0.25 : Number(input.maxUsd)
+    if (!Number.isInteger(replies) || replies < 1 || replies > 20) throw invalid('replies must be 1 to 20')
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > 4) throw invalid('rounds must be 1 to 4')
+    if (!(maxUsd > 0 && maxUsd <= 2)) throw invalid('maxUsd must be more than 0 and at most 2')
+    const grader = typeof input?.grader === 'string' ? input.grader : undefined
+    const [g, jo] = await Promise.all([import('./grading.ts'), import('./judge-order.ts')])
+    // Every live judge grader, or the one asked about; code graders have no judge to reorder.
+    const all = (await gradeQuestionsOf(h)).questions.filter((q) => !q.live)
+    const questions = grader ? all.filter((q) => q.grader?.endsWith(`/${grader}`)) : all
+    if (!questions.length) throw invalid(grader ? `no live judged grader ${grader}: turn it on first` : `${h.entry.name} has no live judged graders`)
+    const picked = await gradingJudgeFor(h, questions[0]?.judge)
+    if (!picked?.judge.grade) throw invalid(`${h.entry.name} has no judge it can grade with: no credit, or no decision model on this service`)
+    const turns = h
+      .runRecords()
+      .filter((r) => r.value.status === 'done' && r.value.kind !== 'helper' && r.value.thread && r.value.startedAt && r.value.finishedAt)
+      .slice(0, 60)
+      .map((r) => g.turnText(h, r.value.thread, r.value))
+      .filter((t) => t.reply)
+      .slice(0, replies)
+    if (!turns.length) throw invalid(`${h.entry.name} has no finished replies to probe yet`)
+    // One original and `rounds` reordered requests a reply, at the judge's price.
+    const cost = turns.reduce((n, t) => n + picked.cost(t.text, questions) * (rounds + 1), 0)
+    if (cost > maxUsd) throw invalid(`about $${cost.toFixed(3)} of judge calls, over the $${maxUsd.toFixed(2)} cap: fewer replies or rounds, or raise maxUsd`)
+    trainJobProgress(input.__job, `Asking ${picked.spec} about ${turns.length} replies, ${rounds + 1} orders each`)
+    const grade = picked.judge.grade
+    const report = await jo.probeOrder(
+      jo.gradeAsk((qs, step, o) => grade(qs, step, o)),
+      turns.map((t) => ({ step: t.text, questions: questions.map((q) => q.question), label: t.reply!.rkey })),
+      { rounds, choices: true },
+    )
+    const titleOf = new Map(questions.map((q) => [q.question, { title: q.title, ...(q.grader ? { grader: q.grader } : {}) }]))
+    log(`${caller.handle ?? caller.did} checked ${h.entry.name}'s judge order: ${jo.orderLine(report)}`)
+    return { judge: picked.spec, replies: turns.length, graders: questions.length, costUsd: Number(cost.toFixed(4)), line: jo.orderLine(report), ...report, byQuestion: report.byQuestion.map((q) => ({ ...q, ...titleOf.get(q.question) })) }
+  }
   procedures['ai.languid.train.validateChecks'] = async (input, caller) => {
     trainingCaller(caller)
     // Long (a judge request per moment): a job the caller follows with ai.languid.train.getJob.
@@ -9205,7 +9325,7 @@ export function createService(opts: ServeOptions) {
       ...(era ? { goodEra: era } : {}),
       ...(goods ? { goods } : {}),
       ...(stretches?.length ? { stretches } : {}),
-      checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact, says: ecx.validationLine(v), ...(v.synthetic ? { synthetic: v.synthetic } : {}), ...(v.rewrites ? { rewrites: v.rewrites } : {}) })),
+      checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact, says: ecx.validationLine(v), ...(v.order ? { order: v.order } : {}), ...(v.synthetic ? { synthetic: v.synthetic } : {}), ...(v.rewrites ? { rewrites: v.rewrites } : {}) })),
       // What the judge read for two good moments: to check its input when a check fails everything.
       samples,
       // One rewritten known-bad reply per check, its question and the judge's raw answer: to see whether the rewrite

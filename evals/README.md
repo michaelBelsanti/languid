@@ -34,6 +34,7 @@ Each step is what the checks see: `reply`, `toolCalls`, and optionally `endedTur
 ```sh
 just eval-validate                 # no model, no cost; also runs in just check
 just eval-validate --judge         # also asks the decision model each judgeCheck and reports agreement
+just eval-review --problems         # what would make a case grade wrongly: vague lines, checks an empty reply passes
 ```
 
 If your bad example passes, the case's check has a hole: fix the check.

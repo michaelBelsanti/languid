@@ -56,6 +56,10 @@ eval model *args:
 eval-import *args:
     node scripts/eval-import.ts {{args}}
 
+# Review eval case files for what would make them grade wrongly (vague lines, several criteria in one, checks an empty reply passes…), with no model: just eval-review [--problems] [case.json | dir]
+eval-review *args:
+    node scripts/eval-review.ts {{args}}
+
 # Check that each eval case's checks tell its labelled examples (evals/examples) apart, with no model: just eval-validate [--judge] [case.json]
 eval-validate *args:
     node scripts/eval-validate.ts {{args}}

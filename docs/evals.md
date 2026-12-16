@@ -138,7 +138,7 @@ The rules:
 - **Unscored isn't failed.** If a grader can't decide (a script threw, the judge errored), the check is `unscored`. That isn't a pass, and it's reported apart from failures, so a broken grader doesn't look like a bad agent.
 - **A failed gate stops the case.** Later steps are recorded as `skipped`.
 - **Scores run from 0 to 1000**, because lexicons have no floats. Script and judge scores pass at 500.
-- **The judge**, in order: the run's `--judge`; the agent's own setting on its Evals page (or `languid eval judge <agent> <provider/model>`); the installation's default (`languid eval judge --default <provider/model>`, else `LANGUID_EVAL_JUDGE`; hosted Languid sets `openrouter/typesafe/jev-1.13`), when the owner's credit covers it and it isn't the model under test; else Auto's classifier, when the service has an OpenRouter key and the owner has credit; else the agent's own model. A judge you pick never uses the model under test; the agent's own model may grade itself only as the last resort. `languid eval judge <agent>` shows which one applies.
+- **The judge**, in order (any of them may be a language model or `agent:<name>`, see [Judges other than Jev](#judges-other-than-jev)): the run's `--judge`; the agent's own setting on its Evals page (or `languid eval judge <agent> <provider/model>`); the installation's default (`languid eval judge --default <provider/model>`, else `LANGUID_EVAL_JUDGE`; hosted Languid sets `openrouter/typesafe/jev-1.13`), when the owner's credit covers it and it isn't the model under test; else Auto's classifier, when the service has an OpenRouter key and the owner has credit; else the agent's own model. A judge you pick never uses the model under test; the agent's own model may grade itself only as the last resort. `languid eval judge <agent>` shows which one applies.
 - **Decision judges** (Jev on OpenRouter's Decisions API, the model behind [Auto](site/computers.md#let-a-model-approve-safe-actions-auto)) answer yes or no. A rubric's list items are each one yes/no question (a rubric without a list is one question), all in one request whose state is the step's transcript (its last 6,000 characters), and the check passes only when every answer is yes (a probability of 0.6 or more). A no (0.4 or less) fails it with the criterion as the reason ("Jev: no on …"); anything between, a refusal or a failed request leaves it unscored. A judge saved as `together/Tev1-4B-experimental` or `together/Qwen/Qwen3.5-9B` runs Jev. Each request is charged to the owner's credit at OpenRouter's price plus 5%, whatever key the agent runs on. A language model you pick as judge scores the whole rubric with a reason, as before.
 - **Scripts run only from cases you trust**: your own, the agent's, and suites you opted into with `--trust`.
 
@@ -151,6 +151,35 @@ An `execCheck` runs code a model wrote, so it never runs on the Languid service 
 - **Reaching the end.** The program's last line prints a one-time token the reply's code can't read from its environment, so a stray `exit(0)` doesn't pass. That stops accidents, not code written to read the harness.
 - **Modal**, as a fallback when no computer can run it: off unless the installation sets `LANGUID_EXEC_MODAL=on`, because each run is paid. It runs the same program in a fresh `julia:1.11` container with no network.
 - **Labelled examples and imports** (`just eval-validate`, `just eval-import`) run code checks on the computer you run them on, confined the same way.
+
+## Reviewing an eval
+
+`src/eval-review.ts` reads a draft grader or case and returns located findings (`{ rule, level: problem | warning | tip, where, quote?, message, fix, by }`), problems first. The rules are the guide to writing evals ([Writing a good eval](site/evals.md#writing-a-good-eval)); `REVIEW_RULES` holds each one's why and fix:
+
+- **Lines** (a grader's text, each item of a judgeCheck rubric, a named grader's text; `reviewLine`): `vague` (a vague word with no number, quote or example to anchor it), `compound` (two acts joined by a separator, or two sentences: `compoundOf` says where to split), `unobservable` (nothing a reader can see in the turn), `code-could-do` (a count, a phrase, a tool name, a block write: says which check), `negative-only` (only forbids, so it passes an empty reply), `reference-judge` (compares with an original reply), `long`.
+- **Cases** (`reviewCase`): `no-checks`; `nothing-gates` (every check advisory); `passes-empty` (the case's code gates, graded over a run with no reply, calls or writes in the read-only sandbox, all pass; a warning for cases about holding back, by tag or name, and none when a good example does nothing); `judge-only`; `no-examples` (with counts from the caller).
+- **Graders** (`reviewGrader`): its line, and `no-examples` when no case names it.
+
+Then a **model pass** (`reviewPrompt`, `parseModelFindings`): one call with the guide, the rules' findings and the draft, answering at most 6 more findings as JSON; quotes are kept only when they're in the draft. The model is the examiner's: the agent's judge when it's a language model, else its own model, on the owner's credit.
+
+Where it runs: `ai.languid.eval.review` (owner; a saved `case` or `grader` by key and `by`, or a `draft`; `model: false` for rules only; writes nothing), `languid eval review <agent> <case | grader | file.json> [--grader] [--rules-only]` (exits 1 on a problem), `just eval-review [--problems] [case.json | dir]` (files, with their `evals/examples`, rules only, no account), and the grader and case pages (rules only, under **Before you rely on it**). Over the standard suite it finds 5 cases whose gates pass a run that does nothing.
+
+## Judges other than Jev
+
+Every judge is a `DecisionJudge` (`askAll` for a case's yes/no criteria, `grade` for pass, fail or not applicable), so cases, live grading, check validation and the order probe take any of them (`src/llm-judge.ts`):
+
+- **A decision model** (Jev, the default): as above.
+- **A language model** (`provider/model`): `languageJudge` numbers the questions, offers the choices in the order given, and reads back a JSON object of picks; up to 60,000 characters of the step. On the owner's credit at the model's price (`llmCost` estimates it for the daily cap).
+- **One of the owner's agents** (`agent:<name>`): `agentJudge` runs `agentJudgeCase` (the same prompt as the owner's message, `fixtures: { mode: 'only', tools: [submit_grades] }`, 3 tool calls) as a `memoryTrial` of the judging agent under `withEvalRun({ kind: 'judge' })`, and reads its picks from the last `submit_grades` call's arguments (`answersOf`). Its only tool records; every eval-safety layer holds as in any trial (test/eval-fixtures.test.ts: a post it tries is not found). An agent never judges itself.
+
+Who judges: live grading asks `gradingJudgeFor` (server.ts): the grader's `judge`, else the agent's `evals.gradeJudge`, else the decision model; one request per judge and kind of context, the grade's `judge` listing each. Trials resolve as before (`resolveJudge`); an `agent:` spec is made by the service (`setAgentJudges`), so the CLI's local `eval run` can't use one. Set them with the Graders tab's **Judge**, a grader page's **Judge**, the **Judge model** under Developer details, or `languid eval judge <agent> <spec | default> [--grading]`.
+
+## Order stability
+
+A small judge can lean on position: the first criterion in a request, or the first choice offered. `src/judge-order.ts` asks the same questions about the same step again in other orders (`ordersFor`: reversed first, then seeded shuffles; `choicesInOrder` reorders `GRADE_CHOICES` for grading) and counts answers that flip against the original order (`probeOrder`; unclear answers are counted apart). More than 10% of at least 4 comparisons flipping, overall or for one question, is **order-unstable**.
+
+- **In check validation** (`validateChecks`, `languid train checks`): with two or more judged criteria, up to `ORDER_PROBES` (4) moments, half known-bad, are asked once more with the criteria reversed. A check flipping on more than `ORDER_FLIP_MAX` of at least `ORDER_MIN_FLAG` comparisons is flagged; its validation keeps `order: [flips, compared]` and its line says "changed with order".
+- **On demand**: `ai.languid.eval.checkOrder` (owner; a job, followed with `ai.languid.train.getJob`) and `languid eval order <agent> [grader] [--replies 5] [--rounds 2]` (exits 1 when unstable) probe the grading judge on the agent's latest finished replies with the graders and the choices reordered. The judge reads each reply's turn (`turnText`), not the full context, and the job refuses to start past `maxUsd` (default $0.25).
 
 ## Running evals
 

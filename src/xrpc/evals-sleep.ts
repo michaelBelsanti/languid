@@ -169,6 +169,56 @@ export function registerEvalsSleepXrpc(deps: EvalsSleepDeps) {
     return { h, owner, evals, readers, cases, startRun }
   }
 
+  // Eval review (src/eval-review.ts): a saved case or grader, or a draft, read for what would make it grade wrongly.
+  // Rules first, then one model call (the agent's judge when it's a language model, else its own model) unless
+  // `model: false`. Writes nothing; one short call, so it answers in place. Owner only.
+  procedures['ai.languid.eval.review'] = async (input, caller) => {
+    const { h, evals, readers } = await ownerEvals(input?.agent, caller)
+    const review = await import('../eval-review.ts')
+    const by = evalAuthor(input?.by, 'owner')
+    const caseKey = typeof input?.case === 'string' ? input.case : ''
+    const graderKey = typeof input?.grader === 'string' ? input.grader : ''
+    const draft = input?.draft && typeof input.draft === 'object' ? (input.draft as Record<string, unknown>) : undefined
+    if ([caseKey, graderKey, draft].filter(Boolean).length !== 1) throw invalid('give one of case, grader or draft')
+    // The graders a case names, and a grader's cases, come from the same read.
+    const { cases, graders } = await evals.agentEvals(readers, h.entry, { holdout: by === 'holdout', authors: [by] })
+    let subject: { kind: 'case' | 'grader'; draft: unknown }
+    let report: import('../eval-review.ts').ReviewReport
+    const isCase = (v: Record<string, unknown>) => Array.isArray(v.steps)
+    if (graderKey || (draft && !isCase(draft))) {
+      const g = graderKey ? graders.find((x) => x.rkey === graderKey)?.value : (draft as { text?: unknown; kind?: unknown; when?: unknown; name?: unknown })
+      if (!g) throw new XrpcHttpError(404, 'GraderNotFound', `no grader ${graderKey}`)
+      if (typeof g.text !== 'string' || !g.text.trim()) throw invalid('a grader draft needs text')
+      const named = graderKey ? cases.filter((c) => (c.value.graders ?? []).some((r) => r.uri.endsWith(`/${graderKey}`))).length : undefined
+      const shown = { text: g.text, ...(typeof g.kind === 'string' ? { kind: g.kind } : {}), ...(typeof g.when === 'string' ? { when: g.when } : {}), ...(typeof g.name === 'string' ? { name: g.name } : {}) }
+      report = review.reviewGrader(shown, named === undefined ? {} : { cases: named })
+      subject = { kind: 'grader', draft: shown }
+    } else {
+      const c = caseKey ? cases.find((x) => x.rkey === caseKey)?.value : (draft as unknown as import('../evals.ts').EvalCase)
+      if (!c) throw new XrpcHttpError(404, 'CaseNotFound', `no case ${caseKey}`)
+      if (draft) evals.checkCase(draft, 'draft')
+      const named = (c.graders ?? []).flatMap((r) => graders.filter((g) => g.uri === r.uri || g.rkey === r.uri.slice(r.uri.lastIndexOf('/') + 1)).map((g) => ({ uri: g.uri, text: g.value.text, kind: g.value.kind, name: g.value.name })))
+      report = await review.reviewCase(c, { graders: named })
+      subject = { kind: 'case', draft: c }
+    }
+    if (input?.model === false) return report
+    // The model pass: the examiner's choice of model, on the owner's credit.
+    const judgeSpec = evals.judgeFor(peekState(), h.config)
+    const spec = judgeSpec && !isDecisionModel(judgeSpec) && !judgeSpec.startsWith('agent:') ? judgeSpec : `${h.config.provider}/${h.config.model}`
+    const { provider, model: id } = evals.splitModel(spec)
+    const model = h.models.getModel(provider as never, id)
+    if (!model) return { ...report, modelError: `this service can't call ${spec}` }
+    try {
+      const res = await withSource('eval', () => h.models.streamSimple(model, { systemPrompt: 'You review eval drafts. Answer with a JSON array only.', messages: [{ role: 'user', content: review.reviewPrompt(subject, report.findings), timestamp: Date.now() }] } as never, { maxTokens: 4_000 } as never).result())
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') return { ...report, model: spec, modelError: res.errorMessage ?? res.stopReason }
+      const text = res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('')
+      const more = review.parseModelFindings(text, subject.draft)
+      return { ...report, findings: [...report.findings, ...more], model: spec }
+    } catch (e) {
+      return { ...report, model: spec, modelError: e instanceof Error ? e.message : String(e) }
+    }
+  }
+
   // The examiner (src/examiner.ts): one of the owner's saved cases (a 👎 and its note, held out by
   // default) becomes criteria that discriminate and practice cases in the agent's repo; with
   // `baseline`, a run of the agent on them starts in the background. `split: test` instead writes a

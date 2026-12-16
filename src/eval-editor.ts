@@ -3,6 +3,7 @@
 // takes one-line items, each its own grader (src/graders.ts), optionally under a group's name, or one of the code
 // checks; a grader's own page edits its line and group, turns live grading on or off, and retires it.
 
+import type { ReviewFinding } from './eval-review.ts'
 import { CODE_GRADERS, LIVE_CODE, type Grader } from './graders.ts'
 import { MAX_GRADED } from './grading.ts'
 import { KIT_CSS, section, segmented } from './ui-kit.ts'
@@ -119,8 +120,42 @@ export interface GraderPageView {
   grader: Grader
   /** The cases that name it: title and link. */
   cases: { name: string; href: string }[]
+  /** What the review's rules found (src/eval-review.ts), problems first. */
+  review?: ReviewFinding[]
+  /** For the judge picker: the agent's grading judge by name, models and the owner's other agents. */
+  judges?: { default: string; models: { value: string; name: string }[]; agents: { value: string; name: string }[] }
   error?: string
   notice?: { text: string; error?: boolean }
+}
+
+/** A grader's judge picker: the agent's own judge (default), models, the owner's other agents. */
+function judgeOptions(j: NonNullable<GraderPageView['judges']>, picked?: string): string {
+  const opt = (m: { value: string; name: string }) => `<option value="${esc(m.value)}"${m.value === picked ? ' selected' : ''}>${esc(m.name)}</option>`
+  const known = [...j.models, ...j.agents].some((m) => m.value === picked)
+  return (
+    `<option value=""${picked ? '' : ' selected'}>${esc(j.default)} (default)</option>` +
+    (picked && !known ? opt({ value: picked, name: picked }) : '') +
+    (j.agents.length ? `<optgroup label="Models">${j.models.map(opt).join('')}</optgroup><optgroup label="Your agents">${j.agents.map(opt).join('')}</optgroup>` : j.models.map(opt).join(''))
+  )
+}
+
+const LEVEL: Record<ReviewFinding['level'], string> = { problem: 'Will grade wrongly', warning: 'May grade wrongly', tip: 'Could be better' }
+
+/**
+ * The review's findings as a section: each what's wrong, where, and what to write instead, linked to the guide. Empty
+ * when there is nothing worth saying. Shared by the grader and case pages.
+ */
+export function reviewSection(findings: ReviewFinding[] | undefined, o: { tips?: boolean } = {}): string {
+  const shown = (findings ?? []).filter((f) => o.tips || f.level !== 'tip')
+  if (!shown.length) return ''
+  const rows = shown
+    .map(
+      (f) =>
+        `<li><div class="k-row"><span class="k-main"><span class="k-sub">${esc(LEVEL[f.level])}${f.where && f.where !== 'line' && f.where !== 'case' && f.where !== 'grader' ? ` · ${esc(f.where)}` : ''}</span>` +
+        `<span class="k-title">${esc(f.message)}${f.quote && !f.message.includes(f.quote) ? ` <q>${esc(f.quote)}</q>` : ''}</span><span class="k-sub">${esc(f.fix)}</span></span></div></li>`,
+    )
+    .join('')
+  return section('Before you rely on it', `<ul class="k-list">${rows}</ul><p class="ee-text"><a href="/docs/evals#writing-a-good-eval">How to write an eval</a></p>`, `<span>${shown.length}</span>`)
 }
 
 const BY: Record<string, string> = { owner: 'You', sleep: 'Proposed from your ratings', examiner: 'Proposed by the examiner', agent: 'Written by the agent', feedback: 'From a 👎', migration: 'You', import: 'Imported' }
@@ -147,6 +182,7 @@ export function graderPage(v: GraderPageView): Page {
         `<div class="ee-f"><label class="ee-l" for="ee-title">Title</label><input id="ee-title" name="title" maxlength="40" value="${esc(g.title ?? '')}" autocomplete="off"></div>` +
         `<div class="ee-f"><label class="ee-l" for="ee-text">Line</label><input id="ee-text" name="text" required maxlength="${MAX_ITEM}" value="${esc(g.text)}" autocomplete="off"></div>` +
         `<div class="ee-f"><label class="ee-l" for="ee-group">Group</label><input id="ee-group" name="group" maxlength="${MAX_NAME}" value="${esc(g.group ?? '')}" autocomplete="off"></div>` +
+        (v.judges ? `<div class="ee-f"><label class="ee-l" for="ee-judge">Judge</label><select id="ee-judge" name="judge">${judgeOptions(v.judges, g.judge)}</select></div>` : '') +
         `<p class="ee-acts"><button class="k-primary">Save</button>${v.error ? `<span class="ee-err" role="alert">${esc(v.error)}</span>` : ''}</p></form>`
       : `<p class="ee-text">${esc(g.text)}</p>`
   const cases = v.cases.length ? section('Cases', `<ul class="k-list">${v.cases.map((c) => `<li><a class="k-row" href="${esc(c.href)}"><span class="k-main"><span class="k-title">${esc(c.name)}</span></span></a></li>`).join('')}</ul>`, `<span>${v.cases.length}</span>`) : ''
@@ -164,6 +200,7 @@ export function graderPage(v: GraderPageView): Page {
       `<div class="ee-head"><h2>${esc(g.title?.trim() || g.name)}</h2>${g.title?.trim() ? `<p class="ee-text">${esc(g.name)}</p>` : ''}${g.retired ? '<p class="ee-text">Retired</p>' : ''}${g.when ? `<p class="ee-text">When: ${esc(g.when)}</p>` : ''}</div>` +
       live +
       edit +
+      reviewSection(v.review, { tips: true }) +
       cases +
       retire,
     { path: list, app: true },

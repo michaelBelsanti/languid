@@ -40,6 +40,7 @@ import { piTools, withoutIntention } from './tools.ts'
 import type { StateView } from './state-access.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { budgetRefusal } from './owners.ts'
+import { agentJudgeName } from './llm-judge.ts'
 import { AUTO_MODEL } from './auto-approve.ts'
 import { NOT_RUN, sendsOf, sendTexts } from './outbound-sends.ts'
 import { scoreReply, type StyleProfile } from './style-profile.ts'
@@ -1477,6 +1478,15 @@ export interface EvalActors {
   writer: Actor
 }
 
+/**
+ * Judges that are Languid agents (`agent:<name>`, src/llm-judge.ts): the service sets how to make one (server.ts
+ * gradingJudgeFor), since only it can open another agent. Undefined in the CLI: an agent judge needs the service.
+ */
+let agentJudges: ((entry: AgentEntry, spec: string) => Promise<DecisionJudge | undefined>) | undefined
+export const setAgentJudges = (f: typeof agentJudges) => {
+  agentJudges = f
+}
+
 /** Where a judge came from: the run's --judge, the agent's setting, the installation's default, the service's decision model, or the agent's own model. */
 export type JudgeSource = 'run' | 'agent' | 'host' | 'decision' | 'own'
 
@@ -1599,6 +1609,7 @@ async function evalAgentNow(state: State, entry: AgentEntry, all: CaseRef[], act
   // The installation's default judge only when this service can call it and the owner's credit covers it.
   const usable = (spec: string) => {
     if (isDecisionModel(spec)) return decisionUsable(state, entry.owner)
+    if (agentJudgeName(spec)) return !!agentJudges
     const j = splitModel(spec)
     const m = opts.models.getModel(j.provider as never, j.model)
     return !!m && !budgetRefusal(state, entry.owner, m)
@@ -1606,7 +1617,12 @@ async function evalAgentNow(state: State, entry: AgentEntry, all: CaseRef[], act
   const resolved = resolveJudge(state, config.value as JudgeConfig, { wanted: opts.judge, underTest: model, usable })
   const judgeSpec = resolved?.spec
   let judge: Model<any> | DecisionJudge | undefined
-  if (resolved && isDecisionModel(resolved.spec)) {
+  if (resolved && agentJudgeName(resolved.spec)) {
+    // Another of the owner's agents judges, in an eval trial of itself (src/llm-judge.ts agentJudge).
+    if (agentJudgeName(resolved.spec) === entry.name) throw new Error(`${entry.name} can't judge its own trials; pick another agent or a model with --judge`)
+    judge = await agentJudges?.(entry, resolved.spec)
+    if (!judge) throw new Error(`${resolved.spec} can't judge here: it must be another of your agents, on the service, with credit for its model`)
+  } else if (resolved && isDecisionModel(resolved.spec)) {
     judge = decisionJudge(entry.owner, entry.name)
     if (!judge) throw new Error(`this service has no Together key for ${resolved.spec}; pick another judge with --judge`)
   } else if (resolved) {

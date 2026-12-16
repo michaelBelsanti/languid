@@ -400,6 +400,8 @@ export interface CheckValidation {
   needsBad: boolean
   /** Replies the owner answered for this check (src/annotate.ts): the judge agreed on how many, of how many. Counted in good and bad too. */
   labels?: [number, number]
+  /** Asked again with the criteria reversed (src/judge-order.ts): how many answers flipped, of how many compared. Over ORDER_FLIP_MAX flipping flags it. */
+  order?: [number, number]
   flagged: boolean
 }
 
@@ -410,6 +412,13 @@ const exactly = (v: CheckValidation): CheckValidation => ({ ...v, exact: true, f
 
 /** Known-bad moments a check needs before it counts (Cameron's ask, 2026-12-10: a check that has never failed a bad reply proves nothing). */
 export const MIN_BAD = 3
+
+/** Moments each validation asks again with the criteria reversed (src/judge-order.ts): half good, half bad when there are any. */
+export const ORDER_PROBES = 4
+/** Flipping on more than this share of its comparisons flags a check as order-unstable. */
+export const ORDER_FLIP_MAX = 0.1
+/** Comparisons a check needs before its flips can flag it: one flip in two moments is noise. */
+export const ORDER_MIN_FLAG = 3
 
 export const verdict = (good: [number, number], bad: [number, number], o: { minBad?: number; minMoments?: number } = {}): CheckValidation => {
   const n = good[1] + bad[1]
@@ -502,12 +511,14 @@ export function stretchesOf(episodes: Episode[], marked: ReadonlySet<string> = n
 }
 
 /** A check's validation in a few words, for every client: what it was tested on, or why it couldn't be. */
-export function validationLine(v: { good: [number, number]; bad: [number, number]; exact?: boolean }): string {
+export function validationLine(v: { good: [number, number]; bad: [number, number]; exact?: boolean; order?: [number, number] }): string {
   if (v.exact && !v.good[1] && !v.bad[1]) return 'Exact'
-  if (!v.good[1] && !v.bad[1]) return 'No replies to check against'
-  if (!v.good[1]) return `No good replies to check against · bad ${v.bad[0]}/${v.bad[1]}`
-  if (!v.bad[1]) return `good ${v.good[0]}/${v.good[1]} · no bad replies to check against`
-  return `good ${v.good[0]}/${v.good[1]} · bad ${v.bad[0]}/${v.bad[1]}`
+  // Reordering flipped some answers: said, so a flag for order reads as one (src/judge-order.ts).
+  const order = v.order?.[0] ? ` · changed with order ${v.order[0]}/${v.order[1]}` : ''
+  if (!v.good[1] && !v.bad[1]) return `No replies to check against${order}`
+  if (!v.good[1]) return `No good replies to check against · bad ${v.bad[0]}/${v.bad[1]}${order}`
+  if (!v.bad[1]) return `good ${v.good[0]}/${v.good[1]} · no bad replies to check against${order}`
+  return `good ${v.good[0]}/${v.good[1]} · bad ${v.bad[0]}/${v.bad[1]}${order}`
 }
 
 /** A day, YYYY-MM-DD, or undefined. */
@@ -770,6 +781,20 @@ export async function validateChecks(
       rewriteStats.set(c.name, st)
     }
   }
+  // Order (src/judge-order.ts): the same criteria asked again, reversed, about a few of the same moments. A check whose
+  // answer flips with where it sits in the list is measuring position, not the reply: flagged like a check that
+  // disagrees. Only with two or more criteria (one question has no order); ORDER_PROBES more requests at most.
+  const orderOf = new Map<string, { compared: number; flips: number }>()
+  if (criteria.length > 1) {
+    const moments = [...good.slice(0, ORDER_PROBES - Math.min(badSaid.length, ORDER_PROBES / 2)), ...badSaid.slice(0, ORDER_PROBES / 2)]
+    const { probeOrder, yesNoAsk } = await import('./judge-order.ts')
+    const r = await probeOrder(
+      yesNoAsk((qs, step) => judge.askAll(qs, step)),
+      moments.map((e) => ({ step: stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]), questions: criteria.map((c) => c.question), label: e.id })),
+      { rounds: 1 },
+    )
+    for (const q of r.byQuestion) orderOf.set(q.question, { compared: q.compared, flips: q.flips })
+  }
   // The owner's own answers, per check: the judge's answer on each reply they answered, against theirs.
   const labelAnswers = await Promise.all(
     labeled.map(async (l) => {
@@ -820,7 +845,10 @@ export async function validateChecks(
       else (b[1]++, v === 'no' && b[0]++)
     })
     const synthetic = pool.filter((x) => x.synthetic).length + made.length
-    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(synthetic ? { synthetic } : {}), ...(rewriteStats.has(c.name) ? { rewrites: rewriteStats.get(c.name) } : {}), ...(lab[1] ? { labels: lab } : {}) }
+    const v = verdict(g, b, c.from ? { minBad: 1 } : {})
+    const ord = orderOf.get(c.question)
+    const unstable = !!ord && ord.compared >= ORDER_MIN_FLAG && ord.flips / ord.compared > ORDER_FLIP_MAX
+    out[c.name] = { ...v, ...(unstable ? { flagged: true } : {}), ...(ord?.compared ? { order: [ord.flips, ord.compared] as [number, number] } : {}), ...(synthetic ? { synthetic } : {}), ...(rewriteStats.has(c.name) ? { rewrites: rewriteStats.get(c.name) } : {}), ...(lab[1] ? { labels: lab } : {}) }
   }
   // Known-good moments a judge check failed, never one the owner confirmed: is the check wrong, or the reply? The owner says.
   for (const [i, e] of good.entries()) {

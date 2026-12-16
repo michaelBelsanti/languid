@@ -23,7 +23,8 @@ export interface DecisionJudge {
   askAll: (questions: string[], step: string) => Promise<Answer[]>
   /** Grading replies (src/grading.ts): one pass / fail / not-applicable pick per question, all in one request. */
   /** `maxChars`: how much of the step the judge reads (default MAX_STEP_CHARS; grading sends up to MAX_JUDGE_CHARS). */
-  grade?: (questions: string[], step: string, o?: { maxChars?: number }) => Promise<GradeAnswer[]>
+  /** `choices`: the pass / fail / not-applicable choices in another order (src/judge-order.ts), same keys and words. */
+  grade?: (questions: string[], step: string, o?: { maxChars?: number; choices?: Record<keyof typeof GRADE_CHOICES, string> }) => Promise<GradeAnswer[]>
 }
 
 /**
@@ -192,7 +193,7 @@ export function decisionJudge(
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), opts.timeoutMs ?? 20_000)
       try {
-        const r = await askGrades(key, step, questions, ctrl.signal, opts.fetch, opts.env, GRADE_CHOICES, o.maxChars)
+        const r = await askGrades(key, step, questions, ctrl.signal, opts.fetch, opts.env, o.choices ?? GRADE_CHOICES, o.maxChars)
         if (r.input || r.output) {
           try {
             persist((s) => chargeCheck(s, owner, agent, r, new Date(), 'eval'))

@@ -519,6 +519,8 @@ export interface AgentConfig {
     gradeAsked?: boolean
     /** Rubric-aware: the agent's graders go in its prompt as one <graders> block (src/graders.ts rubricBlock), left out of training data. Off by default. */
     rubricAware?: boolean
+    /** Who grades live replies: provider/model, or agent:<name> (src/llm-judge.ts). Unset: the decision model. */
+    gradeJudge?: string
     /** What the judge reads when it grades a reply (src/grading.ts judgeText). Unset: the full context. */
     judgeContext?: import('./grading.ts').JudgeContext
     /**

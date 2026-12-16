@@ -1018,6 +1018,17 @@ export class LanguidClient {
     return (await this.get<{ trajectory: AtifTrajectory }>('ai.languid.eval.getResultTrajectory', { result })).trajectory
   }
 
+  /** Ask the grading judge again with graders and choices reordered (src/judge-order.ts): a job, followed to its end. */
+  async checkOrder(input: { grader?: string; replies?: number; rounds?: number }, seen: (progress: string) => void = () => undefined) {
+    const r = await this.post<{ job: string }>('ai.languid.eval.checkOrder', input)
+    return (await this.trainWaitJob(r.job, seen)) as Omit<import('./judge-order.ts').OrderReport, 'byQuestion'> & { judge: string; replies: number; graders: number; costUsd: number; line: string; byQuestion: (import('./judge-order.ts').QuestionOrder & { title?: string; grader?: string })[] }
+  }
+
+  /** Review a case or grader (by key) or a draft: located findings, problems first (src/eval-review.ts). Writes nothing. */
+  async reviewEval(input: { case?: string; grader?: string; draft?: unknown; by?: 'owner' | 'agent' | 'holdout'; model?: boolean }) {
+    return this.post<import('./eval-review.ts').ReviewReport & { model?: string; modelError?: string }>('ai.languid.eval.review', input)
+  }
+
   /** An eval run's record and its results, without transcripts. */
   async runResults(run: string) {
     return this.get<{ run: Record<string, unknown>; results: RunResult[] }>('ai.languid.eval.getRunResults', { run })

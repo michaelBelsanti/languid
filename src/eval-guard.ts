@@ -19,7 +19,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { parseSpaceUri } from './space-uri.ts'
 import { dropped } from './dropped.ts'
 
-export type EvalKind = 'trial' | 'gate' | 'episode' | 'checkpoint' | 'reward' | 'sample' | 'sleep' | 'examiner'
+export type EvalKind = 'trial' | 'gate' | 'episode' | 'checkpoint' | 'reward' | 'sample' | 'sleep' | 'examiner' | 'judge'
 
 export interface EvalRun {
   kind: EvalKind

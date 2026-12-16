@@ -130,6 +130,11 @@
             "type": "ref",
             "ref": "ai.languid.eval.defs#judgeContext",
             "description": "What the judge reads for this grader, in place of the agent's setting."
+          },
+          "judge": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Who judges this grader, in place of the agent's grading judge: provider/model, or agent:<name> for one of the owner's agents."
           }
         }
       }

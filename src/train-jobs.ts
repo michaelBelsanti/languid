@@ -5,7 +5,7 @@
 // from the start (a validation is the owner's own request, so its judge calls are too).
 
 /** feedback: a 👎 becoming a case (src/feedback-cases.ts). */
-export type TrainJobKind = 'generate' | 'checks' | 'dataset' | 'examine' | 'reply' | 'feedback'
+export type TrainJobKind = 'generate' | 'checks' | 'dataset' | 'examine' | 'reply' | 'feedback' | 'order'
 
 export interface TrainJobState {
   id: string

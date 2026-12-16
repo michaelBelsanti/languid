@@ -1844,6 +1844,9 @@ const CLI_OPTIONS = {
   model: { type: 'string' },
   trials: { type: 'string' },
   practice: { type: 'string' },
+  grader: { type: 'boolean', default: false },
+  grading: { type: 'boolean', default: false },
+  'rules-only': { type: 'boolean', default: false },
   nightly: { type: 'string' },
   undo: { type: 'boolean', default: false },
   set: { type: 'string' },
@@ -1914,6 +1917,7 @@ const CLI_OPTIONS = {
   question: { type: 'string', multiple: true },
   task: { type: 'string' },
   replies: { type: 'string' },
+  rounds: { type: 'string' },
   out: { type: 'string' },
   foreground: { type: 'boolean', default: false },
   days: { type: 'string' },
@@ -3239,6 +3243,41 @@ async function main() {
         for (const u of r.unread ?? []) console.log(c.yellow(`not read: ${u.space} (${u.repo}): ${u.reason}`))
         return console.log(c.dim(`${r.results.length} results, ${r.results.reduce((n, x) => n + x.sends.length, 0)} sends tried`))
       }
+      if (sub === 'order') {
+        // The grading judge asked again with graders and choices reordered (src/judge-order.ts): a job on the service.
+        const [name, grader] = rest.slice(1)
+        if (!name) throw new UsageError('use eval order <handle> [grader] [--replies 5] [--rounds 2] [--json]', cmd)
+        if (!(await serviceUp(state))) throw new UsageError('eval order needs a running languid service', cmd)
+        const n = (v: unknown) => (v === undefined ? undefined : Number(v))
+        const r = await clientFromState(state, name).checkOrder({ ...(grader ? { grader } : {}), ...(values.replies !== undefined ? { replies: n(values.replies) } : {}), ...(values.rounds !== undefined ? { rounds: n(values.rounds) } : {}) }, (p) => console.error(c.dim(p)))
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        console.log(`${c.bold(r.judge)}  ${r.replies} replies × ${r.graders} graders  about $${r.costUsd}`)
+        console.log(r.unstable ? c.red(r.line) : r.line)
+        for (const q of r.byQuestion.filter((x) => x.flips)) console.log(`  ${q.flips}/${q.compared}  ${q.title ?? q.question.slice(0, 80)}${q.example ? c.dim(`  (${q.example.was} → ${q.example.now})`) : ''}`)
+        if (r.unstable) process.exitCode = 1
+        return
+      }
+      if (sub === 'review') {
+        // A case or grader, saved (by key) or a draft (a file): what would make it grade wrongly, decided by the service.
+        const [name, ref] = rest.slice(1)
+        if (!name || !ref) throw new UsageError('use eval review <handle> <case | grader | file.json> [--grader] [--by owner|agent|holdout] [--rules-only] [--json]', cmd)
+        if (values.by !== undefined && !['owner', 'agent', 'holdout'].includes(String(values.by))) throw new UsageError('--by is owner, agent or holdout', cmd)
+        if (!(await serviceUp(state))) throw new UsageError('eval review needs a running languid service; for files alone, run: just eval-review <case.json | dir>', cmd)
+        const file = fs.existsSync(ref) && fs.statSync(ref).isFile() ? ref : undefined
+        const draft = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined
+        const r = await clientFromState(state, name).reviewEval({
+          ...(draft ? { draft } : values.grader ? { grader: ref } : { case: ref }),
+          ...(values.by ? { by: values.by as 'owner' | 'agent' | 'holdout' } : {}),
+          ...(values['rules-only'] ? { model: false } : {}),
+        })
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        const { reviewText } = await import('./eval-review.ts')
+        console.log(reviewText(r))
+        if (r.modelError) console.error(c.yellow(`the model pass didn't run: ${r.modelError}`))
+        else if (r.model) console.error(c.dim(`rules, then ${r.model}`))
+        if (r.findings.some((f) => f.level === 'problem')) process.exitCode = 1
+        return
+      }
       if (sub === 'examine' || sub === 'results') {
         // Through the service, as the owner: these work from any signed-in computer.
         const [name, ref] = rest.slice(1)
@@ -3363,19 +3402,28 @@ async function main() {
         return
       }
       if (sub === 'judge') {
+        // provider/model, agent:<name> (another of your agents, src/llm-judge.ts), or "default" to clear it. --grading
+        // sets who grades live replies instead of who judges trials.
         const spec = args[0]
+        const field = values.grading ? 'gradeJudge' : 'judge'
         const config = await new SpaceRepo(agent, entry.space).get(NSID.agentConfig, 'self')
         if (!config) throw new Error(`${entry.name} has no config`)
         if (!spec) {
-          const own = config.value as import('./evals.ts').JudgeConfig
+          const own = config.value as import('./evals.ts').JudgeConfig & { evals?: { gradeJudge?: string } }
           const j = evals.resolveJudge(state, own, { underTest: `${own.provider}/${own.model}` })
           const from: Record<import('./evals.ts').JudgeSource, string> = { run: '', agent: '', host: ' (the installation\'s default)', decision: ' (the service\'s decision model)', own: ' (the agent\'s own model)' }
-          return console.log(j ? `${j.spec}${from[j.source]}` : 'none: set one with languid eval judge <handle> <provider/model>, or for every agent with --default')
+          console.log(`trials:  ${j ? `${j.spec}${from[j.source]}` : 'none: set one with languid eval judge <handle> <provider/model | agent:name>, or for every agent with --default'}`)
+          return console.log(`grading: ${own.evals?.gradeJudge ?? 'the decision model (default)'}`)
         }
-        if (!spec.includes('/')) throw new UsageError('the judge is provider/model', cmd)
-        const value = { ...(config.value as any), evals: { ...(config.value as any).evals, judge: spec }, updatedAt: new Date().toISOString() }
+        const { agentJudgeName } = await import('./llm-judge.ts')
+        const other = agentJudgeName(spec)
+        if (spec !== 'default' && !spec.includes('/') && !other) throw new UsageError('the judge is provider/model, agent:<name> or default', cmd)
+        if (other === entry.name) throw new UsageError(`${entry.name} can't judge itself: pick another agent or a model`, cmd)
+        if (other && state.agents[other]?.owner !== entry.owner) throw new UsageError(`no agent of yours named ${other}`, cmd)
+        const { [field]: _old, ...rest } = ((config.value as any).evals ?? {}) as Record<string, unknown>
+        const value = { ...(config.value as any), evals: spec === 'default' ? rest : { ...rest, [field]: spec }, updatedAt: new Date().toISOString() }
         await new SpaceRepo(agent, entry.space).put(NSID.agentConfig, 'self', value)
-        return console.log(`${entry.name}'s judge: ${spec}`)
+        return console.log(`${entry.name}'s ${values.grading ? 'grading judge' : 'judge'}: ${spec === 'default' ? 'the default' : spec}`)
       }
       if (sub === 'export') {
         const lines = await evals.corpus(readers, entry, { run: values.run, since: values.since, pairs: values.pairs, holdout: values.holdout })

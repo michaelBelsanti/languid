@@ -1,0 +1,39 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.review",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Review a case or grader before anyone relies on it: located findings for what would make it grade wrongly (vague words, several criteria in one line, no observable pass condition, a judged line code could decide, checks a reply that does nothing passes, no examples), from rules and then, unless `model` is false, one model call on the owner's credit. Give a saved `case` or `grader` by record key, or a `draft`. Writes nothing. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["agent"],
+          "properties": {
+            "agent": { "type": "string", "description": "The agent's name." },
+            "case": { "type": "string", "description": "A saved case's record key." },
+            "grader": { "type": "string", "description": "A saved grader's record key." },
+            "by": { "type": "string", "knownValues": ["owner", "agent", "holdout"], "description": "Whose repo the case or grader is in. Default: owner." },
+            "draft": { "type": "unknown", "description": "An unsaved ai.languid.eval.case, or a grader ({ text, kind?, when? })." },
+            "model": { "type": "boolean", "default": true, "description": "After the rules, ask a model for what rules can't see: the agent's judge when it's a language model, else its own model." }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["findings", "read"],
+          "properties": {
+            "findings": { "type": "array", "items": { "type": "unknown" }, "description": "{ rule, level: problem | warning | tip, where, quote?, message, fix, by: rules | model }, problems first." },
+            "read": { "type": "unknown", "description": "{ lines, checks }: how many judged lines and checks were read." },
+            "model": { "type": "string", "description": "provider/model of the model pass, when there was one." },
+            "modelError": { "type": "string", "description": "Why the model pass didn't run or answer, when it didn't." }
+          }
+        }
+      },
+      "errors": [{ "name": "AgentNotFound" }, { "name": "CaseNotFound" }, { "name": "GraderNotFound" }]
+    }
+  }
+}

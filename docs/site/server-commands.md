@@ -79,7 +79,9 @@ These read the agent's data straight from the PDS. They run only on the computer
 | `languid eval gate <agent>` | Run your gated cases and the held-out ones. It exits with an error unless all pass |
 | `languid eval list <agent>` | The agent's cases and last 10 runs |
 | `languid eval show <agent> <run>` | One run, trial by trial |
-| `languid eval judge <agent> [provider/id]` | Show or set the model that grades the agent's cases. `--default` sets it for every agent without one (else `LANGUID_EVAL_JUDGE`, else Auto's model, Jev, with an OpenRouter key, else the agent's own model) |
+| `languid eval judge <agent> [provider/id \| agent:name \| default]` | Show or set the model that grades the agent's cases, or another of your agents (`agent:name`). `--grading` sets who grades live replies instead. `--default` sets it for every agent without one (else `LANGUID_EVAL_JUDGE`, else Auto's model, Jev, with an OpenRouter key, else the agent's own model) |
+| `languid eval review <agent> <case \| grader \| file.json>` | What would make a case or grader grade wrongly, and what to write instead: rules, then a model. `--grader` for a grader's key, `--by owner\|agent\|holdout`, `--rules-only`, `--json`. Exits 1 on a problem |
+| `languid eval order <agent> [grader]` | Ask the grading judge again with graders and choices reordered, and how often a verdict changed. `--replies <n>` (5), `--rounds <n>` (2), `--json`. Exits 1 when it's order-unstable |
 | `languid eval export <agent>` | Print trials as JSON lines, for training. `--run <id>`, `--since <date>`, `--pairs`, `--holdout` |
 | `languid eval results <agent> <run>` | An eval run's pass rates, by case and check. Works from any signed-in computer |
 | `languid eval results <agent> --since <time>` | Every trial between two times, with what it tried to send. `--until <time>`, `--json` |
