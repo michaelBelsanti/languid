@@ -413,7 +413,7 @@ export class NotifyLimiter {
   take(agent: string, now = Date.now()): string | undefined {
     const times = (this.sent.get(agent) ?? []).filter((t) => t > now - 24 * 3600_000)
     if (times.filter((t) => t > now - 3600_000).length >= HOURLY_LIMIT) return `you've sent ${HOURLY_LIMIT} notifications in the last hour; wait, or put several things in one`
-    if (times.length >= DAILY_LIMIT) return `you've sent ${DAILY_LIMIT} notifications today; save the rest for when your owner is next here`
+    if (times.length >= DAILY_LIMIT) return `you've sent ${DAILY_LIMIT} notifications today; save the rest for when your principal is next here`
     times.push(now)
     this.sent.set(agent, times)
     return undefined

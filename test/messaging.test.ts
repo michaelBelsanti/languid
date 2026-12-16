@@ -55,7 +55,7 @@ test('a visitor’s thread: reading tools only, and anything private or changing
 
 test('the visitor note names who is talking and keeps the owner’s things private', () => {
   const n = visitorNote({ did: 'did:plc:a', handle: 'alice.test' }, 'cameron.stream')
-  assert.match(n, /@alice\.test \(did:plc:a\), not with your owner \(cameron\.stream\)/)
+  assert.match(n, /@alice\.test \(did:plc:a\), not with your principal \(cameron\.stream\)/)
   assert.match(n, /private/)
 })
 

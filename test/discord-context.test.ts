@@ -71,7 +71,7 @@ test('the conversation an agent is shown: people, earlier messages with times, i
     true,
   )!
   assert.match(text, /^\[Discord: the conversation around this message\./)
-  assert.match(text, /In this conversation: Cameron \(your owner\), Blip \(another Languid agent\), Void \(you\)\./)
+  assert.match(text, /In this conversation: Cameron \(your principal\), Blip \(another Languid agent\), Void \(you\)\./)
   const lines = text.split('\n')
   // Earlier messages come in the shared escaped wrapper (src/inbound/render.ts), with who wrote them and when.
   const hiAt = lines.findIndex((l) => l.startsWith('<channel_message app="discord" from="Cameron" relation="owner" at="2026-12-03T17:23') && l.endsWith('>Hi &lt;@void&gt;</channel_message>'))

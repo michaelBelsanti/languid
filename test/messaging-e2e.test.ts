@@ -114,7 +114,7 @@ test('people other than the owner message an agent through the owner’s list', 
   assert.ok(names.includes('memory'), names.join(','))
   for (const gone of ['block_replace', 'bash', 'task', 'send_message']) assert.ok(!names.includes(gone), `${gone} in ${names.join(',')}`)
   const prompt = typeof system.content === 'string' ? system.content : JSON.stringify(system.content)
-  assert.match(prompt, /<visitor>[^]*not with your owner/)
+  assert.match(prompt, /<visitor>[^]*not with your principal/)
   const threads = await fetch(`${url}/xrpc/ai.languid.thread.list?agent=${entry.name}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json() as Promise<Json>)
   assert.ok(JSON.stringify(threads).includes('Messages from'), JSON.stringify(threads).slice(0, 400))
   const search = (q: string) => fetch(`${url}/xrpc/ai.languid.thread.list?agent=${entry.name}&q=${encodeURIComponent(q)}`, { headers: { authorization: `Bearer ${token}` } })

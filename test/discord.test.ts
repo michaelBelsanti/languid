@@ -85,7 +85,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   assert.equal(sends.length, 0, 'someone other than the owner is ignored')
 
   await onMessage({ id: '11', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hello scout' })
-  assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11', place: 'Discord DM with your owner' })
+  assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11', place: 'Discord DM with your principal' })
   assert.equal(reaches[0].discordThread, true, 'route registered before run/tool creation')
   const send = threadToolSpecs(reaches[0]).find((s) => s.name === 'send_message')!
   assert.ok(!(send.parameters.required as string[]).includes('to'), 'default reply is allowed on the first run')

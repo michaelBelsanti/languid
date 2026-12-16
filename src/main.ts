@@ -288,7 +288,7 @@ async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): 
     // Runs only once the owner said yes at the terminal (askShare).
     share: async () => {
       const { sharing } = await client.setErrorSharing(true)
-      return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this with: languid errors stop ${agent}`
+      return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your principal can stop this with: languid errors stop ${agent}`
     },
   }
   // Only the installation owner may list owners: the cheapest "is this the maintainer" there is.
@@ -307,7 +307,7 @@ async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): 
 /** Whether the owner, at this terminal, agrees to share the agent's error reports and feedback. */
 async function askShare(agent: string): Promise<true | string> {
   const later = `share them yourself with: languid errors share ${agent}`
-  if (!process.stdin.isTTY || !process.stderr.isTTY) return `only your owner can agree to share, and this terminal is non-interactive; they can ${later}`
+  if (!process.stdin.isTTY || !process.stderr.isTTY) return `only your principal can agree to share, and this terminal is non-interactive; they can ${later}`
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
   try {
     const answer = (await rl.question(`${agent} asks to share error reports and feedback with the Languid maintainer (never memory or messages). Share? [y/N] `)).trim().toLowerCase()

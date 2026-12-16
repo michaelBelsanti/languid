@@ -27,7 +27,7 @@ test('a refused write tells the server its collections and says the owner must s
   const err = await repoFor(true).put(NSID.file, 'k', { path: 'a.md' }).catch((e: unknown) => e)
   assert.ok(err instanceof XrpcError, 'still an XrpcError, so callers can tell what it was')
   assert.equal(err.error, 'ScopeMissingError')
-  assert.match(err.message, /owner has to sign in to Languid again/)
+  assert.match(err.message, /principal has to sign in to Languid again/)
   assert.deepEqual(told, [[NSID.file]])
   await repoFor(true).applyWrites([{ op: 'create', collection: 'ai.languid.x.one', rkey: 'a', value: {} }, { op: 'create', collection: 'ai.languid.x.one', rkey: 'b', value: {} }]).catch(() => 'refused')
   assert.deepEqual(told[1], ['ai.languid.x.one'])

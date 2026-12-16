@@ -71,7 +71,7 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
         const c = connection(typeof x.id === 'string' ? x.id.trim().toLowerCase() : undefined)
         if (!c) throw new Error(`a "connection" request needs id, one of: ${CONNECTIONS.filter((y) => y.kind === 'mcp').map((y) => y.id).join(', ')}`)
         if (c.kind !== 'mcp' || !c.url)
-          throw new Error(`${c.name} needs no request: call its methods with xrpc (service "${DELVE_APPVIEW}"). Your owner joins it with an invite on Settings → Apps.`)
+          throw new Error(`${c.name} needs no request: call its methods with xrpc (service "${DELVE_APPVIEW}"). Your principal joins it with an invite on Settings → Apps.`)
         // As an MCP server request, with the catalog's address and name: the card says Connect <name>.
         Object.assign(r as object, { kind: 'mcp-server', url: c.url, name: c.name, connection: c.id })
         continue
@@ -86,7 +86,7 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
   if (!raw.length) throw new Error('requests must list what you need, like [{ kind: "oauth-scope", scope: "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" }]')
   if (raw.length > MAX_SCOPE_REQUESTS) throw new Error(`at most ${MAX_SCOPE_REQUESTS} requests at once`)
   const reason = typeof a.reason === 'string' ? a.reason.replace(/\s+/g, ' ').trim().slice(0, 500) : ''
-  if (!reason) throw new Error('reason is required: a sentence for your owner (and a Space\'s owner) on why you need it')
+  if (!reason) throw new Error('reason is required: a sentence for your principal (and a Space\'s owner) on why you need it')
   const requests: ScopeRequest[] = []
   for (const r of raw) {
     if (r.kind === 'mcp-server') {

@@ -327,7 +327,7 @@ export async function runSpaceRead(session: AgentSession, params: Record<string,
       if (!opts.oauth) return { text: `${e.message} Your account's PDS refused a delegation token.`, isError: true }
       return {
         text:
-          `${e.message} Ask your owner once, then end your turn: in xrpc, \`await tools.ai_languid_auth_requestScopes({ requests: [{ kind: 'oauth-scope', scope: '${e.scope}' }], reason: '<why, in a sentence>' })\`. ` +
+          `${e.message} Ask your principal once, then end your turn: in xrpc, \`await tools.ai_languid_auth_requestScopes({ requests: [{ kind: 'oauth-scope', scope: '${e.scope}' }], reason: '<why, in a sentence>' })\`. ` +
           'They approve it in their Inbox and sign in again; then read it again.',
         isError: true,
       }

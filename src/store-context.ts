@@ -132,12 +132,12 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
   out.push({ key: 'files:hint', group: 'files', text: FILES_HINT })
   if (left.size) out.push({ key: 'files:over-room', group: 'files', text: `Pinned, but too big to show in full with your model's context window: ${[...left].map(shown).join(', ')}. View them when you need them; shorten or unpin files so the rest fit.` })
   if (session.machine) {
-    out.push({ key: 'environment', text: `<environment>\nyou: ${host.entry.name} (${host.entry.agent.handle}, ${host.entry.agent.did})\nyour owner: ${host.handles.get(host.entry.owner) ?? host.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
+    out.push({ key: 'environment', text: `<environment>\nyou: ${host.entry.name} (${host.entry.agent.handle}, ${host.entry.agent.did})\nyour principal: ${host.handles.get(host.entry.owner) ?? host.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
     if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner) })
     return out
   }
   const computers = ['<computers>']
-  if (host.computers.size === 0) computers.push('None connected yet, so you have no file or shell tools. Your owner can connect a computer on the Computers page (/computers).')
+  if (host.computers.size === 0) computers.push('None connected yet, so you have no file or shell tools. Your principal can connect a computer on the Computers page (/computers).')
   for (const [key, m] of host.computers) {
     const status = host.runners.online(key) ? '' : ' [offline]'
     const caps = m.value.capabilities.filter((cap) => cap !== 'rex')
@@ -166,12 +166,12 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
         `Other computers start in their home directory. Calls to different computers run at the same time.\n</computer>`,
     })
   }
-  const account = host.entry.agent.did === host.entry.owner ? ", on your owner's own account: what you post or write to its public repo appears as them" : ', an account of your own'
+  const account = host.entry.agent.did === host.entry.owner ? ", on your principal's own account: what you post or write to its public repo appears as them" : ', an account of your own'
   out.push({
     key: 'environment',
     text:
       `<environment>\nyou: ${host.entry.self ? `${host.entry.agent.handle} (${host.entry.agent.did})` : `${host.entry.name} (${host.entry.agent.handle}, ${host.entry.agent.did})`}${account}\n` +
-      `your owner: ${host.handles.has(host.entry.owner) ? `${host.handles.get(host.entry.owner)} (${host.entry.owner})` : host.entry.owner}\n` +
+      `your principal: ${host.handles.has(host.entry.owner) ? `${host.handles.get(host.entry.owner)} (${host.entry.owner})` : host.entry.owner}\n` +
       `your PDS: ${host.entry.pds ?? host.state.pds}\nyour model: ${host.config.provider}/${host.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
   })
   if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner) })
@@ -309,7 +309,7 @@ export function compileStoreMessages(host: ContextHost, thread: string, attachme
         out.push({ role: 'user', content: machineInput(w, { name: machine?.value.name, tools, ...(conversation ? { conversation } : {}) }), timestamp: Date.parse(w.createdAt) })
         continue
       }
-      out.push({ role: 'user', content: `Automated wakeup (not an owner message). No tools or new permissions are granted.\n${JSON.stringify({ kind: w.kind, source: w.source, scheduledFor: w.scheduledFor, prompt: w.prompt })}`, timestamp: Date.parse(w.createdAt) })
+      out.push({ role: 'user', content: `Automated wakeup (not a message from your principal). No tools or new permissions are granted.\n${JSON.stringify({ kind: w.kind, source: w.source, scheduledFor: w.scheduledFor, prompt: w.prompt })}`, timestamp: Date.parse(w.createdAt) })
     }
   }
   const told = (after: string) => {

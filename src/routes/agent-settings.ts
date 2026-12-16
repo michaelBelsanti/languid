@@ -218,10 +218,10 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     const tools = p.status === 'ok' ? p.tools : []
     const always = tools.filter((t) => defaultMode(t) === 'always').length
     const plural = (n: number) => `${n} tool${n === 1 ? '' : 's'}`
-    const modes = always === tools.length ? 'all run without asking (read-only)' : always ? `${always} read-only run without asking, the rest ask your owner first` : 'each asks your owner first'
+    const modes = always === tools.length ? 'all run without asking (read-only)' : always ? `${always} read-only run without asking, the rest ask your principal first` : 'each asks your principal first'
     const settings = `${serviceOrigin()}${agentBase(h.entry.name)}/settings?tab=tools#mcp`
-    if (p.status === 'ok') return { slug, text: `Added ${slug} with ${plural(tools.length)}. They're on: read-only ones run without asking, the rest ask first.`, note: `Added ${slug}. Its ${plural(tools.length)} are yours from your next step: ${modes}. Your owner can change that in Settings → Tools.` }
-    if (p.status === 'auth') return { slug, text: `Added ${slug}. Sign in to turn on its tools.`, note: `Added ${slug}, but it needs your owner to sign in before its tools show. Give them this link to sign in: ${settings}. Its tools are yours from the turn after they do.` }
+    if (p.status === 'ok') return { slug, text: `Added ${slug} with ${plural(tools.length)}. They're on: read-only ones run without asking, the rest ask first.`, note: `Added ${slug}. Its ${plural(tools.length)} are yours from your next step: ${modes}. Your principal can change that in Settings → Tools.` }
+    if (p.status === 'auth') return { slug, text: `Added ${slug}. Sign in to turn on its tools.`, note: `Added ${slug}, but it needs your principal to sign in before its tools show. Give them this link to sign in: ${settings}. Its tools are yours from the turn after they do.` }
     return { slug, text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true, note: `Added ${slug}, but it didn't answer: ${p.message}. Its tools show once it does.` }
   }
 

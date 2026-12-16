@@ -1,6 +1,7 @@
 // A brand-new agent's first turn stays lean: system prompt, pinned blocks (onboarding and
 // languid-system included) and tool definitions, about 11k tokens in Nov 2026. Letta users
-// complained of ~50k on a first turn; this fails long before Languid gets there.
+// complained of ~50k on a first turn; this fails long before Languid gets there. Raised from 15k to
+// 15.25k when "owner" became "principal" (2026-12-16): about 90 tokens on a first turn already near 15k.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fileOfBlock, pathOfLabel } from '../src/files.ts'
@@ -13,7 +14,7 @@ import { MAINTAINER_TOOLS, threadToolSpecs } from '../src/tools.ts'
 /** Rough tokens: four characters each. */
 const tokens = (s: string) => Math.ceil(s.length / 4)
 
-test('a new agent’s first-turn prompt stays under 15k tokens', () => {
+test('a new agent’s first-turn prompt stays under 15.25k tokens', () => {
   const origin = 'https://languid.ai'
   const onboarding = onboardingMemory({ origin, install: `curl -fsSL ${origin}/install.sh | sh`, sandboxes: true, first: true })
   const blocks = initialBlocks('basil', 'did:plc:agent', 'did:plc:owner', 'They want help planning their week.', onboarding)
@@ -46,5 +47,5 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
     .filter((s) => !s.desktop && !s.rex && !MAINTAINER_TOOLS.has(s.name) && !s.pack && !s.alias)
     .map(({ name, description, parameters }) => ({ name, description, parameters }))
   const total = tokens(prompt) + tokens(JSON.stringify(tools))
-  assert.ok(total < 15_000, `first-turn prompt is ~${total} tokens (system ${tokens(prompt)}, tools ${tokens(JSON.stringify(tools))})`)
+  assert.ok(total < 15_250, `first-turn prompt is ~${total} tokens (system ${tokens(prompt)}, tools ${tokens(JSON.stringify(tools))})`)
 })

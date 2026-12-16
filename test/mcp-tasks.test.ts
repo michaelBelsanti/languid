@@ -139,7 +139,7 @@ const form = (message: string) => ({ method: 'elicitation/create', params: { mod
 test('a call asking the owner first: the question goes to the Inbox, and the answer goes back with the same call', async () => {
   const s = setup([], [{ result: { content: [{ type: 'text', text: 'hello octocat' }] } }])
   const told = await s.watch.park(s.base, { ...s.parked, task: undefined, input: { inputRequests: { login: form('Your GitHub login?') }, requestState: 'opaque' } })
-  assert.match(told, /asked your owner for more input/)
+  assert.match(told, /asked your principal for more input/)
   assert.deepEqual(s.asked, [{ key: 'login', mode: 'form', request: 'r1' }])
   // Unanswered: nothing is sent.
   s.advance(MIN_POLL_MS)

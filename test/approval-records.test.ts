@@ -393,7 +393,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     assert.equal(doneS.status, 'done', doneS.error)
     const resultS = (doneS.events as Ev[]).find((e) => e.type === 'tool_result')!
     assert.equal(resultS.isError, false, resultS.output ?? '')
-    assert.match(resultS.output!, /com\.atproto\.repo\.putRecord: your owner allowed it, and it ran/)
+    assert.match(resultS.output!, /com\.atproto\.repo\.putRecord: your principal allowed it, and it ran/)
     assert.ok((doneS.events as Ev[]).some((e) => e.type === 'text' && e.text === 'Saved after all.'), 'and the agent went on')
     const saved = await agentRepo.call<{ value: { text: string } }>('com.atproto.repo.getRecord', { params: { repo: entry.agent.did, collection: 'com.example.note', rkey: 'across-restart' } })
     assert.equal(saved.value.text, 'hi', 'the call the owner allowed ran')

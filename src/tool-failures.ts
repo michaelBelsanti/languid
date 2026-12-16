@@ -34,7 +34,7 @@ export interface ToolFailure {
 export function errorCause(error: string): string | undefined {
   const e = errorHead(error).slice(0, 2000)
   // A call waiting on its owner's yes (a routine run asks in the Inbox and goes on) or with no one to ask: not a refusal.
-  if (/your owner was (already )?asked/i.test(e)) return 'owner-asked'
+  if (/your (principal|owner) was (already )?asked/i.test(e)) return 'owner-asked'
   if (/no one was asked|this run can't ask|not available in this session/i.test(e)) return 'no-one-to-ask'
   if (/\b429\b|rate.?limit|too many requests/i.test(e)) return 'rate-limited'
   if (/timed? ?out|timeout|deadline exceeded/i.test(e)) return 'timeout'

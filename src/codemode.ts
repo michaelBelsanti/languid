@@ -37,7 +37,7 @@ export function renderXrpcContext(policy: Policy, collections: Record<string, st
     '<xrpc>',
     'Methods you can call from the xrpc tool, as tools.<NSID with dots as underscores>(args). `await describeTool(name)` shows one\'s full type.',
     // Cameron, 2026-12-09: Void drafted Bluesky replies in prose and waited, so no approval card ever came.
-    "A call your owner must approve (a post, a record, anything your rules or memory say needs their yes) waits for them: they get a card with exactly what you'd send, and approve or deny it. So make the call; don't draft it in your reply and ask for approval there.",
+    "A call your principal must approve (a post, a record, anything your rules or memory say needs their yes) waits for them: they get a card with exactly what you'd send, and approve or deny it. So make the call; don't draft it in your reply and ask for approval there.",
   ]
   // Old names of methods (ai.languid.machine.*, ai.languid.wakeups.*) still work but aren't listed; nor are methods a tool pack offers.
   for (const m of methods) if (!m.alias && !m.unlisted) lines.push(`- ${m.nsid} (${m.kind}): ${m.description}`)
@@ -133,8 +133,8 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
         // Still listed when the script stopped first, so its output can say the call didn't run.
         if (!callSignal.aborted) asked.waiting.delete(m.nsid)
         if (ok !== true && callSignal.aborted) {
-          finish('denied', `${reason}; the script stopped before the owner answered, so it didn't run`)
-          throw new Error('the script stopped before your owner answered')
+          finish('denied', `${reason}; the script stopped before your principal answered, so it didn't run`)
+          throw new Error('the script stopped before your principal answered')
         }
         if (ok !== true) {
           try {
@@ -350,8 +350,8 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
     if (!r.ok) parts.push(clock.expired && !signal?.aborted ? `timeout error: ${(clock.signal.reason as Error).message}` : `${r.error.kind} error: ${r.error.stack ?? r.error.message}`)
     if (!r.ok && unanswered.length) {
       parts.push(
-        `Your owner hadn't answered the approval for ${unanswered.join(', ')} when the script stopped, so ${unanswered.length > 1 ? 'those calls' : 'that call'} didn't run, nothing was created or changed by ${unanswered.length > 1 ? 'them' : 'it'}, and the question was withdrawn from their Inbox. ` +
-          "It's safe to make the call again later, which asks again; don't retry it in a loop. If your owner is away, tell them what you wanted to do instead.",
+        `Your principal hadn't answered the approval for ${unanswered.join(', ')} when the script stopped, so ${unanswered.length > 1 ? 'those calls' : 'that call'} didn't run, nothing was created or changed by ${unanswered.length > 1 ? 'them' : 'it'}, and the question was withdrawn from their Inbox. ` +
+          "It's safe to make the call again later, which asks again; don't retry it in a loop. If your principal is away, tell them what you wanted to do instead.",
       )
     }
     let text = parts.join('\n')

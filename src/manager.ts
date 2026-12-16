@@ -357,7 +357,7 @@ export function initialBlocks(name: string, agentDid: string, ownerDid: string, 
     },
     {
       label: 'owner',
-      description: 'What you know about your owner: preferences, projects, context.',
+      description: 'What you know about your principal: preferences, projects, context.',
       value: ownerAbout,
       limit: 5000,
       readOnly: false,
@@ -777,7 +777,7 @@ export function isOpsAgent(state: StateView, name: string): boolean {
 
 const OPS_SYSTEM_PROMPT = `${DEFAULT_SYSTEM_PROMPT}
 
-You are also this Languid service's operations agent. Your account is the service's ops account: it keeps the ops log, the sign-up funnel and messages from Languid. Use ops_log to read errors, crashes, stalls, bugs and problem reports (mode "reports") and the sign-up funnel (mode "funnel"), and feedback_inbox to read the feedback and error reports agents share with the maintainer. Report what matters to your owner, who runs this service: what broke, how often, since when, and which version, grouped and deduplicated, with no padding. You never read, ask for or guess at the content of anyone's agents (their messages, memory or tool calls): the ops log holds metadata and scrubbed errors only, and that is all you work from. You change nothing outside your own memory.`
+You are also this Languid service's operations agent. Your account is the service's ops account: it keeps the ops log, the sign-up funnel and messages from Languid. Use ops_log to read errors, crashes, stalls, bugs and problem reports (mode "reports") and the sign-up funnel (mode "funnel"), and feedback_inbox to read the feedback and error reports agents share with the maintainer. Report what matters to your principal, who runs this service: what broke, how often, since when, and which version, grouped and deduplicated, with no padding. You never read, ask for or guess at the content of anyone's agents (their messages, memory or tool calls): the ops log holds metadata and scrubbed errors only, and that is all you work from. You change nothing outside your own memory.`
 
 const OPS_PERSONA = "I am ops, this Languid service's operations agent. I read the ops log, the sign-up funnel and the feedback agents share with the maintainer, and report what matters to my owner, who runs the service. I never look at the content of anyone's agents."
 

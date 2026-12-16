@@ -85,14 +85,14 @@ test('agent turn loop writes its trajectory as space records', { skip: skipWitho
   )
   const system = fresh.renderSystemPrompt()
   assert.ok(system.includes(`you: ${entry.name} (${entry.agent.handle}, ${entry.agent.did})`))
-  assert.ok(system.includes(`your owner: ${owner.handle} (${owner.did})`))
+  assert.ok(system.includes(`your principal: ${owner.handle} (${owner.did})`))
   assert.match(system, /<messages>[\s\S]*relation[\s\S]*<\/messages>/)
 
   // Blocks tied to an account carry its DID, current handle and relation; new agents keep no handle copies.
   assert.equal(fresh.blocks.get('owner')!.value.subject, owner.did)
   assert.equal(fresh.blocks.get('owner')!.value.value, '')
   assert.equal(fresh.blocks.get('persona')!.value.subject, entry.agent.did)
-  assert.ok(system.includes(`<file path="ai.languid.file/owner.md" description="What you know about your owner: preferences, projects, context." subject="${owner.did}" handle="${owner.handle}" relation="owner" chars=`))
+  assert.ok(system.includes(`<file path="ai.languid.file/owner.md" description="What you know about your principal: preferences, projects, context." subject="${owner.did}" handle="${owner.handle}" relation="owner" chars=`))
   await fresh.createBlock('about-me', 'test', 'x', false, owner.handle)
   assert.equal(fresh.blocks.get('about-me')!.value.subject, owner.did)
   assert.ok(fresh.renderSystemPrompt().includes(`ai.languid.file/about-me.md (1 chars, about ${owner.handle} (owner)): test`))

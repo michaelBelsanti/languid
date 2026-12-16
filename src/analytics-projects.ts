@@ -509,7 +509,7 @@ export class Projects {
 /** The product_analytics tool's answer (src/tools.ts), as text for an agent. */
 export async function analyticsReport(projects: Projects, owner: string, input: Record<string, unknown>): Promise<string> {
   const list = await projects.list(owner)
-  if (!list.length) return 'Your owner has no analytics projects. They can make one at /analytics in Languid.'
+  if (!list.length) return 'Your principal has no analytics projects. They can make one at /analytics in Languid.'
   const report = typeof input.report === 'string' ? input.report : 'projects'
   const days = typeof input.days === 'number' ? input.days : undefined
   const want = typeof input.project === 'string' ? input.project.trim().toLowerCase() : ''

@@ -123,7 +123,7 @@ const SYSTEM =
   'Exactly one of the three also has "machine": recurring background work, as {"name": a 2-4 word name, "goal": the message the agent gets each run, "every": "hour", "day" or "week", "hour": 0-23, "weekday": 0-6 (0 is Sunday, for "week")}; its "text" says the schedule, like "Every Monday at 9, …". ' +
   'Write every "text" and "goal" as the person speaking to their agent: "I", "me" and "my" are the person, "you" is the agent. ' +
   'Right: "Add the alphaXiv MCP server and test it with a real paper search", "Scan my Bluesky timeline and send me the three best posts". ' +
-  'Wrong: "Attach the alphaXiv MCP server to me", "Scan your owner’s timeline". Never write "your owner" or refer to the person in the third person. ' +
+  'Wrong: "Attach the alphaXiv MCP server to me", "Scan your owner’s timeline". Never write "your owner" or "your principal", or refer to the person in the third person. ' +
   'Base them on what the agent remembers and the recent threads; be specific, never generic. No markdown, no emoji.'
 
 /** Three suggestions from the agent's memory and recent thread titles, or undefined when there's no model, no credit, or the call fails. Never throws. */

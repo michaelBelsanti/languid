@@ -130,7 +130,7 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
     // A program named by a variable (`$A $B create`) while the command spells out a word of `agent app-password create`.
     (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && /\bagent\b|app-?pass|password|\bcreate\b/i.test(codeLiteral))
   if (create || built) {
-    return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your owner can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
+    return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your principal can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
   }
 }
 

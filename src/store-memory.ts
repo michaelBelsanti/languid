@@ -264,7 +264,7 @@ export class AgentMemory {
     const same = prev && prev.collection === NSID.block && prev.value.path === next.path
     const label = same ? prev.rkey : labelOf(next.path)
     if (!same && (!/^[A-Za-z0-9_-]{1,64}$/.test(label) || pathOfLabel(label) !== next.path))
-      throw new Error(`${shown(next.path)}: your sign-in doesn't cover memory files yet, so only names like notes.md (letters, digits, - and _) work for now. Your owner can sign in to Languid again to allow folders.`)
+      throw new Error(`${shown(next.path)}: your sign-in doesn't cover memory files yet, so only names like notes.md (letters, digits, - and _) work for now. Your principal can sign in to Languid again to allow folders.`)
     if (next.props && Object.keys(next.props).length) throw new Error(`frontmatter keys of your own need memory files, which your sign-in doesn't cover yet; keep description, pinned and subject for now`)
     const block: Block = {
       label,

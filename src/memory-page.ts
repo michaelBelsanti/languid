@@ -68,14 +68,14 @@ const fileOf = (label: string) => shown(pathOfLabel(label))
 /** What the agent is sent: firm, since the owner has already decided. */
 export function correctionPrompt(label: string, selection: string, correction: string): string {
   return [
-    `Your owner has requested a correction to your memory file ${fileOf(label)}. This is a direct instruction, not a suggestion.`,
+    `Your principal has requested a correction to your memory file ${fileOf(label)}. This is a direct instruction, not a suggestion.`,
     ...(selection ? ['', `<selected_text file="${fileOf(label)}">`, selection, '</selected_text>'] : []),
     '',
     '<correction>',
     correction,
     '</correction>',
     '',
-    `Update your memory now: change ${fileOf(label)} with the memory tool (str_replace, or create to rewrite it) so it says what your owner says. If another file repeats the same wrong information, fix it there too. Don't ask questions, argue or add caveats. Once the edit is made, reply in one or two sentences saying what you changed. This thread is deleted when you finish; only your memory keeps the correction.`,
+    `Update your memory now: change ${fileOf(label)} with the memory tool (str_replace, or create to rewrite it) so it says what your principal says. If another file repeats the same wrong information, fix it there too. Don't ask questions, argue or add caveats. Once the edit is made, reply in one or two sentences saying what you changed. This thread is deleted when you finish; only your memory keeps the correction.`,
   ].join('\n')
 }
 

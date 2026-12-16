@@ -623,7 +623,7 @@ export function rubricBlock(graders: GraderRec[]): { text: string; version: stri
   const esc = (x: string) => x.replace(/[<>"&]/g, '')
   const body = [...lines].map(([group, ls]) => (group ? `<group name="${esc(group)}">\n${ls.join('\n')}\n</group>` : ls.join('\n'))).join('\n')
   const version = crypto.createHash('sha256').update(body).digest('hex').slice(0, 12)
-  return { text: `<${RUBRIC_TAG} version="${version}">\nWhat your owner grades your replies on. Each line is one behavior.\n${body}\n</${RUBRIC_TAG}>`, version }
+  return { text: `<${RUBRIC_TAG} version="${version}">\nWhat your principal grades your replies on. Each line is one behavior.\n${body}\n</${RUBRIC_TAG}>`, version }
 }
 
 /** Text with every rubric block taken out, as if the agent had never been rubric-aware. */

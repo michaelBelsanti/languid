@@ -118,10 +118,10 @@ export function planWrites(g: AccountGates | undefined, writes: AccountWrite[], 
   const never = writes.findIndex((_, i) => gates[i].gate === 'never')
   if (never >= 0) {
     const w = writes[never]
-    const why = gates[never].from === 'floor' ? 'Languid keeps it' : gates[never].from === 'bluesky' ? 'Bluesky is read only until your owner turns on writes in Apps' : `your owner set ${gates[never].from} to Never`
+    const why = gates[never].from === 'floor' ? 'Languid keeps it' : gates[never].from === 'bluesky' ? 'Bluesky is read only until your principal turns on writes in Apps' : `your principal set ${gates[never].from} to Never`
     return { refused: `${w.action} in ${w.collection} is not allowed: ${why}. Nothing was written.`, gates }
   }
-  if (gates.some((r) => r.gate === 'ask')) return { ask: 'your owner asks first for these', gates }
+  if (gates.some((r) => r.gate === 'ask')) return { ask: 'your principal asks first for these', gates }
   const writing = writes.filter((w) => w.action !== 'delete').length
   const deleting = writes.length - writing
   const capped = (i: number) => !wholeApp(gates[i], writes[i].collection)

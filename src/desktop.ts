@@ -351,9 +351,9 @@ export function binaryProblem(file: string, pinned = CUA_DRIVER_SHA256): string 
 }
 
 const NOT_INSTALLED =
-  'Desktop control needs Cua Driver on this computer, and it is not installed. Ask your owner to install it (https://cua.ai/docs/cua-driver) and restart Languid.'
+  'Desktop control needs Cua Driver on this computer, and it is not installed. Ask your principal to install it (https://cua.ai/docs/cua-driver) and restart Languid.'
 const PERMISSIONS =
-  'Cua Driver needs Accessibility and Screen Recording on this computer. Ask your owner to run `cua-driver permissions grant` there and switch both on for Cua Driver.'
+  'Cua Driver needs Accessibility and Screen Recording on this computer. Ask your principal to run `cua-driver permissions grant` there and switch both on for Cua Driver.'
 
 /** Which window each accessibility snapshot came from, so an element token's app can be checked. */
 const snapshots = new Map<string, { pid: number; window_id: number }>()

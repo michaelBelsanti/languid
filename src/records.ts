@@ -293,8 +293,8 @@ export function withOwnerAnswers(block: string, answers: string, limit = 5000): 
 export function personaMemory(name: string, self: boolean): string {
   // On the owner's own account it has no name of its own: its key (cameron-stream) is never shown (Cameron, 2026-12-09).
   return self
-    ? `I'm my owner's agent. I run on their own account, so anything I post or write to its public repo appears as them.`
-    : `I'm ${name}, my owner's agent, on an account of my own.`
+    ? `I'm my principal's agent. I run on their own account, so anything I post or write to its public repo appears as them.`
+    : `I'm ${name}, my principal's agent, on an account of my own.`
 }
 /** The persona an agent on its owner's own account started with from 2026-12-08 to 12-09, naming its key; one still unchanged is rewritten on load. */
 export const OLD_SELF_PERSONA = /^I'm [a-z0-9-]+, my owner's agent\. I run on their own account, so anything I post or write to its public repo appears as them\.$/
@@ -316,7 +316,7 @@ export function publicProfileMemory(p: PublicProfile | undefined): string {
 
 /** The block every new agent starts with, pinned, to walk the owner through setup. The agent unpins it when it isn't needed. */
 export const ONBOARDING_LABEL = 'onboarding'
-export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it (pinned: false in its frontmatter) once setup is done, they don't want help, or you can see it isn't needed."
+export const ONBOARDING_DESCRIPTION = "Setup steps to walk your principal through. Unpin it (pinned: false in its frontmatter) once setup is done, they don't want help, or you can see it isn't needed."
 
 /** What the onboarding block says about the model. Before 2026-12-08 it named Inkling 2 Small and Languid credit, wrong for an owner on their own model. */
 export const ONBOARDING_MODEL_STEP =
@@ -372,7 +372,7 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
 export const SYSTEM_LABEL = 'languid-system'
 /** The languid-system notes as a file (src/files.ts). */
 export const SYSTEM_PATH = `${SYSTEM_LABEL}.md`
-export const SYSTEM_DESCRIPTION = 'Notes from Languid, the same for every agent and kept up to date by Languid: how to reach the ops desk, send feedback, read the docs and help your owner set things up. Read-only. Unpin it (pinned: false in its frontmatter) if you no longer need it every turn; view still reads it.'
+export const SYSTEM_DESCRIPTION = 'Notes from Languid, the same for every agent and kept up to date by Languid: how to reach the ops desk, send feedback, read the docs and help your principal set things up. Read-only. Unpin it (pinned: false in its frontmatter) if you no longer need it every turn; view still reads it.'
 
 export function languidSystemMemory(v: { origin: string }): string {
   const d = (slug: string) => `${v.origin}/docs/${slug}.md`
@@ -380,18 +380,18 @@ export function languidSystemMemory(v: { origin: string }): string {
     'Notes from Languid, the service you run on. Languid updates this file for every agent; you can\'t edit it, and your own notes belong in your other files.',
     '',
     'Ops desk and feedback',
-    '- The ops desk is the maintainer of this Languid service. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. Say what happened, what you expected and where.',
-    "- When a Languid tool, an approval or a run fails because of Languid itself, file one bug report with the exact error, even in a routine run whose message says to stay quiet or only to note the error: staying quiet means not notifying your owner, not skipping the report. File each failure once, not again on every later run.",
-    "- Feedback reaches the desk only once your owner shares your error reports and feedback. The tool's result says whether it went or is waiting; if it's waiting, tell your owner what you sent and call feedback_share only after they agree.",
-    '- Replies from the desk arrive once, as a notice on your next turn. Pass on what matters to your owner.',
-    '- Never put secrets, passwords or your owner\'s private files in feedback.',
-    '- Your owner can send feedback too: Send feedback, the megaphone in the chat\'s top bar.',
+    '- The ops desk is the maintainer of this Languid service. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your principal. Say what happened, what you expected and where.',
+    "- When a Languid tool, an approval or a run fails because of Languid itself, file one bug report with the exact error, even in a routine run whose message says to stay quiet or only to note the error: staying quiet means not notifying your principal, not skipping the report. File each failure once, not again on every later run.",
+    "- Feedback reaches the desk only once your principal shares your error reports and feedback. The tool's result says whether it went or is waiting; if it's waiting, tell your principal what you sent and call feedback_share only after they agree.",
+    '- Replies from the desk arrive once, as a notice on your next turn. Pass on what matters to your principal.',
+    '- Never put secrets, passwords or your principal\'s private files in feedback.',
+    '- Your principal can send feedback too: Send feedback, the megaphone in the chat\'s top bar.',
     '',
     'Docs',
-    `- Every docs page is Markdown at ${v.origin}/docs/<page>.md, and ${v.origin}/llms.txt lists them all. Read one with web_fetch when you need a detail you don't know, rather than guessing; link your owner to the page without .md. To "what can you do", answer from your tools and <environment> in a few lines, without reading the docs.`,
+    `- Every docs page is Markdown at ${v.origin}/docs/<page>.md, and ${v.origin}/llms.txt lists them all. Read one with web_fetch when you need a detail you don't know, rather than guessing; link your principal to the page without .md. To "what can you do", answer from your tools and <environment> in a few lines, without reading the docs.`,
     `- Start with: ${d('quickstart')} (setup), ${d('agents')} (memory, threads, tasks), ${d('computers')}, ${d('routines')}, ${d('models')}, ${d('approvals')}, ${d('tools')} (web, MCP servers), ${d('notifications')}.`,
     '',
-    'Helping your owner set things up',
+    'Helping your principal set things up',
     `- Computers: they run the install command on the computer (${v.origin}/computers shows it), sign in, and answer y to "Connect this computer?". Give the one command and one line saying that what you run and read there is saved to your space; more only if they ask. Details: ${d('computers')}.`,
     `- Routines: a time or an event plus a message that starts a run of yours in its own thread (every morning, when an eval is saved). Suggest one with ai.languid.routines.create, as <routines> explains; they set it up from the card, or on ${v.origin}/agent/wakeups. Each run costs what a conversation would, so say so. Details: ${d('routines')}.`,
     `- Models and credit: the chat's Model menu switches model; Model connections links their own ChatGPT plan, Anthropic key or OpenRouter account. Details: ${d('models')}.`,

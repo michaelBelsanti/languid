@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-12-16
+
+- **The agent's prompt calls the person it works for its principal, not its owner** (Cameron, 2026-12-16: "In the default agent prompt, can we change it from 'owner' to 'principal'"). Every string the model reads says "your principal": the default instructions, `<environment>`, the message envelope note, tool descriptions and tool results. Code, record fields, lexicons, the `owner` relation value and UI copy keep "owner". Saved instructions with the old default sentences are rewritten on load (`PROMPT_MIGRATIONS` in src/tools.ts), and an unchanged starting persona too; text an owner wrote keeps its words. Routine goals and Home suggestions stay in the owner's own voice and never say "your owner" or "your principal".
+
 ## 2026-12-15
 
 - **Imported coding packs run the agent's code on its own computers; benchmarks' train splits may be trained on** (Cameron, 2026-12-15, answering the three questions in [eval-import.md](eval-import.md#5-decisions)). An `execCheck` runs the reply's code with the pack's tests on one of the agent's connected computers (confined, no network, Julia installed), never on the service; Modal is an opt-in fallback (`LANGUID_EXEC_MODAL=on`) that he must approve before it runs, since it is paid. Adding packs stays a developer command (`just eval-import`), with no Evals-page button yet. Agents may be fine-tuned on a benchmark's training split, with the source on every example; test splits always stay held out, and MultiPL-E stays eval-only because its repository's license forbids training on it.

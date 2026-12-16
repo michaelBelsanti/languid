@@ -121,7 +121,7 @@ test('Colibri rooms: the owner sets them in words; an agent asks, and only the o
   const asked2 = (await until(two.run, (st) => st.events.some((e) => e.type === 'approval'))).events.find((e) => e.type === 'approval')!
   await client.answerApproval(asked2.request!, true)
   await until(two.run, (st) => st.status !== 'running')
-  assert.match(seen, /Your owner approved\. #news in The Ring: All/)
+  assert.match(seen, /Your principal approved\. #news in The Ring: All/)
   assert.deepEqual(await levels(), { general: 'mentions', news: 'all' })
 
   // ---- asking for what is so already asks nobody ----

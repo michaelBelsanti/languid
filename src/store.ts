@@ -592,8 +592,11 @@ export class AgentStore {
     // The starting persona and the onboarding block's model step said things that weren't true (2026-12-08): "an agent
     // hosted by languid", and Inkling 2 Small on Languid credit. Rewritten only while the agent hasn't changed them.
     const persona = this.blocks.get('persona')?.value
-    if (persona && (OLD_PERSONA.test(persona.value) || (this.entry.agent.did === this.entry.owner && OLD_SELF_PERSONA.test(persona.value)))) {
-      const value = personaMemory(this.entry.name, this.entry.agent.did === this.entry.owner)
+    const self = this.entry.agent.did === this.entry.owner
+    // "my owner's agent" became "my principal's agent" (Cameron, 2026-12-16).
+    const ownerWorded = (v: string) => v === personaMemory(this.entry.name, self).replace("my principal's", "my owner's")
+    if (persona && (OLD_PERSONA.test(persona.value) || ownerWorded(persona.value) || (self && OLD_SELF_PERSONA.test(persona.value)))) {
+      const value = personaMemory(this.entry.name, self)
       await this.exclusive(() => this.writeBlock({ ...persona, value, updatedAt: now() }, { via: 'migration' }))
     }
     const setup = this.blocks.get(ONBOARDING_LABEL)?.value
@@ -2016,9 +2019,9 @@ export class AgentStore {
       const thread = this.callsById.get(toolCallId)?.value.thread
       const need = typeof params?.need === 'string' ? params.need.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
       if (!thread) return { text: 'unknown tool call', isError: true }
-      if (!need) return { text: 'need is required: say what you need from your owner', isError: true }
+      if (!need) return { text: 'need is required: say what you need from your principal', isError: true }
       await this.markAwaiting(thread, need)
-      return { text: 'Marked: this conversation waits on your owner until they write in it. Ask your question now and end your turn.', isError: false }
+      return { text: 'Marked: this conversation waits on your principal until they write in it. Ask your question now and end your turn.', isError: false }
     }
     if (name === 'ops_log') {
       if (!this.feedback?.opsLog) return { text: 'Only the Languid maintainer\'s agents can read the ops log.', isError: true }
@@ -2063,8 +2066,8 @@ export class AgentStore {
         return {
           text: r.shared
             ? `Sent: your error reports and feedback are shared with ${r.recipient}, the Languid maintainer, who will see it.`
-            : `Saved in your error-reports space, but the maintainer can't see it yet: your owner hasn't shared that space with ${r.recipient}, the Languid maintainer. ` +
-              'Tell your owner what you sent and ask whether they\'ll share your error reports and feedback (only that space, never your memory or messages). Call feedback_share only if they say yes.',
+            : `Saved in your error-reports space, but the maintainer can't see it yet: your principal hasn't shared that space with ${r.recipient}, the Languid maintainer. ` +
+              'Tell your principal what you sent and ask whether they\'ll share your error reports and feedback (only that space, never your memory or messages). Call feedback_share only if they say yes.',
           isError: false,
         }
       } catch (e: any) {
@@ -2127,7 +2130,7 @@ export class AgentStore {
     const d = this.mcp!.decide(name, JSON.stringify(params ?? {}))
     const approved = this.mcpApproved.delete(toolCallId)
     if (!d || d.effect === 'deny') return { text: `Not allowed: ${d?.reason ?? 'unknown MCP tool'}. Nothing was called.`, isError: true }
-    if (d.effect !== 'allow' && !approved) return { text: `${d.reason}, and your owner hasn't approved this call. Nothing was called.`, isError: true }
+    if (d.effect !== 'allow' && !approved) return { text: `${d.reason}, and your principal hasn't approved this call. Nothing was called.`, isError: true }
     try {
       const rec = this.callsById.get(toolCallId)
       return await this.mcp!.call(name, args, signal, rec ? { thread: rec.value.thread, call: rec.rkey } : undefined)
@@ -2189,14 +2192,14 @@ export class AgentStore {
   private async requestColibriSetting(toolCallId: string, params: Record<string, unknown> | undefined, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
     if (!this.colibriRooms) return { text: 'Colibri room settings can be changed only on the Languid service.', isError: true }
     const input = { space: params?.space, target: params?.target ?? params?.channel, value: params?.value, reason: params?.reason }
-    if (typeof input.reason !== 'string' || !input.reason.trim()) return { text: 'reason is required: why, in a sentence for your owner.', isError: true }
+    if (typeof input.reason !== 'string' || !input.reason.trim()) return { text: 'reason is required: why, in a sentence for your principal.', isError: true }
     const plan = await this.colibriRooms.plan(input).catch((e: unknown) => ({ error: `Colibri didn't answer: ${e instanceof Error ? e.message : e}` }))
     if ('error' in plan) return { text: plan.error, isError: true }
     if (plan.same) return { text: `Already so: ${plan.words}. Nothing was asked.`, isError: false }
     const r = await callMethod(this, COLIBRI_REQUEST, input, toolCallId, policy, signal, approve)
     if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
     if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not changed: '), isError: true }
-    return { text: `Your owner approved. ${(r.value as { changed?: string } | undefined)?.changed ?? plan.words}.`, isError: false }
+    return { text: `Your principal approved. ${(r.value as { changed?: string } | undefined)?.changed ?? plan.words}.`, isError: false }
   }
 
   private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
@@ -2409,7 +2412,7 @@ export class AgentStore {
         this.noteDecision(toolCallId, { by: 'rule', approved: true, reason: d.reason })
         return undefined
       }
-      if (!approve) return `${d.reason}, and this session can't ask your owner`
+      if (!approve) return `${d.reason}, and this session can't ask your principal`
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
       this.mcpApproved.add(toolCallId)
@@ -2417,7 +2420,7 @@ export class AgentStore {
     }
     if (rec && needsApproval(toolName)) {
       // Fail closed: a call that needs the owner's OK doesn't run where nobody can be asked.
-      if (!approve) return "this needs your owner's OK, and this session can't ask them"
+      if (!approve) return "this needs your principal's OK, and this session can't ask them"
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
     }

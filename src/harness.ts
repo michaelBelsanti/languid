@@ -338,9 +338,9 @@ export class Harness extends AgentStore {
     // Asked already, before a restart: the owner's answer stands.
     const asked = rec && this.requestFor(rec.rkey)
     const answer = asked && this.approvalOf(asked.rkey)
-    if (answer) return answer.value.approved ? undefined : 'Declined: your owner said no to this call. It did not run.'
+    if (answer) return answer.value.approved ? undefined : 'Declined: your principal said no to this call. It did not run.'
     const approve = rec && this.hooksFor(rec.value.thread).approve
-    if (!rec || !approve) return `${toolName} needs your owner's yes, and this run can't ask`
+    if (!rec || !approve) return `${toolName} needs your principal's yes, and this run can't ask`
     const ok = await approve(rec.value)
     return ok === true ? undefined : typeof ok === 'string' ? ok : 'the owner denied this tool call'
   }

@@ -126,7 +126,7 @@ export class McpTaskWatch {
     }
     if (this.d.list().filter((t) => t.owner === base.owner).length >= MAX_PARKED_PER_OWNER) {
       if (entry.taskId) await this.d.cancel(entry, AbortSignal.timeout(10_000)).catch(ignore)
-      return `${p.tool} on ${p.where} needs to wait on the server, but your owner already has ${MAX_PARKED_PER_OWNER} calls waiting, so Languid stopped it. Try again once others finish.`
+      return `${p.tool} on ${p.where} needs to wait on the server, but your principal already has ${MAX_PARKED_PER_OWNER} calls waiting, so Languid stopped it. Try again once others finish.`
     }
     this.d.update((list) => [...list.filter((t) => !same(t, entry)), entry])
     this.d.log(`mcp call parked: ${base.agent} ${p.slug}/${p.tool} on ${base.thread} (${p.task ? `task ${p.task.status}` : 'questions'})`)
@@ -139,7 +139,7 @@ export class McpTaskWatch {
         return `${p.tool} on ${p.where} asked for more input, but ${problem}. Nothing more will come from this call.`
       }
       return (
-        `${p.tool} on ${p.where} asked your owner for more input first. Languid put the question in their Inbox. ` +
+        `${p.tool} on ${p.where} asked your principal for more input first. Languid put the question in their Inbox. ` +
         'When they answer, the server goes on, and its result comes to this thread as a new message, so don\'t call it again. Carry on with other work, or end your turn.'
       )
     }
@@ -202,7 +202,7 @@ export class McpTaskWatch {
     const head = `Your call to ${t.tool} on ${t.where} (call ${t.call})`
     const old = now - Date.parse(t.startedAt) > MAX_TASK_AGE_MS
     if (!t.taskId) {
-      if (old) return this.finish(t, `${head} waited on your owner for more than 24 hours, so Languid stopped it.`, 'expired')
+      if (old) return this.finish(t, `${head} waited on your principal for more than 24 hours, so Languid stopped it.`, 'expired')
       // Questions to send back, or (only requestState) a retry the server said may come at once.
       if (t.asks?.length || t.requestState !== undefined) return this.sendAnswers(t, head)
       return this.drop(t)
@@ -251,7 +251,7 @@ export class McpTaskWatch {
     const out = await this.d.retry(t, answers, signal)
     if ('result' in out) {
       const r = formatResult(t.slug, out.result)
-      return this.finish(t, `${head} asked your owner for more input, and they answered. ${r.isError ? 'It ended with an error' : 'It finished'}. Its result:\n\n${r.text}`, 'answered')
+      return this.finish(t, `${head} asked your principal for more input, and they answered. ${r.isError ? 'It ended with an error' : 'It finished'}. Its result:\n\n${r.text}`, 'answered')
     }
     if ('task' in out) {
       this.set(t, { asks: undefined, requestState: undefined, taskId: out.task.taskId, nextPollAt: new Date(this.now() + MIN_POLL_MS).toISOString(), pollMs: MIN_POLL_MS })
@@ -260,7 +260,7 @@ export class McpTaskWatch {
     // More questions (or only new state): ask again, with the state this answer returned.
     this.set(t, { asks: undefined, requestState: out.input.requestState })
     const problem = await this.askAll({ ...t, asks: undefined, requestState: out.input.requestState }, out.input.inputRequests)
-    if (problem) return this.finish(t, `${head} asked your owner for more input, but ${problem}. Nothing more will come from this call.`, 'refused')
+    if (problem) return this.finish(t, `${head} asked your principal for more input, but ${problem}. Nothing more will come from this call.`, 'refused')
     if (!this.current(t)?.asks?.length) this.set(t, { nextPollAt: new Date(this.now()).toISOString() })
   }
 

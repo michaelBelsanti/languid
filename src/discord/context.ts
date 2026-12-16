@@ -149,7 +149,7 @@ export function conversationContext(c: ContextInput, server: boolean): string | 
   /** The relation a wrapped message's author has. */
   const relation = (u: DiscordUser | undefined) => (!u ? 'person' : u.id === me.id ? 'you' : u.id === owner ? 'owner' : c.agents.has(u.id) ? 'agent' : u.bot ? 'bot' : 'person')
   const kind = (u: DiscordUser) =>
-    u.id === me.id ? 'you' : u.id === owner ? 'your owner' : c.agents.has(u.id) ? 'another Languid agent' : u.bot ? 'a bot' : 'a person'
+    u.id === me.id ? 'you' : u.id === owner ? 'your principal' : c.agents.has(u.id) ? 'another Languid agent' : u.bot ? 'a bot' : 'a person'
   const now = messageTime(message)
   const before = c.history.filter((m) => m.id !== message.id && messageTime(m) <= now).sort((a, b) => messageTime(a) - messageTime(b))
   const previous = before.at(-1)

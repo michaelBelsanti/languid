@@ -661,7 +661,7 @@ export class TelegramBots {
     if (!mine.length) return 'You have no Telegram bot.'
     const lines: string[] = []
     for (const e of mine) {
-      lines.push(`Telegram bot @${e.username}:`, '- telegram: direct messages with your owner')
+      lines.push(`Telegram bot @${e.username}:`, '- telegram: direct messages with your principal')
       for (const [place, t] of Object.entries(e.routes ?? {})) if (place !== String(e.user)) lines.push(`- telegram:${place}: ${e.chats?.[place] ?? 'a chat'}${t ? ', has a thread of yours' : ''}`)
     }
     return lines.join('\n')
@@ -879,7 +879,7 @@ export class TelegramBots {
       },
       outlet: this.outlet(e),
       title,
-      placeWords: priv ? `Telegram DM with ${dmWith ? safeName(dmWith) : 'your owner'}${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`,
+      placeWords: priv ? `Telegram DM with ${dmWith ? safeName(dmWith) : 'your principal'}${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`,
       reminder: reminderText,
       errorText: (error) =>
         isTransientModelError(error) ? `⚠️ ${this.agentLabel(e)}'s model provider is busy, even after a few tries. Try again in a few minutes.` : `⚠️ ${this.agentLabel(e)} couldn't answer. Try again, or check ${this.host.origin()}${shared ? '/telegram' : botPath(e.key)}.`,

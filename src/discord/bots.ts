@@ -607,7 +607,7 @@ export class DiscordBots {
     if (!bots.length) return 'You have no Discord bot.'
     const lines: string[] = []
     for (const b of bots) {
-      lines.push(`Bot ${b.name}:`, '- dm: direct messages with your owner')
+      lines.push(`Bot ${b.name}:`, '- dm: direct messages with your principal')
       const places = await this.places(b)
       if (!places.length) lines.push('- (no servers)')
       for (const p of places.slice(0, 100)) lines.push(`- ${p.thread ? 'thread' : 'channel'} #${p.name} (${p.id}) in ${p.guild}${b.routes?.[p.id] ? ', has a thread of yours' : ''}`)
@@ -870,7 +870,7 @@ export class DiscordBots {
       },
       outlet: this.outlet(e),
       title,
-      placeWords: !m.guild_id ? `Discord DM with ${dmWith ?? 'your owner'}` : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`,
+      placeWords: !m.guild_id ? `Discord DM with ${dmWith ?? 'your principal'}` : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`,
       ...(context ? { context } : {}),
       overheardNote: addressing.to === 'person' ? overheardFor(addressing.others) : OVERHEARD_NOTE,
       // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the

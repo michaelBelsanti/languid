@@ -119,7 +119,7 @@ test('a server that needs a sign-in is named in <mcp> with where to sign in; onc
   await m.save([{ slug: 'alphaxiv', url: 'https://api.alphaxiv.org/mcp/v1', tools: {} }])
   await m.prepare()
   assert.deepEqual(m.specs(), [])
-  assert.match(m.prompt(), /<mcp>[\s\S]*alphaxiv \(api\.alphaxiv\.org\): no tools until your owner signs in to it at https:\/\/languid\.example\/agents\/cameron\.stream\/settings\?tab=tools#mcp/)
+  assert.match(m.prompt(), /<mcp>[\s\S]*alphaxiv \(api\.alphaxiv\.org\): no tools until your principal signs in to it at https:\/\/languid\.example\/agents\/cameron\.stream\/settings\?tab=tools#mcp/)
   signedIn = true
   await m.prepare()
   assert.deepEqual(m.specs().map((s) => s.name), ['alphaxiv__discover_papers'])
@@ -132,8 +132,8 @@ test('tools are offered under their modes, Never ones not at all, with call_inte
   await m.save([{ slug: 'linear', url: 'https://mcp.linear.app/mcp', tools: { list_issues: { mode: 'always', hash: toolHash(tools[0]) }, create_issue: { mode: 'ask', hash: toolHash(tools[1]) }, delete_issue: { mode: 'never', hash: toolHash(tools[2]) } } }])
   await m.prepare()
   assert.deepEqual(m.specs().map((s) => s.name), ['linear__list_issues', 'linear__create_issue'])
-  assert.match(m.specs()[1].description, /written by the server, not by Languid or your owner/)
-  assert.match(m.prompt(), /<mcp>[\s\S]*linear \(mcp\.linear\.app, acts as your owner there\): list_issues, create_issue/)
+  assert.match(m.specs()[1].description, /written by the server, not by Languid or your principal/)
+  assert.match(m.prompt(), /<mcp>[\s\S]*linear \(mcp\.linear\.app, acts as your principal there\): list_issues, create_issue/)
   assert.equal(m.decide('linear__list_issues', '{}')?.effect, 'allow')
   assert.equal(m.decide('linear__create_issue', '{}')?.effect, 'ask')
   assert.deepEqual((m.decide('linear__create_issue', '{}') as any)?.mcp, { server: 'linear', tool: 'create_issue', where: 'mcp.linear.app' })
@@ -309,7 +309,7 @@ test('in the harness: MCP tools need call_intention, Ask tools wait for the owne
   const args = { call_intention: 'File the bug', q: 'x' }
   record('c1', 'linear__create_issue', args)
   // No one to ask: an Ask tool doesn't run.
-  assert.match((await h.checkToolCall('c1', 'linear__create_issue'))!, /can't ask your owner/)
+  assert.match((await h.checkToolCall('c1', 'linear__create_issue'))!, /can't ask your principal/)
   const direct = await h.executeTool('linear__create_issue', 'c1', args)
   assert.ok(direct.isError && /hasn't approved/.test(direct.text))
   assert.equal(remoteCalls.length, 0)

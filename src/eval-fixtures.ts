@@ -305,7 +305,7 @@ export function renderInbound(t: InboundTurn, me: InboundSelf, now = Date.now())
   const context = history.length ? `Earlier in ${t.dm ? 'this DM' : `#${place}`}:\n${historyLines(app, history).join('\n')}` : undefined
   const turn = renderTurn(m, context ? { context } : {})
   const overheard = addressed !== 'you' && app === 'discord' ? `\n\n<instructions>\n${OVERHEARD_NOTE}\n</instructions>` : ''
-  const words = app === 'discord' ? (t.dm ? 'Discord DM with your owner' : `Discord channel #${place}`) : t.dm ? 'Telegram DM' : `Telegram group ${place}`
+  const words = app === 'discord' ? (t.dm ? 'Discord DM with your principal' : `Discord channel #${place}`) : t.dm ? 'Telegram DM' : `Telegram group ${place}`
   return { text: turn + overheard, from: { did: me.owner, via: app, place: words, ...(relation === 'guest' ? { guest: author.name } : {}) } }
 }
 

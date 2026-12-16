@@ -125,7 +125,7 @@ export function colibriBlock(c: ContextInput): string {
   head.push(`time_zone="${attr(zone)}"`)
   const lines = [`<colibri ${head.join(' ')}>`]
 
-  const ins = [c.instructions.channel ? `Channel: ${escText(c.instructions.channel.trim())}` : '', c.instructions.space ? `Space (from your owner): ${escText(c.instructions.space.trim())}` : ''].filter(Boolean)
+  const ins = [c.instructions.channel ? `Channel: ${escText(c.instructions.channel.trim())}` : '', c.instructions.space ? `Space (from your principal): ${escText(c.instructions.space.trim())}` : ''].filter(Boolean)
   if (ins.length) lines.push('<instructions>', ...ins, '</instructions>')
 
   // Who's here: people who wrote in the last day, the owner, and the agent last.

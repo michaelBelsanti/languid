@@ -58,7 +58,7 @@ test('the prompt block says routines, names the new methods, and leaves out memo
   assert.match(block, /- "Brief": runs every day from/)
   assert.doesNotMatch(block, /"Memory"|Machine/)
   assert.match(block, /At most one suggestion per thread, and never in the middle of a task/)
-  assert.match(block, /When your owner says not now, don't suggest a routine again in this thread\./)
+  assert.match(block, /When your principal says not now, don't suggest a routine again in this thread\./)
   // An agent that may not set them up gets no block.
   assert.equal(machinesContext({ rules: [{ method: 'ai.languid.machine.*', effect: 'deny' }, { method: '*', effect: 'allow' }] }, []), undefined)
 })

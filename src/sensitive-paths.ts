@@ -146,7 +146,7 @@ export function hideSecretLines(text: string): { text: string; hidden: number } 
     return true
   })
   if (!files.size) return { text, hidden: 0 }
-  return { text: `${kept.join('\n')}\n[lines from ${files.size} credential file(s) hidden: use bash, which asks your owner, to read them]`, hidden: files.size }
+  return { text: `${kept.join('\n')}\n[lines from ${files.size} credential file(s) hidden: use bash, which asks your principal, to read them]`, hidden: files.size }
 }
 
 /**
@@ -168,5 +168,5 @@ export function readProblem(tool: string, params: Record<string, any>, dir: stri
     if (!why && typeof params.glob === 'string' && /\.env|netrc|npmrc|pypirc|credential|id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|keystore|jks|kdbx)\b|git-credentials|pgpass/i.test(params.glob)) why = 'its glob names files that hold credentials'
   }
   if (!why) return undefined
-  return `${tool} won't open ${target}: ${why}. Search or read inside a project folder instead. If you really need this, use bash, which asks your owner first.`
+  return `${tool} won't open ${target}: ${why}. Search or read inside a project folder instead. If you really need this, use bash, which asks your principal first.`
 }

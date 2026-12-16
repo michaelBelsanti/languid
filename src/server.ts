@@ -627,9 +627,9 @@ const NO_ONE_ASKED = 'no one was asked: this run was started with changes denied
 const NO_ANSWER = 'the owner was asked, and there was no answer in time'
 /** "Not now" on a routine suggestion card: the decision's reason, and what the agent hears. */
 const NOT_NOW = 'not now'
-const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a routine again in this thread"
+const NOT_NOW_ANSWER = "your principal said not now. Don't suggest a routine again in this thread"
 /** Why a script's question was withdrawn: the script stopped (its time limit, or the run was stopped) before the owner answered. */
-const SCRIPT_STOPPED = 'the script stopped before your owner answered'
+const SCRIPT_STOPPED = 'the script stopped before your principal answered'
 /** A script's method call that asked the owner, parked across a restart: its own id (`<callId>.<n>`), method and arguments as they saw them. */
 type ScriptAsk = { id: string; method: string; arguments: string }
 const clipResult = (text: string) => (text.length > MAX_SCRIPT_OUTPUT ? `${text.slice(0, MAX_SCRIPT_OUTPUT)}…` : text)
@@ -2206,7 +2206,7 @@ export function createService(opts: ServeOptions) {
               const owner = reads.agent(agent)?.owner ?? reads.installOwner()
               const sharing = await shareFeedback(agent, owner)
               log(`${agent}'s owner approved sharing its error reports and feedback`)
-              return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this on your settings page.`
+              return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your principal can stop this on your settings page.`
             },
             // The maintainer's replies, told once on the agent's next turn.
             replies: async (agent) => (await telemetryOf(agent)).takeReplies(),
@@ -2734,7 +2734,7 @@ export function createService(opts: ServeOptions) {
         continue
       }
       log(`${e.agent}: sign-in granted ${e.what}${e.thread ? `; telling ${e.thread}` : ''}`)
-      if (e.thread) void tellRequester(h, { thread: e.thread }, `Your owner signed in again and allowed it: ${e.what}. Try again what needed it.`)
+      if (e.thread) void tellRequester(h, { thread: e.thread }, `Your principal signed in again and allowed it: ${e.what}. Try again what needed it.`)
     }
   }
 
@@ -3710,7 +3710,7 @@ export function createService(opts: ServeOptions) {
     const askLater = async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }): Promise<boolean | string> => {
       const prior = priorRequest(h, call.callId)
       const priorAnswer = prior && h.approvalOf(prior.rkey)
-      if (priorAnswer) return priorAnswer.value.approved ? true : 'your owner said no'
+      if (priorAnswer) return priorAnswer.value.approved ? true : 'your principal said no'
       const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
       const machineUri = o.machine?.record?.uri
       const same = (r: SpaceRecord<ApprovalRequest>) =>
@@ -3726,7 +3726,7 @@ export function createService(opts: ServeOptions) {
         : always?.service
         ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.`
         : always?.domain ? ` Always allow there saves ${always.domain}, and later runs read it without asking.` : ''
-      return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a routine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
+      return `${open ? 'your principal was already asked' : 'your principal was asked'} in their Inbox, and a routine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
     }
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) =>
       new Promise<boolean | string>((resolve) => {
@@ -3856,7 +3856,7 @@ export function createService(opts: ServeOptions) {
         // Asked in every run that can ask (the chat's "allow all" included), refused only where no one can be.
         if (call.tool === 'feedback_share') {
           // A web chat picked up after a restart has no mode saved ('deny'), but its owner is the one to ask.
-          if (approval === 'deny' && run.via !== 'web') return decided('mode', 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page')
+          if (approval === 'deny' && run.via !== 'web') return decided('mode', 'only your principal can agree to share, and this run cannot prompt for approval; they can share from your settings page')
           return o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
         }
         // More OAuth access on the owner's account is the owner's own yes, since their Allow goes straight on to signing in:
@@ -5065,7 +5065,7 @@ export function createService(opts: ServeOptions) {
    * what each did. Nothing the script was to do after them ran.
    */
   async function runScriptAsks(h: Harness, callId: string, asks: ScriptAsk[], outcomes: Map<string, true | string>, stopped: boolean) {
-    const lines = ['The service restarted while this script waited on your owner, so the script stopped there: nothing after the calls below ran.']
+    const lines = ['The service restarted while this script waited on your principal, so the script stopped there: nothing after the calls below ran.']
     let failed = true
     for (const a of asks) {
       const outcome = outcomes.get(a.id)
@@ -5080,7 +5080,7 @@ export function createService(opts: ServeOptions) {
       // What the owner saw was a summary (a site's file list, not its files): running from it would fail or do the
       // wrong thing (cameron-stream and xohly, 2026-12-13: site.publish and publishTile failed "each file must be an object").
       if (!replaysFromApproval(a.method)) {
-        lines.push(`${a.method}: your owner allowed it, but it didn't run: the restart kept only the summary your owner saw, not the call itself. Call it again to run it.`)
+        lines.push(`${a.method}: your principal allowed it, but it didn't run: the restart kept only the summary your principal saw, not the call itself. Call it again to run it.`)
         continue
       }
       let args: Record<string, unknown> = {}
@@ -5092,10 +5092,10 @@ export function createService(opts: ServeOptions) {
       }
       // The owner allowed this exact call: it runs once, through the policy's other checks as ever.
       const r = await callMethod(h, a.method, args, a.id, undefined, undefined, async () => true)
-      if (r.error) lines.push(`${a.method}: your owner allowed it, and it failed: ${r.error}`)
+      if (r.error) lines.push(`${a.method}: your principal allowed it, and it failed: ${r.error}`)
       else {
         failed = false
-        lines.push(`${a.method}: your owner allowed it, and it ran. Result: ${clipResult(JSON.stringify(r.value) ?? 'undefined')}`)
+        lines.push(`${a.method}: your principal allowed it, and it ran. Result: ${clipResult(JSON.stringify(r.value) ?? 'undefined')}`)
       }
     }
     return { output: lines.join('\n'), isError: failed }
@@ -6109,7 +6109,7 @@ export function createService(opts: ServeOptions) {
     const deps = channelDeps(owner, agent)
     const s = settingsOf(deps.state, owner)
     if (!CHANNELS.some((c) => isOn(s, c.id) && c.attached(deps))) {
-      return { sent: [], note: 'Not sent: your owner has no notification channels set up. They can add Discord, Telegram, email or their browser on Settings, Notifications. Tell them in conversation instead.' }
+      return { sent: [], note: 'Not sent: your principal has no notification channels set up. They can add Discord, Telegram, email or their browser on Settings, Notifications. Tell them in conversation instead.' }
     }
     const limited = notifyLimiter.take(agent)
     if (limited) return { sent: [], note: `Not sent: ${limited}.` }
@@ -14290,7 +14290,7 @@ export function createService(opts: ServeOptions) {
       const provider = slash > 0 ? args.model.slice(0, slash) : ''
       const id = slash > 0 ? args.model.slice(slash + 1) : ''
       const available = await (await ownerModels(owner)).getAvailable().catch(() => [])
-      if (!available.some((m) => m.provider === provider && m.id === id)) return { text: `${args.model} isn't a model your owner can use. Give provider/id, or leave model out. Nothing was started.`, isError: true }
+      if (!available.some((m) => m.provider === provider && m.id === id)) return { text: `${args.model} isn't a model your principal can use. Give provider/id, or leave model out. Nothing was started.`, isError: true }
       model = { provider, id }
     } else model = h.threads.find((t) => t.rkey === from.thread)?.value.model
     const parentTitle = h.threads.find((t) => t.rkey === from.thread)?.value.title ?? 'main thread'
@@ -14481,14 +14481,14 @@ export function createService(opts: ServeOptions) {
         const added = await addMember(actor, space, me, access)
         await saveSpaceDecision(h, rkey, uri, { decision: 'approved', by: owner, access })
         log(`${h.entry.name}: ${added === 'added' ? 'joined' : 'was already in'} ${space} (${access}), with its owner's yes`)
-        return { status: added, space, access, note: added === 'added' ? `Your owner approved: you're a member of ${words} and can ${accessWords(access)} there now.` : `You're a member of ${words} already, with at least that access.` }
+        return { status: added, space, access, note: added === 'added' ? `Your principal approved: you're a member of ${words} and can ${accessWords(access)} there now.` : `You're a member of ${words} already, with at least that access.` }
       } catch (e) {
         if (!lacksManage(e)) throw e
         log(`${h.entry.name}: its owner's sign-in can't add members to ${space}; the request waits at its link: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
     const link = `${serviceOrigin()}${requestPath(me, rkey)}`
-    const who = authority === owner ? 'your owner' : `the Space's owner (${await handleOfDid(authority)})`
+    const who = authority === owner ? 'your principal' : `the Space's owner (${await handleOfDid(authority)})`
     return {
       status: 'pending',
       space,
@@ -14556,7 +14556,7 @@ export function createService(opts: ServeOptions) {
         resumeAfterSignIn(h.entry.agent.did, { agent: h.entry.name, scopes: expandScopes([COLIBRI_APPVIEW_SCOPE]), space: rkey, what: 'Colibri' })
         if (invite) colibriInvites.set(rkey, invite)
         log(`${h.entry.name}: its sign-in doesn't reach Colibri; the join to ${community} waits for its owner's sign-in`)
-        return { status: 'pending', space, access, link: scopeSignInUrl(h.entry.name), note: `Your account's sign-in doesn't let Languid use Colibri yet. Your owner signs in again to allow it, and then Languid joins for you and tells this thread. If they didn't get to the sign-in, give them this link.` }
+        return { status: 'pending', space, access, link: scopeSignInUrl(h.entry.name), note: `Your account's sign-in doesn't let Languid use Colibri yet. Your principal signs in again to allow it, and then Languid joins for you and tells this thread. If they didn't get to the sign-in, give them this link.` }
       }
       if (!(e instanceof XrpcError && e.error === 'AlreadyMember')) throw e
       status = 'already'
@@ -14588,7 +14588,7 @@ export function createService(opts: ServeOptions) {
     const invite = colibriInvites.get(rkey)
     colibriInvites.delete(rkey)
     const out = await joinColibri(h, rkey, req.uri, req.value, invite).catch((e: unknown) => ({ note: `Joining Colibri failed: ${e instanceof Error ? e.message : String(e)}`, link: undefined }))
-    void tellRequester(h, req.value, `Your owner signed in again, so Languid tried the Colibri join again. ${out.note}${out.link ? ` Link for a moderator: ${out.link}` : ''}`)
+    void tellRequester(h, req.value, `Your principal signed in again, so Languid tried the Colibri join again. ${out.note}${out.link ? ` Link for a moderator: ${out.link}` : ''}`)
   }
 
   /** An Atmosphere group's Space: the agent asks the group to join (requestJoin, with the reason); its admins decide in the group's app. */

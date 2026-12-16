@@ -24,7 +24,7 @@ const graders = [
 test('the block: enabled graders the agent may see, grouped, versioned by its lines; none, no block', () => {
   const b = rubricBlock(graders)!
   assert.match(b.version, /^[0-9a-f]{12}$/)
-  assert.equal(b.text, `<graders version="${b.version}">\nWhat your owner grades your replies on. Each line is one behavior.\n- I answer what was asked\n<group name="Conduct">\n- I end my turn after posting\n</group>\n<group name="Voice">\n- My sentences are short and declarative\n</group>\n</graders>`)
+  assert.equal(b.text, `<graders version="${b.version}">\nWhat your principal grades your replies on. Each line is one behavior.\n- I answer what was asked\n<group name="Conduct">\n- I end my turn after posting\n</group>\n<group name="Voice">\n- My sentences are short and declarative\n</group>\n</graders>`)
   assert.doesNotMatch(b.text, /Off one|Retired one|Held-out one|Style one/, 'never held-out, off, retired or style graders')
   assert.equal(rubricBlock([...graders].reverse())!.version, b.version, 'the same lines, the same version')
   assert.notEqual(rubricBlock(graders.slice(1))!.version, b.version)
@@ -57,7 +57,7 @@ test('the compiled prompt holds the block only when rubric-aware; stripped, it i
   const render = (on: boolean) => AgentStore.prototype.renderSystemPrompt.call(storeWith(on) as unknown as AgentStore, {}, 'thread') as string
   const on = render(true)
   const off = render(false)
-  assert.match(on, /<graders version="[0-9a-f]{12}">\nWhat your owner grades/)
+  assert.match(on, /<graders version="[0-9a-f]{12}">\nWhat your principal grades/)
   assert.doesNotMatch(off, /<graders/)
   assert.equal(stripRubric(on), off, 'exactly the setting-off prompt')
   assert.equal(stripRubric(off), off)

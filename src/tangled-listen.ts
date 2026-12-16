@@ -363,7 +363,7 @@ export function tangledTurn(w: TangledWake): string {
     : ''
   const reply = e.replyTo ? `<reply_to uri="${attr(e.replyTo.uri)}" cid="${attr(e.replyTo.cid)}"/>` : ''
   const post = [`<channel_message ${head.join(' ')}>`, authorXml(w.actor.did, w.actor.handle, w.relation), repo, ticket, patch, reply, `<text>${escText(e.text)}</text>`, '</channel_message>'].filter(Boolean).join('\n')
-  const why = w.reason === 'mention' ? 'You were mentioned on Tangled.' : 'This happened in a Tangled repository your owner has you watch.'
+  const why = w.reason === 'mention' ? 'You were mentioned on Tangled.' : 'This happened in a Tangled repository your principal has you watch.'
   return [
     earlier.length ? `<earlier>\n${earlier.join('\n')}\n</earlier>` : '',
     post,

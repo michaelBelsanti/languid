@@ -254,7 +254,7 @@ export class RunnerHub implements RunnerPool {
     }
     if (!this.online(name)) {
       const seen = this.lastSeen(name)
-      return { output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}: its runner isn't connected. If your owner is using it, it may be asleep or reconnecting; try again in a minute.`, isError: true }
+      return { output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}: its runner isn't connected. If your principal is using it, it may be asleep or reconnecting; try again in a minute.`, isError: true }
     }
     const c = this.conn(name)
     return new Promise((resolve) => {
