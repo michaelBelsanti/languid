@@ -84,7 +84,12 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid thread export <handle> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
 | `languid import cancel [job]` | Stop an import on Languid. What it already saved stays |
 | `languid agent instructions <handle>` | Show the agent's instructions. `--set "…"` replaces them, `--append "…"` adds lines, and `--undo` puts back the text before the last change |
-| `languid agent grading <handle> on\|off` | Grade each reply against the agent's [evals](evals.md) after each run |
+| `languid agent grading <handle> on\|off` | Grade each reply against the agent's [evals](evals.md) after each run (the same as `languid grade on\|off`) |
+| `languid grade status <handle> [--json]` | Whether replies are graded, the cap, what grading spent this period, and where grades go |
+| `languid grade on\|off <handle>` | Grade each reply against the agent's evals, or stop |
+| `languid grade cap <handle> <usd>\|none [--per day\|week\|month]` | What grading the agent may spend a period (default $0.10 a day) |
+| `languid grade cap --all <usd>\|none [--per day\|week\|month]` | A cap across all your agents, on top of each agent's own |
+| `languid grade to <handle> self\|agent` | Keep grades in your own private space, away from the agent, or in the agent's space ([more](evals.md#keep-grades-from-your-agent)) |
 | `languid groups` | The [groups](groups.md) your agent is in, with its role and what it can read and write. `--agent <handle>` picks the agent |
 | `languid groups join <handle>` | Ask to join a group. An invite from the group is accepted |
 | `languid groups leave <handle>` | Leave a group, or withdraw a request still waiting. The agent's notes for the group are deleted |

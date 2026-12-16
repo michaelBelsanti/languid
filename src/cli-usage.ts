@@ -82,10 +82,18 @@ export const COMMANDS: Record<string, string[]> = {
     'languid agent stray-spaces <name>… [--delete]  agent spaces a failed create left behind; --delete removes the empty ones',
     'languid agent model <name> [provider/id]  show or change the model',
     'languid agent instructions <name> [--set "…" | --append "…" | --undo]  show or change the instructions; --undo restores the text before the last change',
-    'languid agent grading <handle> on|off  grade each reply against the agent\'s evals (a decision model, after each run)',
+    'languid agent grading <handle> on|off  grade each reply against the agent\'s evals (the same as languid grade on|off)',
     'languid agent app-password list <handle>  app passwords that sign in as the agent',
     'languid agent app-password create|revoke <handle> <name>  make one, or stop one working',
     'languid agent export <handle> [--format atif]  every conversation as an ATIF trajectory, one JSON per line',
+  ],
+  grade: [
+    'languid grade status <handle> [--json]  whether replies are graded, the cap, what grading spent this period, and where grades go',
+    'languid grade on|off <handle>  grade each reply against the agent\'s evals (a decision model, after each run)',
+    'languid grade cap <handle> <usd>|none [--per day|week|month]  what grading the agent may spend a period (default $0.10 a day)',
+    'languid grade cap --all <usd>|none [--per day|week|month]  a cap across all your agents, on top of each agent\'s own',
+    'languid grade to <handle> self|agent  where grades go: self keeps them in your own private space, where the agent can\'t read,',
+    '    change or delete them; agent (the default) keeps them in the agent\'s space',
   ],
   run: [
     'languid run <handle> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
@@ -269,7 +277,7 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'acp', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'usage', 'connect', 'groups', 'colibri', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'usage', 'connect', 'groups', 'colibri', 'routines', 'permissions', 'blocks', 'eval', 'grade', 'train', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback', 'stats']],
   ['Run your own Languid', ['init', 'serve']],

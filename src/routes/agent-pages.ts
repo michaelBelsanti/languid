@@ -713,7 +713,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           const usd = Number(form.get('usd'))
           if (!Number.isFinite(usd) || usd < 0.01 || usd > 10) return back({ text: 'Set a daily limit from $0.01 to $10.', error: true })
           const cents = Math.round(usd * 100)
-          const { gradeDailyCents: _g, ...rest } = h.config.evals ?? {}
+          const { gradeDailyCents: _g, gradeCap: _c, ...rest } = h.config.evals ?? {}
           await withLock(h.entry.name, () => h.updateConfig({ evals: cents === 10 ? rest : { ...rest, gradeDailyCents: cents } }))
           log(`${who.handle} set ${name}'s grading limit to $${(cents / 100).toFixed(2)} a day`)
           return back({ text: 'Saved.' })

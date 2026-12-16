@@ -49,6 +49,10 @@ export interface Grade {
   rubric?: string
   /** A failing reply is sleep-time pass material: the examiner picks these up by this source. */
   source?: 'graded-reply'
+  /** What the judge cost, in millionths of a US dollar (src/grade-caps.ts): spend is counted from these. Absent before 2026-12-16. */
+  costUsdMicros?: number
+  /** The graded agent's DID, on a grade kept in its owner's space (src/grade-store.ts), which holds every agent's. */
+  agent?: string
   createdAt: string
 }
 

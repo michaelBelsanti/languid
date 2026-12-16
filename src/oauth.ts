@@ -88,6 +88,13 @@ export const OAUTH_SCOPE = [
 export const GRADER_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.evalGrader}&collection=${NSID.evalCase}&action=read_self&action=create&action=update&action=delete`
 
 /**
+ * Grades kept away from the agent (Cameron, 2026-12-16: an agent mustn't see, change or delete its own grades): with
+ * `evals.gradesTo: 'owner'` the service writes an agent's grades as its owner into the owner's own private space
+ * (skey self), never the agent's. Asked for at the owner's next sign-in once they choose it (server.ts setGradesTo).
+ */
+export const OWNER_GRADES_SCOPE = `space:${NSID.spaceOwner}?skey=self&collection=${NSID.evalGrade}&action=read_self&action=create&action=update&action=delete`
+
+/**
  * Training (src/train-eval.ts) keeps an agent's episodes and their checks in its holdout space, written as the owner.
  * Grants made before these collections were in the agent space type don't reach them (ScopeMissingError, 2026-12-10:
  * Void's import), so the first write that is refused keeps this for the owner's next sign-in (server.ts holdoutWrite).

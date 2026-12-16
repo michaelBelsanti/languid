@@ -78,6 +78,22 @@ export interface AgentInfo {
 /** What computer tool calls that change things do: ask the owner, Auto's check, or run unasked. */
 export type ApprovalMode = 'ask' | 'auto' | 'allow'
 
+/** An agent's grading (ai.languid.agent.getGrading): `lines` is the service's wording, for clients to print as is. */
+export interface GradingStatus {
+  agent: string
+  handle: string
+  on: boolean
+  cap: { usd: number; per: 'day' | 'week' | 'month' } | null
+  spent: { usd: number; since: string }
+  ownerCap: { usd: number; per: 'day' | 'week' | 'month' } | null
+  ownerSpent?: { usd: number; since: string }
+  /** Where grades are written: the agent's own space, or a grader account's private space. */
+  to: { kind: 'agent' | 'grader'; did: string; handle: string; space: string }
+  /** Set when the grader account's sign-in can't write its grades yet: where to sign in again. */
+  signIn?: string
+  lines: string[]
+}
+
 /** What ai.languid.eval.examine answers: each criterion and whether it was kept, the rewrite, the practice messages. */
 export interface ExamineResult {
   source: { case: string; by: string; note: string }
@@ -930,6 +946,21 @@ export class LanguidClient {
   /** Grade the agent's replies against its evals (a decision model, after each run), or stop. */
   async setGrading(on: boolean) {
     return this.post<{ on: boolean }>('ai.languid.agent.setGrading', { on })
+  }
+
+  /** The agent's grading as the service states it: on or off, its cap and the owner's, what's spent, where grades go. */
+  async gradingStatus() {
+    return this.get<GradingStatus>('ai.languid.agent.getGrading')
+  }
+
+  /** Change the agent's grading: on or off, its cap (dollars, or null for no limit, over `per`), or where grades go. */
+  async changeGrading(input: { on?: boolean; cap?: { usd: number | null; per?: string }; to?: string }) {
+    return this.post<GradingStatus>('ai.languid.agent.setGrading', input)
+  }
+
+  /** The owner's grading cap across all their agents (dollars, or null for none, over `per`). */
+  async setOwnerGradeCap(input: { usd: number | null; per?: string }) {
+    return this.post<{ cap: { usd: number; per: string } | null; spent: { usd: number; since: string } | null; lines: string[] }>('ai.languid.owner.setGradeCap', input)
   }
 
   /** The agent's episode sets; with format train, the episodes a trainer may learn from. */

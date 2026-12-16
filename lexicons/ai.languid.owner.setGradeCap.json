@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.owner.setGradeCap",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "The caller's grading cap across all their agents, on top of each agent's own. `lines` is the service's wording for clients to show as is.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "usd": { "type": "unknown", "description": "Dollars a period, or null for no cap." },
+            "per": { "type": "string", "knownValues": ["day", "week", "month"], "description": "Default day." }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["lines"],
+          "properties": {
+            "cap": { "type": "ref", "ref": "ai.languid.agent.getGrading#cap", "description": "Null: none." },
+            "spent": { "type": "ref", "ref": "ai.languid.agent.getGrading#spent" },
+            "lines": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      },
+      "errors": [{ "name": "InvalidRequest" }]
+    }
+  }
+}

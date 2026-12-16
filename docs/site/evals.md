@@ -75,12 +75,16 @@ Turn on **Grade every reply** on the Graders tab, or run `languid agent grading 
 
 After each run, a small AI model reads what your agent saw, on any channel: by default your agent’s whole context window (instructions, the conversation and the turn). **Judge reads** on the Graders tab changes that to the turn alone, the message and reply, or the last so many characters. The model marks each grader that's switched on as passed, failed or not applicable. A grader about posts or sends is not applicable to a turn that posted and sent nothing, such as a draft in your chat. Grading doesn't run your agent's model again.
 
-- **Cost:** about a cent a day for a busy agent, at most $0.10 a day, from your credit. With no credit, grading waits. At most 16 graders are asked about one reply; with more, each reply leaves out a different few, so all of them are graded over time.
+- **Cost:** about a cent a day for a busy agent, from your credit. Each agent's cap is $0.10 a day unless you set another: `languid grade cap <handle> 2 --per month`, or `none` for no limit. `languid grade cap --all 5 --per month` caps grading across all your agents. Past a cap, replies say Not graded and why. With no credit, grading waits. At most 16 graders are asked about one reply; with more, each reply leaves out a different few, so all of them are graded over time.
 - **In the chat:** each graded reply lists its graders in the right margin, level with the start of the reply, one title each with a check or an X; hover a line to read it whole, or select it to open the grader. Graders that don't come up in a turn are left out of the score and counted in one line, such as "3 checks not applicable"; select it to see which. On a narrower window or a phone, the share passed, such as 67%, sits next to the reply's buttons; select it to see the list. A reply that is still being graded shows a turning arc.
 - **On the Graders tab:** each grader's pass rate over the last 7 and 30 days, with a trend, and the latest replies that failed one, linked to their threads.
 - **Learning:** the nightly pass can [learn from](#learn-from-your-corrections-every-night) those replies.
 
-Grading is off until you turn it on. Once you have graders, the Evals page asks once.
+Grading is off until you turn it on. Once you have graders, the Evals page asks once. `languid grade status <handle>` shows whether it's on, the cap, what grading spent this period and where grades go.
+
+### Keep grades from your agent
+
+Grades are kept in your agent's own space by default, where it can read them. To keep them from your agent, run `languid grade to <handle> self`: Languid then writes them to your own private space, as you, and moves the ones already written there. Your agent can't read, change or delete them; the chat margin and the Graders tab still show them to you. If your sign-in can't write there yet, `languid grade status` says so and replies aren't graded until you sign in to Languid again. `languid grade to <handle> agent` puts new grades back in the agent's space.
 
 ## Turn feedback into practice
 

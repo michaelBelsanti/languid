@@ -104,7 +104,8 @@ export const PUBLIC_COLLECTIONS: string[] = [NSID.agentOwner, NSID.agentLink]
 /** What once was public and isn't any more: never written publicly again, and old copies are deleted. */
 export const FORMERLY_PUBLIC: string[] = [NSID.agentProfile, NSID.ownerProfile]
 /** Collections in an owner's own space. */
-const OWNER_SPACE_COLLECTIONS: string[] = [NSID.ownerProfile]
+// Grades the owner keeps away from their agents (evals.gradesTo 'owner', src/grade-store.ts).
+const OWNER_SPACE_COLLECTIONS: string[] = [NSID.ownerProfile, NSID.evalGrade]
 
 /** An owner's own space: at://<owner DID>/space/ai.languid.space.owner/self. */
 export const ownerSpaceRef = (ownerDid: string) => formatSpaceUri({ spaceDid: ownerDid, spaceType: NSID.spaceOwner, skey: 'self' })
@@ -508,8 +509,12 @@ export interface AgentConfig {
     sleep?: boolean
     /** Grade each finished reply against the agent's evals with a decision model (src/grading.ts). Off by default. */
     grade?: boolean
-    /** What grading may spend a UTC day, in US cents (records hold no floats; default GRADE_DAILY_USD). */
+    /** What grading may spend a UTC day, in US cents (records hold no floats; default GRADE_DAILY_USD). Read as a day cap when gradeCap is unset. */
     gradeDailyCents?: number
+    /** What grading may spend a day, week or month, or no limit (src/grade-caps.ts). Wins over gradeDailyCents. */
+    gradeCap?: import('./grade-caps.ts').GradeCap
+    /** Where grades are written (src/grade-store.ts): 'owner' is the owner's own private space, kept from the agent. Unset: the agent's space. */
+    gradesTo?: import('./grade-store.ts').GradesTo
     /** The owner answered "Grade <agent> against its evals?" (yes or no): never asked again. */
     gradeAsked?: boolean
     /** Rubric-aware: the agent's graders go in its prompt as one <graders> block (src/graders.ts rubricBlock), left out of training data. Off by default. */
@@ -1094,7 +1099,7 @@ export function spaceOwnerLexicon() {
         type: 'space',
         key: 'any',
         title: 'Languid owner',
-        description: 'What you told Languid about yourself, such as what you use it for. Private to you.',
+        description: 'What you told Languid about yourself, and grades of your agents you keep from them. Private to you.',
         collections: [...OWNER_SPACE_COLLECTIONS],
       },
     },

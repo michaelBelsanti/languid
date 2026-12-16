@@ -75,7 +75,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type AutoAsked, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, ownerSpaceRef, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type AutoAsked, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepHostStateOutOfState, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { ACCOUNTS_CLOSED, agentRefusal, FREE_HOSTED_AGENTS, pdsAccountsOpen, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
@@ -92,7 +92,7 @@ import { validZone, } from './schedules-page.ts'
 import { HOME_SIGN_IN_AGAIN, homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, threadWhen, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { SpaceRepo, notePdsLimit, pdsLimit, withWritePatience, type SpaceRecord } from './atproto/space.ts'
-import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
+import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, openOwnerSpace, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, resolveRepo, verifiedHandle, } from './atproto/identity.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
 import { channelPost } from './channel-post.ts'
@@ -3205,7 +3205,6 @@ export function createService(opts: ServeOptions) {
     }
     void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
   }
-  const gradeSpent = new Map<string, { day: string; usd: number }>()
   const gradeQuestionsCache = new Map<string, { at: number; graders: import('./graders.ts').GraderRec[] }>()
   let grading = false
   const queueGrade = (h: Harness, rec: RunRecord) => {
@@ -3378,11 +3377,70 @@ export function createService(opts: ServeOptions) {
     await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(on ? { grade: true } : {}), gradeAsked: true } }))
     gradeQuestionsCache.delete(h.entry.name)
   }
+  /** Set what grading may spend for an agent (src/grade-caps.ts): it replaces the old day cap in cents. */
+  const setGradeCap = async (h: Harness, cap: import('./grade-caps.ts').GradeCap) => {
+    await withLock(h.entry.name, () => {
+      const { gradeDailyCents: _d, gradeCap: _c, ...rest } = h.config.evals ?? {}
+      return h.updateConfig({ evals: { ...rest, gradeCap: cap } })
+    })
+  }
+  /** Where an agent's grades go (src/grade-store.ts); to the owner's space, the ones already written follow. */
+  const setGradesTo = async (h: Harness, to: import('./grade-store.ts').GradesTo) => {
+    await withLock(h.entry.name, () => {
+      const { gradesTo: _t, ...rest } = h.config.evals ?? {}
+      return h.updateConfig({ evals: { ...rest, gradesTo: to } })
+    })
+    gradeCache.delete(h.entry.name)
+    if (to === 'owner' && (await ownerGradesReady(h.entry.owner))) void moveGradesToOwner(h)
+  }
+  /** An agent's grading as the CLI and other clients show it (ai.languid.agent.getGrading): the wording is the service's. */
+  const gradingStatus = async (h: Harness): Promise<import('./client.ts').GradingStatus> => {
+    const [g, gc, gs] = await Promise.all([import('./grading.ts'), import('./grade-caps.ts'), import('./grade-store.ts')])
+    const owner = h.entry.owner
+    const handle = h.entry.agent.handle
+    const on = !!h.config.evals?.grade
+    const cap = gc.agentCap(h.config.evals, g.GRADE_DAILY_USD)
+    const per = cap?.per ?? 'day'
+    const since = gc.periodStart(per)
+    const spent = await spentSince(h, since).catch((e: unknown) => (log(`grading: ${h.entry.name}'s spend not read: ${errMsg(e)}`), 0))
+    const oCap = gc.ownerCap(reads.view().preferences?.[owner]?.gradeCap)
+    const oSince = oCap ? gc.periodStart(oCap.per) : 0
+    const oSpent = oCap ? await ownerGradeSpent(owner, oSince) : 0
+    const to = gs.gradesToOf(h.config.evals)
+    const ownerHandle = reads.view().owner?.did === owner ? reads.view().owner!.handle : (reads.view().owners?.[owner]?.handle ?? (h.entry.agent.did === owner ? handle : owner))
+    const signIn = to === 'owner' && !(await ownerGradesReady(owner)) ? `${serviceOrigin()}/` : undefined
+    const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`
+    const lines = [
+      `${handle}: ${on ? 'grading every reply' : 'grading off'}.`,
+      `Cap: ${gc.capWords(cap)}. Spent ${usd(spent)} ${gc.periodWords(per)}.`,
+      ...(oCap ? [`Across all your agents: ${gc.capWords(oCap)}. Spent ${usd(oSpent)} ${gc.periodWords(oCap.per)}.`] : []),
+      to === 'owner'
+        ? h.entry.agent.did === owner
+          ? `Grades go to your own private space. ${handle}'s tools can't reach it, though ${handle} runs as your account.`
+          : `Grades go to your own private space (${ownerHandle}): ${handle} can't read, change or delete them.`
+        : `Grades go to ${handle}'s own space, where it can read them. languid grade to ${handle} self keeps them in yours.`,
+      ...(signIn ? [`Sign in to Languid again (${signIn}) so it can write grades to your space. Until then replies aren't graded.`] : []),
+    ]
+    return {
+      agent: h.entry.name,
+      handle,
+      on,
+      cap,
+      spent: { usd: spent, since: new Date(since).toISOString() },
+      ownerCap: oCap,
+      ...(oCap ? { ownerSpent: { usd: oSpent, since: new Date(oSince).toISOString() } } : {}),
+      to: to === 'owner' ? { kind: 'grader', did: owner, handle: ownerHandle, space: ownerSpaceRef(owner) } : { kind: 'agent', did: h.entry.agent.did, handle, space: h.entry.space },
+      ...(signIn ? { signIn } : {}),
+      lines,
+    }
+  }
   /** The Evals page's grading: the switch, the one-time question once there are evals, and the summary. */
   const gradingView = async (h: Harness, graders: import('./graders.ts').GraderRec[], o: { shown?: boolean } = {}): Promise<import('./eval-page.ts').GradingView> => {
     const [g, gr] = await Promise.all([import('./grading.ts'), import('./graders.ts')])
     const on = !!h.config.evals?.grade
-    const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
+    const gc = await import('./grade-caps.ts')
+    const capOf = gc.agentCap(h.config.evals, g.GRADE_DAILY_USD)
+    const cap = !capOf ? Infinity : capOf.per === 'day' ? capOf.usd : capOf.usd / (capOf.per === 'week' ? 7 : 30)
     const live = gr.liveGraders(graders)
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
     const replies = h.messages.filter((m) => m.value.role === 'assistant' && m.value.createdAt >= weekAgo).length
@@ -3391,6 +3449,7 @@ export function createService(opts: ServeOptions) {
     return {
       on,
       capPerDay: cap,
+      capText: capOf ? gc.capWords(capOf) : null,
       ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.graderQuestions(live).questions.filter((q) => !q.live), cap) } } : {}),
       ...(grades.length ? { summary: g.summarize(grades, Date.now(), o) } : {}),
       ...(grades.some((x) => x.rubricShown) ? { rubric: o } : {}),
@@ -3470,13 +3529,110 @@ export function createService(opts: ServeOptions) {
     return byUri
   }
   /** Read an agent's grades from the last 30 days, newest last. */
-  const gradesOf = async (h: Harness) => {
+  const gradesOf = async (h: Harness) => gradeRecs(h, Date.now() - 30 * 86_400_000)
+  const noGrades = (e: unknown) => {
+    if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound' || e.error === 'RepoNotFound')) return []
+    throw e
+  }
+  /**
+   * An agent's grades since `since`, oldest first: from its own space and, once its owner has chosen where they go
+   * (evals.gradesTo, src/grade-store.ts), from the owner's own space too. One grade per reply.
+   */
+  const gradeRecs = async (h: Harness, since: number) => {
     const g = await import('./grading.ts')
-    const recs = await new SpaceRepo(h.session, h.entry.space).listFrom<import('./grading.ts').Grade>(NSID.evalGrade, g.tidAt(Date.now() - 30 * 86_400_000)).catch((e: unknown) => {
-      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound')) return []
-      throw e
-    })
-    return recs.map((r) => r.value)
+    const from = g.tidAt(since)
+    const own = (await new SpaceRepo(h.session, h.entry.space).listFrom<import('./grading.ts').Grade>(NSID.evalGrade, from).catch(noGrades)).map((r) => r.value)
+    if (!h.config.evals?.gradesTo) return own
+    const { isAgentsGrade } = await import('./grade-store.ts')
+    const kept = await ownerGradeRepo(h.entry.owner)
+      .then((repo) => repo.listFrom<import('./grading.ts').Grade>(NSID.evalGrade, from))
+      .catch(noGrades)
+      .catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades in its owner's space not read: ${errMsg(e)}`), []))
+    const byMessage = new Map([...own, ...kept.filter((r) => isAgentsGrade(r.value, h.entry.agent.did)).map((r) => r.value)].map((x) => [x.message, x]))
+    return [...byMessage.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  }
+  /** The owner's own private space, as the owner: where grades kept from their agents go. */
+  const ownerGradeRepo = async (owner: string) => new SpaceRepo(await ownerActor(owner), ownerSpaceRef(owner))
+  /** Owners whose space was opened since boot. */
+  const ownerSpaceOpen = new Set<string>()
+  /** The owner's space to write grades into, made first if it isn't there (once per owner per boot). */
+  const ownerGradeWriter = async (owner: string) => {
+    const repo = await ownerGradeRepo(owner)
+    if (!ownerSpaceOpen.has(owner)) {
+      await openOwnerSpace(repo.session)
+      ownerSpaceOpen.add(owner)
+    }
+    return repo
+  }
+  /**
+   * Whether the service can write grades as `owner` into their own space: the installation owner's password session
+   * can; an OAuth sign-in needs OWNER_GRADES_SCOPE. When it can't, the scope is kept for their next sign-in.
+   */
+  const ownerGradesReady = async (owner: string): Promise<boolean> => {
+    if (reads.view().owner?.did === owner) return true
+    const { OWNER_GRADES_SCOPE } = await import('./oauth.ts')
+    const grant = await protocol?.granted?.(owner)
+    if (grant && grantCovers(grant.scope, OWNER_GRADES_SCOPE, owner)) return true
+    keepScopes(owner, [OWNER_GRADES_SCOPE])
+    return false
+  }
+  /**
+   * Each agent's grading spend over the last SPEND_WINDOW_MS ({at, usd}): read from its grades' costUsdMicros once after
+   * boot, then added to as it grades. The grades are the source, so a restart doesn't reset what was spent.
+   */
+  const gradeSpend = new Map<string, { at: number; usd: number }[]>()
+  const spendLog = async (h: Harness) => {
+    const had = gradeSpend.get(h.entry.name)
+    if (had) return had
+    const gc = await import('./grade-caps.ts')
+    const read = (await gradeRecs(h, Date.now() - gc.SPEND_WINDOW_MS)).map((x) => ({ at: Date.parse(x.createdAt) || 0, usd: gc.microsToUsd(x.costUsdMicros) }))
+    // Graded meanwhile: kept too.
+    const now = gradeSpend.get(h.entry.name)
+    const entries = now ? [...read, ...now] : read
+    gradeSpend.set(h.entry.name, entries)
+    return entries
+  }
+  const spentSince = async (h: Harness, since: number) => (await spendLog(h)).reduce((n, x) => (x.at >= since ? n + x.usd : n), 0)
+  /** What grading spent across all of an owner's agents since `since`. Agents with grading off still count what they spent. */
+  const ownerGradeSpent = async (owner: string, since: number) => {
+    let total = 0
+    for (const a of Object.values(reads.view().agents)) {
+      if (a.owner !== owner) continue
+      const h = loadedStores.get(a.name) ?? (gradeSpend.has(a.name) ? undefined : await store(a.name, owner).catch((e: unknown) => void log(`grading: ${a.name}'s spend not read: ${errMsg(e)}`)))
+      if (h) total += await spentSince(h, since).catch((e: unknown) => (log(`grading: ${a.name}'s spend not read: ${errMsg(e)}`), 0))
+      else total += (gradeSpend.get(a.name) ?? []).reduce((n, x) => (x.at >= since ? n + x.usd : n), 0)
+    }
+    return total
+  }
+  /** Copy an agent's grades from its own space into its owner's and delete them there, once grades go to the owner. Safe to repeat. */
+  const movingGrades = new Set<string>()
+  /** Agents whose space held no grades to move, since boot. */
+  const gradesMoved = new Set<string>()
+  const moveGradesToOwner = async (h: Harness) => {
+    if (movingGrades.has(h.entry.name) || gradesMoved.has(h.entry.name)) return
+    movingGrades.add(h.entry.name)
+    try {
+      const gs = await import('./grade-store.ts')
+      const mine = new SpaceRepo(h.session, h.entry.space)
+      const recs = await mine.list<import('./grading.ts').Grade>(NSID.evalGrade).catch(noGrades)
+      if (!recs.length) return void gradesMoved.add(h.entry.name)
+      const repo = await ownerGradeWriter(h.entry.owner)
+      let moved = 0
+      for (const r of recs) {
+        if (gs.gradesToOf(h.config.evals) !== 'owner' || threadState.stopping) break
+        // The same reply's finish time as its key in the agent's space.
+        const ms = gs.tidMs(r.rkey) ?? (Date.parse(r.value.createdAt) || Date.now())
+        await repo.put(NSID.evalGrade, gs.gradeKey(ms, 'owner', h.entry.agent.did), { $type: NSID.evalGrade, ...r.value, agent: h.entry.agent.did } as unknown as Record<string, unknown>)
+        await mine.delete(NSID.evalGrade, r.rkey)
+        moved++
+      }
+      if (moved === recs.length) gradesMoved.add(h.entry.name)
+      log(`grading: moved ${moved} of ${h.entry.name}'s grades to its owner's space`)
+    } catch (e) {
+      log(`grading: ${h.entry.name}'s grades not moved yet: ${errMsg(e)}`)
+    } finally {
+      movingGrades.delete(h.entry.name)
+    }
   }
   const gradeOne = async (job: GradeJob) => {
     const { cpuRoom } = await import('./cpu-room.ts')
@@ -3541,12 +3697,25 @@ export function createService(opts: ServeOptions) {
       if (had) had.qs.push(q)
       else groups.set(k, { ctx: c, qs: [q], step: g.judgeText(c, turn, fullOf, askedMsg ? text(askedMsg.value) : '') })
     }
-    const day = new Date().toISOString().slice(0, 10)
-    const spent = gradeSpent.get(job.name)?.day === day ? gradeSpent.get(job.name)!.usd : 0
+    // Caps (src/grade-caps.ts): the agent's own over its period, then the owner's across all their agents. Spend is
+    // counted from the grades themselves, so a restart doesn't reset it.
+    const gc = await import('./grade-caps.ts')
     const cost = [...groups.values()].reduce((n, x) => n + g.gradeCost(x.step, x.qs), 0)
-    const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
-    if (spent + cost > cap) return skip('Daily grading limit reached', `grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
-    gradeSpent.set(job.name, { day, usd: spent + cost })
+    const cap = gc.agentCap(h.config.evals, g.GRADE_DAILY_USD)
+    if (cap) {
+      const spent = await spentSince(h, gc.periodStart(cap.per))
+      if (gc.overCap(cap, spent, cost)) return skip(`Grading limit reached (${gc.capWords(cap)})`, `grading: ${job.name} reached its cap of ${gc.capWords(cap)} ($${spent.toFixed(4)} spent)`)
+    }
+    const oCap = gc.ownerCap(reads.view().preferences?.[job.owner]?.gradeCap)
+    if (oCap) {
+      const spent = await ownerGradeSpent(job.owner, gc.periodStart(oCap.per))
+      if (gc.overCap(oCap, spent, cost)) return skip(`Grading limit across your agents reached (${gc.capWords(oCap)})`, `grading: ${job.name}'s owner reached their cap across agents of ${gc.capWords(oCap)} ($${spent.toFixed(4)} spent)`)
+    }
+    // Grades kept from the agent wait for a sign-in that can write them; never written to the agent's space instead.
+    const gs = await import('./grade-store.ts')
+    const to = gs.gradesToOf(h.config.evals)
+    if (to === 'owner' && !(await ownerGradesReady(job.owner))) return skip('Grades wait on your next sign-in', `grading: ${job.name}'s reply in ${job.thread} skipped: its owner's sign-in can't write grades to their space`)
+    ;(await spendLog(h)).push({ at: Date.now(), usd: cost })
     // One pick per judge question: pass, fail, or not something this turn is about (left out of the score).
     if (asked.length && !judge.grade) return skip('No judge', `grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
     const picked = new Map<(typeof asked)[number], import('./decision-judge.ts').GradeAnswer>()
@@ -3577,11 +3746,17 @@ export function createService(opts: ServeOptions) {
       // Whether the reply's prompt held the <graders> block (its context records each section it had, graders=<hash>).
       ...(turn.reply.value.context?.prompt?.sections?.some((x) => x.startsWith('graders=')) ? { rubricShown: true, ...(h.rubric ? { rubric: h.rubric.version } : {}) } : { rubricShown: false }),
       ...(failed ? { source: 'graded-reply' as const } : {}),
+      costUsdMicros: gc.usdToMicros(cost),
+      ...(to === 'owner' ? { agent: h.entry.agent.did } : {}),
       createdAt: new Date().toISOString(),
     }
     // Keyed by the reply's finish time: a reply graded again after a restart replaces its grade, never adds a second.
-    const { tidAt } = await import('./grading.ts')
-    await new SpaceRepo(h.session, h.entry.space).put(NSID.evalGrade, tidAt(Date.parse(job.finishedAt) || Date.now()), { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
+    const key = gs.gradeKey(Date.parse(job.finishedAt) || Date.now(), to, h.entry.agent.did)
+    if (to === 'owner') {
+      await (await ownerGradeWriter(job.owner)).put(NSID.evalGrade, key, { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
+      // Grades from before the switch follow them out of the agent's space.
+      void moveGradesToOwner(h)
+    } else await new SpaceRepo(h.session, h.entry.space).put(NSID.evalGrade, key, { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
     const cached = gradeCache.get(job.name)
     if (cached) cached.grades = [...cached.grades.filter((x) => x.message !== grade.message), grade]
     log(`grading: ${job.name}'s reply in ${job.thread}: ${grade.passed} of ${results.length} evals`)
@@ -6628,7 +6803,7 @@ export function createService(opts: ServeOptions) {
       if (capCents !== undefined) {
         const cents = Number(capCents)
         if (!Number.isInteger(cents) || cents < 1 || cents > 1000) throw invalid('capCents is a whole number of cents from 1 to 1000')
-        const { gradeDailyCents: _g, ...rest } = h.config.evals ?? {}
+        const { gradeDailyCents: _g, gradeCap: _c, ...rest } = h.config.evals ?? {}
         await withLock(name, () => h.updateConfig({ evals: { ...rest, gradeDailyCents: cents } }))
         log(`${caller.handle ?? caller.did} set ${name}'s grading limit to ${cents} cents a day`)
         return { agent: name, gradeDailyCents: h.config.evals?.gradeDailyCents }
@@ -8602,13 +8777,72 @@ export function createService(opts: ServeOptions) {
     }
   }
   // Grade an agent's replies against its evals, or stop (src/grading.ts). Owner only.
+  // Also its cap ({ usd: dollars or null for no limit, per: day | week | month }) and where its grades go (`to`: agent,
+  // or self for the owner's own private space). Answers with the agent's grading as getGrading does.
   procedures['ai.languid.agent.setGrading'] = async (input, caller) => {
-    if (typeof input?.on !== 'boolean') throw invalid('on is true or false')
+    if (input?.on !== undefined && typeof input.on !== 'boolean') throw invalid('on is true or false')
+    if (input?.on === undefined && input?.cap === undefined && input?.to === undefined) throw invalid('say on, cap or to')
+    const gc = await import('./grade-caps.ts')
+    let cap: import('./grade-caps.ts').GradeCap | undefined
+    if (input?.cap !== undefined) {
+      const c = input.cap as { usd?: unknown; per?: unknown } | null
+      try {
+        cap = gc.capFromInput(c?.usd ?? null, c?.per)
+      } catch (e) {
+        throw invalid(errMsg(e))
+      }
+    }
+    let to: import('./grade-store.ts').GradesTo | undefined
+    if (input?.to !== undefined) {
+      const t = typeof input.to === 'string' ? input.to.trim().replace(/^@/, '').toLowerCase() : ''
+      if (t === 'agent') to = 'agent'
+      else if (t === 'self' || t === caller.did || (caller.handle && t === caller.handle.toLowerCase())) to = 'owner'
+      // Another account as the grader (one the owner signed in with) is the next step; not yet (docs/evals.md).
+      else throw invalid(`grades go to your own account (self) or the agent's space (agent); another grader account isn't supported yet`)
+    }
     const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
     const h = await store(name, caller.did)
-    await setGrading(h, input.on)
-    log(`${caller.handle ?? caller.did} turned ${input.on ? 'on' : 'off'} grading for ${h.entry.name}`)
-    return { on: input.on }
+    const who = caller.handle ?? caller.did
+    if (typeof input?.on === 'boolean') {
+      await setGrading(h, input.on)
+      log(`${who} turned ${input.on ? 'on' : 'off'} grading for ${h.entry.name}`)
+    }
+    if (cap) {
+      await setGradeCap(h, cap)
+      log(`${who} set ${h.entry.name}'s grading cap to ${gc.capWords('none' in cap ? null : { usd: cap.cents / 100, per: cap.per })}`)
+    }
+    if (to) {
+      await setGradesTo(h, to)
+      log(`${who} sent ${h.entry.name}'s grades to ${to === 'owner' ? 'their own space' : "the agent's space"}`)
+    }
+    return gradingStatus(h)
+  }
+  queries['ai.languid.agent.getGrading'] = async (input, caller) => {
+    const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
+    return gradingStatus(await store(name as string, caller.did))
+  }
+  // The owner's grading cap across all their agents, on top of each agent's own (src/grade-caps.ts).
+  procedures['ai.languid.owner.setGradeCap'] = async (input, caller) => {
+    const gc = await import('./grade-caps.ts')
+    let cap: import('./grade-caps.ts').GradeCap
+    try {
+      cap = gc.capFromInput(input?.usd ?? null, input?.per)
+    } catch (e) {
+      throw invalid(errMsg(e))
+    }
+    editState((state) => {
+      const { gradeCap: _old, ...others } = (state.preferences ??= {})[caller.did] ?? {}
+      state.preferences[caller.did] = 'none' in cap ? others : { ...others, gradeCap: cap }
+    })
+    const now = gc.ownerCap(cap)
+    log(`${caller.handle ?? caller.did} set their grading cap across agents to ${gc.capWords(now)}`)
+    const since = now ? gc.periodStart(now.per) : 0
+    const spent = now ? await ownerGradeSpent(caller.did, since) : 0
+    return {
+      cap: now,
+      spent: now ? { usd: spent, since: new Date(since).toISOString() } : null,
+      lines: now ? [`Grading across all your agents: at most ${gc.capWords(now)}. Spent $${spent.toFixed(4)} ${gc.periodWords(now.per)}.`, "Each agent's own cap still applies."] : ["No cap across your agents. Each agent's own cap still applies."],
+    }
   }
   // ---- Fleets (docs/site/fleet.md): many agents from one file, each on its own model, with a daily credit cap ----
 

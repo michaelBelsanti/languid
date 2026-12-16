@@ -188,4 +188,40 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const settings = await (await evalsAt('')).text()
   assert.match(settings, /id="sp-cap" name="usd"[^>]*value="1\.00"/)
   assert.match(settings, /<option value="chars" selected>/)
+
+  // Caps (src/grade-caps.ts): what grading spent is read from the grades, so it's there after the restart.
+  const st = await client().gradingStatus()
+  assert.equal(st.on, true)
+  // The Graders tab's daily limit above set $1 a day.
+  assert.deepEqual(st.cap, { usd: 1, per: 'day' })
+  assert.ok(st.spent.usd > 0, `spent, read from the grades: ${JSON.stringify(st)}`)
+  assert.equal(st.to.kind, 'agent')
+  assert.ok(st.lines.some((l) => l.startsWith('Cap: $1.00 a day.')), st.lines.join('\n'))
+  // Grades to the owner's own space (src/grade-store.ts): the ones written move there, none stay in the agent's.
+  const { ownerSpaceRef } = await import('../src/records.ts')
+  const moved = await client().changeGrading({ to: 'self', cap: { usd: 1, per: 'month' } })
+  assert.equal(moved.to.kind, 'grader')
+  assert.equal(moved.to.space, ownerSpaceRef(owner.did))
+  assert.deepEqual(moved.cap, { usd: 1, per: 'month' })
+  assert.equal(moved.signIn, undefined, 'the installation owner can write there')
+  const agentRepo = new SpaceRepo(await agentSession(loadState(), entry), entry.space)
+  const kept = new SpaceRepo(owner, ownerSpaceRef(owner.did))
+  await waitFor(async () => (await agentRepo.list(NSID.evalGrade)).length === 0, { label: "grades moved out of the agent's space", timeoutMs: 30_000 })
+  const theirs = (await kept.list<{ agent?: string; message: string }>(NSID.evalGrade)).filter((r) => r.value.agent === entry.agent.did)
+  assert.ok(theirs.some((r) => r.value.message.endsWith(`/${mark.message}`)), 'in the owner space, naming the agent')
+  // The margin still shows it, read from the owner's space.
+  await waitFor(async () => (await grades()).marks.some((m) => m.message === mark.message && !m.pending), { label: 'the moved grade in the margin' })
+  // A cap of nothing: the next reply isn't graded and says why; nothing is asked of the judge.
+  await client().changeGrading({ cap: { usd: 0, per: 'day' } })
+  const before = judged
+  faux.setResponses([fauxAssistantMessage([fauxText('About 2 g of yeast.')])])
+  const next = await client().run('And yeast?', { thread: sent.thread })
+  await waitFor(async () => (await client().getRun(next.run)).status !== 'running', { label: 'the second run' })
+  await waitFor(async () => (await grades()).marks.some((m) => m.html.includes('Grading limit reached')), { label: 'Not graded, past the cap' })
+  assert.equal(judged, before)
+  // The owner-wide cap is the owner's; none clears it.
+  const all = await new LanguidClient(url, token, '').setOwnerGradeCap({ usd: 5, per: 'week' })
+  assert.deepEqual(all.cap, { usd: 5, per: 'week' })
+  assert.ok((await client().gradingStatus()).lines.some((l) => l.startsWith('Across all your agents: $5.00 a week.')))
+  assert.equal((await new LanguidClient(url, token, '').setOwnerGradeCap({ usd: null })).cap, null)
 })

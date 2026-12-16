@@ -110,13 +110,18 @@ export interface EvalsView {
   notice?: Notice
 }
 
+/** The grading cap in words, or undefined for no limit. */
+const capLimit = (g: GradingView) => (g.capText === undefined ? `$${g.capPerDay.toFixed(2)} a day` : (g.capText ?? undefined))
+
 /** The Evals page's view of grading: the switch, the one-time question, and how the agent is doing. */
 export interface GradingView {
   on: boolean
   /** Ask the owner once (they have evals and never answered): with what it should cost a day. */
   ask?: { costPerDay: number }
-  /** What grading may spend a day, in dollars. */
+  /** What grading may spend a day, in dollars (a week's or month's cap spread over its days; Infinity: no limit). */
   capPerDay: number
+  /** The cap in words, "$0.10 a day" (src/grade-caps.ts capWords); null: no limit. Absent: capPerDay a day. */
+  capText?: string | null
   /** What the judge reads (src/grading.ts JudgeContext). */
   context?: { mode: 'full' | 'turn' | 'recent' | 'chars'; chars?: number }
   summary?: import('./grading.ts').GradingSummary
@@ -388,7 +393,7 @@ export function evalsPage(v: EvalsView): Page {
   const gradeSec = v.grading ? gradingSection(v.grading, form, who) : ''
   const gradeAsk = v.grading?.ask
     ? `<section class="sp-ask" role="dialog" aria-labelledby="sp-ask-t"><p class="cc-head" id="sp-ask-t">Grade ${esc(who)} against its evals?</p>` +
-      `<p class="sp-sub">About ${v.grading.ask.costPerDay < 0.01 ? 'a cent' : `$${v.grading.ask.costPerDay.toFixed(2)}`} a day, at most $${v.grading.capPerDay.toFixed(2)}</p>` +
+      `<p class="sp-sub">About ${v.grading.ask.costPerDay < 0.01 ? 'a cent' : `$${v.grading.ask.costPerDay.toFixed(2)}`} a day${capLimit(v.grading) ? `, at most ${capLimit(v.grading)}` : ''}</p>` +
       form('grade-ask', `${hidden('value', 'on')}<button class="k-primary">Start grading</button>`, ' class="sp-ask-go"') +
       form('grade-ask', `${hidden('value', 'off')}<button>Not now</button>`, ' class="sp-ask-go"') +
       `</section>`
@@ -500,14 +505,16 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
     'grade',
     `${hidden('value', g.on ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${g.on}" aria-label="Grade ${esc(who)}’s replies against its evals"><span class="lbl">${g.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
   )
-  const head = `<li><div class="k-row"><span class="k-main"><span class="k-title">Grade every reply</span><span class="k-sub">Up to $${g.capPerDay.toFixed(2)} of credit a day</span></span><span class="k-do">${sw}</span></div></li>`
+  const head = `<li><div class="k-row"><span class="k-main"><span class="k-title">Grade every reply</span><span class="k-sub">${capLimit(g) ? `Up to ${capLimit(g)} of credit` : 'No spending limit'}</span></span><span class="k-do">${sw}</span></div></li>`
   // What the judge reads (Cameron, 2026-12-16: "a dropdown for most recent, turn only, N characters, and full context window").
   const ctx = g.context ?? { mode: 'full' as const }
   const opt = (v: string, l: string) => `<option value="${v}"${ctx.mode === v ? ' selected' : ''}>${l}</option>`
-  // What grading may spend a day (Cameron, 2026-12-16: Void's raised to $1).
+  // What grading may spend a day (Cameron, 2026-12-16: Void's raised to $1). A week's or month's cap, or none (languid
+  // grade cap), shows in the field's placeholder; saving here sets a day cap instead.
+  const dayCap = Number.isFinite(g.capPerDay) && (g.capText === undefined || g.capText?.endsWith(' a day'))
   const capRow =
     `<li><div class="k-row"><span class="k-main"><label class="k-title" for="sp-cap">Daily limit</label></span><span class="k-do">` +
-    form('grade-cap', `<span class="sp-usd">$</span><input type="number" id="sp-cap" name="usd" min="0.01" max="10" step="0.01" value="${g.capPerDay.toFixed(2)}" class="sp-chars"><button class="small">Save</button>`, ' class="sp-ctx-form"') +
+    form('grade-cap', `<span class="sp-usd">$</span><input type="number" id="sp-cap" name="usd" min="0.01" max="10" step="0.01" ${dayCap ? `value="${g.capPerDay.toFixed(2)}"` : `placeholder="${esc(g.capText ?? 'No limit')}"`} class="sp-chars"><button class="small">Save</button>`, ' class="sp-ctx-form"') +
     `</span></div></li>`
   const ctxRow =
     `<li><div class="k-row"><span class="k-main"><label class="k-title" for="sp-ctx">Judge reads</label></span><span class="k-do">` +

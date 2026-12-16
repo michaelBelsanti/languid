@@ -535,7 +535,7 @@ function colibriText(r: import('./client.ts').ColibriSettingsView): string {
 }
 
 /** Commands whose arguments name an agent, which take its handle as languid chat does (or its name, as before). */
-const AGENT_ARG_COMMANDS = new Set(['agent', 'run', 'routines', 'colibri', 'permissions', 'errors', 'feedback', 'admin', 'eval', 'thread', 'records', 'blocks'])
+const AGENT_ARG_COMMANDS = new Set(['agent', 'grade', 'run', 'routines', 'colibri', 'permissions', 'errors', 'feedback', 'admin', 'eval', 'thread', 'records', 'blocks'])
 /** Could be a handle: dotted words, not a file (case.json) or a provider/model. */
 const handleLike = (a: string) => /^@?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(a) && !/\.(json|jsonl|md|txt|ya?ml|[cm]?[jt]s)$/i.test(a) && !fs.existsSync(a)
 
@@ -1938,6 +1938,8 @@ const CLI_OPTIONS = {
   logs: { type: 'boolean', default: false },
   apply: { type: 'boolean', default: false },
   json: { type: 'boolean', default: false },
+  per: { type: 'string' },
+  all: { type: 'boolean', default: false },
   kind: { type: 'string' },
   open: { type: 'boolean', default: false },
   status: { type: 'string' },
@@ -2092,8 +2094,8 @@ async function main() {
         const [name, onOff] = rest.slice(1)
         if (!name || (onOff !== 'on' && onOff !== 'off')) throw new UsageError('use agent grading <handle> on|off', 'agent')
         if (!(await serviceUp(state))) throw new UsageError('agent grading needs a running languid service', 'agent')
-        await clientFromState(state, name).setGrading(onOff === 'on')
-        return console.log(onOff === 'on' ? `${name}'s replies are graded against its evals after each run (a decision model, at most $0.10 a day). See them on its Evals page.` : `${name}'s replies aren't graded.`)
+        // The same as `languid grade on|off`.
+        return console.log((await clientFromState(state, name).changeGrading({ on: onOff === 'on' })).lines.join('\n'))
       }
       if (rest[0] === 'instructions') {
         // An agent's instructions: show, set, append lines, or undo the last change. Through the service, as the owner.
@@ -2599,6 +2601,31 @@ async function main() {
 
     case 'feedback':
       return feedbackCommand(state, rest, values)
+    case 'grade': {
+      // Grading an agent's replies (src/grading.ts): the service decides and words everything; this only relays.
+      const usage = 'use grade status|on|off <handle>, grade cap <handle>|--all <usd>|none [--per day|week|month], or grade to <handle> self|agent|<grader-handle>'
+      const [action, ...args] = rest
+      if (!(await serviceUp(state))) throw new UsageError('grade needs a running languid service', cmd)
+      const per = typeof values.per === 'string' ? values.per : undefined
+      const amount = (a: string) => (a === 'none' ? null : Number(a.replace(/^\$/, '')))
+      if (action === 'cap' && values.all) {
+        if (args.length !== 1) throw new UsageError(usage, cmd)
+        const r = await clientFromState(state, '').setOwnerGradeCap({ usd: amount(args[0]), ...(per ? { per } : {}) })
+        return console.log(values.json ? JSON.stringify(r, null, 2) : r.lines.join('\n'))
+      }
+      const name = args[0]
+      if (!name) throw new UsageError(usage, cmd)
+      const client = clientFromState(state, name)
+      let r: import('./client.ts').GradingStatus
+      if (action === 'status' && args.length === 1) r = await client.gradingStatus()
+      else if ((action === 'on' || action === 'off') && args.length === 1) r = await client.changeGrading({ on: action === 'on' })
+      else if (action === 'cap' && args.length === 2) r = await client.changeGrading({ cap: { usd: amount(args[1]), ...(per ? { per } : {}) } })
+      // The grader as typed, not turned into an agent name: the service resolves it.
+      else if (action === 'to' && args.length === 2) r = await client.changeGrading({ to: typed[2] })
+      else throw new UsageError(usage, cmd)
+      return console.log(values.json ? JSON.stringify(r, null, 2) : r.lines.join('\n'))
+    }
+
     case 'stats': {
       if (!(await serviceUp(state))) throw new UsageError('stats needs a running languid service', 'stats')
       const r = await clientFromState(state, '').getTraffic(values.days ? Number(values.days) : undefined)

@@ -1,0 +1,73 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.getGrading",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "An agent's grading: on or off, its cap and its owner's across all their agents, what grading spent this period (counted from the grades), and where grades go. `lines` is the service's wording for clients to show as is. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": ["agent"],
+        "properties": {
+          "agent": { "type": "string", "description": "The agent's name or handle." }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": { "type": "ref", "ref": "#status" }
+      },
+      "errors": [
+        { "name": "AgentNotFound", "description": "404: the caller has no agent of that name." }
+      ]
+    },
+    "capInput": {
+      "type": "object",
+      "description": "A cap: dollars a period, or null for no limit.",
+      "properties": {
+        "usd": { "type": "unknown", "description": "Dollars (a number, or a string such as \"0.50\"), or null for no limit." },
+        "per": { "type": "string", "knownValues": ["day", "week", "month"], "description": "Default day." }
+      }
+    },
+    "cap": {
+      "type": "object",
+      "required": ["usd", "per"],
+      "properties": {
+        "usd": { "type": "unknown", "description": "Dollars." },
+        "per": { "type": "string", "knownValues": ["day", "week", "month"] }
+      }
+    },
+    "spent": {
+      "type": "object",
+      "required": ["usd", "since"],
+      "properties": {
+        "usd": { "type": "unknown", "description": "Dollars." },
+        "since": { "type": "string", "format": "datetime", "description": "When the period began (UTC)." }
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": ["agent", "handle", "on", "spent", "to", "lines"],
+      "properties": {
+        "agent": { "type": "string" },
+        "handle": { "type": "string" },
+        "on": { "type": "boolean" },
+        "cap": { "type": "ref", "ref": "#cap", "description": "Null: no limit." },
+        "spent": { "type": "ref", "ref": "#spent" },
+        "ownerCap": { "type": "ref", "ref": "#cap", "description": "The owner's cap across all their agents; null: none." },
+        "ownerSpent": { "type": "ref", "ref": "#spent" },
+        "to": {
+          "type": "object",
+          "required": ["kind", "did", "handle", "space"],
+          "properties": {
+            "kind": { "type": "string", "knownValues": ["agent", "grader"] },
+            "did": { "type": "string", "format": "did" },
+            "handle": { "type": "string" },
+            "space": { "type": "string", "description": "The space grades are written to." }
+          }
+        },
+        "signIn": { "type": "string", "description": "Where the owner signs in again so grades can be written to their space; until then replies aren't graded." },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -4,48 +4,27 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Turn grading on or off: whether Languid grades an agent's replies against the agent's evals. Owner only.",
+      "description": "Change how Languid grades an agent's replies against its evals: on or off, what grading may spend, and where grades go. Owner only. Answers with the agent's grading, as getGrading does.",
       "input": {
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": [
-            "agent",
-            "on"
-          ],
+          "required": ["agent"],
           "properties": {
-            "agent": {
-              "type": "string",
-              "description": "The agent's name or handle."
-            },
-            "on": {
-              "type": "boolean"
-            }
+            "agent": { "type": "string", "description": "The agent's name or handle." },
+            "on": { "type": "boolean" },
+            "cap": { "type": "ref", "ref": "ai.languid.agent.getGrading#capInput" },
+            "to": { "type": "string", "description": "Where grades go: agent (its own space, the default) or self (the owner's own private space, kept from the agent)." }
           }
         }
       },
       "output": {
         "encoding": "application/json",
-        "schema": {
-          "type": "object",
-          "required": [
-            "on"
-          ],
-          "properties": {
-            "on": {
-              "type": "boolean"
-            }
-          }
-        }
+        "schema": { "type": "ref", "ref": "ai.languid.agent.getGrading#status" }
       },
       "errors": [
-        {
-          "name": "InvalidRequest"
-        },
-        {
-          "name": "AgentNotFound",
-          "description": "404: the caller has no agent of that name."
-        }
+        { "name": "InvalidRequest" },
+        { "name": "AgentNotFound", "description": "404: the caller has no agent of that name." }
       ]
     }
   }

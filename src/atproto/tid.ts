@@ -37,3 +37,11 @@ function encode(micros: bigint, clock: bigint): string {
   }
   return out
 }
+
+/** The time a TID key was made for, in ms; undefined when it isn't a TID. */
+export function tidMs(key: string): number | undefined {
+  if (!/^[2-7a-z]{13}$/.test(key)) return undefined
+  let n = 0n
+  for (const ch of key) n = n * 32n + BigInt(S32.indexOf(ch))
+  return Number((n >> 10n) / 1000n)
+}
