@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "The caller's answers to one item: pass, fail or na for a pass/fail question (na only where allowed), a, b or tie for a pick. Answering again replaces them. Validation reads the owner's answers to questions that are checks the next time it runs. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
+      "description": "The caller's answers to one item: pass, fail or na for a pass/fail question (na only where allowed), a, b or tie for a pick. They join the caller's earlier answers to the item's other questions; answering a question again replaces that answer. Validation reads the owner's answers to questions that are checks the next time it runs. Owner only, in the agent's private holdout space, and only for accounts with Training turned on; for any other account the method answers MethodNotImplemented.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -50,18 +50,27 @@
           "type": "object",
           "required": [
             "answered",
+            "steps",
             "count"
           ],
           "properties": {
             "answered": {
+              "type": "integer",
+              "description": "Steps with the caller's answer."
+            },
+            "steps": {
               "type": "integer"
             },
             "count": {
-              "type": "integer"
+              "type": "integer",
+              "description": "Items."
             },
             "next": {
-              "type": "string",
-              "description": "The next item without the caller's answers."
+              "type": "integer",
+              "description": "The next step without the caller's answer, for getItem's at."
+            },
+            "nextItem": {
+              "type": "string"
             }
           }
         }

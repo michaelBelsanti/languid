@@ -10,6 +10,7 @@ People marking an agent's outputs: the one primitive every human-judgment consum
   - `ai.languid.annotate.item`: the task's record key, the context (message, who wrote it, up to three earlier turns, channel) and one candidate (a reply) or two (a pair), each with its text, the calls on the way and its source.
   - `ai.languid.annotate.answer`: one record per item and labeler (the key is a hash of task, item and labeler), the values by question id, a note. Answering again replaces it.
 - **References are record keys in the same space**, not at-uris: a task's items and answers never leave it.
+- **One question per screen** (Cameron, 2026-12-16: "a screen that has one question with the actual things, and then I click next"): a step is one question about one item; an answer button saves and moves to the next step; reopening resumes at the first unanswered step. An item's answers from one labeler stay one record, merged as questions are answered.
 - **Sources are hidden while labeling** when a task's candidates come from more than one source (blind rating). Export shows them.
 - **Thin clients.** The service decides the questions, the next item, what's hidden and what answers mean; the Labels page, the CLI and XRPC (`ai.languid.annotate.listTasks`, `createTask`, `getItem`, `putAnswer`, `exportTasks`, `deleteTask`) only show and relay. Owner only, behind the Training gate.
 - **A task asks the agent's judge checks by default** (`checkQuestions`): `grounded` and each `eval:<grader>`. Given questions are pass/fail and validate nothing.

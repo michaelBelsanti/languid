@@ -146,33 +146,44 @@ export function annotateService(deps: AnnotateDeps, helpers: { replyOf: Paramete
     return { key, agent: o.name, name: task.name, count: task.count, questions: task.questions.length, says: `${task.count} ${task.itemKind === 'pair' ? 'pairs' : 'replies'} to label, ${task.questions.length} question${task.questions.length === 1 ? '' : 's'} each` }
   }
 
-  /** One item to label: the one asked for, else the next the caller hasn't answered (after `after`); none when all are. */
-  async function item(agent: unknown, caller: { did: string; handle?: string }, input: { task?: unknown; item?: unknown; after?: unknown }) {
+  /**
+   * One step to label: one question about one item, with the item's context. The step at `at` (1-based) when given,
+   * else the first the caller hasn't answered (resuming where they left off); none when every step has an answer.
+   */
+  async function item(agent: unknown, caller: { did: string; handle?: string }, input: { task?: unknown; at?: unknown }) {
     const o = await deps.open(agent, caller)
     const task = await taskOf(o, input.task)
     const key = input.task as string
     const [items, answers] = await Promise.all([an.listItems(o.owner, o.space, key), an.listAnswers(o.owner, o.space, key)])
-    const asked = typeof input.item === 'string' ? items.find((i) => i.key === input.item) : undefined
-    if (typeof input.item === 'string' && !asked) throw notFound(`no item ${input.item}`)
-    const it = asked ?? an.nextItem(items, answers, caller.did, typeof input.after === 'string' ? input.after : undefined)
-    const mine = answers.filter((a) => a.value.labeler === caller.did)
-    const had = it ? mine.find((a) => a.value.item === it.key)?.value : undefined
-    const at = it ? items.findIndex((i) => i.key === it.key) : -1
+    const steps = an.stepsOf(task, items)
+    const values = an.valuesOf(answers, caller.did)
+    const asked = input.at === undefined || input.at === null || input.at === '' ? undefined : Number(input.at)
+    if (asked !== undefined && !(Number.isInteger(asked) && asked >= 1 && asked <= steps.length)) throw bad(`at is 1 to ${steps.length}`)
+    const idx = asked !== undefined ? asked - 1 : an.nextOpen(steps, values)
+    const step = idx >= 0 ? steps[idx] : undefined
+    const it = step ? items.find((i) => i.key === step.item) : undefined
+    const q = step ? task.questions.find((x) => x.id === step.question) : undefined
+    const value = step ? values.get(`${step.item} ${step.question}`) : undefined
     return {
       agent: o.handle,
-      task: { key, name: task.name, itemKind: task.itemKind, questions: task.questions, count: items.length, blind: an.blind(task) },
-      answered: new Set(mine.map((a) => a.value.item)).size,
-      ...(it ? { item: { ...shownItem(task, it), index: at + 1 }, ...(had ? { answer: { answers: had.answers, ...(had.note ? { note: had.note } : {}) } } : {}) } : {}),
+      task: { key, name: task.name, itemKind: task.itemKind, count: items.length, questions: task.questions.length, blind: an.blind(task) },
+      steps: steps.length,
+      answered: [...values.keys()].filter((k) => steps.some((s) => `${s.item} ${s.question}` === k)).length,
+      ...(step && it && q ? { at: idx + 1, item: { ...shownItem(task, it), index: items.indexOf(it) + 1 }, question: q, ...(value ? { value } : {}) } : {}),
     }
   }
 
-  /** The caller's answers to one item; answering again replaces them. Says which item is next. */
+  /**
+   * The caller's answers to one item: they join the caller's earlier answers to its other questions (one record per item
+   * and labeler); answering a question again replaces that answer. Says which step is next: the first unanswered one
+   * after this item's last answered question, wrapping.
+   */
   async function answer(agent: unknown, caller: { did: string; handle?: string }, input: { task?: unknown; item?: unknown; answers?: unknown; note?: unknown }) {
     const o = await deps.open(agent, caller)
     const task = await taskOf(o, input.task)
     const key = input.task as string
     if (typeof input.item !== 'string') throw bad('item is an item key')
-    const items = await an.listItems(o.owner, o.space, key)
+    const [items, before] = await Promise.all([an.listItems(o.owner, o.space, key), an.listAnswers(o.owner, o.space, key)])
     if (!items.some((i) => i.key === input.item)) throw notFound(`no item ${input.item}`)
     const raw = Array.isArray(input.answers) ? input.answers.filter((x): x is { question: string; value: string } => !!x && typeof x.question === 'string' && typeof x.value === 'string') : []
     let answers: an.Answer['answers']
@@ -182,12 +193,18 @@ export function annotateService(deps: AnnotateDeps, helpers: { replyOf: Paramete
       throw bad(e instanceof Error ? e.message : 'bad answers')
     }
     if (!answers.length) throw bad('answer at least one question')
-    const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : undefined
-    await o.write((space) => an.putAnswer(o.owner, space, { task: key, item: input.item as string, labeler: caller.did, answers, ...(note ? { note } : {}), createdAt: new Date().toISOString() }))
+    const had = before.find((a) => a.value.item === input.item && a.value.labeler === caller.did)?.value
+    const merged = [...(had?.answers ?? []).filter((x) => !answers.some((y) => y.question === x.question)), ...answers].filter((x) => task.questions.some((q) => q.id === x.question))
+    merged.sort((a, b) => task.questions.findIndex((q) => q.id === a.question) - task.questions.findIndex((q) => q.id === b.question))
+    const note = typeof input.note === 'string' ? input.note.trim().slice(0, 500) || undefined : had?.note
+    await o.write((space) => an.putAnswer(o.owner, space, { task: key, item: input.item as string, labeler: caller.did, answers: merged, ...(note ? { note } : {}), createdAt: new Date().toISOString() }))
     deps.changed?.(o.name)
-    const all = await an.listAnswers(o.owner, o.space, key)
-    const next = an.nextItem(items, all, caller.did, input.item)
-    return { answered: new Set(all.filter((a) => a.value.labeler === caller.did).map((a) => a.value.item)).size, count: items.length, ...(next ? { next: next.key } : {}) }
+    const steps = an.stepsOf(task, items)
+    const values = an.valuesOf(before, caller.did)
+    for (const x of merged) values.set(`${input.item} ${x.question}`, x.value)
+    const last = Math.max(...answers.map((x) => steps.findIndex((s) => s.item === input.item && s.question === x.question)))
+    const next = an.nextOpen(steps, values, last + 1)
+    return { answered: values.size, steps: steps.length, count: items.length, ...(next >= 0 ? { next: next + 1, nextItem: steps[next].item } : {}) }
   }
 
   /** One task, or every task, with items and answers: what labeling produced. */

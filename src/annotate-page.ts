@@ -1,10 +1,11 @@
 // Labels under Training (src/annotate-service.ts): an agent's annotation tasks, and one task an item at a time.
-// Plain forms; annotate.js adds keys (p, f, n; a, b, t; s to skip).
+// One question at a time: plain forms whose answer buttons save and go on; annotate.js adds keys (p, f, n; a, b, t;
+// s or → skips, ← goes back).
 
 import crypto from 'node:crypto'
 import { AnnotateError, type AnnotateService } from './annotate-service.ts'
 import { checkName, TRAINING_PATH } from './training.ts'
-import { CHEVRON, KIT_CSS, section, segmented, tag } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, section, tag } from './ui-kit.ts'
 import { esc, page, toast, type Page } from './web.ts'
 
 type List = Awaited<ReturnType<AnnotateService['list']>>
@@ -30,16 +31,26 @@ const CSS =
   '.an-table td{padding:var(--s-2);border-top:var(--hairline) solid var(--hair)}.an-table .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}' +
   '.an-table td:first-child{width:100%;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
   '@media(max-width:47.99rem){.an-table .opt{display:none}}' +
+  '.an-q{max-width:46rem;margin:var(--s-5) 0 0;padding:var(--s-4) 0 0;border-top:var(--hairline) solid var(--hair)}' +
+  '.an-q h2{margin:0 0 var(--s-1);font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.3}' +
+  '.an-q p{margin:0 0 var(--s-4);color:var(--ink2);font-size:var(--t-md);white-space:pre-wrap;overflow-wrap:anywhere}' +
+  '.an-vals{display:grid;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:var(--s-2);margin:0}' +
+  '.app-body>main .an-vals button{height:calc(var(--control) + var(--s-4));padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);background:transparent;color:var(--fg);font-size:var(--t-md);cursor:pointer}' +
+  '.app-body>main .an-vals button:hover{border-color:var(--fg);background:var(--tint2)}' +
+  '.app-body>main .an-vals button[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}' +
+  '.an-vals kbd{margin-left:var(--s-2);font:inherit;font-size:var(--t-xs);color:var(--muted)}.an-vals button[aria-pressed=true] kbd{color:inherit}' +
+  '@media(pointer:coarse){.an-vals kbd{display:none}}' +
+  '.an-nav{display:flex;justify-content:space-between;align-items:center;gap:var(--s-3);max-width:46rem;margin:var(--s-4) 0 var(--s-6);font-size:var(--t-sm);color:var(--muted)}' +
+  '.an-bar{height:2px;max-width:46rem;margin:0 0 var(--s-5);background:var(--hair)}.an-bar i{display:block;height:100%;background:var(--fg)}' +
   '</style>'
 
 export const ANNOTATE_JS = `(()=>{const f=document.querySelector('form[data-annotate]');if(!f)return;
-const keys={p:'pass',f:'fail',n:'na',a:'a',b:'b',t:'tie'};
-document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'&&t.type==='text'||t.tagName==='TEXTAREA'))return;
-const k=e.key.toLowerCase();if(k==='s'){const s=document.querySelector('[data-skip]');if(s){e.preventDefault();location.href=s.href}return}
-if(k==='enter'){e.preventDefault();f.requestSubmit();return}
-const v=keys[k];if(!v)return;const groups=[...f.querySelectorAll('[role=radiogroup]')];
-const g=groups.find(x=>!x.querySelector('input:checked')&&x.querySelector('input[value="'+v+'"]'))||groups.find(x=>x.contains(document.activeElement)&&x.querySelector('input[value="'+v+'"]'));
-const i=g&&g.querySelector('input[value="'+v+'"]');if(i){e.preventDefault();i.checked=true;i.focus()}});})();`
+const keys={p:'pass',f:'fail',n:'na',a:'a',b:'b',t:'tie'};const go=s=>{const a=document.querySelector(s);if(a){location.href=a.href;return true}return false};
+f.addEventListener('submit',()=>f.querySelectorAll('button').forEach(b=>{b.disabled=true}));
+document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable))return;
+const k=e.key.toLowerCase();if((k==='s'||k==='arrowright')&&go('[data-skip]')){e.preventDefault();return}
+if(k==='arrowleft'&&go('[data-back]')){e.preventDefault();return}
+const v=keys[k];const b=v&&f.querySelector('button[value="'+v+'"]');if(b){e.preventDefault();b.click()}});})();`
 export const ANNOTATE_JS_HREF = `/annotate.js?v=${crypto.createHash('sha256').update(ANNOTATE_JS).digest('hex').slice(0, 10)}`
 
 const head = (agent: string, who: string, title: string, sub: string, acts = '', trail = '') =>
@@ -76,18 +87,18 @@ function answersTable(questions: List['tasks'][number]['questions']): string {
   return section('Answers', `<table class="an-table"><thead><tr><th>Question</th><th class="n">Pass · fail · n/a</th><th class="n opt">Judge</th></tr></thead><tbody>${rows}</tbody></table>`)
 }
 
-/** One task: the next item to answer (or the one asked for), the answers so far, export and delete. */
+/** One task, one question at a time: the item, its question, big answer buttons that save and go on; Back and Skip. */
 export function labelTaskPage(v: { agent: string; one: One; summary?: List['tasks'][number]; notice?: Notice }): Page {
   const { one } = v
-  const t = one.task as { key: string; name: string; itemKind: 'reply' | 'pair'; questions: { id: string; text: string; kind: 'passFail' | 'pick'; allowNa?: boolean; title?: string; check?: string }[]; count: number; blind: boolean }
+  const t = one.task
   const path = labelsPath(v.agent, t.key)
-  const item = one.item as undefined | { key: string; index: number; context: { message: string; from?: string; earlier?: string[]; channel?: string }; candidates: { text: string; calls?: string[]; source?: string }[] }
-  const had = new Map(((one.answer as { answers?: { question: string; value: string }[] } | undefined)?.answers ?? []).map((a) => [a.question, a.value]))
-  const note = (one.answer as { note?: string } | undefined)?.note ?? ''
-  const sub = esc([`${one.answered} of ${t.count}`, t.blind ? 'Sources hidden' : ''].filter(Boolean).join(' · '))
+  const pct = one.steps ? Math.round((1000 * one.answered) / one.steps) / 10 : 0
+  const sub = esc([`${one.answered} of ${one.steps}`, t.blind ? 'Sources hidden' : ''].filter(Boolean).join(' · '))
   const acts = `<a class="k-btn" href="${path}.json" download>Export</a>`
-  let body = ''
-  if (item) {
+  let body = `<div class="an-bar" role="progressbar" aria-label="Answered" aria-valuemin="0" aria-valuemax="${one.steps}" aria-valuenow="${one.answered}"><i style="width:${pct}%"></i></div>`
+  const item = one.item
+  const q = one.question
+  if (item && q && one.at) {
     const c = item.context
     const ctx =
       `<div class="an-ctx">${c.earlier?.length ? `<ul class="earlier">${c.earlier.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}` +
@@ -96,20 +107,16 @@ export function labelTaskPage(v: { agent: string; one: One; summary?: List['task
     const cands = `<div class="an-cands">${item.candidates
       .map((k, i) => `<div class="an-cand"><h3>${names[i]}${k.source ? ` · ${esc(k.source)}` : ''}</h3><p>${esc(k.text)}</p>${k.calls?.length ? `<p class="calls">${esc(k.calls.join(' · '))}</p>` : ''}</div>`)
       .join('')}</div>`
-    const qs = t.questions
-      .map((q, i) => {
-        const id = `an-q${i}`
-        const options: [string, string][] = q.kind === 'pick' ? [['a', 'A'], ['b', 'B'], ['tie', 'Tie']] : [['pass', 'Pass'], ['fail', 'Fail'], ...(q.allowNa ? [['na', 'N/A'] as [string, string]] : [])]
-        const title = q.title && q.title !== q.text ? `<b>${esc(q.title)}</b>` : ''
-        return `<li><span class="q" id="${id}">${title}<span>${esc(q.text)}</span></span><input type="hidden" name="q" value="${esc(q.id)}">${segmented({ name: `v:${q.id}`, value: had.get(q.id) ?? '', options, labelledBy: id, size: 'sm' })}</li>`
-      })
-      .join('')
+    const options: [string, string, string][] = q.kind === 'pick' ? [['a', 'A', 'a'], ['b', 'B', 'b'], ['tie', 'Tie', 't']] : [['pass', 'Pass', 'p'], ['fail', 'Fail', 'f'], ...(q.allowNa ? [['na', 'N/A', 'n'] as [string, string, string]] : [])]
+    const title = q.title && q.title !== q.text ? q.title : ''
     const form =
-      `<form method="post" action="${path}" data-annotate><input type="hidden" name="action" value="answer"><input type="hidden" name="item" value="${esc(item.key)}">` +
-      `<ul class="an-qs">${qs}</ul><div class="an-go"><input name="note" value="${esc(note)}" maxlength="500" placeholder="Note" aria-label="Note">` +
-      `<a class="k-btn" data-skip href="${path}?after=${encodeURIComponent(item.key)}">Skip</a><button class="k-primary">Save</button></div></form>`
-    body = section(`${item.index} of ${t.count}`, ctx + cands + form) + `<script src="${ANNOTATE_JS_HREF}" defer></script>`
-  } else body = `<p class="k-empty">Every item has your answers.</p>`
+      `<form class="an-q" method="post" action="${path}" data-annotate><input type="hidden" name="action" value="answer"><input type="hidden" name="item" value="${esc(item.key)}"><input type="hidden" name="question" value="${esc(q.id)}">` +
+      `<h2>${esc(title || q.text)}</h2>${title ? `<p>${esc(q.text)}</p>` : ''}` +
+      `<div class="an-vals">${options.map(([val, label, key]) => `<button name="value" value="${val}" aria-pressed="${one.value === val}">${label}<kbd aria-hidden="true">${key}</kbd></button>`).join('')}</div></form>`
+    const back = one.at > 1 ? `<a data-back href="${path}?at=${one.at - 1}">Back</a>` : '<span></span>'
+    const skip = one.at < one.steps ? `<a data-skip href="${path}?at=${one.at + 1}">Skip</a>` : '<span></span>'
+    body += section(`Reply ${item.index} of ${t.count} · question ${((one.at - 1) % t.questions) + 1} of ${t.questions}`, ctx + cands + form) + `<nav class="an-nav">${back}<span>${one.at} of ${one.steps}</span>${skip}</nav><script src="${ANNOTATE_JS_HREF}" defer></script>`
+  } else body += `<p class="k-empty">Every question has your answers. <a href="${path}?at=1">Start over</a></p>`
   const del =
     `<div class="k-danger"><details><summary class="k-quiet">Delete task</summary><form method="post" action="${path}" class="k-inline"><input type="hidden" name="action" value="delete">` +
     `<span>${esc(`Delete ${t.name} and every answer?`)}</span><a class="k-btn" href="${path}">Keep</a><button class="k-danger-go">Delete</button></form></details></div>`
@@ -121,12 +128,11 @@ export function labelTaskPage(v: { agent: string; one: One; summary?: List['task
   )
 }
 
-/** A labeling form's answers: one per question with a value; the questions come from hidden `q` fields. */
+/** A labeling form's answer: its question, and the value of the button pressed. */
 export function answersFromForm(form: URLSearchParams): { question: string; value: string }[] {
-  return form
-    .getAll('q')
-    .map((q) => ({ question: q, value: form.get(`v:${q}`) ?? '' }))
-    .filter((a) => a.value)
+  const q = form.get('question')
+  const v = form.get('value')
+  return q && v ? [{ question: q, value: v }] : []
 }
 
 /** A sentence for an error on the Labels pages; undefined for a task or item that isn't there (a 404). */

@@ -110,13 +110,19 @@ test('the service: tasks from the newest replies, blind items, answers, export a
   // The same replies aren't taken twice.
   await assert.rejects(svc.create('fern', caller, {}), (e: unknown) => e instanceof AnnotateError && e.status === 400)
   const one = await svc.item('fern', caller, { task: made.key })
+  assert.equal(one.steps, 2)
+  assert.equal(one.at, 1)
+  assert.equal(one.question?.id, 'grounded')
   assert.equal(one.item?.context.message, 'question e2')
   assert.deepEqual(one.item?.context.earlier, ['earlier', 'ok'])
   assert.deepEqual(one.item?.candidates, [{ text: 'two', calls: ['search'], source: 'm' }])
   const r = await svc.answer('fern', caller, { task: made.key, item: one.item!.key, answers: [{ question: 'grounded', value: 'pass' }] })
   assert.equal(r.answered, 1)
-  assert.ok(r.next)
+  assert.equal(r.next, 2)
   await assert.rejects(svc.answer('fern', caller, { task: made.key, item: one.item!.key, answers: [] }), /answer at least one/)
+  await assert.rejects(svc.item('fern', caller, { task: made.key, at: 3 }), /at is 1 to 2/)
+  // Back shows the step answered, with its value.
+  assert.equal((await svc.item('fern', caller, { task: made.key, at: 1 })).value, 'pass')
   await assert.rejects(svc.item('fern', caller, { task: 'tnope' }), (e: unknown) => e instanceof AnnotateError && e.status === 404)
   const list = await svc.list('fern', caller)
   assert.deepEqual(list.tasks[0].questions[0].agreement, { agreed: 2, of: 2, validated: true })
@@ -127,8 +133,43 @@ test('the service: tasks from the newest replies, blind items, answers, export a
   const html = labelTaskPage({ agent: 'fern', one: await svc.item('fern', caller, { task: made.key }), summary: list.tasks[0] }).body
   assert.match(String(html), /question e1/)
   assert.doesNotMatch(String(html), /\bit\b answers/)
+  assert.match(String(html), /aria-pressed="false">Pass/)
   assert.match(String(labelsPage({ agent: 'fern', list }).body), /1 of 2/)
-  const form = new URLSearchParams([['q', 'grounded'], ['v:grounded', 'fail'], ['q', 'other']])
-  assert.deepEqual(answersFromForm(form), [{ question: 'grounded', value: 'fail' }])
+  assert.deepEqual(answersFromForm(new URLSearchParams([['question', 'grounded'], ['value', 'fail']])), [{ question: 'grounded', value: 'fail' }])
+  assert.deepEqual(answersFromForm(new URLSearchParams([['question', 'grounded']])), [])
   assert.equal(replyItems(eps, new Set(['e2']), 5, (c) => String(c.at(-1)?.args.text ?? ''), (t) => t, () => 0).length, 1)
+})
+
+test('one question at a time: answers join an item\'s earlier ones, the queue resumes at the first unanswered question', async () => {
+  const owner = new MemorySpace({ did, space })
+  const svc = annotateService(
+    { log: (x) => void x, open: async () => ({ name: 'fern', handle: 'fern.example', owner, space, write: (fn) => fn(space), criteria: async () => [], episodes: async () => [], validation: async () => undefined }) },
+    { replyOf: () => '', messageOf: (t) => t, sends: () => 0 },
+  )
+  const caller = { did }
+  const made = await svc.create('fern', caller, { items: replies, questions: ['Grounded?', 'Short?'] })
+  const steps: string[][] = []
+  let one = await svc.item('fern', caller, { task: made.key })
+  assert.equal(one.steps, 6)
+  // Answer three questions, then reopen: it resumes at the fourth.
+  for (let k = 0; k < 3; k++) {
+    steps.push([one.item!.key, one.question!.id])
+    const r = await svc.answer('fern', caller, { task: made.key, item: one.item!.key, answers: [{ question: one.question!.id, value: k === 1 ? 'fail' : 'pass' }] })
+    assert.equal(r.next, k + 2)
+    one = await svc.item('fern', caller, { task: made.key })
+  }
+  assert.equal(one.at, 4)
+  assert.equal(one.answered, 3)
+  // The first item's two answers are one record.
+  const answers = (await an.listAnswers(owner, space, made.key)).filter((a) => a.value.item === steps[0][0])
+  assert.equal(answers.length, 1)
+  assert.deepEqual(answers[0].value.answers.map((x) => x.value), ['pass', 'fail'])
+  // Changing one answer keeps the other.
+  await svc.answer('fern', caller, { task: made.key, item: steps[0][0], answers: [{ question: steps[1][1], value: 'na' }] })
+  const again = (await an.listAnswers(owner, space, made.key)).find((a) => a.value.item === steps[0][0])!
+  assert.deepEqual(again.value.answers.map((x) => x.value), ['pass', 'na'])
+  // Skipping past the end wraps to the first open step.
+  const r = await svc.answer('fern', caller, { task: made.key, item: steps[2][0], answers: [{ question: 'q:x', value: 'pass' }] }).catch((e: Error) => e)
+  assert.match(String(r), /no question q:x/)
+  valid(owner)
 })

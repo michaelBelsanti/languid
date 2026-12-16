@@ -298,6 +298,30 @@ export function nextItem<T extends { key: string }>(items: T[], answers: Stored<
   return undefined
 }
 
+/** One step of labeling: one question about one item. A task's steps go item by item, each item's questions in order. */
+export interface Step {
+  item: string
+  question: string
+}
+
+export const stepsOf = (task: Pick<Task, 'questions'>, items: { key: string }[]): Step[] => items.flatMap((i) => task.questions.map((q) => ({ item: i.key, question: q.id })))
+
+/** The labeler's value for each step they answered, by `item question`. */
+export function valuesOf(answers: Stored<Answer>[], labeler: string): Map<string, AnswerValue> {
+  const out = new Map<string, AnswerValue>()
+  for (const a of answers) if (a.value.labeler === labeler) for (const x of a.value.answers) out.set(`${a.value.item} ${x.question}`, x.value)
+  return out
+}
+
+/** The first step without the labeler's answer at or after `from` (0-based), wrapping; -1 when every step has one. */
+export function nextOpen(steps: Step[], values: Map<string, AnswerValue>, from = 0): number {
+  for (let k = 0; k < steps.length; k++) {
+    const i = (from + k) % steps.length
+    if (!values.has(`${steps[i].item} ${steps[i].question}`)) return i
+  }
+  return -1
+}
+
 /** Per question: how many items got each answer. */
 export function tally(task: Pick<Task, 'questions'>, answers: Stored<Answer>[]): Record<string, Partial<Record<AnswerValue, number>>> {
   const out: Record<string, Partial<Record<AnswerValue, number>>> = Object.fromEntries(task.questions.map((q) => [q.id, {}]))

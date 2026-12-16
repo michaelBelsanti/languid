@@ -140,8 +140,8 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
           return seeOtherWithNotice(res, who.did, labelsPath(agent, made.key), { text: `${sentence(made.says)}` })
         }
         if (form && task && form.get('action') === 'answer') {
-          const got = await an.answer(agent, caller, { task, item: form.get('item') ?? '', answers: answersFromForm(form), note: form.get('note') ?? '' })
-          return seeOther(res, got.next ? `${back}?item=${encodeURIComponent(got.next)}` : back)
+          const got = await an.answer(agent, caller, { task, item: form.get('item') ?? '', answers: answersFromForm(form) })
+          return seeOther(res, got.next ? `${back}?at=${got.next}` : back)
         }
         if (form && task && form.get('action') === 'delete') {
           await an.remove(agent, caller, { task })
@@ -150,7 +150,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
         if (form) return seeOther(res, back)
         const list = await an.list(agent, caller)
         if (!task) return writePage(req, res, labelsPage({ agent, list, notice: noticeFor(path) }))
-        const one = await an.item(agent, caller, { task, ...(url.searchParams.get('item') ? { item: url.searchParams.get('item') } : {}), ...(url.searchParams.get('after') ? { after: url.searchParams.get('after') } : {}) })
+        const one = await an.item(agent, caller, { task, ...(url.searchParams.get('at') ? { at: url.searchParams.get('at') } : {}) })
         return writePage(req, res, labelTaskPage({ agent, one, summary: list.tasks.find((t) => t.key === task), notice: noticeFor(path) }))
       } catch (e) {
         const text = annotateErrorText(e)
