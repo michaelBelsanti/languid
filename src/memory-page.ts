@@ -5,7 +5,7 @@
 import crypto from 'node:crypto'
 import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
 import { pathOfLabel, shown } from './files.ts'
-import { CHEVRON, dots, KIT_CSS, section } from './ui-kit.ts'
+import { CHEVRON, dots, KIT_CSS, section, switchRow } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -14,6 +14,8 @@ export interface MemoryView {
   agent: string
   handle: string
   blocks: Block[]
+  /** Whether it updates memory after conversations go quiet (its memory routine is on); from agent Settings since 2026-12-16. */
+  memoryAfter?: boolean
   notice?: Notice
 }
 
@@ -261,6 +263,7 @@ export function memoryPage(v: MemoryView): Page {
     `<div class="mem">` +
     section('Pinned', list(pinned, 'Nothing pinned.'), `<span>${n(pinnedChars)}</span>`).replace('<section class="k-sec">', '<section class="k-sec" id="pinned">') +
     section('Not pinned', list(rest, v.blocks.length ? 'Every file is pinned.' : 'No files yet.')).replace('<section class="k-sec">', '<section class="k-sec" id="unpinned">') +
+    section('Updates', `<ul class="k-list">${switchRow({ title: 'Update memory after conversations', on: !!v.memoryAfter, action: `${base}/settings`, name: 'memoryAfter', fields: { action: 'memory', to: `${base}/memory` }, id: 'memory-after' })}</ul>`) +
     `</div>`
 
   return page(

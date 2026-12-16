@@ -16,7 +16,7 @@ import { guardedFetch, resolveRepo, xrpcUrl } from '../atproto/identity.ts'
 import { decisionName, decisionUsable, isDecisionModel, } from '../decision-judge.ts'
 import { agentBase, esc, notFoundPage, sentence, simplePage, } from '../web.ts'
 import { budgetRefusal, } from '../owners.ts'
-import { AGENT_OWN, CHANGE_OPTIONS, suggestedMachine, } from '../machines.ts'
+import { AGENT_OWN, CHANGE_OPTIONS, isMemoryMachine, suggestedMachine, } from '../machines.ts'
 import { machineUsage, } from '../usage.ts'
 import { runTotals, } from '../runs.ts'
 import { tid } from '../atproto/tid.ts'
@@ -499,6 +499,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         agent: name,
         handle: h.entry.agent.handle,
         blocks: [...h.blocks.values()].map((b) => b.value),
+        memoryAfter: (await machinesOf(h).catch(() => [])).some((m) => isMemoryMachine(m.value) && m.value.enabled),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -1081,6 +1082,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
       res,
       evalsPage({
         agent: name,
+        ...(h.config.evals?.rubricAware ? { rubricAware: true } : {}),
         displayName: displayNameOf(h.entry),
         handle: h.entry.agent.handle,
         cases: cases.map((k) => ({

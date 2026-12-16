@@ -121,6 +121,15 @@ export function segmented(o: { name: string; value: string; options: [string, st
 export const tag = (text: string, state: 'on' | 'off' | 'bad' = 'off') => `<span class="k-tag${state === 'off' ? '' : ` ${state}`}"><i aria-hidden="true"></i>${esc(text)}</span>`
 
 /** A section with a label and an optional right-side note or link (HTML). */
+/** A row with a title and an On/Off switch that saves on press: a form posting `fields` plus `name`=on|off (the next value) to `action`. */
+export function switchRow(o: { title: string; on: boolean; action: string; name: string; fields?: Record<string, string>; id?: string }): string {
+  const hid = Object.entries(o.fields ?? {}).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')
+  return (
+    `<li${o.id ? ` id="${esc(o.id)}"` : ''}><div class="k-row"><span class="k-main"><span class="k-title">${esc(o.title)}</span></span><span class="k-do"><form method="post" action="${esc(o.action)}">${hid}<input type="hidden" name="${esc(o.name)}" value="${o.on ? 'off' : 'on'}">` +
+    `<button type="submit" class="k-sw" role="switch" aria-checked="${o.on}" aria-label="${esc(o.title)}"><span class="lbl">${o.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form></span></div></li>`
+  )
+}
+
 export const section = (label: string, body: string, aside = '') => `<section class="k-sec"><header><h2>${esc(label)}</h2>${aside}</header>${body}</section>`
 
 /** Label/value rows. Values are HTML. */

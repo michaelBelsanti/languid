@@ -62,10 +62,6 @@ export interface SettingsView {
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
-  /** Rubric-aware: the agent's graders in its prompt as one block, left out of training data (src/graders.ts). */
-  rubricAware?: boolean
-  /** Whether the agent updates memory after conversations go quiet (its memory routine is on). */
-  memoryAfter?: boolean
   /** Whether computer tools that change things ask first, run, or go to a classifier (the agent's config). Absent: ask. */
   approval?: 'ask' | 'allow' | 'auto'
   computers: { name: string; online: boolean; allowed: boolean }[]
@@ -81,8 +77,6 @@ export interface SettingsView {
   members?: { did: string; handle: string }[]
   /** Guests on Discord, Telegram and Colibri get turn and spend caps (src/inbound/guard.ts); off by default. */
   limitGuests?: boolean
-  /** Mentions, replies and quotes on Bluesky wake it (src/bsky-listen.ts). */
-  bskyWake?: boolean
   /** The Spaces it is in: groups by name, and whether it is in a Colibri community. */
   spaces?: { groups: string[]; colibri: boolean }
   /** Every rule of its script policy, builtins included: what the list of abilities reads (abilities.ts). */
@@ -108,6 +102,10 @@ export interface SettingsView {
   archivedThreads?: { rkey: string; name: string; updatedAt: string; archivedAt: string }[]
   /** Its MCP servers (Tools tab); undefined hides the cards' contents. */
   mcp?: McpView
+  /** The MCP Connections (src/connections.ts) not added yet, each one click under MCP servers. */
+  mcpConnections?: { id: string; name: string; what: string; auth: string }[]
+  /** A page of its own instead of the whole of Settings: More rules or Script permissions (2026-12-16: no folds). */
+  sub?: 'rules' | 'scripts'
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
   notice?: Notice
@@ -168,11 +166,11 @@ export const SETTINGS_TABS = [
   { id: 'general', label: 'Model', sections: ['model'] },
   { id: 'profile', label: 'Profile', sections: ['name', 'handle', 'app-passwords'] },
   { id: 'instructions', label: 'Instructions', sections: ['instructions'] },
-  { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'graders', 'tasks'] },
+  { id: 'threads', label: 'Threads', sections: ['archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
   { id: 'permissions', label: 'Permissions', sections: ['access', 'abilities', 'more', 'approval', 'sites', 'services', 'writes', 'scripts'] },
-  { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'move', 'delete'] },
+  { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'data', 'move', 'delete'] },
 ] as const
 
 /** The tab a card is on (General for anything unknown). */
@@ -231,7 +229,6 @@ const CSS =
   '.tag.on{border-color:var(--green);color:var(--green)}' +
   'dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem;margin:.25rem 0;font-size:.9rem}' +
   'dl.facts dt{color:var(--muted)}dl.facts dd{margin:0;word-break:break-all}' +
-  'details.advanced > summary{cursor:pointer;font-weight:600}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
   '.rules-for{border-top:var(--hairline) solid var(--hair);padding-top:var(--s-3);margin-top:var(--s-3)}.app-body>main .rules-for h3,.rules-for h3{margin:0 0 var(--s-2);font-size:var(--t-sm);font-weight:var(--w-medium);letter-spacing:0;text-transform:none;color:var(--fg)}' +
   '.rules-for .saved{margin-left:var(--s-2);font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted)}.rules-doc{margin:var(--s-3) 0 0;font-size:var(--t-sm)}.rules-doc a{color:var(--muted)}' +
@@ -268,7 +265,7 @@ const CSS =
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-1);margin-top:var(--s-1)}' +
   'button.chip{background:none;cursor:pointer;height:auto;line-height:inherit}' +
   '.chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);padding:0 var(--s-2);color:var(--muted)}' +
-  '.more .card{border:0;padding:0;margin:var(--s-5) 0 0}.more summary{cursor:pointer;color:var(--muted);font-size:var(--t-sm)}' +
+  '.set-sub{max-width:44rem;margin-top:var(--s-5)}.set-sub .card+.card{margin-top:var(--s-6)}' +
   '.badge{display:inline-flex;align-items:center;height:22px;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);margin-left:var(--s-2);vertical-align:middle}' +
   '.badge.ink{border-color:var(--fg);color:var(--fg)}' +
   '.mcp-head{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;justify-content:space-between}' +
@@ -437,17 +434,6 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
-  // ---- memory after conversations (the agent's memory routine, src/machines.ts MEMORY_MACHINE)
-  const memoryCard =
-    `<section class="card" id="memory"><h3>Memory</h3>` +
-    form(
-      'memory',
-      `<label class="choice"><input type="checkbox" name="memoryAfter" value="on"${v.memoryAfter ? ' checked' : ''}>` +
-        `<span>Update memory after conversations<small>When a conversation has been quiet for 30 minutes, ${esc(shown)} saves what’s worth remembering to <a href="${base}/memory">memory</a>.</small></span></label>` +
-        `<p><button class="small">Save</button></p>`,
-    ) +
-    `</section>`
-
   // ---- background jobs
   const jobsCard =
     `<section class="card" id="jobs"><h3>Background jobs</h3>` +
@@ -455,17 +441,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       'jobs',
       `<label class="choice"><input type="checkbox" name="wakeOnJobEnd" value="on"${v.wakeOnJobEnd ? ' checked' : ''}>` +
         `<span>Look over finished jobs<small>When a job ${esc(shown)} started ends, ${esc(shown)} gets a short turn, without tools, to read the result.</small></span></label>` +
-        `<p><button class="small">Save</button></p>`,
-    ) +
-    `</section>`
-
-  // ---- rubric-aware (Cameron, 2026-12-14): the graders in the agent's prompt, kept out of training data
-  const gradersCard =
-    `<section class="card" id="graders"><h3>Graders</h3>` +
-    form(
-      'rubric',
-      `<label class="choice"><input type="checkbox" name="rubricAware" value="on"${v.rubricAware ? ' checked' : ''}>` +
-        `<span>Show ${esc(shown)} its <a href="${base}/evals">graders</a></span></label>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
@@ -651,7 +626,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- script permissions (advanced)
   const policyCard =
-    `<section class="card" id="scripts"><details class="advanced"${v.notice?.text.startsWith('Script permissions') ? ' open' : ''}><summary>Script permissions (advanced)</summary>` +
+    `<section class="card" id="scripts">` +
     `<p class="muted">API methods ${esc(shown)}’s scripts may call. First match wins: <code>allow</code>, <code>approve</code> (ask first) or <code>deny</code>; no match is denied. Account, credential, identity and moderation methods are always denied.</p>` +
     `<p>${v.policy === undefined ? `${esc(shown)} uses the default rules.` : `${esc(shown)} uses custom rules.`}</p>` +
     form(
@@ -661,7 +636,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<p><button class="small">Save rules</button></p>`,
     ) +
     (v.policy === undefined ? '' : form('policy-default', `<button class="small" title="Drop the custom rules and go back to the default">Use the default rules</button>`)) +
-    `</details></section>`
+    `</section>`
 
   // ---- error reports
   const t = v.telemetry
@@ -802,6 +777,12 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<section class="card" id="mcp"><h3>MCP servers</h3>` +
     (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
     (remote.length ? `<ul class="k-list mcp-list">${remote.map(serverBlock).join('')}</ul>` : '') +
+    // The catalog's servers not added yet (src/connections.ts): one click each, then the vendor's sign-in when it needs one.
+    (v.mcpConnections?.length
+      ? `<ul class="k-list mcp-list">${v.mcpConnections
+          .map((c) => `<li><div class="k-row"><span class="k-av" aria-hidden="true">${esc(c.name.slice(0, 1))}</span><span class="k-main"><span class="k-title">${esc(c.name)}</span><span class="k-sub">${esc(`${c.what} · ${c.auth}`)}</span></span>${form('mcp-connection', hidden('id', c.id) + '<button class="small">Connect</button>')}</div></li>`)
+          .join('')}</ul>`
+      : '') +
     CONNECT_APPS.filter((a) => !remote.some((s) => s.url === a.url && s.account === 'agent'))
       .map((a) => form('connect-app', hidden('app', a.id) + `<button class="small">Connect ${esc(a.name)}</button>`))
       .join('') +
@@ -893,15 +874,10 @@ export function agentSettingsPage(v: SettingsView): Page {
         : '',
       'members',
     ) +
-    row('Limit guests', seg('limitGuests', 'Limit guests', v.limitGuests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'limit-guests') +
-    row('Wake on Bluesky mentions', seg('bskyWake', 'Wake on Bluesky mentions', v.bskyWake ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'bluesky-wake')
+    row('Limit guests', seg('limitGuests', 'Limit guests', v.limitGuests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'limit-guests')
+  // Wakes on Bluesky and Colibri's channels are on the agent's Apps (2026-12-16).
   const sp = v.spaces ?? { groups: [], colibri: false }
-  const spaceRows =
-    sp.groups.length || sp.colibri
-      ? groupHead('Spaces') +
-        (sp.groups.length ? row('Groups', `<span class="tag">Reads and writes</span>`, chips(sp.groups)) : '') +
-        (sp.colibri ? row('Colibri', `<a class="k-btn" href="${base}/settings/colibri">Channels</a>`) : '')
-      : ''
+  const spaceRows = sp.groups.length ? groupHead('Spaces') + row('Groups', `<span class="tag">Reads and writes</span>`, chips(sp.groups)) : ''
   // Plain pages open unasked (methods.ts plainPublicPage); a link with a query string asks unless its site is listed.
   const webRows = groupHead('The web') + row('Open links', `<span class="tag">Always</span>`, chips(v.fetchDomains ?? []))
   const computerRows = v.rules.map(
@@ -920,11 +896,15 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<section class="card" id="abilities"><h3>What ${esc(shown)} can do</h3>` +
     form('abilities', `<ul class="rows abilities">${peopleRows}${abilityRows.join('')}${spaceRows}${webRows}${computerRows.join('')}${everythingElse}</ul><p><button class="small">Save</button></p>`) +
     `</section>`
-  const moreOpen = !!v.notice && !v.notice.text.startsWith('Saved what')
+  // More rules and Script permissions are pages of their own (2026-12-16: every fold becomes its own page).
+  const linkRow = (href: string, title: string, sub = '') =>
+    `<li><a class="k-row" href="${esc(href)}"><span class="k-main"><span class="k-title">${esc(title)}</span>${sub ? `<span class="k-sub">${esc(sub)}</span>` : ''}</span>${CHEVRON}</a></li>`
   const moreCard =
-    `<section class="card more" id="more"><details${moreOpen ? ' open' : ''}><summary>More rules</summary>` +
-    sitesCard + servicesCard + writesCard + policyCard +
-    `</details></section>`
+    `<section class="card" id="more"><ul class="k-list">` +
+    linkRow(`${base}/settings/rules`, 'More rules', 'Sites, services and kinds of data') +
+    linkRow(`${base}/settings/scripts`, 'Script permissions', v.policy === undefined ? 'Default rules' : 'Custom rules') +
+    `</ul></section>`
+  const dataCard = `<section class="card" id="data"><ul class="k-list">${linkRow(`${base}/records`, 'Browse data')}</ul></section>`
 
   const cards: Record<string, string> = {
     name: nameCard,
@@ -933,9 +913,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     model: modelCard,
     instructions: promptCard,
     'long-threads': compactionCard,
-    memory: memoryCard,
     jobs: jobsCard,
-    graders: gradersCard,
     archived: archivedCard,
     tasks: tasksCard,
     computers: computersCard,
@@ -953,10 +931,25 @@ export function agentSettingsPage(v: SettingsView): Page {
     scripts: '',
     errors: reportsCard,
     about,
+    data: dataCard,
     move: moveCard,
     delete: deleteCard,
   }
-  // Permissions was called Records; old links still land there.
+  if (v.sub) {
+    const title = v.sub === 'rules' ? 'More rules' : 'Script permissions'
+    return page(
+      200,
+      `${title} · Languid`,
+      KIT_CSS +
+        CSS +
+        AGENT_HEAD('settings') +
+        `<p class="k-crumb"><a href="${base}/settings?tab=permissions#more">Settings</a></p><div class="k-head"><div><h1>${title}</h1></div></div>` +
+        toast(v.notice) +
+        `<div class="set-sub">${v.sub === 'rules' ? sitesCard + servicesCard + writesCard : policyCard}</div>`,
+      { path: `${base}/settings/${v.sub}`, app: true, script: true },
+    )
+  }
+
   // Permissions was called Records; old links still land there.
   const tab = SETTINGS_TABS.find((x) => x.id === (v.tab === 'records' ? 'permissions' : v.tab))
   // A group whose first card has the group's own name drops that card's heading; its Saved goes beside the group's.

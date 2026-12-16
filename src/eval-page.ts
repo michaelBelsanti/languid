@@ -3,7 +3,7 @@
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
 import { reviewSection } from './eval-editor.ts'
-import { CHEVRON, KIT_CSS, emptyState, section } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, emptyState, section, switchRow } from './ui-kit.ts'
 import { AGENT_HEAD, VERDICT_ICONS, agentBase, esc, toast, page, plainCaseName, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -84,6 +84,8 @@ export interface EvalTrialRow {
 
 export interface EvalsView {
   agent: string
+  /** Rubric-aware: its graders in its prompt, kept out of training data (src/graders.ts); from agent Settings since 2026-12-16. */
+  rubricAware?: boolean
   /** The agent's name as the owner sees it. */
   displayName?: string
   handle: string
@@ -495,7 +497,8 @@ function gradersSection(v: EvalsView, form: (act: string, body: string, attrs?: 
     `<span class="k-do">${form('grader-retire', hidden('grader', g.rkey) + hidden('by', g.author) + hidden('value', 'off') + '<button class="small">Restore</button>')}</span></div></li>`
   const retiredFold = retired.length ? `<details class="cc-more sp-past"><summary>Retired ${retired.length}</summary><ul class="k-list">${retired.map(restore).join('')}</ul></details>` : ''
   if (!v.graders.length) return emptyState({ icon: THUMB, title: 'No graders yet', line: `Write what a good reply from ${who} does, one line at a time`, action: { href: `${action}/new`, label: 'New grader' } })
-  return section('Graders', list + newGrader + retiredFold, `<span>${on} of ${live.length} grade live replies</span>`)
+  const aware = `<ul class="k-list sp-aware">${switchRow({ title: `Show ${who} its graders`, on: !!v.rubricAware, action: `${agentBase(v.agent)}/settings`, name: 'rubricAware', fields: { action: 'rubric', to: action }, id: 'graders-aware' })}</ul>`
+  return section('Graders', list + newGrader + retiredFold + aware, `<span>${on} of ${live.length} grade live replies</span>`)
 }
 
 /** A line of daily pass rates over 30 days, small; days with no graded reply leave a gap. */
