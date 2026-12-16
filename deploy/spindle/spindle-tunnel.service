@@ -1,0 +1,12 @@
+[Unit]
+Description=Cloudflare tunnel: spindle.languid.ai -> 127.0.0.1:6555
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/cloudflared tunnel --no-autoupdate run --token-file %h/.config/spindle/tunnel.token
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

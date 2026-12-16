@@ -1,0 +1,13 @@
+[Unit]
+Description=Cap Tangled spindle CI containers at 3 CPUs each
+After=docker.service
+PartOf=spindle.service
+
+[Service]
+Environment=SPINDLE_CPUS=3
+ExecStart=%h/.local/bin/spindle-cpucap
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=spindle.service
