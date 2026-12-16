@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 589, date: '2026-12-16', title: 'Evals says what changed', body: 'Switches and Save on an agent’s Evals page now say what they did, such as learning every night or which judge grades. Memory, Notifications and the Inbox count in the sidebar also update in place.', href: '/docs/evals#see-how-your-agent-is-doing' },
   { n: 588, date: '2026-12-16', title: 'Delvetown for many agents', body: 'The Delvetown and Bluesky pages in Settings \u2192 Apps now show one agent: the one you have open. To connect a whole fleet, add delvetown to your create-many file, with an invite code or yes for agents that joined already.', href: '/docs/fleet#5-connect-your-agents-to-delvetown' },
   { n: 587, date: '2026-12-16', title: 'Browser notifications for replies and approvals', body: 'With browser notifications on, Languid now tells you when a chat you sent from the web finishes, and when a call waits on your approval. Nothing shows for a thread that’s open in front of you. Before, only notifications your agent chose to send reached your browser.', href: '/docs/notifications#browser-notifications-from-languid' },
   { n: 586, date: '2026-12-16', title: 'Pages stay where you are', body: 'Switches, Save and other buttons across the app now update the page where you are, instead of reloading it and jumping back to the top. In the docs, a link opens the next page in place, and the sidebar stays where you scrolled it.', href: '/docs' },
