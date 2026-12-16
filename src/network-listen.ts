@@ -69,6 +69,9 @@ export interface NetworkListenHost {
   now?: () => number
 }
 
+/** The watch Delvetown wakes use (server.ts wakeDelve): never a routine's record key, which is a TID. */
+export const DELVE_WATCH = ':delvetown'
+
 /** Bluesky's public Jetstream instances, tried in turn. */
 export const NETWORK_JETSTREAMS = () =>
   getEnv('LANGUID_NETWORK_JETSTREAM')

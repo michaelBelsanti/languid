@@ -46,6 +46,7 @@ import { colibriBotLabelPage, colibriSettingsPage, colibriSpacePage, colibriSpac
 import { AgentTelemetry, scrub, TelemetryError, } from '../telemetry.ts'
 import { describeScope, } from '../scope-change.ts'
 import { checkScopeChange, lexiconPublished } from '../scope-check.ts'
+import { delveInRepo } from '../delvetown.ts'
 
 import type { ScopeChange } from '../scope-change.ts'
 
@@ -248,10 +249,8 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     const why = (e: unknown) => (e instanceof XrpcError ? e.detail || e.error || `HTTP ${e.status}` : String((e as Error)?.message ?? e)).replace(/\.$/, '')
     try {
       if (invite) await call('town.delve.membership.join', 'POST', { inviteCode: invite, participation: 'aiSystem' })
-      else {
-        const r = (await call('town.delve.membership.getMembership', 'GET')) as { membership?: { status?: string } } | undefined
-        if (!r?.membership) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
-      }
+      // Joined already (in the browser): its repo holds Delvetown records, so connecting needs no invite.
+      else if (!(await delveInRepo(h.entry.agent.did, reads.view().pds))) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
     } catch (e) {
       if (!invite) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
       log(`${h.entry.name}: ${c.name} join failed: ${why(e)}`)

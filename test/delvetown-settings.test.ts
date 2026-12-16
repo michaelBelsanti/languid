@@ -137,4 +137,7 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   await svc.networkListener.work()
   assert.equal(fired.length, 1)
   assert.match(fired[0].value.prompt, /3net2/)
+  // The reply woke the agent through Delvetown's own path, from Jetstream: a thread of its own, the post in its turn.
+  const thread = await waitFor(async () => (await client.listThreads()).find((t) => t.title?.startsWith('Delvetown: @')), { label: 'the reply wakes the agent in a Delvetown thread' })
+  assert.ok(thread)
 })

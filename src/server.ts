@@ -98,7 +98,7 @@ import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { TileReader } from './tiles.ts'
-import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyOff, bskyTurn, PARENT_HEIGHT, parentsOf, rootOf, withViewEmbed, type BskyPost, type SocialApp } from './bsky-listen.ts'
+import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyOff, bskyTurn, PARENT_HEIGHT, parentsOf, parseNotification, rootOf, withViewEmbed, type BskyNotification, type BskyPost, type SocialApp } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, parsePolicy, serviceRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -252,7 +252,8 @@ import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.
 import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
-import { MAX_FROM, NetworkListener, networkPrompt, postNotification, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
+import { delveInRepo, repoRecord } from './delvetown.ts'
+import { DELVE_WATCH, MAX_FROM, NetworkListener, type NetworkEvent, networkPrompt, postNotification, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -13756,31 +13757,22 @@ export function createService(opts: ServeOptions) {
     })
   }
   /**
-   * Whether the agent's account is in Delvetown, as Delvetown says (town.delve.membership.getMembership as the agent):
-   * an agent that joined in the browser (docs/site/join-delvetown.md) has no Languid connection until its owner connects
-   * it, and Settings → Apps shows it as joined. Kept 10 minutes; undefined when Delvetown couldn't say (kept a minute).
+   * Whether the agent's account is in Delvetown: its repo holds town.delve.* records (a post, a like, a profile), as an
+   * agent that joined in the browser (docs/site/join-delvetown.md) has. Read from its own PDS, kept 10 minutes; undefined
+   * when the PDS couldn't say (kept a minute).
    */
+  const delveConn = connection('delve')
   const delveMembers = new Map<string, { member: boolean | undefined; at: number }>()
   const delveMember = async (agent: string): Promise<boolean | undefined> => {
     if (opts.delveMember) return opts.delveMember(agent)
     const had = delveMembers.get(agent)
     if (had && Date.now() - had.at < (had.member === undefined ? 60_000 : 600_000)) return had.member
+    const did = reads.agent(agent)?.agent.did
     let member: boolean | undefined
-    try {
-      const r = (await Promise.race([
-        bskyCall(agent, 'town.delve.membership.getMembership', {}, DELVE_APPVIEW),
-        new Promise((_, no) => setTimeout(() => no(new Error('Delvetown took too long')), 5_000).unref?.()),
-      ])) as { membership?: { joined?: boolean; status?: string } } | undefined
-      member = !!r?.membership && r.membership.joined !== false && r.membership.status !== 'withdrawn'
-    } catch (e) {
-      // Not a member reads as an error on some AppViews; an outage reads the same: say nothing either way.
-      if (e instanceof XrpcError && (e.status === 400 || e.status === 404)) member = false
-      else dropped("Delvetown membership unknown: Apps shows the invite form", e)
-    }
+    if (did) member = await delveInRepo(did, reads.view().pds).catch((e: unknown) => dropped("an agent's Delvetown records not listed: Apps shows the invite form", e) as undefined)
     delveMembers.set(agent, { member, at: Date.now() })
     return member
   }
-  const delveConn = connection('delve')
   const postEmbeds = new PostEmbeds({ log })
   const tileReader = new TileReader({ localPds: () => reads.pds(), log })
   const bskyListener = new BskyListener({
@@ -13839,60 +13831,65 @@ export function createService(opts: ServeOptions) {
   })
 
   /**
-   * Delve wake-on-mention: the same, for agents that connected Delve (src/connections.ts). Delve's AppView is a fork of
-   * Bluesky's, so town.delve.notification.listNotifications and getPostThread read the same; the agent answers with a
-   * town.delve.feed.post. Group posts (includeSpaces) don't wake it yet.
+   * Delvetown wakes: from its records on Jetstream, not its AppView or MCP server (Cameron, 2026-12-16: "we just need to go
+   * to the jetstream for a listener"). Delvetown is a fork of Bluesky's app with the same records under town.delve.*, so a
+   * town.delve.feed.post that replies to, quotes or mentions an agent that connected Delvetown (src/connections.ts) wakes it
+   * as a Bluesky notification does: one host-wide socket (the network routines' listener, src/network-listen.ts), the
+   * earlier posts read from their authors' own repos, and the agent answers with a town.delve.feed.post of its own.
    */
-  const delveListener = new BskyListener({
-    label: 'delve',
-    agents: () =>
-      Object.values(reads.view().agents)
-        .filter((a) => a.delve?.listen)
-        .map((a) => ({ name: a.name, did: a.agent.did, ...(a.delve?.since && Number.isFinite(Date.parse(a.delve.since)) ? { since: Date.parse(a.delve.since) } : {}) })),
-    list: async (agent) => {
-      const r = (await bskyCall(agent, 'town.delve.notification.listNotifications', { limit: 30, reasons: [...BSKY_WAKE_REASONS] }, DELVE_APPVIEW)) as { notifications?: unknown[] }
-      return Array.isArray(r?.notifications) ? r.notifications : []
-    },
-    wake: async (agent, woke) => {
-      let n = woke
-      const h = await store(agent, null)
-      if (!h.entry.delve?.listen) return false
-      // Settings → Apps → Delvetown: the kinds its owner turned off don't wake it.
-      if (!h.delveWakeReasons().has(n.reason)) return `${n.reason === 'reply' ? 'replies' : `${n.reason}s`} are off in its Delvetown settings`
-      const owner = h.entry.owner ?? reads.installOwner()
-      if (!owner) throw new Error('the agent has no owner')
-      const self = h.entry.agent.did
-      let parents: BskyPost[] = []
-      // The thread view: its earlier posts, and the post's own embed as the AppView shows it (a quote's text).
-      if (n.reply || n.embed?.length) {
-        const thread = await bskyCall(agent, 'town.delve.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: PARENT_HEIGHT }, DELVE_APPVIEW).catch((e: unknown) => log(`delve ${agent}: thread not read: ${e instanceof Error ? e.message : e}`))
-        parents = parentsOf(thread)
-        n = withViewEmbed(n, thread)
-      }
-      const members = h.members()
-      const turn = bskyTurn(n, { self, parents, owner, members, app: 'delve' })
-      const root = rootOf(n).uri
-      const got = await delveInbound.receive(bskyMessage(n, agent, self, owner, members, 'delve'), {
-        entry: { agent, owner, author: n.author.did },
-        policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
-        routes: { get: (k) => h.entry.delve?.routes?.[k], set: (k, thread) => h.setBskyRoute(k, thread, 'delve') },
-        outlet: { limits: { maxLen: 3000, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined },
-        title: `Delvetown: @${n.author.handle}`.slice(0, 120),
-        placeWords: `Delvetown, the conversation at ${root}`,
-        render: () => turn,
-        silent: true,
-        reminder: () => '',
-        errorText: () => '',
-        buttonPrefix: 'v',
-        note: (t) => log(`delve ${agent}: ${t}`),
-      })
-      if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
-      return got.taken || (got.why === 'already taken' ? false : got.why)
-    },
-    handled: (agent, indexedAt) => void store(agent, null).then((h) => h.bskyHandled(indexedAt, 'delve'), (e: unknown) => log(`delve ${agent}: mark not saved: ${e instanceof Error ? e.message : e}`)),
-    log,
-    trouble: (agent, line) => socialTrouble('delve', agent, line),
-  })
+  /** The thread's first post and the one replied to, read from their repos: what the agent sees before the new post. */
+  async function delveParents(n: BskyNotification): Promise<BskyPost[]> {
+    if (!n.reply) return []
+    const uris = [...new Set([n.reply.root.uri, n.reply.parent.uri])].filter((u) => u !== n.uri)
+    const posts = await Promise.all(
+      uris.map(async (uri): Promise<BskyPost | undefined> => {
+        const v = await repoRecord(uri, reads.view().pds).catch((e: unknown) => dropped('an earlier Delvetown post not read: the wake goes on without it', e))
+        if (!v) return undefined
+        const did = uri.slice(5, uri.indexOf('/', 5))
+        const handle = await handleOfDid(did).catch(() => did)
+        const at = typeof v.createdAt === 'string' ? Date.parse(v.createdAt) : Number.NaN
+        return { uri, author: { did, handle, isBot: false }, text: typeof v.text === 'string' ? v.text : '', at: Number.isFinite(at) ? at : 0 }
+      }),
+    )
+    return posts.filter((x): x is BskyPost => !!x)
+  }
+  /** Wake an agent for a Delvetown post from Jetstream. */
+  async function wakeDelve(agent: string, e: NetworkEvent): Promise<'fired' | 'gone'> {
+    const h = await store(agent, null)
+    if (!h.entry.delve?.listen) return 'gone'
+    const self = h.entry.agent.did
+    const reason = postNotification(e.record, self)
+    // Settings → Apps → Delvetown: the kinds its owner turned off don't wake it.
+    if (!reason || !h.delveWakeReasons().has(reason)) return 'gone'
+    const since = h.entry.delve.since ? Date.parse(h.entry.delve.since) : Number.NaN
+    if (Number.isFinite(since) && Math.floor(e.timeUs / 1000) < since) return 'gone'
+    const handle = await handleOfDid(e.did).catch(() => e.did)
+    const n = parseNotification({ uri: e.uri, cid: e.cid, reason, author: { did: e.did, handle }, record: e.record, indexedAt: new Date(Math.floor(e.timeUs / 1000)).toISOString() })
+    if (!n) return 'gone'
+    const owner = h.entry.owner ?? reads.installOwner()
+    if (!owner) throw new Error('the agent has no owner')
+    const parents = await delveParents(n)
+    const members = h.members()
+    const turn = bskyTurn(n, { self, parents, owner, members, app: 'delve' })
+    const root = rootOf(n).uri
+    const got = await delveInbound.receive(bskyMessage(n, agent, self, owner, members, 'delve'), {
+      entry: { agent, owner, author: n.author.did },
+      policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
+      routes: { get: (k) => h.entry.delve?.routes?.[k], set: (k, thread) => h.setBskyRoute(k, thread, 'delve') },
+      outlet: { limits: { maxLen: 3000, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined },
+      title: `Delvetown: @${n.author.handle}`.slice(0, 120),
+      placeWords: `Delvetown, the conversation at ${root}`,
+      render: () => turn,
+      silent: true,
+      reminder: () => '',
+      errorText: () => '',
+      buttonPrefix: 'v',
+      note: (t) => log(`delvetown ${agent}: ${t}`),
+    })
+    if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
+    if (got.taken) log(`delvetown ${agent}: ${reason} ${e.uri} woke it`)
+    return got.taken ? 'fired' : 'gone'
+  }
 
   /**
    * Tangled wakes (src/tangled-listen.ts): one host-wide Jetstream socket for Tangled's issues, pull requests, patch
@@ -14005,10 +14002,13 @@ export function createService(opts: ServeOptions) {
   const networkListener = new NetworkListener(
     {
       watches: () =>
-        Object.values(reads.view().agents).flatMap((a) =>
-          (a.network ?? []).map((n) => ({ agent: a.name, did: a.agent.did, rkey: n.rkey, trigger: { collection: n.collection, ...(n.from ? { from: [...n.from] } : {}), ...(n.mentions ? { mentions: true as const } : {}) } })),
-        ),
+        Object.values(reads.view().agents).flatMap((a) => [
+          ...(a.network ?? []).map((n) => ({ agent: a.name, did: a.agent.did, rkey: n.rkey, trigger: { collection: n.collection, ...(n.from ? { from: [...n.from] } : {}), ...(n.mentions ? { mentions: true as const } : {}) } })),
+          // Delvetown wakes (wakeDelve): posts that name the agent, while it's connected.
+          ...(a.delve?.listen ? [{ agent: a.name, did: a.agent.did, rkey: DELVE_WATCH, trigger: { collection: 'town.delve.feed.post', mentions: true as const } }] : []),
+        ]),
       fire: async (w, e) => {
+        if (w.rkey === DELVE_WATCH) return wakeDelve(w.agent, e)
         if (!reads.agent(w.agent)) return 'gone'
         const h = await store(w.agent, null)
         const handle = await handleOfDid(e.did).catch((x: unknown) => dropped('a record author with no handle found: the run names the DID', x))
@@ -16782,7 +16782,6 @@ export function createService(opts: ServeOptions) {
         bskyListener.start()
         tangledListener.start()
         networkListener.start()
-        delveListener.start()
       } else if (opts.networkSocket) networkListener.start()
       if (opts.ops) {
         ops.start()
@@ -16976,7 +16975,6 @@ export function createService(opts: ServeOptions) {
       bskyListener.stop()
       tangledListener.stop()
       networkListener.stop()
-      delveListener.stop()
       await ticking
       await sailReconciling
       // Machine runs stop at the abort; their records say where to go on after a restart.
