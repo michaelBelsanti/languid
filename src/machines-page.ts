@@ -11,7 +11,7 @@ import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { canonicalModelId } from './model-aliases.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { shortWhen } from './activity-page.ts'
-import { CHEVRON, emptyState, KIT_CSS, kv, section, tag } from './ui-kit.ts'
+import { CHEVRON, copyButton, emptyState, KIT_CSS, kv, section, tag } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 import { dropped } from './dropped.ts'
 
@@ -435,7 +435,7 @@ export function machinePage(v: MachineView): Page {
     about.push([
       'Link',
       v.hookUrl
-        ? `<span class="m-hook"><code id="m-hook">${esc(v.hookUrl)}</code><button type="button" class="small" data-copy-text="${esc(v.hookUrl)}">Copy</button>` +
+        ? `<span class="m-hook"><code id="m-hook">${esc(v.hookUrl)}</code>${copyButton({ text: v.hookUrl, label: 'Copy link' })}` +
           `<form method="post" action="${at}">${hidden('action', 'new-link')}<button class="small k-quiet">New link</button></form></span>`
         : `<span class="m-hook"><span>No link yet.</span><form method="post" action="${at}">${hidden('action', 'new-link')}<button class="small">Make a link</button></form></span>`,
     ])

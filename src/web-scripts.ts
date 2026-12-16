@@ -690,14 +690,17 @@ export const FORMS_JS = String.raw`(() => {
     const a = e.target instanceof Element ? e.target.closest('a[data-copy-open]') : null
     if (a && navigator.clipboard) navigator.clipboard.writeText(a.dataset.copyOpen || '').catch(() => {})
   })
-  // A Copy button (button[data-copy-text], a routine's link) puts its text on the clipboard and says so for a moment.
+  // A copy button (button[data-copy-text], ui-kit copyButton) puts its text on the clipboard and turns to a check for a moment.
   document.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest('button[data-copy-text]') : null
     if (!b || !navigator.clipboard) return
     navigator.clipboard.writeText(b.dataset.copyText || '').then(() => {
-      const was = b.textContent
-      b.textContent = 'Copied'
-      setTimeout(() => { b.textContent = was }, 1500)
+      if (!b.dataset.label) b.dataset.label = b.getAttribute('aria-label') || 'Copy'
+      b.classList.add('done')
+      b.title = 'Copied'
+      b.setAttribute('aria-label', 'Copied')
+      clearTimeout(b._reset)
+      b._reset = setTimeout(() => { b.classList.remove('done'); b.title = 'Copy'; b.setAttribute('aria-label', b.dataset.label) }, 1500)
     }, () => {})
   })
   // A form that saves as you go (form[data-autosave], an agent's Settings): a select saves when picked, a field or box when you
@@ -1274,14 +1277,17 @@ export const DOCS_JS = String.raw`(() => {
     pageDone.abort()
     pageDone = new AbortController()
     const signal = pageDone.signal
-  for (const button of document.querySelectorAll('.cmd .copy, .code-block .copy')) {
+  for (const button of document.querySelectorAll('.cmd .copy:not([data-copy-text]), .code-block .copy')) {
     button.hidden = false
     let timer
+    const label = button.getAttribute('aria-label') || 'Copy'
     button.addEventListener('click', async () => {
       const code = button.closest('.cmd, .code-block').querySelector('code')
       try {
         await navigator.clipboard.writeText(code.textContent)
         button.classList.add('done')
+        button.title = 'Copied'
+        button.setAttribute('aria-label', 'Copied')
       } catch {
         const range = document.createRange()
         range.selectNodeContents(code)
@@ -1292,7 +1298,9 @@ export const DOCS_JS = String.raw`(() => {
       clearTimeout(timer)
       timer = setTimeout(() => {
         button.classList.remove('done')
-      }, 1600)
+        button.title = 'Copy'
+        button.setAttribute('aria-label', label)
+      }, 1500)
     })
   }
   // "A turn, step by step": the steps under the map become a stepper, and each lights up its parts of the map.
@@ -1864,6 +1872,7 @@ export const CHAT_JS = String.raw`(() => {
     button.insertAdjacentHTML('afterbegin', ${JSON.stringify(COPY_INNER)})
     button.type = 'button'
     button.setAttribute('aria-label', 'Copy code')
+    button.title = 'Copy'
     const feedback = toolbar.appendChild(el('span', 'sr-only'))
     feedback.setAttribute('role', 'status')
     let reset
@@ -1873,14 +1882,17 @@ export const CHAT_JS = String.raw`(() => {
       try {
         await copyText(text)
         button.classList.add('done')
+        button.title = 'Copied'
         feedback.textContent = 'Code copied to clipboard'
       } catch {
+        // A failure says so in words: rare, and the icon alone can't.
         button.textContent = 'Copy failed'
         feedback.textContent = 'Copy failed. Select it to copy manually.'
       } finally {
         button.disabled = false
         reset = setTimeout(() => {
           button.classList.remove('done')
+          button.title = 'Copy'
           if (!button.firstElementChild) { button.textContent = ''; button.insertAdjacentHTML('afterbegin', ${JSON.stringify(COPY_INNER)}) }
           feedback.textContent = ''
         }, 2000)

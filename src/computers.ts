@@ -2,9 +2,9 @@
 // only when one needs the owner), how to add one, and the cloud sandbox; `/computers/<name>` is one
 // computer: details, the agents it works for, and Disconnect last. Built on the page kit (src/ui-kit.ts).
 
-import { COPY_INNER, DOCS_JS_HREF, esc, toast, page, type Page } from './web.ts'
+import { DOCS_JS_HREF, esc, toast, page, type Page } from './web.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { CHEVRON, dots, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
+import { CHEVRON, copyButton, dots, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 import { SANDBOX_COMPUTER_NAME } from './meter.ts'
 import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
@@ -145,7 +145,7 @@ function osIcon(os?: string): string {
 
 /** A command on its own line, with the house Copy button (docs.js reveals it). */
 const cmd = (text: string, label = 'Copy command') =>
-  `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="${esc(label)}" hidden>${COPY_INNER}</button></div>`
+  `<div class="cmd"><pre><code>${esc(text)}</code></pre>${copyButton({ label })}</div>`
 
 const SHIELD = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z"/></svg>'
 

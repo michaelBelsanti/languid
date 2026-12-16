@@ -8,7 +8,8 @@ import { Marked, type Tokens } from 'marked'
 import { TURN_MAP_HTML } from './docs-turn.ts'
 import { MEMORY_MAP_HTML } from './docs-memory.ts'
 import { referenceAt, referenceIndexMarkdown, referenceLexicon, referenceMethodMarkdown, referenceMethods, referenceSummary } from './docs-reference.ts'
-import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, installCommandWindows, LOGO, loginCommand, page, type Page } from './web.ts'
+import { copyButton } from './ui-kit.ts'
+import { DOCS_JS_HREF, esc, installCommand, installCommandWindows, LOGO, loginCommand, page, type Page } from './web.ts'
 
 const SOURCE = 'https://tangled.org/cameron.stream/languid'
 
@@ -231,9 +232,9 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
         for (const line of text.split('\n')) if (/^languid\s/.test(line.trim())) commands.push(line.trim())
         // One shell command: a faint prompt before it (CSS, so Copy leaves it out), the command name in ink.
         if ((lang === 'sh' || lang === 'bash' || lang === 'powershell') && !text.includes('\n') && !text.includes('#'))
-          return `<div class="cmd${lang === 'powershell' ? '' : ' sh'}"><pre><code>${highlight(text, lang)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>`
+          return `<div class="cmd${lang === 'powershell' ? '' : ' sh'}"><pre><code>${highlight(text, lang)}</code></pre>${copyButton({ label: 'Copy command' })}</div>`
         // Every other block: highlighted, with a Copy button in its corner (docs.js reveals it).
-        return `<div class="code-block"><pre><code>${highlight(text, lang)}</code></pre><button type="button" class="copy" aria-label="Copy code" hidden>${COPY_INNER}</button></div>`
+        return `<div class="code-block"><pre><code>${highlight(text, lang)}</code></pre>${copyButton({ label: 'Copy code' })}</div>`
       },
       table(token: Tokens.Table) {
         const cell = (c: Tokens.TableCell, tag: string) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag}>`

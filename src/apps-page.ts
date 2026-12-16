@@ -3,7 +3,7 @@
 // have the line to copy. What an agent does in an app (Bluesky, Tangled, Colibri, Delvetown) is on that agent's Apps, and
 // its MCP servers are in its Settings → Tools (2026-12-16: account Settings holds only what belongs to the owner).
 
-import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
+import { CHEVRON, copyButton, KIT_CSS, section } from './ui-kit.ts'
 import { esc, toast, page, type Page } from './web.ts'
 
 export interface ChatAppsView {
@@ -27,7 +27,7 @@ const linkRow = (href: string, letter: string, title: string, line: string) =>
   `<li><a class="k-row" href="${esc(href)}">${av(letter)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span>${CHEVRON}</a></li>`
 const plainRow = (letter: string, title: string, line: string, right: string) =>
   `<li><div class="k-row">${av(letter)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span><span class="k-do">${right}</span></div></li>`
-const copy = (text: string, label = 'Copy') => `<button type="button" class="k-quiet" data-copy-text="${esc(text)}">${esc(label)}</button>`
+const copy = (text: string, label = 'Copy') => copyButton({ text, label })
 
 export function chatAppsPage(v: ChatAppsView): Page {
   const a = v.agent

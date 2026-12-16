@@ -379,10 +379,10 @@ const DOCS_CSS = [
   'article.docs .code-block pre{white-space:pre}article.docs .cmd pre{white-space:pre-wrap;overflow-wrap:anywhere}',
   `article.docs>pre{margin:10px 0 16px;padding:13px 16px;border:0;border-radius:14px;background:var(--code);font-family:${MONO};font-size:13.5px;overflow-x:auto}`,
   'article.docs .cmd.sh code::before{content:"$ ";color:var(--faint);font-weight:var(--w-regular)}',
-  'article.docs :is(.code-block,.cmd) .copy{all:unset;flex:none;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--code);font-size:12.5px;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
+  'article.docs :is(.code-block,.cmd) .copy{all:unset;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:0;box-sizing:border-box;width:28px;height:28px;padding:0;border-radius:var(--r-pill);background:var(--code);font-size:12.5px;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
   'article.docs .code-block .copy{position:absolute;top:8px;right:8px}article.docs .cmd .copy{margin-right:8px}',
   'article.docs :is(.code-block,.cmd) .copy:hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}article.docs :is(.code-block,.cmd) .copy:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}article.docs :is(.code-block,.cmd) .copy.done{color:var(--fg)}',
-  'article.docs :is(.code-block,.cmd) .copy svg{width:13px;height:13px}',
+  'article.docs :is(.code-block,.cmd) .copy svg{width:15px;height:15px}',
   'article.docs :is(.code-block,.cmd) code{color:var(--ink2)}',
   // Highlighting (src/highlight.ts): the command in ink, flags and keywords lilac, strings clay, comments quietest.
   // The chat's code blocks (.md, chat.js) get the same.
@@ -616,7 +616,7 @@ const SYSTEM = [
   // Radii: pills for controls and nav, blocks for code, panels for floating and typed-into surfaces.
   ':is(pre,.md pre,.md .code-block,.cmd,details.tool .io,.approval pre,.approval .diff,article.docs>pre){border-radius:var(--r-block)}',
   ':is(.msg.user,form.composer .card,:is(form.composer,form.ask) .menu){border-radius:var(--r-panel)}',
-  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,:is(form.composer,form.ask) .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
+  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,:is(form.composer,form.ask) .opt,.md .code-copy,button.copy){border-radius:var(--r-pill)}',
   ':not(pre)>code,.md code,article.docs :not(pre)>code{border-radius:6px}',
   // A long URL or identifier in running text breaks rather than widening a phone's page.
   ':is(p,li,dd,blockquote)>code{overflow-wrap:break-word}',
@@ -1210,11 +1210,11 @@ const STYLE = [
   // A command: one line of mono on a quiet surface, and a copy button docs.js reveals.
   '.cmd{display:flex;align-items:center;gap:.5rem;max-width:44rem;margin:.75rem 0;border-radius:12px;background:var(--code)}',
   '.cmd pre{flex:1;min-width:0;margin:0;padding:.75rem 1rem;background:none;border-radius:0;font-size:.88rem;white-space:pre-wrap;overflow-wrap:anywhere}',
-  // The copy button (COPY_INNER): a quiet pill, outlined on hover, "Copied" with a check once it has.
-  ':is(.cmd .copy,.md .code-copy,.md .code-wrap){all:unset;flex:none;display:inline-flex;align-items:center;height:var(--control-sm,1.75rem);padding:0 .65rem;border-radius:999px;font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
-  '.cmd .copy{margin-right:.5rem}',
-  ':is(.cmd .copy,.md .code-copy,.md .code-wrap):hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}:is(.cmd .copy,.md .code-copy,.md .code-wrap):focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:2px}',
-  ':is(.cmd .copy,.md .code-copy).done{color:var(--fg)}',
+  // The copy button (COPY_INNER): a quiet round icon button, outlined on hover, a check for a moment once it has copied.
+  ':is(button.copy,.md .code-copy,.md .code-wrap){all:unset;flex:none;display:inline-flex;align-items:center;height:var(--control-sm,1.75rem);padding:0 .65rem;border-radius:999px;font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
+  ':is(button.copy,.md .code-copy){box-sizing:border-box;width:var(--control-sm,1.75rem);padding:0;justify-content:center}.cmd .copy{margin-right:.5rem}',
+  ':is(button.copy,.md .code-copy,.md .code-wrap):hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}:is(button.copy,.md .code-copy,.md .code-wrap):focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:2px}',
+  ':is(button.copy,.md .code-copy).done{color:var(--fg)}',
   ':is(.c-idle,.c-done){display:inline-flex;align-items:center;gap:.375rem}.c-done{display:none}.done>.c-idle{display:none}.done>.c-done{display:inline-flex}',
   ':is(.c-idle,.c-done)>svg{width:1rem;height:1rem;flex:none}',
   // Tables: a quiet frame, scrolling sideways on a narrow screen rather than squeezing.
@@ -1691,16 +1691,15 @@ export const ICON_NAV = (body: string) =>
 /** Two people: a group (Atmosphere groups the agent is in). */
 export const ICON_GROUP = ICON_NAV('<circle cx="9" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M15 14.6c2.6-.2 4.6 1.2 5.2 4"/>')
 /**
- * Inside every copy button: the copy glyph and "Copy", and the check and "Copied", which a button
- * with the class done shows instead. Docs, the landing and chat code blocks all use it.
- */
 /** The copy glyph: a sheet in front, and the corner of the one behind it. Copy buttons everywhere draw it. */
 export const ICON_COPY = ICON_NAV('<rect x="9" y="8" width="11" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
 /** The check a copy button turns into once it has copied. */
 export const ICON_COPIED = ICON_NAV('<path d="M4.5 12.5l5 5L19.5 7"/>')
-export const COPY_INNER =
-  `<span class="c-idle">${ICON_COPY}Copy</span>` +
-  `<span class="c-done">${ICON_COPIED}Copied</span>`
+/**
+ * Inside every copy button: the copy glyph, and the check a button with the class done shows instead. No words
+ * (Cameron, 2026-12-16: "People know what it means by now"); the button's aria-label and title name it.
+ */
+export const COPY_INNER = `<span class="c-idle">${ICON_COPY}</span><span class="c-done">${ICON_COPIED}</span>`
 export const NAV_HOME = ICON_NAV('<path d="M8 19.5H6.5a2 2 0 0 1-2-2V11L12 4l7.5 7v6.5a2 2 0 0 1-2 2H15c-3.4 0-5.8-1.9-5.8-4.5a2.8 2.8 0 1 1 5.6 0c0 1-.5 1.5-1.1 1.8"/>')
 /** The Inbox: the rail's button, and the head of every approval card (Cameron, 2026-12-10: no question mark on approvals). */
 export const ICON_INBOX = ICON_NAV(`<path d="${INBOX_PATH}"/>`)

@@ -837,19 +837,22 @@ fun GradeList(g: Grade) {
     }
 }
 
-/** Copy under a reply: the reply's text as the agent wrote it, Markdown and all. */
+/**
+ * Copy under a reply: the reply's text as the agent wrote it, Markdown and all. The copy icon alone, then the check for a
+ * moment (Cameron, 2026-12-16: no word); TalkBack reads Copy or Copied.
+ */
 @Composable
 fun CopyButton(text: String) {
     val c = T.c
     val clip = LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
-    Row(
-        Modifier.height(28.dp).clip(Pill).clickable { clip.setText(AnnotatedString(text)); copied = true }.padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Box(
+        Modifier.size(28.dp).clip(Pill).clickable(onClickLabel = "Copy") { clip.setText(AnnotatedString(text)); copied = true }
+            .semantics { contentDescription = if (copied) "Copied" else "Copy" },
+        contentAlignment = Alignment.Center,
     ) {
         Glyph(if (copied) Icons.done else Icons.copy, c.muted, 15.dp)
-        Text(if (copied) "Copied" else "Copy", T.xs.copy(color = c.muted))
     }
 }
 

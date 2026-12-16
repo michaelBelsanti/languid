@@ -13,6 +13,7 @@ class Element {
   textContent = ''
   type = ''
   disabled = false
+  title = ''
   value = ''
   style = { cssText: '' }
   attrs: Record<string, string> = {}
@@ -71,17 +72,23 @@ test('fenced code gets a keyboard-accessible copy button; copies literal code on
   assert.equal(button.tag, 'button')
   assert.equal(button.type, 'button')
   assert.equal(button.attrs['aria-label'], 'Copy code')
+  assert.equal(button.title, 'Copy')
+  // Icon only: the copy glyph, no visible word.
+  assert.match(button.html, /<svg /)
+  assert.doesNotMatch(button.html.replace(/<[^>]*>/g, ''), /\S/)
   assert.equal(feedback.attrs.role, 'status')
   assert.equal(pre.tag, 'pre')
   assert.equal(pre.children[0].textContent, text.slice(0, -1))
   await button.listeners.click()
   assert.deepEqual(copied, [text.slice(0, -1)])
   assert.ok(button.classes.has('done'))
+  assert.equal(button.title, 'Copied')
   assert.equal(button.disabled, false)
   assert.equal(h.fallbackCalls(), 0)
   h.timers[0]()
   assert.ok(!button.classes.has('done'))
-  assert.match(button.html, /Copy<\/span>/)
+  assert.equal(button.title, 'Copy')
+  assert.match(button.html, /class="c-idle"><svg /)
   assert.equal(feedback.textContent, '')
 })
 

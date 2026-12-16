@@ -3,7 +3,7 @@
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
 import { reviewSection } from './eval-editor.ts'
-import { CHEVRON, KIT_CSS, emptyState, section, switchRow } from './ui-kit.ts'
+import { CHEVRON, copyButton, KIT_CSS, emptyState, section, switchRow } from './ui-kit.ts'
 import { AGENT_HEAD, VERDICT_ICONS, agentBase, esc, toast, page, plainCaseName, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -423,7 +423,7 @@ export function evalsPage(v: EvalsView): Page {
     ) +
     (runnable.length ? `<div class="field"><label for="trials">Trials per test</label><input type="number" id="trials" name="trials" form="sp-check" min="1" max="10" value="3"> <span class="muted">for Check now</span></div>` : '') +
     `<h3>Add a test from a file</h3>` +
-    `<div class="cmd"><pre><code>${esc(cli)}</code></pre><button type="button" class="copy" data-copy-text="${esc(cli)}" aria-label="Copy command">Copy</button></div>` +
+    `<div class="cmd"><pre><code>${esc(cli)}</code></pre>${copyButton({ text: cli, label: 'Copy command' })}</div>` +
     `</details>`
 
   // ---- the tabs: graders (what good is) and cases (situations to try it in).

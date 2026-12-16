@@ -16,7 +16,7 @@ import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
-import { CHEVRON, KIT_CSS, segmented, tag } from './ui-kit.ts'
+import { CHEVRON, copyButton, KIT_CSS, segmented, tag } from './ui-kit.ts'
 import { SPEEDS_SHOWN } from './speed.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
@@ -829,7 +829,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         `</ul>`
       : // Nothing yet: the two commands that add one, each ready to copy.
         `<dl class="mcp-cmds">` +
-        LOCAL_COMMANDS.map(([label, cmd]) => `<dt>${esc(label)}</dt><dd class="cmd"><pre><code>${esc(cmd)}</code></pre><button type="button" class="copy" data-copy-text="${esc(cmd)}" aria-label="Copy command">Copy</button></dd>`).join('') +
+        LOCAL_COMMANDS.map(([label, cmd]) => `<dt>${esc(label)}</dt><dd class="cmd"><pre><code>${esc(cmd)}</code></pre>${copyButton({ text: cmd, label: 'Copy command' })}</dd>`).join('') +
         `</dl>`) +
     `</section>`
 

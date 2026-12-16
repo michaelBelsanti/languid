@@ -5,8 +5,8 @@
 import type { EventType, PropType, Series } from './analytics/index.ts'
 import type { Project, RecentEvent, SeenEvent } from './analytics-projects.ts'
 import type { Page } from './oauth.ts'
-import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
-import { COPY_INNER, DOCS_JS_HREF, esc, toast, page } from './web.ts'
+import { CHEVRON, copyButton, KIT_CSS, notice, section, tag } from './ui-kit.ts'
+import { DOCS_JS_HREF, esc, toast, page } from './web.ts'
 
 const STYLE =
   '<style>' +
@@ -26,7 +26,7 @@ const STYLE =
 
 const num = (n: number) => n.toLocaleString('en-US')
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–')
-const block = (text: string, label = 'Copy') => `<div class="cmd pa-code"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="${esc(label)}" hidden>${COPY_INNER}</button></div>`
+const block = (text: string, label = 'Copy') => `<div class="cmd pa-code"><pre><code>${esc(text)}</code></pre>${copyButton({ label })}</div>`
 
 /** The snippet for a site's pages: a stub that queues calls until /static/analytics.js loads, then init. */
 export function snippet(origin: string, key: string): string {

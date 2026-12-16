@@ -123,7 +123,7 @@ test('a routine started by its link: one run per delivery, its body as data, off
   const link = /<code id="m-hook">([^<]+)<\/code>/.exec(html)?.[1]
   assert.ok(link, 'the page shows the link')
   assert.match(link!, new RegExp(`^${url}/hooks/[A-Za-z0-9_-]{43}$`))
-  assert.match(html, /data-copy-text="[^"]+">Copy<\/button>/)
+  assert.match(html, /<button type="button" class="copy" aria-label="Copy link" title="Copy" data-copy-text="[^"]+"><span class="c-idle"><svg /)
   assert.match(html, /When its link is called/)
   const wakeup = (await client.listMachines()).machines.find((m) => m.value.name === 'On push')!
   assert.deepEqual(wakeup.value.trigger, { $type: 'ai.languid.machine#webhook', type: 'webhook' })

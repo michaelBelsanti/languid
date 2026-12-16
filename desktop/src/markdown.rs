@@ -255,7 +255,7 @@ pub fn parse(src: &str) -> Vec<Block> {
 
 // ---- Drawing -------------------------------------------------------------------------------
 
-/// What a Copy button does, and which one was just used (it says Copied for a moment).
+/// What a Copy button does, and which one was just used (it shows a check for a moment).
 #[derive(Clone)]
 pub struct Copier {
     pub highlight: Option<regex::Regex>,
@@ -293,14 +293,18 @@ fn block_button(id: ElementId, label: &'static str, t: Theme) -> gpui::Stateful<
 }
 
 impl Copier {
-    /// A Copy button: the copy icon and "Copy", then the check and "Copied" (Foot and shell's Block).
+    /// A Copy button: the copy icon alone, then the check for a moment (Cameron, 2026-12-16: no word, "People know
+    /// what it means by now"). Its name is its label and tooltip. Square, so it keeps its width when it turns.
     pub fn button(&self, key: String, text: String, t: Theme) -> gpui::Stateful<gpui::Div> {
         let done = self.copied.as_deref() == Some(key.as_str());
         let copy = self.copy.clone();
         let label = if done { "Copied" } else { "Copy" };
         block_button(ElementId::Name(format!("copy:{key}").into()), label, t)
+            .w(px(28.))
+            .px(px(0.))
+            .justify_center()
+            .tooltip(move |_, cx| cx.new(|_| crate::ComposerTip(label)).into())
             .child(gpui::svg().path(if done { "copied.svg" } else { "copy.svg" }).size(px(16.)).text_color(t.muted))
-            .child(label)
             .on_click(move |_, _, cx| copy(key.clone(), text.clone(), cx))
     }
 }

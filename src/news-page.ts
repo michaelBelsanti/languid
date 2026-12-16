@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 597, date: '2026-12-16', title: 'Copy is an icon', body: 'Copy buttons on code blocks, commands, links and keys show only the copy icon. Hover for its name. It turns to a check once copied.', href: '/docs/quickstart#chat-from-a-terminal' },
   { n: 596, date: '2026-12-16', title: 'Switch accounts in Languid Desktop', body: 'Open Account at the bottom of the sidebar and choose Add an account. Choose a handle to return to your chats and drafts. Sign out removes only the current account.', href: '/docs/desktop#switch-accounts' },
   { n: 595, date: '2026-12-16', title: 'Retry a reply with another model', body: 'If your OpenRouter key runs out of credit, the chat opens OpenRouter credits in a new tab. Back in the thread, choose Retry. To use another connection instead, choose Switch model first. New accounts can connect their own model or follow the self-hosting guide.', href: '/docs/models#connect-an-openrouter-account' },
   { n: 594, date: '2026-12-16', title: 'Android remembers what you answered', body: 'In Languid for Android 0.4.1, the Inbox\u2019s Done tab lists the approval requests you answered lately on any device, with your answer and when. Tap one to open its thread. A message with pictures shows how many it had.', href: '/docs/android#threads-and-approvals' },

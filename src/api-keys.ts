@@ -7,7 +7,8 @@
 import crypto from 'node:crypto'
 import { hashToken } from './hub.ts'
 import type { SessionEntry, State } from './state.ts'
-import { COPY_INNER, DOCS_JS_HREF, esc, page, type Page } from './web.ts'
+import { copyButton } from './ui-kit.ts'
+import { DOCS_JS_HREF, esc, page, type Page } from './web.ts'
 
 export const API_KEYS_JS_HREF = '/api-keys.js'
 /** A key lasts a year; Settings → API keys shows when. */
@@ -83,11 +84,11 @@ export function apiKeysPage(serviceUrl: string): Page {
       `<button class="small">Create key</button></div></form>` +
       '<section class="notice" data-reveal hidden><h3 tabindex="-1">Your new API key</h3>' +
       '<p>Copy this key now. Languid shows it once.</p>' +
-      `<div class="cmd"><pre><code></code></pre><button type="button" class="copy" aria-label="Copy key" hidden>${COPY_INNER}</button></div>` +
+      `<div class="cmd"><pre><code></code></pre>${copyButton({ label: 'Copy key' })}</div>` +
       '<button type="button" class="small" data-done>Done</button></section>' +
       '<noscript><p>Turn on JavaScript to manage API keys.</p></noscript></section>' +
       `<h2>Try your key</h2><p>Save the key in <code>LANGUID_API_KEY</code>, then run this. Languid answers with your account and the names of your agents.</p>` +
-      `<div class="cmd"><pre><code>${esc(sample)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
+      `<div class="cmd"><pre><code>${esc(sample)}</code></pre>${copyButton({ label: 'Copy command' })}</div>` +
       `<p class="muted"><a href="/docs/developer-api" target="_blank" rel="noopener">Developer API guide</a></p>` +
       `<script src="${API_KEYS_JS_HREF}" defer></script><script src="${DOCS_JS_HREF}" defer></script>`,
     { app: true, settings: true, script: 'only' },

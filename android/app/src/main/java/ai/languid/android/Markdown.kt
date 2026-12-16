@@ -234,8 +234,8 @@ private fun link(url: String, c: Tokens) =
 private val Block = RoundedCornerShape(12.dp)
 
 /**
- * Fenced code: the one filled surface, scrolling sideways unless wrapped, with Copy (the copy icon and the word, then
- * the check and Copied) and Wrap under it, as the web's code blocks have them.
+ * Fenced code: the one filled surface, scrolling sideways unless wrapped, with Copy (the copy icon, then the check)
+ * and Wrap under it, as the web's code blocks have them.
  */
 @Composable
 fun CodeBlock(text: String) {

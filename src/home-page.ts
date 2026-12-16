@@ -10,7 +10,8 @@ import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
 import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
-import { agentBase, type AgentState, COPY_INNER, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, rowMark, toast } from './web.ts'
+import { copyButton } from './ui-kit.ts'
+import { agentBase, type AgentState, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, rowMark, toast } from './web.ts'
 import { ICON_IMAGE } from './web-assets.ts'
 import { dropped } from './dropped.ts'
 
@@ -87,7 +88,7 @@ export interface HomeView {
 const CHECK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.3 2.2L9.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
 const cmd = (text: string, label = 'Copy command') =>
-  `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="${esc(label)}" hidden>${COPY_INNER}</button></div>`
+  `<div class="cmd"><pre><code>${esc(text)}</code></pre>${copyButton({ label })}</div>`
 
 export const HOME_STYLE =
   '<style>' +

@@ -10,7 +10,6 @@ import { LANDING_VIGNETTES } from './landing-vignettes.ts'
 import { DEFAULT_SERVICE } from './state.ts'
 import {
   ART_404,
-  COPY_INNER,
   DESCRIPTION,
   DISPLAY,
   FAVICON_HREF,
@@ -30,6 +29,7 @@ import {
   type Page,
 } from './web-assets.ts'
 import { DOCS_JS_HREF, WELCOME_JS_HREF } from './web-scripts.ts'
+import { copyButton } from './ui-kit.ts'
 import { page } from './web.ts'
 import { getEnv, processEnv } from './config.ts'
 
@@ -223,7 +223,7 @@ export function landingPage(
       ).join('')}</section>` +
       `<div class="band band-end">` +
       (install
-        ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
+        ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre>${copyButton({ label: 'Copy command' })}</div>` +
           `<p>Optional: install the <code>languid</code> command to chat from a terminal and let your agent work on your computer. Everything else works in the browser.</p></section>`
         : '') +
       `<footer class="foot">${officialService() ? '' : `<p>A self-hosted install at ${esc(new URL(origin).host)}.</p>`}` +

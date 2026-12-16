@@ -2,6 +2,7 @@
 // numbered steps and option tiles. Pages read as lists to scan, with words only where a row needs them.
 // Foot and shell: ink and paper, hairlines between rows, pills for controls, no colour for state.
 
+import { COPY_INNER } from './web-assets.ts'
 import { esc } from './web.ts'
 
 /**
@@ -168,6 +169,14 @@ export const section = (label: string, body: string, aside = '') => `<section cl
 export const kv = (rows: [string, string][]) => `<dl class="k-kv">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`
 
 export const notice = (n?: { text: string; error?: boolean }) => (n ? `<p class="k-notice${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}">${esc(n.text)}</p>` : '')
+
+/**
+ * Every copy button: the copy icon alone, named by its aria-label and title, and a check for a moment once it has
+ * copied. With `text`, nav.js copies it; without, the button sits in a `.cmd` or `.code-block` beside its <code>,
+ * hidden until docs.js (which copies that code) shows it.
+ */
+export const copyButton = (o: { text?: string; label?: string } = {}) =>
+  `<button type="button" class="copy" aria-label="${esc(o.label ?? 'Copy')}" title="Copy"${o.text === undefined ? ' hidden' : ` data-copy-text="${esc(o.text)}"`}>${COPY_INNER}</button>`
 
 /**
  * An empty page's one thing to do (Cameron, 2026-12-01, after Colibri): a round icon, one line saying what's missing, one
