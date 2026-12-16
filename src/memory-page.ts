@@ -179,7 +179,10 @@ export const MEMORY_JS = String.raw`(() => {
           if (st.status !== 'running') break
         }
         const q = new URLSearchParams({ done: replies.join('\n\n').trim().slice(0, 600) || agent + ' updated ' + body.label + '.', run: body.run })
-        location.assign(location.pathname + '?' + q + '#block-' + encodeURIComponent(body.label))
+        const to = location.pathname + '?' + q + '#block-' + encodeURIComponent(body.label)
+        // The page as it is now, in place (forms.js), the block open; this script runs again on it.
+        if (window.languidRefresh) await window.languidRefresh(to)
+        else location.assign(to)
       } catch (err) {
         say(err.message, true)
         button.disabled = false

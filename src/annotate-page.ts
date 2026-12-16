@@ -139,5 +139,6 @@ export function answersFromForm(form: URLSearchParams): { question: string; valu
 export function annotateErrorText(e: unknown): string | undefined {
   if (e instanceof AnnotateError && e.status === 404) return undefined
   const m = e instanceof Error ? e.message : ''
-  return esc(m ? m.charAt(0).toUpperCase() + m.slice(1).replace(/([^.!?])$/, '$1.') : 'That failed. Try again.')
+  // Plain text: the toast and the page escape it.
+  return m ? m.charAt(0).toUpperCase() + m.slice(1).replace(/([^.!?])$/, '$1.') : 'That failed. Try again.'
 }

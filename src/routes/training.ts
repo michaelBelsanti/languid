@@ -2,7 +2,7 @@
 import type http from 'node:http'
 import { failuresPage, newRunPage, runPage, stepPage, trainingPage } from '../training-page.ts'
 import { runFromForm, Training, TRAINING_PATH, type GateState, type RunView } from '../training.ts'
-import { notFoundPage, sentence, simplePage } from '../web.ts'
+import { esc, notFoundPage, sentence, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
 export interface TrainingDeps {
@@ -157,7 +157,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
         if (text === undefined) return writePage(req, res, notFoundPage(url.pathname))
         log(`training: labels ${agent}${task ? `/${task}` : ''}: ${e instanceof Error ? e.message : e}`)
         if (form || json) return seeOtherWithNotice(res, who.did, form?.get('action') === 'replies' ? labelsPath(agent) : back.replace(/\.json$/, ''), { text, error: true })
-        return writePage(req, res, simplePage(500, 'Labels', `<p>${text}</p>`))
+        return writePage(req, res, simplePage(500, 'Labels', `<p>${esc(text)}</p>`))
       }
     }
     // One check of an agent: /training/<agent>/checks/<check>.

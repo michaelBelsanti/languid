@@ -894,10 +894,10 @@ export const FORMS_JS = String.raw`(() => {
   }
   // What a refreshed page brings besides <main>: its address (without the one-time notice), the rail's counts
   // (Inbox, Notifications, a group's) and its toasts.
-  const settle = (doc, at, toasts) => {
+  const settle = (doc, at, toasts, hash) => {
     if (doc.title) document.title = doc.title
     for (const k of FLASH) at.searchParams.delete(k)
-    history.replaceState(history.state, '', at.pathname + at.search + location.hash)
+    history.replaceState(history.state, '', at.pathname + at.search + (hash || location.hash))
     for (const a of document.querySelectorAll('.app-nav a[href]')) {
       const fresh = doc.querySelector('.app-nav a[href="' + CSS.escape(a.getAttribute('href')) + '"]')
       if (!fresh) continue
@@ -913,6 +913,8 @@ export const FORMS_JS = String.raw`(() => {
     if (to.origin !== location.origin || to.pathname !== location.pathname) return location.assign(to.href)
     return fetch(to.href, { headers: { accept: 'text/html' }, credentials: 'same-origin' }).then((r) => {
       const at = new URL(r.url || to.href)
+      // An explicit refresh (languidRefresh) may name a part of the page to open (#block-notes).
+      const hash = form ? '' : to.hash
       if (at.pathname !== location.pathname) return location.assign(at.href)
       if (!r.ok || !(r.headers.get('content-type') || '').includes('text/html')) return reload(to)
       return r.text().then((html) => {
@@ -942,8 +944,8 @@ export const FORMS_JS = String.raw`(() => {
           const ev = new CustomEvent('languid:inplace', { cancelable: true, detail: { form, doc, at } })
           document.dispatchEvent(ev)
           if (!ev.defaultPrevented) return reload(to)
-          reset(form)
-          return settle(doc, at, [...next.querySelectorAll('p[data-toast]')])
+          if (form) reset(form)
+          return settle(doc, at, [...next.querySelectorAll('p[data-toast]')], hash)
         }
         const sx = scrollX, sy = scrollY
         const focusId = document.activeElement && document.activeElement !== document.body ? document.activeElement.id : ''
@@ -951,7 +953,7 @@ export const FORMS_JS = String.raw`(() => {
         // Open rows stay open: by id, or by the row's own key (a memory block's label).
         const keyOf = (d) => (d.id ? '#' + d.id : d.dataset.label ? 'details[data-label="' + CSS.escape(d.dataset.label) + '"]' : '')
         const open = [...main.querySelectorAll('details[open]')].map(keyOf).filter(Boolean)
-        const formAt = [...main.querySelectorAll('form')].filter((g) => g.getAttribute('action') === form.getAttribute('action')).indexOf(form)
+        const formAt = form ? [...main.querySelectorAll('form')].filter((g) => g.getAttribute('action') === form.getAttribute('action')).indexOf(form) : -1
         main.replaceWith(next)
         for (const [fresh, box] of kept) fresh.replaceWith(box)
         for (const key of open) { const d = next.querySelector(key); if (d && d.tagName === 'DETAILS') d.open = true }
@@ -959,7 +961,7 @@ export const FORMS_JS = String.raw`(() => {
         scrollTo(sx, sy)
         initRoot(next)
         spyWatch()
-        settle(doc, at, [...next.querySelectorAll('p[data-toast]')])
+        settle(doc, at, [...next.querySelectorAll('p[data-toast]')], hash)
         // A parsed script doesn't run: put a live copy in its place.
         for (const old of next.querySelectorAll('script[data-rerun]')) {
           const sc = document.createElement('script')
@@ -977,6 +979,13 @@ export const FORMS_JS = String.raw`(() => {
         if (f && f.focus) f.focus({ preventScroll: true })
       })
     })
+  }
+  // For a page's own script that finished something and wants the page as the service now shows it (Memory's
+  // correction, push notifications), in place: languidRefresh(address). It goes there instead when it's another page.
+  globalThis.languidRefresh = (href) => {
+    const to = new URL(href, location.href)
+    if (typeof fetch !== 'function' || typeof DOMParser !== 'function') return Promise.resolve(location.assign(to.href))
+    return Promise.resolve(arrive(to, null, null)).catch(() => reload(to))
   }
   document.addEventListener('submit', (e) => {
     const form = e.target
@@ -3330,17 +3339,32 @@ ${ATTACHMENTS_JS}
     }
   }
   if (log && log.querySelector('.grades.pending')) watchGrades()
-  // The margin's Turn on (form.g-enable) posts in place (forms.js): this page takes the refresh itself, since the
-  // conversation is live. Grading is on now, so the marks are asked for again and put in as they come.
-  document.addEventListener('languid:inplace', (e) => {
-    const form = e.detail && e.detail.form
-    if (!form || !form.classList || !form.classList.contains('g-enable')) return
+  // The margin's Turn on (form.g-enable) turns its graders on without leaving the conversation: the post goes by fetch,
+  // the service answers its redirect as x-languid-location (src/inplace.ts), and the marks are asked for again. A refusal
+  // (?error=) shows as the page would show it; a post that didn't go is sent the ordinary way.
+  document.addEventListener('submit', (e) => {
+    const form = e.target
+    if (!(form instanceof HTMLFormElement) || !form.classList.contains('g-enable') || e.defaultPrevented) return
     e.preventDefault()
-    const fresh = e.detail.doc.getElementById('chat')
-    if (fresh && fresh.hasAttribute('data-grading')) root.setAttribute('data-grading', '')
-    const pending = form.closest('details')
-    if (pending) pending.open = false
-    watchGrades()
+    const button = form.querySelector('button[type=submit]')
+    if (button) button.disabled = true
+    fetch(form.getAttribute('action'), { method: 'POST', body: new URLSearchParams(new FormData(form)), headers: { 'x-languid-inplace': '1', accept: 'text/html' }, credentials: 'same-origin' })
+      .then((r) => {
+        const to = r.headers.get('x-languid-location')
+        if (!to) return location.reload()
+        if (/[?&]error=/.test(to)) return location.assign(to)
+        root.setAttribute('data-grading', '')
+        // The reply's Not graded and its offer go (in the margin and by the reply); its grade comes in as it's made.
+        const at = form.closest('.grade-at[data-message]')
+        const row = at ? [...log.querySelectorAll('.feedback')].find((f) => f.dataset.message === at.dataset.message) : form.closest('.feedback')
+        const message = at ? at.dataset.message : row && row.dataset.message
+        for (const old of log.querySelectorAll('.grade-at')) if (old.dataset.message === message) old.remove()
+        if (row) for (const old of row.querySelectorAll(':scope>.grade-pop')) old.remove()
+        watchGrades()
+      }, () => {
+        if (button) button.disabled = false
+        HTMLFormElement.prototype.submit.call(form)
+      })
   })
 
   // While tasks started here are out, ask now and then whether one came back. A result wakes the

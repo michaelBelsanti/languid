@@ -215,7 +215,9 @@ export const NOTIFY_JS = `(() => {
       f.appendChild(i)
     }
     document.body.appendChild(f)
-    f.submit()
+    // requestSubmit fires submit, so forms.js sends it in place.
+    if (f.requestSubmit) f.requestSubmit()
+    else f.submit()
   }
   btn.addEventListener('click', async () => {
     btn.disabled = true
@@ -230,7 +232,9 @@ export const NOTIFY_JS = `(() => {
       const r = await fetch('/settings/notifications/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), label: label() }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.message || "Couldn't turn it on.")
-      location.href = '/settings/notifications?done=' + encodeURIComponent(j.notice)
+      const to = '/settings/notifications?done=' + encodeURIComponent(j.notice)
+      if (window.languidRefresh) window.languidRefresh(to)
+      else location.href = to
     } catch (e) {
       say(e.message || String(e))
       btn.disabled = false
