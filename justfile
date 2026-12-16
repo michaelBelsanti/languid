@@ -114,9 +114,20 @@ wt-remove path *flags:
     ./dev/stack forget {{path}}
     git worktree remove {{flags}} {{path}}
 
+# Remove finished worktrees: clean, idle 24 hours, and on origin (dev/wt-gc). --dry-run lists them; --hours N
+wt-gc *flags:
+    dev/wt-gc {{flags}}
+
+# Run wt-gc daily on this computer (a systemd user timer; it runs origin/main's dev/wt-gc)
+wt-gc-install:
+    dev/wt-gc-install
+
 # Ship languid code everywhere: check, then the service and this computer's runner
-deploy: _clean check deploy-host restart-local-runner
+deploy: _clean check
+    LANGUID_KEEP_WORKTREE=1 just deploy-host
+    just restart-local-runner
     @echo "deployed $(git rev-parse --short HEAD)"
+    @dev/wt-gc --deployed
 
 # Deploy the languid service (Fly, tailnet only), then smoke-check it (scripts/smoke.ts): fails loudly if the live service is broken.
 # Waits its turn behind another deploy; if origin/main moved meanwhile, deploys that (deploy/fly/locked.sh)
@@ -129,6 +140,8 @@ deploy-host: _clean _ci _preflight
     @# Languid on the Modal PDS, end to end. The deploy is live by now: a failure exits non-zero (the script
     @# writes an ops event) and says how to roll back.
     @just e2e-modal-pds || { echo "\n✗ E2E FAILED after deploying $(git rev-parse --short HEAD): the deploy is live. Look: just logs; languid errors list --source cli" >&2; echo "  Roll back: git revert $(git rev-parse --short HEAD) && git push origin main, then just deploy-host from a fresh worktree" >&2; echo "  Releases (git-<commit> labels): fly releases -a {{host_app}} --image" >&2; exit 1; }
+    @# A deploy worktree (detached at origin/main, clean) removes itself: it has nothing left to do.
+    @dev/wt-gc --deployed
 
 # Languid end to end on the Modal PDS as its test account: sign in, send a message, the run finishes, the thread reads back (scripts/e2e-modal-pds.ts)
 e2e-modal-pds *args:

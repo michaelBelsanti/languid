@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Remove finished git worktrees of this repo, so they don't pile up (2026-12-16: 411 worktrees, 44 GiB).
+#
+#   dev/wt-gc [--hours N] [--dry-run]   every linked worktree that is clean, idle for N hours (default 24),
+#                                       not any process's working directory, and whose commit is on
+#                                       origin/main (or its patches are, or a remote branch has it).
+#                                       Its dev stack stops, and its local branch goes once merged.
+#   dev/wt-gc --deployed                this checkout, after just deploy-host succeeded: removed when it is
+#                                       a linked worktree, detached, clean and on origin/main.
+#
+# Worktrees with uncommitted changes or unpushed commits are kept and listed. Runs daily on a computer
+# where `just wt-gc-install` was run (a systemd user timer).
+set -uo pipefail
+
+hours=24 dry=0 deployed=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --hours) hours=${2:?--hours N}; shift ;;
+    --dry-run) dry=1 ;;
+    --deployed) deployed=1 ;;
+    *) echo "usage: dev/wt-gc [--hours N] [--dry-run] | --deployed" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+main=$(dirname "$common")
+git -C "$main" fetch --quiet origin main 2>/dev/null || echo "wt-gc: couldn't fetch origin; using the last known origin/main" >&2
+
+# A worktree's work is safe to drop when origin has it: on origin/main, its patches on origin/main
+# (a squash or rebase), or on any remote branch.
+landed() {
+  git -C "$main" merge-base --is-ancestor "$1" origin/main 2>/dev/null && return 0
+  [ -n "$(git -C "$main" branch -r --contains "$1" 2>/dev/null | head -1)" ] && return 0
+  ! git -C "$main" cherry origin/main "$1" 2>/dev/null | grep -q '^+'
+}
+
+# Ignored files (node_modules, .dev) don't count: git status leaves them out.
+clean() { [ -z "$(git -C "$1" status --porcelain 2>/dev/null)" ]; }
+
+stack_forget() { [ -x "$main/dev/stack" ] && (cd "$main" && ./dev/stack forget "$1" >/dev/null 2>&1); return 0; }
+
+if [ $deployed = 1 ]; then
+  here=$(git rev-parse --show-toplevel)
+  [ -n "${LANGUID_DEPLOY_LOCK_HELD:-}${LANGUID_KEEP_WORKTREE:-}" ] && exit 0
+  [ "$here" = "$main" ] && exit 0
+  # A Claude Code session's own worktree is its working directory: leave it to the daily run.
+  case $here in */.claude/worktrees/*) exit 0 ;; esac
+  git symbolic-ref -q HEAD >/dev/null && exit 0
+  if clean "$here" && git -C "$main" merge-base --is-ancestor HEAD origin/main; then
+    stack_forget "$here"
+    git -C "$main" worktree remove --force "$here" && echo "removed this deploy worktree ($here); cd $main"
+  fi
+  exit 0
+fi
+
+# Working directories of running processes: a worktree someone is in stays.
+cwds() {
+  if [ -d /proc/self ]; then
+    for p in /proc/[0-9]*; do readlink "$p/cwd" 2>/dev/null; done
+  elif command -v lsof >/dev/null; then
+    lsof -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'
+  fi | sort -u
+}
+in_use=$(cwds)
+
+since=$(date -d "-${hours} hours" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -v-"${hours}"H +%Y-%m-%dT%H:%M:%S)
+# Touched recently: a file near the top of the worktree, or a commit or checkout (HEAD and its log).
+# Not the index or the admin directory: git status itself rewrites those.
+recent() {
+  local admin
+  admin=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null)
+  [ -n "$(command find "$1" -maxdepth 2 \( -name node_modules -o -name .git -o -name .dev \) -prune -o -type f -newermt "$since" -print 2>/dev/null | head -1)" ] && return 0
+  [ -n "$admin" ] && [ -n "$(command find "$admin/HEAD" "$admin/logs" -newermt "$since" -print 2>/dev/null | head -1)" ]
+}
+
+removed=0 kept=0 freed=0
+while IFS=$'\t' read -r path head branch; do
+  [ "$path" = "$main" ] && continue
+  if [ ! -d "$path" ]; then continue; fi
+  if printf '%s\n' "$in_use" | grep -qF -- "$path"; then continue; fi
+  if recent "$path"; then continue; fi
+  if ! clean "$path"; then echo "kept (uncommitted changes): $path"; kept=$((kept + 1)); continue; fi
+  if ! landed "$head"; then echo "kept (commits not on origin): $path ${branch:-detached}"; kept=$((kept + 1)); continue; fi
+  kb=$(du -sk "$path" 2>/dev/null | cut -f1)
+  if [ $dry = 1 ]; then echo "would remove $path"; removed=$((removed + 1)); freed=$((freed + ${kb:-0})); continue; fi
+  stack_forget "$path"
+  # -f -f: Claude Code locks its session worktrees for as long as its long-lived process runs.
+  if git -C "$main" worktree remove -f -f "$path"; then
+    removed=$((removed + 1)); freed=$((freed + ${kb:-0}))
+    if [ -n "$branch" ] && [ "$branch" != main ] && git -C "$main" merge-base --is-ancestor "refs/heads/$branch" origin/main 2>/dev/null; then
+      git -C "$main" branch -q -D "$branch" 2>/dev/null || true
+    fi
+  fi
+done < <(git -C "$main" worktree list --porcelain | awk '
+  /^worktree /{p=substr($0,10); h=""; b=""}
+  /^HEAD /{h=$2}
+  /^branch /{b=substr($2,12)}
+  /^$/{if (p!="") printf "%s\t%s\t%s\n", p, h, b; p=""}
+  END{if (p!="") printf "%s\t%s\t%s\n", p, h, b}')
+
+[ $dry = 1 ] || { git -C "$main" worktree prune; [ -x "$main/dev/stack" ] && (cd "$main" && ./dev/stack gc >/dev/null 2>&1); }
+verb=removed; [ $dry = 1 ] && verb="would remove"
+echo "wt-gc: $verb $removed worktrees ($((freed / 1048576)) GiB), kept $kept with work not on origin"

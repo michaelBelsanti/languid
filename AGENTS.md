@@ -20,7 +20,7 @@ Notes for coding agents, and people, working in this repo. The design is in [doc
 git fetch origin && git worktree add ../languid-<task> -b <branch> origin/main
 ```
 
-Clean it up once your work is merged and pushed (`just wt-remove ../languid-<task>`, which also stops its dev stack).
+Clean it up once your work is merged and pushed (`just wt-remove ../languid-<task>`, which also stops its dev stack). `just wt-gc` removes every worktree that is clean, idle for a day and on origin (`--dry-run` lists them); on cumulus it runs daily from a systemd user timer (`just wt-gc-install`), because finished worktrees, Claude Code's session ones in `.claude/worktrees/` included, had piled up to 411 and 44 GiB (2026-12-16).
 
 ## Checks
 
@@ -43,7 +43,8 @@ Production runs exactly what is on `origin/main`. Deploy with `just deploy-host`
 ```sh
 git fetch origin && git worktree add ../languid-deploy origin/main --detach
 cd ../languid-deploy && just deploy-host
-cd - && just wt-remove ../languid-deploy
 ```
+
+A successful `deploy-host` removes its own worktree when it is detached, clean and on origin/main (`dev/wt-gc --deployed`), so `cd` back to `~/code/languid` afterwards. A failed one keeps it for looking into; `just wt-remove` it when done.
 
 The recipe enforces the rest and says why when it refuses: a linked worktree (not the main checkout), clean and exactly at `origin/main`; typecheck and service load; one deploy at a time per computer, skipping a commit that's already live. After `fly deploy` it runs the smoke check and the Modal PDS end-to-end test, and fails loudly (with an ops event and the rollback command) when either fails. It prints Tangled CI's status for the commit but doesn't wait for it or require it while the CI infra is being improved (Cameron, 2026-12-16); `LANGUID_DEPLOY_REQUIRE_CI=1` turns the CI gate back on (it then waits while CI runs). If it refuses, push, pull or fix what it names; don't get around it. `LANGUID_DEPLOY_SKIP_CI="<why>"` (with the gate on) and `LANGUID_DEPLOY_ANY_CHECKOUT=1` exist for emergencies only. `fly releases -a <app> --image` shows what's live (images are labelled `git-<commit>`).

@@ -18,7 +18,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 ## Git and worktrees
 
 - Work in your own git worktree, never in the main checkout (`~/code/languid`). The main checkout must never have uncommitted changes.
-- Remove your worktree (`just wt-remove <path>`, which also stops its dev stack) once your work is merged to main. Leave none behind (Cameron, 2026-11-19: about 18 stale worktrees and 1.4 GiB had piled up).
+- Remove your worktree (`just wt-remove <path>`, which also stops its dev stack) once your work is merged to main. Leave none behind (Cameron, 2026-11-19: about 18 stale worktrees and 1.4 GiB had piled up; 2026-12-16: 411 and 44 GiB, "No more of that, please -- clean up your mess"). A daily `just wt-gc` timer on cumulus removes the ones left clean, idle a day and on origin; it keeps anything with uncommitted or unpushed work, so commit or push before you go.
 - Commit only your own hunks. Other agents work in parallel; on 2026-11-17 a stray hunk from another task crashed the host on startup.
 - Run `just check` before pushing or deploying.
 - Biome lint runs in `just check` (alone: `just lint`). New code must not raise any rule's warning count over `lint-baseline.json`; after removing warnings, run `just lint-baseline` and commit the lower baseline. Don't run `biome format` or `biome check --write` across the repo (Cameron, 2026-11-24: lint is warnings-first, no mass reformatting).

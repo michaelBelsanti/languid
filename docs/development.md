@@ -80,7 +80,7 @@ bun run languid admin prune   # delete dev PDS accounts your state doesn't know 
 just check-modal    # `just check` in a Modal sandbox: no Docker or CPU here (about 4 minutes)
 ```
 
-Each git worktree runs its own dev stack (PDS and PLC), with its own ports, data in its own `.dev/` and its own PDS admin password, so worktrees never share one. The main checkout uses :2583 and :2582; a worktree's ports come from a hash of its path (PLC 20000+10n+2, PDS 20000+10n+3; set `LANGUID_DEV_SLOT` to pick n) and are written to `.dev/stack.env`, which `just` and `pnpm test` load. Worktree stacks stop after 20 idle minutes (`LANGUID_DEV_IDLE_MIN`), at most 8 run at once (`LANGUID_DEV_MAX_STACKS`), and `just check` starts one again. `just dev-gc` removes stacks whose worktree is gone; `just wt-remove <path>` stops a worktree's stack and removes the worktree.
+Each git worktree runs its own dev stack (PDS and PLC), with its own ports, data in its own `.dev/` and its own PDS admin password, so worktrees never share one. The main checkout uses :2583 and :2582; a worktree's ports come from a hash of its path (PLC 20000+10n+2, PDS 20000+10n+3; set `LANGUID_DEV_SLOT` to pick n) and are written to `.dev/stack.env`, which `just` and `pnpm test` load. Worktree stacks stop after 20 idle minutes (`LANGUID_DEV_IDLE_MIN`), at most 8 run at once (`LANGUID_DEV_MAX_STACKS`), and `just check` starts one again. `just dev-gc` removes stacks whose worktree is gone; `just wt-remove <path>` stops a worktree's stack and removes the worktree; `just wt-gc` removes every worktree that is clean, idle a day and on origin (daily on a computer where `just wt-gc-install` ran).
 
 ### Page routes
 

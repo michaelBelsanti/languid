@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Install a systemd user timer that runs dev/wt-gc daily on this computer: just wt-gc-install
+# It runs origin/main's copy of the script, so the main checkout needn't be up to date.
+set -euo pipefail
+command -v systemctl >/dev/null || { echo "wt-gc-install: needs systemd (Linux); run just wt-gc by hand here" >&2; exit 1; }
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+main=$(dirname "$common")
+units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+mkdir -p "$units"
+cat >"$units/languid-wt-gc.service" <<EOF
+[Unit]
+Description=Remove finished languid git worktrees (dev/wt-gc)
+
+[Service]
+Type=oneshot
+WorkingDirectory=$main
+Environment=PATH=$PATH
+ExecStart=/bin/sh -c 'git fetch --quiet origin main; git show origin/main:dev/wt-gc | bash -s'
+Nice=10
+EOF
+cat >"$units/languid-wt-gc.timer" <<EOF
+[Unit]
+Description=Remove finished languid git worktrees daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now languid-wt-gc.timer
+echo "installed: languid-wt-gc.timer (daily). Logs: journalctl --user -u languid-wt-gc"
