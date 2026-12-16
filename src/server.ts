@@ -8808,7 +8808,7 @@ export function createService(opts: ServeOptions) {
     let r: import('./episodes.ts').EpisodeResult
     if (there !== undefined) r = te.episodeResultOf(there, e)
     else {
-      // Waits for CPU, but never past the trainer's patience: Cloudflare gives a request 100 seconds.
+      // Waits for CPU, but never past the trainer's patience: a proxy in front may cut a request at 100 seconds (Cloudflare did; languid.ai is direct to Fly since 2026-12-16).
       if (remote) await Promise.race([(await import('./cpu-room.ts')).cpuRoom(), new Promise((resolve) => setTimeout(resolve, 30_000).unref())])
       let i = 0
       const replay: import('./episodes.ts').StepFn = async () => {
@@ -8915,7 +8915,7 @@ export function createService(opts: ServeOptions) {
   }
   procedures['ai.languid.train.putEpisodes'] = async (input, caller) => {
     trainingCaller(caller)
-    // Cutting episodes from every thread takes minutes (Cloudflare gives a request 100 s): a job, followed with getJob.
+    // Cutting episodes from every thread takes minutes (a proxy in front may cut a request at 100 s): a job, followed with getJob.
     if (input?.mode !== 'import' && typeof input?.__job !== 'string') {
       const { h } = await ownerEvals(input?.agent, caller)
       return { job: startTrainJob('generate', h.entry.name, caller.did, (id) => procedures['ai.languid.train.putEpisodes']({ ...input, __job: id }, caller), { agent: h.entry.name, mode: 'generate', ...(Array.isArray(input?.channels) ? { channels: input.channels } : {}) }) }
@@ -12105,8 +12105,8 @@ export function createService(opts: ServeOptions) {
     // From /plans: back there, or on to /billing for the cloud sandbox, once signed in.
     const next = returnPath(landingQuery?.get('next'))
     const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next && /^\/(plans|billing|sites\/preview)(?![\w-])/.test(next) ? { next } : {}) })
-    // Signed out, the front page is the same for everyone at one URL: cacheable at the edge like the docs (a Cloudflare
-    // cache rule for / without any languid_ cookie), and revalidated by ETag.
+    // Signed out, the front page is the same for everyone at one URL: cacheable at an edge like the docs (inert since
+    // 2026-12-16: languid.ai goes straight to Fly), and revalidated by ETag.
     if (req.method === 'GET' && signedOut(req) && !req.headers.authorization && edgeCached(req, res, page)) return
     writePage(req, res, page)
   }

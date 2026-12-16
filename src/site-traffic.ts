@@ -2,8 +2,9 @@
 // (ops_log mode "traffic", `languid stats`, ai.languid.ops.getTraffic, /admin/analytics).
 //
 // A page view is counted when someone with no Languid session opens a public page that answered 200:
-// the page's tiny script (SITE_JS) asks for /v with its path and referrer, since Cloudflare serves most
-// views from its cache. The path (templated, never a query string) and a referrer bucket go in the
+// the page's tiny script (SITE_JS) asks for /v with its path and referrer, a ping rather than counting
+// requests, so a page served from a cache still counts (languid.ai and www have been DNS only, straight
+// to Fly, since 2026-12-16; sites.languid.ai is still behind Cloudflare). The path (templated, never a query string) and a referrer bucket go in the
 // site.page_viewed event (src/analytics-events.ts). No cookie is set and no address is kept.
 //
 // Unique visitors: each view's visitor is sha256(salt, address, browser) cut to 16 hex characters,
@@ -19,8 +20,8 @@ import { opsSpaceOff } from './ops.ts'
 export const SITE_DAY_COLLECTION = 'ai.languid.analytics.siteDay'
 
 /**
- * The public pages' view ping. Cloudflare serves cached copies of the home page and the docs, so the
- * service never sees most views; this asks it for /v with the page's path and the referrer instead,
+ * The public pages' view ping. A cache in front of the service may answer a page without it seeing the
+ * view; this asks it for /v with the page's path and the referrer instead,
  * as an image so it needs nothing but img-src 'self'.
  */
 export const SITE_JS = `(()=>{try{var i=new Image();i.src='/v?p='+encodeURIComponent(location.pathname)+'&r='+encodeURIComponent(document.referrer||'')}catch(e){}})()`

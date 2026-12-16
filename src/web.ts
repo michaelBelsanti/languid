@@ -477,7 +477,7 @@ export function page(
         `<header><a class="mark" href="/">${LOGO}` +
         `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>`) +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · <a href="/">Home</a> · <a href="/docs">Docs</a></footer>'}` +
-      // The view ping (src/site-traffic.ts): counted by the service even when Cloudflare serves the page.
+      // The view ping (src/site-traffic.ts): counted by the service even when a cache serves the page.
       (status === 200 && opts.ping !== false ? `<script src="${SITE_JS_HREF}" defer></script>` : '') +
       `</html>`,
   }

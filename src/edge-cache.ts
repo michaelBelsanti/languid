@@ -1,5 +1,6 @@
 // Signed-out pages that are the same for everyone at one URL (the docs, the front page): cacheable at
-// the edge (a Cloudflare cache rule for requests without the session cookie) and revalidated by ETag.
+// an edge and revalidated by ETag. languid.ai and www have been DNS only, straight to Fly, since
+// 2026-12-16, so the s-maxage and stale-* parts are inert there; only the browser's ETag revalidation applies.
 import crypto from 'node:crypto'
 import type http from 'node:http'
 import type { Page } from './oauth.ts'
