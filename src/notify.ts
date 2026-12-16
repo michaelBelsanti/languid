@@ -8,7 +8,7 @@
 // Web pushes carry no payload, so the push service sees nothing: the browser's service worker asks
 // the service for the text (GET /notifications/pending, with the owner's session) and shows it.
 
-import { refuseInEval } from './eval-guard.ts'
+import { evalRun, refuseInEval } from './eval-guard.ts'
 import type { StateView } from './state-access.ts'
 import crypto from 'node:crypto'
 import { isSealed, seal, unseal } from './secrets.ts'
@@ -420,6 +420,23 @@ export class NotifyLimiter {
   }
 }
 
+/** Service notices per owner (src/server.ts pushNotice): at most this many an hour and a day. */
+export const SERVICE_HOURLY_LIMIT = 30
+export const SERVICE_DAILY_LIMIT = 200
+
+/** Service notices sent per owner, so a busy afternoon of chats can't flood their browsers. */
+export class ServiceNoticeLimiter {
+  private sent = new Map<string, number[]>()
+  /** True when `did` may get another notice now (and it's counted). */
+  take(did: string, now = Date.now()): boolean {
+    const times = (this.sent.get(did) ?? []).filter((t) => t > now - 24 * 3600_000)
+    if (times.filter((t) => t > now - 3600_000).length >= SERVICE_HOURLY_LIMIT || times.length >= SERVICE_DAILY_LIMIT) return false
+    times.push(now)
+    this.sent.set(did, times)
+    return true
+  }
+}
+
 /** Test emails per owner: a few an hour, so pressing Test can't use up the service's email. */
 export class TestEmailLimiter {
   private sent = new Map<string, number[]>()
@@ -531,6 +548,20 @@ export async function deliver(d: ChannelDeps, n: Notice): Promise<Delivery> {
     }),
   )
   return out
+}
+
+/**
+ * A notice from the service itself, not one the agent chose to send: a chat the owner started on the web
+ * finished, or a call waits on their answer. It goes only to the owner's browsers, when browser
+ * notifications are on: Discord, Telegram and email carry what agents send with notify. The browser
+ * leaves it out while that thread is open and focused (SW_JS). Never from an eval. Returns whether it went.
+ */
+export async function pushNotice(d: ChannelDeps, n: Notice): Promise<boolean> {
+  if (evalRun()) return false
+  const push = CHANNELS.find((c) => c.id === 'push')!
+  if (!isOn(settingsOf(d.state, d.did), 'push') || !push.attached(d)) return false
+  await push.send(d, n)
+  return true
 }
 
 export function notice(agent: string, from: string, title: string, text: string, url: string, now = Date.now()): Notice {

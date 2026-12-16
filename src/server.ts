@@ -148,7 +148,7 @@ import { allowedBefore, autoAnswerLine, autoAsked } from './always-suggest.ts'
 import { isDecisionModel, } from './decision-judge.ts'
 import { chargeSearch, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providersFor, SearchError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { servicesSummary } from './services-summary.ts'
-import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
+import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, pushNotice, removePushDevice, ServiceNoticeLimiter, settingsOf, type ChannelDeps } from './notify.ts'
 import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { answerRedirectsInPlace } from './inplace.ts'
@@ -4421,6 +4421,11 @@ export function createService(opts: ServeOptions) {
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runs.dropControls(run.id)
+        // A chat the owner started on the web: tell their browsers it's done, unless they stopped it or a restart cut it off.
+        if (run.via === 'web' && !o.machine && !stopped && !interrupted && !run.waiting) {
+          if (run.status === 'error') noticeOwner(name, th, 'Couldn’t finish', run.error ?? 'The run stopped with an error.')
+          else if (run.status === 'done') noticeOwner(name, th, 'Replied', replyExcerpt(run.events))
+        }
         log(`run ${run.id} ${stopped ? 'stopped' : interrupted ? 'interrupted' : run.status}${run.rawError ?? run.error ? `: ${run.rawError ?? run.error}` : ''}`)
         // An interrupted run goes on in the next process, which records how it ends.
         if (!interrupted) {
@@ -5024,7 +5029,10 @@ export function createService(opts: ServeOptions) {
     }
     // A group task waiting on its owner: its card in the group says so (src/groups-service.ts).
     void groups.threadWaiting(h.entry.name, h.entry.agent.did, rec.value.thread)
-    return h.writeApprovalRequest(value, attest)
+    return h.writeApprovalRequest(value, attest).then((r) => {
+      noticeOwner(h.entry.name, rec.value.thread, 'Needs your approval', typeof intention === 'string' && intention.trim() ? intention.trim() : `A call to ${call.tool} is waiting for your answer.`)
+      return r
+    })
   }
 
   /**
@@ -6386,6 +6394,7 @@ export function createService(opts: ServeOptions) {
   // ---- notifications (src/notify.ts) ----------------------------------------------------------------
   const notifyLimiter = new NotifyLimiter()
   const pendingNotices = new PendingNotices()
+  const serviceNotices = new ServiceNoticeLimiter()
   const serviceOrigin = () => ('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
   /**
    * The address other computers reach this service at, for the install script and join commands:
@@ -6538,6 +6547,27 @@ export function createService(opts: ServeOptions) {
       creditCheckBusy = false
     }
   }
+  /**
+   * Tell the owner's browsers that a chat finished or a call waits on them (pushNotice): the agent
+   * didn't choose to send these, so they go nowhere else. Best effort: a failure is logged, never thrown.
+   */
+  /** The run's reply, from the text after its last tool call, shortened for a notification. */
+  function replyExcerpt(events: RunEvent[]): string {
+    const last = events.findLastIndex((e) => e.type === 'tool_call' || e.type === 'tool_result')
+    const text = events.slice(last + 1).flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('').replace(/\s+/g, ' ').trim()
+    return text ? (text.length > 200 ? `${text.slice(0, 199)}…` : text) : 'Your chat finished.'
+  }
+  function noticeOwner(agent: string, thread: string, title: string, text: string) {
+    const entry = reads.agent(agent)
+    if (!entry || evalRun()) return
+    const owner = entry.owner ?? reads.installOwner()
+    const deps = channelDeps(owner, agent)
+    const s = settingsOf(deps.state, owner)
+    if (!isOn(s, 'push') || !CHANNELS.find((c) => c.id === 'push')!.attached(deps) || !serviceNotices.take(owner)) return
+    const n = notice(agent, displayNameOf(entry), title, text, `${serviceOrigin()}${agentBase(agent)}?thread=${encodeURIComponent(thread)}`)
+    void pushNotice(deps, n).catch((e: unknown) => log(`${agent}: browser notice not sent: ${errMsg(e)}`))
+  }
+
   async function notifyOwner(agent: string, title: string, text: string): Promise<{ sent: string[]; note: string }> {
     const entry = reads.agent(agent)
     if (!entry) throw new Error('no such agent')

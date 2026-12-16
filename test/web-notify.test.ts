@@ -10,7 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { chargeSearch, checkSearchKey, decodeEntities, languidSearch, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
 import { isSealed } from '../src/secrets.ts'
-import { notifyPage } from '../src/notify-page.ts'
+import { notifyPage, SW_JS } from '../src/notify-page.ts'
 import { webSearchSection } from '../src/search-settings.ts'
 import {
   addPushDevice,
@@ -19,6 +19,9 @@ import {
   generateVapidKeys,
   NotifyLimiter,
   notice,
+  pushNotice,
+  ServiceNoticeLimiter,
+  SERVICE_HOURLY_LIMIT,
   parseSubscription,
   PendingNotices,
   setOn,
@@ -28,6 +31,8 @@ import {
   emailVerified,
   type ChannelDeps,
 } from '../src/notify.ts'
+import { withEvalRun } from '../src/eval-guard.ts'
+import { noop } from '../src/noop.ts'
 import { decide, DEFAULT_POLICY, withBuiltins } from '../src/policy.ts'
 import { machineToolNames, mayOf, permissionsFrom, machinePolicy } from '../src/machines.ts'
 import { ownerUsage } from '../src/usage.ts'
@@ -194,6 +199,45 @@ test('deliver sends to attached channels the owner left on', async () => {
   setOn(state, 'did:o', 'discord', false)
   const r2 = await deliver(deps, n)
   assert.deepEqual(r2.sent, ['Browser'])
+})
+
+test('service notices (a chat finished, an approval waits) go only to browsers, never from an eval', async () => {
+  const keys = generateVapidKeys()
+  const env: NodeJS.ProcessEnv = { COMAIL_API_KEY: 'k', COMAIL_DID: 'did:plc:sender', COMAIL_FROM: 'n@languid.test', LANGUID_VAPID_PUBLIC_KEY: keys.publicKey, LANGUID_VAPID_PRIVATE_KEY: keys.privateKey }
+  const state = {} as Parameters<typeof addPushDevice>[0]
+  const code = startEmailVerification(state, 'did:o', 'o@mail.test')
+  finishEmailVerification(state, 'did:o', code)
+  const posts: string[] = []
+  const fake = (async (url: string | URL | Request) => (posts.push(String(url)), new Response('', { status: 201 }))) as typeof fetch
+  const dms: string[] = []
+  const pending = new PendingNotices()
+  const deps: ChannelDeps = { state, did: 'did:o', agent: 'scout', env, hasDiscord: true, discordDm: async (t) => (dms.push(t), 'sent'), pending, fetch: fake, dropDevice: noop }
+  const n = notice('scout', 'Scout', 'Needs your approval', 'Push the branch.', 'https://languid.test/agents/scout?thread=t1')
+  // No browser turned on: nothing goes, and email and Discord never carry these.
+  assert.equal(await pushNotice(deps, n), false)
+  assert.deepEqual(posts, [])
+  // A Firefox subscription gets the push, and the text waits for its service worker.
+  addPushDevice(state, 'did:o', { endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/abc' }, 'Firefox on Linux')
+  assert.equal(await pushNotice(deps, n), true)
+  assert.deepEqual(posts, ['https://updates.push.services.mozilla.com/wpush/v2/abc'])
+  assert.deepEqual(dms, [])
+  assert.equal(pending.since('did:o')[0].title, 'Needs your approval')
+  // Off in settings, or inside an eval: not sent.
+  assert.equal(await withEvalRun({ kind: 'trial' }, () => pushNotice(deps, n)), false)
+  setOn(state, 'did:o', 'push', false)
+  assert.equal(await pushNotice(deps, n), false)
+  assert.equal(posts.length, 1)
+  // The service worker leaves out a notice for the thread open and focused in a window.
+  assert.match(SW_JS, /c\.focused && |!c\.focused/)
+  assert.match(SW_JS, /searchParams\.get\('thread'\)/)
+})
+
+test('service notices are capped per owner', () => {
+  const l = new ServiceNoticeLimiter()
+  for (let i = 0; i < SERVICE_HOURLY_LIMIT; i++) assert.equal(l.take('did:o', 1000 + i), true)
+  assert.equal(l.take('did:o', 2000), false)
+  assert.equal(l.take('did:p', 2000), true)
+  assert.equal(l.take('did:o', 1000 + 3600_001 + SERVICE_HOURLY_LIMIT), true)
 })
 
 test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {

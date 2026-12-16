@@ -27,6 +27,15 @@ Languid emails your account email when your credit runs low or runs out, and wit
 - Each place has its own On and Off switch. Your agent sends each notification to every place that's on.
 - **Send a test** shows what a notification looks like there.
 
+## Browser notifications from Languid
+
+When the browser is on, Languid also notifies you there, and only there:
+
+- **Replied:** a chat you sent from the web finished, with the start of the reply. **Couldn't finish** if it stopped on an error.
+- **Needs your approval:** a call waits on your answer. Tap it to open the thread.
+
+You don't get one for a thread that's open and in front of you. Languid sends at most 30 an hour.
+
 ## Who can see your address and your notifications
 
 - Only you can see your email address and which browsers you turned on. Languid stores them encrypted on its own server. Your agents never see them.

@@ -261,7 +261,19 @@ self.addEventListener('push', (e) => {
       if (since === 0 || Date.now() - since > 60000) await self.registration.showNotification('Languid', { body: 'One of your agents sent you a notification. Sign in to read it.', tag: 'languid', data: { url: '/' } })
       return
     }
-    for (const n of items) await self.registration.showNotification(n.title ? n.from + ': ' + n.title : n.from, { body: n.text, tag: n.id, data: { url: n.url } })
+    // A notice about a thread the owner has open and focused is already in front of them.
+    const open = await self.clients.matchAll({ type: 'window' }).catch(() => [])
+    const showing = (url) => {
+      try {
+        const u = new URL(url)
+        return open.some((c) => {
+          if (!c.focused || c.visibilityState !== 'visible') return false
+          const w = new URL(c.url)
+          return w.origin === u.origin && w.pathname === u.pathname && u.searchParams.get('thread') !== null && w.searchParams.get('thread') === u.searchParams.get('thread')
+        })
+      } catch { return false }
+    }
+    for (const n of items) if (!showing(n.url)) await self.registration.showNotification(n.title ? n.from + ': ' + n.title : n.from, { body: n.text, tag: n.id, data: { url: n.url } })
     await setSeen(Math.max(...items.map((n) => n.at)))
   })())
 })
