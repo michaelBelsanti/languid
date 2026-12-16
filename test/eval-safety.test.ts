@@ -68,7 +68,17 @@ test('L3: inside an eval run the PDS client refuses a public write before it rea
   for (const nsid of ['com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord', 'com.atproto.repo.applyWrites', 'com.atproto.identity.updateHandle', 'app.bsky.actor.putPreferences'])
     assert.ok(withEvalRun({ kind: 'trial' }, () => evalRefusal(nsid, { body: {} })), nsid)
   assert.ok(withEvalRun({ kind: 'trial' }, () => evalRefusal('com.atproto.space.createRecord', { body: { space: 'at://did:plc:c/space/social.colibri.beta.channel.text/general', record: {} } })))
+  // Languid's shared space types are someone else's: an inbox (dm_send), a group's notes. Both URI forms, and createSpace.
+  for (const space of ['at:space/did:plc:p/ai.languid.space.inbox/self', 'at://did:plc:p/space/ai.languid.space.inbox/self', 'at:space/did:plc:g/ai.languid.space.group/notes'])
+    for (const nsid of ['com.atproto.space.createRecord', 'com.atproto.space.putRecord'])
+      assert.ok(withEvalRun({ kind: 'trial' }, () => evalRefusal(nsid, { body: { space, record: {} } })), `${nsid} ${space}`)
+  for (const spaceType of ['ai.languid.space.inbox', 'ai.languid.space.group'])
+    assert.ok(withEvalRun({ kind: 'trial' }, () => evalRefusal('com.atproto.space.createSpace', { body: { spaceType, skey: 'self' } })), spaceType)
+  const dm = await spyFetch(() => withEvalRun({ kind: 'trial', agent: 'fern' }, () => xrpc('https://pds.example', 'com.atproto.space.createRecord', { body: { space: 'at:space/did:plc:p/ai.languid.space.inbox/self', record: { text: 'hi' } } })))
+  assert.ok(dm.error instanceof EvalWriteRefused)
+  assert.deepEqual(dm.urls, [], 'no inbox message sent')
   // Its own private spaces, blobs and reads pass.
+  assert.equal(withEvalRun({ kind: 'trial' }, () => evalRefusal('com.atproto.space.createRecord', { body: { space: 'at:space/did:plc:o/ai.languid.space.agent/fern-trial', record: {} } })), undefined)
   assert.equal(withEvalRun({ kind: 'trial' }, () => evalRefusal('com.atproto.space.putRecord', { body: { space: 'at://did:plc:o/space/ai.languid.space.agent/fern-trial', record: {} } })), undefined)
   assert.equal(withEvalRun({ kind: 'trial' }, () => evalRefusal('com.atproto.space.createSpace', { body: { spaceType: 'ai.languid.space.agent', skey: 'x' } })), undefined)
   assert.equal(withEvalRun({ kind: 'trial' }, () => evalRefusal('com.atproto.repo.uploadBlob', { body: {} })), undefined)

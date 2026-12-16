@@ -8,7 +8,7 @@
 //
 // - the PDS clients (atproto/xrpc.ts xrpc, oauth.ts oauthCall): reads pass; writes pass only into Languid's own private
 //   spaces (space types ai.languid.*: the scratch copy, the agent's space for its own results, the holdout, training
-//   spaces); a public repo write (createRecord, putRecord, deleteRecord, applyWrites) or a write into anyone else's space
+//   spaces; never an inbox or a group's space, which other people read); a public repo write (createRecord, putRecord, deleteRecord, applyWrites) or a write into anyone else's space
 //   (a Colibri channel) is refused;
 // - each channel sender (Discord REST, Telegram's Bot API, email, browser push): refused outright.
 //
@@ -80,6 +80,11 @@ export function refuseInEval(what: string): void {
 
 /** Writes into these space types stay private: Languid's own (agent, holdout, training, telemetry). */
 const OWN_SPACE = /^ai\.languid\./
+/**
+ * Languid's types that other people read: an inbox is someone else's publicWrite space (dm_send and a run's end write
+ * there), a group's notes space is shared with its members. Refused before OWN_SPACE lets the rest through.
+ */
+const SHARED_SPACE = new Set(['ai.languid.space.inbox', 'ai.languid.space.group'])
 
 const spaceTypeOf = (space: unknown): string | undefined => (typeof space === 'string' ? parseSpaceUri(space)?.spaceType : undefined)
 
@@ -97,7 +102,7 @@ export function evalRefusal(nsid: string, opts: { body?: unknown; params?: Recor
   if (nsid.startsWith('com.atproto.space.') || nsid.startsWith('com.atproto.memberspace.')) {
     const body = (opts.body && typeof opts.body === 'object' ? opts.body : {}) as Record<string, unknown>
     const type = typeof body.spaceType === 'string' ? body.spaceType : spaceTypeOf(body.space ?? opts.params?.space)
-    if (type && OWN_SPACE.test(type)) return undefined
+    if (type && !SHARED_SPACE.has(type) && OWN_SPACE.test(type)) return undefined
     return `${nsid} in ${type ?? 'another'} space`
   }
   return nsid
