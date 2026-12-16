@@ -5,7 +5,7 @@
 
 import type { PairingRow } from './inbound/pairing.ts'
 import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-card.ts'
-import { dots, DOTS_CSS, emptyState, KIT_CSS } from './ui-kit.ts'
+import { agentFilter, dots, DOTS_CSS, emptyState, KIT_CSS } from './ui-kit.ts'
 import { inboxViews } from './notifications-page.ts'
 import { allowedTag, suggestsAlways } from './always-suggest.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
@@ -279,7 +279,7 @@ function signInCards(list: PendingSignIn[]): string {
 }
 
 /** One card per MCP server whose sign-in stopped working: its name, and Sign in again. */
-function mcpCards(list: McpSignInCardView[]): string {
+function mcpCards(list: McpSignInCardView[], names: Record<string, string>): string {
   if (!list.length) return ''
   return (
     `<ul class="inbox">` +
@@ -287,6 +287,7 @@ function mcpCards(list: McpSignInCardView[]): string {
       .map(
         (c) =>
           `<li><div class="approval mcp-signin"><p class="need">${ICON_INBOX}Tools</p>` +
+          `<p class="where">${esc(names[c.agent] ?? c.agent)}</p>` +
           `<p class="q">${esc(c.name)}</p>` +
           `<div class="buttons"><form method="post" action="${esc(agentBase(c.agent))}/settings"><input type="hidden" name="action" value="mcp-signin"><input type="hidden" name="slug" value="${esc(c.slug)}"><button class="yes">Sign in again</button></form></div></div></li>`,
       )
@@ -296,7 +297,7 @@ function mcpCards(list: McpSignInCardView[]): string {
 }
 
 /** Pairing requests on the owner's Discord and Telegram bots: who, which bot, the code; Approve or Deny. */
-function pairingCards(list: PairingRow[]): string {
+function pairingCards(list: PairingRow[], names: Record<string, string>): string {
   if (!list.length) return ''
   const app = (a: string) => (a === 'discord' ? 'Discord' : 'Telegram')
   return (
@@ -306,6 +307,7 @@ function pairingCards(list: PairingRow[]): string {
         const fields = `<input type="hidden" name="app" value="${esc(p.app)}"><input type="hidden" name="bot" value="${esc(p.bot)}"><input type="hidden" name="code" value="${esc(p.code)}">`
         return (
           `<li class="approval"><p class="need">${ICON_INBOX}Approval request</p>` +
+          `<p class="where">${esc(names[p.agent] ?? p.agent)}</p>` +
           `<p class="q">${esc(p.name)}${p.handle ? ` (@${esc(p.handle)})` : ''} wants to message ${esc(p.botName)} on ${app(p.app)}</p>` +
           `<pre>Code ${esc(p.code)}</pre>` +
           `<div class="buttons"><form method="post" action="/inbox">${fields}<button name="action" value="pair-approve" class="yes">Approve</button></form>` +
@@ -367,7 +369,7 @@ function reviewCards(list: { agent: string; label: string; count: number }[]): s
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; capped?: SpendCapCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string; /** Unread Updates, beside the view switch. */ unread?: number }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; capped?: SpendCapCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string; /** Unread Updates, beside the view switch. */ unread?: number; /** Agent name → what the page calls it, for cards that don't name their agent in their own words. */ agentNames?: Record<string, string>; /** The agent filter (`?agent=`) and how many agents it picked out. */ filter?: { text: string; matched: number }; /** The `view` parameter, kept by the filter. */ view?: string }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
   const paused = v.paused ?? []
@@ -375,10 +377,15 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
   const mcp = v.mcp ?? []
   const pairs = v.pairings ?? []
   const reviews = v.reviews ?? []
+  const names = v.agentNames ?? {}
+  const any = v.items.length || invites.length || signIns.length || paused.length || capped.length || mcp.length || pairs.length || reviews.length
+  const none = v.filter
+    ? `<p class="k-empty">${v.filter.matched ? `Nothing waiting for “${esc(v.filter.text)}”.` : `No agent matches “${esc(v.filter.text)}”.`}</p>`
+    : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })
   return page(
     200,
     'Inbox · Languid',
-    KIT_CSS + `<h1>Inbox</h1><div class="k-views">${inboxViews('waiting', v.unread)}</div>` +
+    KIT_CSS + `<h1>Inbox</h1><div class="k-views">${inboxViews('waiting', v.unread)}${agentFilter({ action: '/inbox', value: v.filter?.text, keep: { view: v.view } })}</div>` +
       // Undo's form sits outside the toast (a form can't go inside a <p>); its button points at it.
       (v.notice && v.undo && !v.notice.error
         ? `<form id="inbox-undo" method="post" action="/inbox" hidden><input type="hidden" name="agent" value="${esc(v.undo)}"></form>` +
@@ -388,10 +395,10 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
       signInCards(signIns) +
       pauseCards(paused) +
       capCardsHtml(capped) +
-      mcpCards(mcp) +
-      pairingCards(pairs) +
+      mcpCards(mcp, names) +
+      pairingCards(pairs, names) +
       reviewCards(reviews) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || paused.length || capped.length || mcp.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : any ? CSS : none),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )

@@ -4,6 +4,7 @@
 // HTML, no script; the chart is a row of bars.
 
 import { esc, page, type Page } from './web.ts'
+import { agentFilter, FIND_CSS } from './ui-kit.ts'
 import { CHANNELS, UNATTENDED, type TopRun, type UsageCall, type UsageSource, type UsageSummary, type UsageTotals } from './usage.ts'
 
 /** Days: 1 is today (UTC). */
@@ -67,6 +68,10 @@ export interface UsageView {
   credit?: { left: number; budget: number }
   /** Agent name → what the page calls it. */
   agentNames: Record<string, string>
+  /** Agent name → its handle, for the Agent column. */
+  agentHandles?: Record<string, string>
+  /** The agent filter (`?agent=`): the text and the agents it picked out. */
+  filter?: { text: string; agents: string[] }
   /** Languid's markup on its own keys, as a percentage. */
   markupPct: number
   /** `agent/rkey` → the Machine's name, for Machines whose agent is loaded. */
@@ -84,6 +89,8 @@ const CSS =
   '.usage{max-width:52rem}' +
   '.usage .head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s-4);flex-wrap:wrap}' +
   '.usage .head h1{margin-bottom:0}' +
+  FIND_CSS +
+  '.usage .k-find{margin:var(--s-4) 0 0}' +
   '.usage .range{display:inline-flex;gap:2px;padding:2px;border:var(--hairline) solid var(--hair);border-radius:var(--r-pill);margin-bottom:.35rem}' +
   '.usage .range a{padding:0 var(--s-3);height:var(--control-sm);display:inline-flex;align-items:center;border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);text-decoration:none}' +
   '.usage .range a:hover{color:var(--fg);background:var(--tint)}.usage .range a[aria-current]{background:var(--fg);color:var(--bg)}' +
@@ -194,18 +201,18 @@ function chart(v: UsageView): string {
   )
 }
 
-type Row = { name: string; label: string; cls: string; totals: UsageTotals; hint?: string; sub?: boolean; title?: string }
+type Row = { name: string; label: string; cls: string; totals: UsageTotals; hint?: string; sub?: boolean; title?: string; href?: string }
 
-function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): string {
+function breakdown(title: string, rows: Row[], total: UsageTotals, aside = '', head = ''): string {
   if (!rows.length) return ''
   const paid = total.charged > 0
   const share = (t: UsageTotals) => (paid ? (total.charged ? t.charged / total.charged : 0) : total.input + total.output ? (t.input + t.output) / (total.input + total.output) : 0)
   return (
-    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th></th><th class="n">Requests</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Reused</th><th class="n">${paid ? 'Spent' : 'Provider price'}</th></tr></thead><tbody>` +
+    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th>${esc(head)}</th><th class="n">Requests</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Reused</th><th class="n">${paid ? 'Spent' : 'Provider price'}</th></tr></thead><tbody>` +
     rows
       .map(
         (r) =>
-          `<tr${r.sub ? ' class="sub"' : ''}><td class="name"><b class="${r.cls}" title="${esc(r.title ?? r.name)}">${esc(r.label)}</b>${r.hint ? `<small>${esc(r.hint)}</small>` : ''}${r.sub ? '' : `<span class="share"><i style="width:${(share(r.totals) * 100).toFixed(1)}%"></i></span>`}</td>` +
+          `<tr${r.sub ? ' class="sub"' : ''}><td class="name"><b class="${r.cls}" title="${esc(r.title ?? r.name)}">${r.href ? `<a href="${esc(r.href)}">${esc(r.label)}</a>` : esc(r.label)}</b>${r.hint ? `<small>${esc(r.hint)}</small>` : ''}${r.sub ? '' : `<span class="share"><i style="width:${(share(r.totals) * 100).toFixed(1)}%"></i></span>`}</td>` +
           `<td class="n">${r.totals.calls.toLocaleString('en-US')}</td>` +
           `<td class="n hide-sm">${tokens(r.totals.input)}</td>` +
           `<td class="n hide-sm">${tokens(r.totals.output)}</td>` +
@@ -366,9 +373,20 @@ function recent(calls: UsageCall[], names: Record<string, string>, now: number):
   )
 }
 
+/** The Agent column's rows: each agent's name (it filters the page to that agent), its handle and its cap under it. */
+function byAgent(v: UsageView): string {
+  const rows = v.summary.byAgent.map((a): Row => {
+    const handle = v.agentHandles?.[a.name]
+    const hint = [handle ? `@${handle}` : '', v.caps?.[a.name] ? capHint(v.caps[a.name]!) : ''].filter(Boolean).join(' · ')
+    return { name: a.name, label: v.agentNames[a.name] ?? a.name, cls: 'agent', totals: a.totals, href: `/usage?${new URLSearchParams({ days: String(v.range), agent: handle ?? a.name })}`, ...(hint ? { hint } : {}) }
+  })
+  return breakdown('By agent', rows, v.summary.total, '', 'Agent')
+}
+
 export function usagePage(v: UsageView, now = Date.now()): Page {
   const s = v.summary
-  const range = `<nav class="range" aria-label="Period">${USAGE_RANGES.map((d) => `<a href="/usage?days=${d}"${d === v.range ? ' aria-current="page"' : ''}>${rangeName(d)}</a>`).join('')}</nav>`
+  const f = v.filter
+  const range = `<nav class="range" aria-label="Period">${USAGE_RANGES.map((d) => `<a href="${esc(`/usage?${new URLSearchParams({ days: String(d), ...(f ? { agent: f.text } : {}) })}`)}"${d === v.range ? ' aria-current="page"' : ''}>${rangeName(d)}</a>`).join('')}</nav>`
   const credit = v.credit
     ? `<div class="stat"><span class="label">Credit left</span><span class="num">${usd(v.credit.left)}</span><small>of ${usd(v.credit.budget)} · <a href="/billing">Add credit</a></small></div>`
     : `<div class="stat"><span class="label">Credit</span><span class="num">No limit</span><small>&nbsp;</small></div>`
@@ -380,11 +398,16 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
     `<div class="stat"><span class="label">Requests</span><span class="num">${s.total.calls.toLocaleString('en-US')}</span><small>${s.byAgent.length} agent${s.byAgent.length === 1 ? '' : 's'}</small></div>` +
     `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out · ${tokens(s.total.cached)} reused</small></div>` +
     '</section>'
-  const body = s.total.calls
-    ? alone(v) +
-      (v.range > 1 ? chart(v) : '') +
-      bySource(v) +
-      breakdown('By agent', s.byAgent.map((a) => ({ name: a.name, label: v.agentNames[a.name] ?? a.name, cls: 'agent', totals: a.totals, ...(v.caps?.[a.name] ? { hint: capHint(v.caps[a.name]!) } : {}) })), s.total) +
+  // With the agent filter on, why it spent is kept per owner, not per agent: its routines stand in for it.
+  const why = f
+    ? breakdown('Routines', s.byMachine.map((m) => ({ name: `${m.agent}/${m.machine}`, label: machineLabel(v, m.agent, m.machine), cls: '', totals: m.totals })), s.total)
+    : alone(v) + (v.range > 1 ? chart(v) : '') + bySource(v)
+  const body = f && !f.agents.length
+    ? `<p class="empty">No agent matches “${esc(f.text)}”.</p>`
+    : s.total.calls
+    ? (f && v.range > 1 ? chart(v) : '') +
+      why +
+      byAgent(v) +
       breakdown('By model', s.byModel.map((m) => ({ name: m.name, label: shortModel(m.name), cls: '', totals: m.totals })), s.total) +
       costliest(v) +
       recent(s.recent.slice(0, 20), v.agentNames, now)
@@ -394,6 +417,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
     'Usage · Languid',
     CSS +
       `<div class="usage"><div class="head"><h1>Usage</h1>${range}</div>` +
+      agentFilter({ action: '/usage', value: f?.text, keep: { days: String(v.range) } }) +
       stats +
       body +
       sandbox(v) +

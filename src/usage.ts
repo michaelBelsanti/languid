@@ -290,8 +290,11 @@ export type UsageSummary = {
   recent: UsageCall[]
 }
 
-/** `did`'s usage over the last `days` days: per day, in all, and by agent and by model, biggest first. */
-export function summarizeUsage(state: StateView, did: string, days: number, now = new Date(), runRecords?: AgentRun[]): UsageSummary {
+/**
+ * `did`'s usage over the last `days` days: per day, in all, and by agent and by model, biggest first. With `only`, just
+ * those agents' (the page's agent filter): sources are kept per owner, not per agent, so `bySource` is empty then.
+ */
+export function summarizeUsage(state: StateView, did: string, days: number, now = new Date(), runRecords?: AgentRun[], only?: ReadonlySet<string>): UsageSummary {
   const u = ownerUsage(state, did)
   const range = lastDays(days, now)
   const total = zero()
@@ -300,6 +303,7 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
   const perDay = range.map((day) => {
     const totals = zero()
     for (const [agent, byModel] of Object.entries(u?.days[day] ?? {})) {
+      if (only && !only.has(agent)) continue
       for (const [model, t] of Object.entries(byModel)) {
         add(totals, t, t.calls)
         add(total, t, t.calls)
@@ -319,44 +323,48 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
   const machines = new Map<string, UsageTotals>()
   const unattended = zero()
   const since = u?.sourcesSince ?? (u?.sources ? SOURCES_SHIPPED : undefined)
-  const runs = (runRecords ?? []).filter((r) => typeof r.value.startedAt === 'string' && r.value.startedAt.slice(0, 10) >= range[0]).map((r) => topRun(r.agent, r.value))
+  const runs = (runRecords ?? []).filter((r) => (!only || only.has(r.agent)) && typeof r.value.startedAt === 'string' && r.value.startedAt.slice(0, 10) >= range[0]).map((r) => topRun(r.agent, r.value))
   const runCounts: Partial<Record<UsageSource, number>> = {}
   for (const r of runs) runCounts[r.source] = (runCounts[r.source] ?? 0) + 1
   /** Runs from before sources were kept, by UTC day: they say why for the calls the day has without one. */
   const untagged = new Map<string, TopRun[]>()
   for (const r of runs) if (!since || r.at < since) untagged.set(r.at.slice(0, 10), [...(untagged.get(r.at.slice(0, 10)) ?? []), r])
   for (const day of range) {
-    const known = zero()
-    for (const [source, t] of Object.entries(u?.sources?.[day] ?? {})) {
-      const s = sources.get(source) ?? zero()
-      add(s, t, t.calls)
-      sources.set(source, s)
-      add(known, t, t.calls)
-      if (UNATTENDED.has(source as UsageSource)) add(unattended, t, t.calls)
-    }
-    // Calls made before sources were kept: whatever the day's total has that its sources don't.
-    // Runs from then say why for as much of it as they cover; the rest is `other`.
-    const dayTotal = perDay[range.indexOf(day)].totals
-    const left = { calls: dayTotal.calls - known.calls, input: dayTotal.input - known.input, output: dayTotal.output - known.output, cached: dayTotal.cached - known.cached, cost: Math.max(0, dayTotal.cost - known.cost), charged: Math.max(0, dayTotal.charged - known.charged) }
-    for (const r of untagged.get(day) ?? []) {
-      if (left.calls <= 0) break
-      const take = { calls: Math.min(r.calls, left.calls), input: Math.min(r.input, left.input), output: Math.min(r.output, left.output), cached: Math.min(r.cached, left.cached), cost: Math.min(r.cost, left.cost), charged: Math.min(r.charged, left.charged) }
-      if (!take.calls) continue
-      const s = sources.get(r.source) ?? zero()
-      add(s, take, take.calls)
-      sources.set(r.source, s)
-      if (UNATTENDED.has(r.source)) add(unattended, take, take.calls)
-      for (const k of ['calls', 'input', 'output', 'cached', 'cost', 'charged'] as const) left[k] -= take[k]
-    }
-    if (left.calls > 0) {
-      // Untagged calls on days before reasons were kept (and on the day they started) are from before; after that, `other`.
-      const key = !since || day <= since.slice(0, 10) ? 'before' : 'other'
-      const o = sources.get(key) ?? zero()
-      add(o, left, left.calls)
-      sources.set(key, o)
+    // Sources are kept per owner: with an agent filter, none of them is that agent's alone.
+    if (!only) {
+      const known = zero()
+      for (const [source, t] of Object.entries(u?.sources?.[day] ?? {})) {
+        const s = sources.get(source) ?? zero()
+        add(s, t, t.calls)
+        sources.set(source, s)
+        add(known, t, t.calls)
+        if (UNATTENDED.has(source as UsageSource)) add(unattended, t, t.calls)
+      }
+      // Calls made before sources were kept: whatever the day's total has that its sources don't.
+      // Runs from then say why for as much of it as they cover; the rest is `other`.
+      const dayTotal = perDay[range.indexOf(day)].totals
+      const left = { calls: dayTotal.calls - known.calls, input: dayTotal.input - known.input, output: dayTotal.output - known.output, cached: dayTotal.cached - known.cached, cost: Math.max(0, dayTotal.cost - known.cost), charged: Math.max(0, dayTotal.charged - known.charged) }
+      for (const r of untagged.get(day) ?? []) {
+        if (left.calls <= 0) break
+        const take = { calls: Math.min(r.calls, left.calls), input: Math.min(r.input, left.input), output: Math.min(r.output, left.output), cached: Math.min(r.cached, left.cached), cost: Math.min(r.cost, left.cost), charged: Math.min(r.charged, left.charged) }
+        if (!take.calls) continue
+        const s = sources.get(r.source) ?? zero()
+        add(s, take, take.calls)
+        sources.set(r.source, s)
+        if (UNATTENDED.has(r.source)) add(unattended, take, take.calls)
+        for (const k of ['calls', 'input', 'output', 'cached', 'cost', 'charged'] as const) left[k] -= take[k]
+      }
+      if (left.calls > 0) {
+        // Untagged calls on days before reasons were kept (and on the day they started) are from before; after that, `other`.
+        const key = !since || day <= since.slice(0, 10) ? 'before' : 'other'
+        const o = sources.get(key) ?? zero()
+        add(o, left, left.calls)
+        sources.set(key, o)
+      }
     }
     if (runRecords) continue
     for (const [agent, byKey] of Object.entries(u?.machines?.[day] ?? {})) {
+      if (only && !only.has(agent)) continue
       for (const [rkey, t] of Object.entries(byKey)) {
         const m = machines.get(`${agent}/${rkey}`) ?? zero()
         add(m, t, t.calls)
@@ -392,6 +400,6 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
     runCounts,
     runsKnown: !!runRecords,
     ...(since && since.slice(0, 10) > range[0] ? { sourcesSince: since } : {}),
-    recent: (u?.recent ?? []).filter((c) => c.at.slice(0, 10) >= range[0]).map((c) => ({ ...c, model: canonicalModelId(c.model) })),
+    recent: (u?.recent ?? []).filter((c) => c.at.slice(0, 10) >= range[0] && (!only || only.has(c.agent))).map((c) => ({ ...c, model: canonicalModelId(c.model) })),
   }
 }

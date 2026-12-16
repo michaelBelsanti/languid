@@ -17,10 +17,19 @@ export const DOTS_CSS =
 /** Items are HTML; empty ones are dropped. */
 export const dots = (items: string[]) => `<span class="k-dots"><span>${items.filter(Boolean).map((i) => `<span>${i}</span>`).join('')}</span></span>`
 
+/** The agent filter's box (agentFilter): a search field, with All agents beside it while a filter is on. */
+export const FIND_CSS =
+  '.k-find{display:flex;align-items:center;gap:var(--s-3);flex:0 1 16rem;min-width:0;margin:0}.k-find input[type=search]{flex:1;min-width:0;height:var(--control-sm)}' +
+  '.k-find a{flex:none;font-size:var(--t-sm);color:var(--muted);white-space:nowrap}.k-find a:hover{color:var(--fg)}' +
+  // Beside a page's views: on one line, the box at the right end; under them on a phone.
+  '.k-views:has(.k-find){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3)}' +
+  '@media(max-width:47.99rem){.k-views .k-find{flex:1 1 100%}}'
+
 export const KIT_CSS =
   '<style>' +
   // A page's views (segLinks) under its heading.
   '.k-views{margin:var(--s-1) 0 var(--s-5)}' +
+  FIND_CSS +
   DOTS_CSS +
   // Head: the title, one line under it, and the page's own actions on the right.
   '.k-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3) var(--s-5);margin:0 0 var(--s-6)}' +
@@ -122,6 +131,23 @@ export function segmented(o: { name: string; value: string; options: [string, st
 /** A segmented control of links (`.k-seg`), for views of one page: [href, label, current]. */
 export const segLinks = (label: string, items: [string, string, boolean][]) =>
   `<nav class="k-seg" aria-label="${esc(label)}">${items.map(([href, text, on]) => `<a href="${esc(href)}"${on ? ' aria-current="page"' : ''}>${esc(text)}</a>`).join('')}</nav>`
+
+/**
+ * The agent filter on an account page that spans agents (Cameron, 2026-12-16): a GET form whose search box sends `agent`,
+ * keeping the page's other parameters (`keep`), and All agents to clear it while it's on. Never a row of agent pills:
+ * an owner may have thousands. Styled by FIND_CSS (in KIT_CSS).
+ */
+export function agentFilter(o: { action: string; value?: string; keep?: Record<string, string | undefined> }): string {
+  const keep = Object.entries(o.keep ?? {}).filter((e): e is [string, string] => !!e[1])
+  const hid = keep.map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')
+  const clear = keep.length ? `${o.action}?${new URLSearchParams(keep)}` : o.action
+  return (
+    `<form class="k-find" method="get" action="${esc(o.action)}" role="search">${hid}` +
+    `<input type="search" name="agent" value="${esc(o.value ?? '')}" placeholder="Filter by agent" aria-label="Filter by agent" autocomplete="off" spellcheck="false" enterkeyhint="search">` +
+    (o.value ? `<a href="${esc(clear)}">All agents</a>` : '') +
+    `</form>`
+  )
+}
 
 /** A status tag: on (filled dot), off (ring) or bad (a cross, in red text). */
 export const tag = (text: string, state: 'on' | 'off' | 'bad' = 'off') => `<span class="k-tag${state === 'off' ? '' : ` ${state}`}"><i aria-hidden="true"></i>${esc(text)}</span>`

@@ -12,6 +12,8 @@ import { XrpcHttpError } from '../xrpc-error.ts'
 import type { Harness } from '../harness.ts'
 import { formContent, formFields, type ElicitAction } from '../mcp-elicit.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { agentFilterText, matchAgents } from '../agent-filter.ts'
+import { displayNameOf } from '../state.ts'
 
 /** What /inbox needs from createService besides PageCtx. */
 export interface InboxDeps {
@@ -173,7 +175,37 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
     const undo = done && url.searchParams.get('undo')
-    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, paused: routinePauses?.(who.did) ?? [], capped: spendCaps?.(who.did) ?? [], mcp: mcpSignIns?.(who.did) ?? [], reviews, pairings: pairings?.(who.did) ?? [], now: Date.now(), unread: unreadUpdates?.(who.did) ?? 0, notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
+    const agents = reads.view().agents
+    const mine = (n: string) => (Object.hasOwn(agents, n) && agents[n].owner === who.did ? agents[n] : undefined)
+    // The agent filter (`?agent=`): only the cards of the owner's agents it picks out.
+    const text = agentFilterText(url)
+    const only = text ? new Set(matchAgents(Object.values(agents).filter((a) => a.owner === who.did).map((a) => a.name), mine, text)) : undefined
+    const keep = <T>(list: T[], agent: (x: T) => string) => (only ? list.filter((x) => only.has(agent(x))) : list)
+    const mcp = keep(mcpSignIns?.(who.did) ?? [], (c) => c.agent)
+    const pairs = keep(pairings?.(who.did) ?? [], (p) => p.agent)
+    // Cards that don't name their agent in their own words get its name from here.
+    const agentNames = Object.fromEntries([...mcp, ...pairs].flatMap((x) => (mine(x.agent) ? [[x.agent, displayNameOf(mine(x.agent)!)]] : [])))
+    return writePage(
+      req,
+      res,
+      inboxPage({
+        items: keep(items, (a) => a.agent),
+        invites: keep(waitingInvites, (i) => i.agent.name),
+        signIns: keep(signIns, (p) => p.agent),
+        paused: keep(routinePauses?.(who.did) ?? [], (p) => p.agent),
+        capped: keep(spendCaps?.(who.did) ?? [], (c) => c.agent),
+        mcp,
+        reviews: keep(reviews, (r) => r.agent),
+        pairings: pairs,
+        agentNames,
+        ...(text ? { filter: { text, matched: only!.size } } : {}),
+        ...(url.searchParams.get('view') ? { view: url.searchParams.get('view')! } : {}),
+        now: Date.now(),
+        unread: unreadUpdates?.(who.did) ?? 0,
+        notice: error ? { text: error, error: true } : done ? { text: done } : undefined,
+        ...(undo && Object.hasOwn(agents, undo) ? { undo } : {}),
+      }),
+    )
   }
 
   return [

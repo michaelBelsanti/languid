@@ -4,7 +4,8 @@ import type http from 'node:http'
 import { MANAGED_MARKUP, ownerSpent } from '../owners.ts'
 import { displayNameOf } from '../state.ts'
 import { USAGE_RANGES, usagePage, type UsageView } from '../usage-page.ts'
-import { summarizeUsage, type AgentRun } from '../usage.ts'
+import { ownerUsage, summarizeUsage, type AgentRun } from '../usage.ts'
+import { agentFilterText, matchAgents } from '../agent-filter.ts'
 import { agentSpend } from '../spend-caps.ts'
 import type { RunRecord } from '../runs.ts'
 import { simplePage } from '../web.ts'
@@ -22,6 +23,9 @@ export interface UsageDeps {
   sandbox?: (state: StateView, did: string) => UsageView['sandbox']
 }
 
+/** Past this many agents, /usage reads no run records (each may load an agent): it stays cheap for an owner with thousands. */
+export const USAGE_RUN_READS = 50
+
 export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
   const { reads, signedInPage, writePage, zoneOf, seeOther } = ctx
   const { agentsOf } = deps
@@ -35,15 +39,22 @@ export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
     const range = (USAGE_RANGES as readonly number[]).includes(asked) ? asked : 30
     const state = reads.view()
     const o = state.owners?.[who.did]
+    const owned = agentsOf(state, who.did)
+    // The agent filter: the owner's agents and any that spent and are gone since, matched on name, handle and display name.
+    const text = agentFilterText(url)
+    const entry = (n: string) => (Object.hasOwn(state.agents, n) && state.agents[n].owner === who.did ? state.agents[n] : undefined)
+    const only = text ? new Set(matchAgents([...owned, ...Object.values(ownerUsage(state, who.did)?.days ?? {}).flatMap((d) => Object.keys(d))], entry, text)) : undefined
     // The agents' run history says what started each run, also before reasons were kept.
     let runs: AgentRun[] | undefined
-    if (deps.runs) {
+    const readRuns = only ? owned.filter((a) => only.has(a)) : owned
+    if (deps.runs && readRuns.length <= USAGE_RUN_READS) {
       runs = []
-      for (const agent of agentsOf(state, who.did)) for (const r of await deps.runs(agent, who.did)) runs.push({ agent, value: r.value })
+      for (const agent of readRuns) for (const r of await deps.runs(agent, who.did)) runs.push({ agent, value: r.value })
     }
-    const summary = summarizeUsage(state, who.did, range, new Date(), runs)
-    const named = new Set([...agentsOf(state, who.did), ...summary.byAgent.map((a) => a.name), ...summary.runs.map((r) => r.agent)])
-    const agentNames = Object.fromEntries([...named].filter((n) => state.agents[n]).map((n) => [n, displayNameOf(state.agents[n])]))
+    const summary = summarizeUsage(state, who.did, range, new Date(), runs, only)
+    const named = new Set([...(only ?? owned), ...summary.byAgent.map((a) => a.name), ...summary.runs.map((r) => r.agent), ...summary.recent.map((c) => c.agent)])
+    const agentNames = Object.fromEntries([...named].filter((n) => entry(n)).map((n) => [n, displayNameOf(entry(n)!)]))
+    const agentHandles = Object.fromEntries([...named].flatMap((n) => (entry(n)?.agent?.handle ? [[n, entry(n)!.agent.handle]] : [])))
     const machineNames: Record<string, string> = {}
     for (const agent of new Set([...summary.byMachine.map((m) => m.agent), ...summary.runs.filter((r) => r.machine).map((r) => r.agent)])) {
       for (const [rkey, name] of deps.machineNames?.(agent) ?? []) machineNames[`${agent}/${rkey}`] = name
@@ -53,7 +64,7 @@ export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
     // Daily credit caps (src/spend-caps.ts): only on this page and the CLI, never anywhere the agent reads.
     const caps: NonNullable<UsageView['caps']> = {}
     for (const a of agentSpend(state, who.did, 1)) if (a.dailyCapUsd !== undefined) caps[a.agent] = { dailyUsd: a.dailyCapUsd, todayUsd: a.todayUsd, ...(a.paused ? { paused: true } : {}) }
-    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100), machineNames, zone: zoneOf(req), ...(sandbox ? { sandbox } : {}), ...(Object.keys(caps).length ? { caps } : {}) }))
+    return writePage(req, res, usagePage({ range, summary, credit, agentNames, agentHandles, ...(text ? { filter: { text, agents: [...only!] } } : {}), markupPct: Math.round(MANAGED_MARKUP * 100), machineNames, zone: zoneOf(req), ...(sandbox ? { sandbox } : {}), ...(Object.keys(caps).length ? { caps } : {}) }))
   }
 
   return [
