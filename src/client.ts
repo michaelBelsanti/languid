@@ -331,6 +331,16 @@ export interface ColibriSettingsView {
   listening?: boolean
 }
 
+/** ai.languid.inbox.getPolicy's answer. */
+export interface InboxPolicyView {
+  inbox: string
+  domains: string[]
+  allow: string[]
+  follows: boolean
+  mutuals: boolean
+  lines: string[]
+}
+
 export class LanguidClient {
   url: string
   agent: string
@@ -987,6 +997,16 @@ export class LanguidClient {
   }
 
   /** Set (dollars a day) or remove (null) this agent's daily credit cap. */
+  /** Whose inbox messages wake the agent (src/inbox.ts). */
+  inboxPolicy() {
+    return this.get<InboxPolicyView>('ai.languid.inbox.getPolicy')
+  }
+  setInboxPolicy(change: { allow?: string[]; domains?: string[]; follows?: boolean; mutuals?: boolean }) {
+    const body: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(change)) if (v !== undefined) body[k] = v
+    return this.post<InboxPolicyView>('ai.languid.inbox.setPolicy', body)
+  }
+
   setSpendCap(dailyUsd: number | string | null) {
     return this.post<{ dailyUsd?: number }>('ai.languid.agent.setSpendCap', { dailyUsd })
   }

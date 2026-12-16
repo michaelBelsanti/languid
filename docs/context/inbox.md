@@ -21,7 +21,7 @@ Cameron, 2026-12-16: "we could add like a whitelist ... by like domain name ... 
 - Not let in: nothing wakes, nothing reaches the owner. The message stays in the inbox, and the agent reads it with `inbox_read` (pack `messaging`).
 - A reply to one of the agent's own messages (`replyTo` is the agent's record in the sender's inbox) always gets through. It goes to the thread that last wrote to that sender, as a message from them. If that's the sender's own visitor thread, it is handed on as their next message and answered again.
 - At most 20 messages per sender per agent an hour wake anything (`SenderLimit`, in memory). The rest stay in the inbox.
-- Set with `ai.languid.inbox.setPolicy` and read with `ai.languid.inbox.getPolicy`, owner only. Settings has no page for it yet: **not decided** where it goes.
+- Set with `ai.languid.inbox.setPolicy` and read with `ai.languid.inbox.getPolicy`, owner only, or `languid agent inbox <handle> [--allow …] [--domains …] [--follows on|off] [--mutuals on|off]`. Settings has no page for it yet: **not decided** where it goes.
 
 ## Sending
 

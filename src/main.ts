@@ -1929,6 +1929,10 @@ const CLI_OPTIONS = {
   undo: { type: 'boolean', default: false },
   set: { type: 'string' },
   append: { type: 'string' },
+  allow: { type: 'string' },
+  domains: { type: 'string' },
+  follows: { type: 'string' },
+  mutuals: { type: 'string' },
   revert: { type: 'boolean', default: false },
   baseline: { type: 'string' },
   by: { type: 'string' },
@@ -2203,6 +2207,24 @@ async function main() {
         if (!(await serviceUp(state))) throw new UsageError('agent grading needs a running languid service', 'agent')
         // The same as `languid grade on|off`.
         return console.log((await clientFromState(state, name).changeGrading({ on: onOff === 'on' })).lines.join('\n'))
+      }
+      if (rest[0] === 'inbox') {
+        // Who wakes the agent from its inbox (src/inbox.ts): show, or change. Through the service, as the owner.
+        const name = rest[1]
+        if (!name || rest[2]) throw new UsageError('use agent inbox <handle> [--allow a,b] [--domains "*.x.y,h.x.y"] [--follows on|off] [--mutuals on|off]', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent inbox needs a running languid service', 'agent')
+        const list = (v: string | undefined) => (v === undefined ? undefined : v.split(/[\s,]+/).filter(Boolean))
+        const onOff = (k: string, v: string | undefined) => {
+          if (v === undefined) return undefined
+          if (v !== 'on' && v !== 'off') throw new UsageError(`--${k} is on or off`, 'agent')
+          return v === 'on'
+        }
+        const change = { allow: list(values.allow), domains: list(values.domains), follows: onOff('follows', values.follows), mutuals: onOff('mutuals', values.mutuals) }
+        const client = clientFromState(state, name)
+        const changing = Object.values(change).some((v) => v !== undefined)
+        const view = changing ? await client.setInboxPolicy(change) : await client.inboxPolicy()
+        console.log(view.lines.join('\n'))
+        return console.log(c.dim(`inbox: ${view.inbox}`))
       }
       if (rest[0] === 'instructions') {
         // An agent's instructions: show, set, append lines, or undo the last change. Through the service, as the owner.
