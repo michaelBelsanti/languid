@@ -18,7 +18,7 @@ import { createAssistantMessageEventStream, type Api, type AssistantMessage, typ
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { codexSpeeds } from './codex-speeds.ts'
 import { SAIL_PROVIDER, sailProviderEntry } from './sail-models.ts'
-import { canonicalModelRef, HOUSE_UPSTREAMS, houseModelId, INKLING, isInkling } from './model-aliases.ts'
+import { canonicalModelRef, HOUSE_UPSTREAMS, houseModelId, INKLING, isBatchOnly, isInkling, unbatched } from './model-aliases.ts'
 import { processEnv } from './config.ts'
 
 /**
@@ -50,7 +50,7 @@ export function inklingEntry(env: NodeJS.ProcessEnv = processEnv()): Record<stri
   }
 }
 
-export { canonicalModelId, canonicalModelIds, canonicalModelRef, GLM, HOUSE_UPSTREAMS, houseModelId, INKLING, isInkling, MODEL_ALIASES, UPSTREAM_GLM, UPSTREAM_INKLING } from './model-aliases.ts'
+export { canonicalModelId, canonicalModelIds, canonicalModelRef, GLM, HOUSE_UPSTREAMS, houseModelId, INKLING, isBatchOnly, isInkling, MODEL_ALIASES, MODEL_ID, modelRefShape, unbatched, UPSTREAM_GLM, UPSTREAM_INKLING } from './model-aliases.ts'
 
 /**
  * GLM 5.4 on Modal's pay-per-token shared Model API, as the models.json provider `modal` (UPSTREAM_GLM),
@@ -186,7 +186,7 @@ let runtime: Promise<ModelRuntime> | undefined
 
 export function createModels(): Promise<ModelRuntime> {
   // The ChatGPT plan's Fast and Ultrafast speeds as models of their own (codex-speeds.ts).
-  runtime ??= ModelRuntime.create({ modelsPath: mergedModelsPath() }).then(codexSpeeds).then(languidModels)
+  runtime ??= ModelRuntime.create({ modelsPath: mergedModelsPath() }).then(codexSpeeds).then(languidModels).then(withoutBatchModels)
   return runtime
 }
 
@@ -306,4 +306,24 @@ function upstream<M extends Model<Api>>(model: M): M {
   const h = houseModelId(model)
   const up = h && HOUSE_UPSTREAMS[h]
   return up ? { ...model, provider: up.provider, id: up.id } : model
+}
+
+const unbatchedList = (list: readonly Model<Api>[]) => list.filter((m) => !isBatchOnly(m.id))
+const FINDS = new Set(['getModel', 'getPhysicalModel'])
+
+/**
+ * `models` without the batch-only chat models (isBatchOnly): pi's OpenRouter catalog lists `…:batch` ids that
+ * the chat endpoint refuses, so no list or picker offers one, and a batch id saved earlier finds the chat model it batches.
+ */
+export function withoutBatchModels<T extends Models>(models: T): T {
+  return new Proxy(models, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target)
+      if (typeof v !== 'function') return v
+      if (prop === 'getModels' || prop === 'getAvailableSnapshot') return (...args: unknown[]) => unbatchedList(v.apply(target, args))
+      if (prop === 'getAvailable') return async (...args: unknown[]) => unbatchedList(await v.apply(target, args))
+      if (typeof prop === 'string' && FINDS.has(prop)) return (provider: string, id: string, ...rest: unknown[]) => v.call(target, provider, typeof id === 'string' ? unbatched(id) : id, ...rest)
+      return v.bind(target)
+    },
+  })
 }

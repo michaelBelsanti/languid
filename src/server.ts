@@ -61,7 +61,7 @@ import { STRIP_RULES } from './import/strip.ts'
 import { importBudget } from './import-budget.ts'
 import { syncText, withSync, type ShownSync } from './import-sync.ts'
 import { importLimits, mbText } from './import-jobs.ts'
-import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
+import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, modelRefShape, UPSTREAM_INKLING, withoutBatchModels } from './models.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, FLEX_ORPHAN_MS, flexModelId, SailConnections, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
@@ -1100,7 +1100,7 @@ export function createService(opts: ServeOptions) {
     const models = codexSpeeds(withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did)))
     // Everyone else is offered only the models they may run (LANGUID_GUEST_MODELS, or their own connections).
     // A stream that goes quiet ends with an error instead of hanging its run or pi (src/stall-guard.ts).
-    return authStreaks.watch(stallGuard(new Proxy(models, {
+    return authStreaks.watch(stallGuard(new Proxy(withoutBatchModels(models), {
       get(target, prop) {
         const v = Reflect.get(target, prop, target)
         if (prop !== 'getAvailable' || typeof v !== 'function') return v
@@ -7511,7 +7511,7 @@ export function createService(opts: ServeOptions) {
         return { model: { provider: s.config.provider, id: s.config.model, reasoning: s.config.reasoning ?? DEFAULT_REASONING, speed: s.defaultSpeed() } }
       }
       if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
-      if (!provider || !model || provider.length > 64 || model.length > 160 || !/^[A-Za-z0-9._-]+$/.test(provider) || !/^[A-Za-z0-9._:/@-]+$/.test(model)) {
+      if (!modelRefShape(provider, model)) {
         throw invalid('invalid provider or model')
       }
       const available = await (await ownerModels(caller.did)).getAvailable()

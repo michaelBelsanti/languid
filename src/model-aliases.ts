@@ -32,6 +32,17 @@ export const HOUSE_UPSTREAMS: Record<string, { readonly provider: string; readon
   [GLM]: UPSTREAM_GLM,
 }
 
+/**
+ * What a model id may hold, wherever one is taken from outside (setModel, a grader's judge). `~` is OpenRouter's
+ * "latest" aliases (`~deepseek/deepseek-v4-flash-latest`), which model.list offers.
+ */
+export const MODEL_ID = /^[A-Za-z0-9._:/@~-]+$/
+
+/** Whether `provider` and `model` have the shape ai.languid.agent.setModel takes (it then checks the model is offered). */
+export function modelRefShape(provider: string, model: string): boolean {
+  return !!provider && !!model && provider.length <= 64 && model.length <= 160 && /^[A-Za-z0-9._-]+$/.test(provider) && MODEL_ID.test(model)
+}
+
 /** Old ids still accepted wherever a saved model is read, mapped to the id they are now. */
 export const MODEL_ALIASES: Record<string, string> = Object.fromEntries(Object.entries(HOUSE_UPSTREAMS).map(([languid, up]) => [`${up.provider}/${up.id}`, languid]))
 
@@ -67,9 +78,21 @@ export function houseModelId(model: { provider?: string; id?: string } | undefin
   return HOUSE_UPSTREAMS[c] ? c : undefined
 }
 
-/** A record's `provider` and `model` fields as they are now (canonicalModelRef). Same object when unchanged. */
+/**
+ * OpenRouter's (and Vercel AI Gateway's) batch-only ids, `…:batch`: their chat endpoint refuses them
+ * ("cannot be used with the chat/completions endpoint"), so Languid never lists or runs one (models.ts withoutBatchModels).
+ */
+export const isBatchOnly = (id: string | undefined): boolean => typeof id === 'string' && id.endsWith(':batch')
+
+/** A batch-only id as the chat model it batches (`x-ai/grok-4.6:batch` is `x-ai/grok-4.6`); any other id unchanged. */
+export const unbatched = (id: string): string => (isBatchOnly(id) ? id.slice(0, -':batch'.length) : id)
+
+/**
+ * A record's `provider` and `model` fields as they are now (canonicalModelRef), with a batch-only id saved
+ * before Languid hid them read as its chat model. Same object when unchanged.
+ */
 export function withCanonicalModel<T extends { provider?: string; model?: string }>(v: T): T {
   if (typeof v?.provider !== 'string' || typeof v.model !== 'string') return v
-  const c = canonicalModelRef(v.provider, v.model)
+  const c = canonicalModelRef(v.provider, unbatched(v.model))
   return c.provider === v.provider && c.id === v.model ? v : { ...v, provider: c.provider, model: c.id }
 }

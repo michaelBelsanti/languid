@@ -162,7 +162,7 @@ export function parseLine(form: URLSearchParams, prefix: string): DraftLine | { 
   if (text.length > MAX_LINE) return { error: `Keep each line under ${MAX_LINE} characters.` }
   if (when.length > GUIDANCE_MAX.when || passWhen.length > GUIDANCE_MAX.passWhen || failWhen.length > GUIDANCE_MAX.failWhen) return { error: `Keep Applies when, Passes when and Fails when under ${GUIDANCE_MAX.when} characters.` }
   if (notes.length > GUIDANCE_MAX.notes) return { error: `Keep the notes under ${GUIDANCE_MAX.notes} characters.` }
-  if (judge && !/^([\w.-]+\/[\w./:@-]+|agent:[a-z0-9][a-z0-9._-]{0,63})$/i.test(judge)) return { error: 'Name the judge as provider/model or agent:<name>.' }
+  if (judge && !/^([\w.-]+\/[\w./:@~-]+|agent:[a-z0-9][a-z0-9._-]{0,63})$/i.test(judge)) return { error: 'Name the judge as provider/model or agent:<name>.' }
   const examples: GraderExample[] = []
   const exAt = [...new Set([...form.keys()].flatMap((k) => (k.startsWith(`${prefix}.ex.`) ? (/^\.ex\.(\d{1,6})\./.exec(k.slice(prefix.length))?.[1] ?? []) : [])))].map(Number).sort((a, b) => a - b)
   for (const i of exAt) {
