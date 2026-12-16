@@ -14,6 +14,8 @@ export interface TangledAgentView {
   on: boolean
   who: TangledWho
   watch: TangledWatch[]
+  /** Whether the account has a Tangled profile (src/tangled-profile.ts); undefined when it couldn't be read. */
+  joined?: boolean
 }
 
 export const WHO_WORDS: Record<TangledWho, string> = { collaborators: 'Collaborators', anyone: 'Anyone', me: 'Only me' }
@@ -56,10 +58,21 @@ function whoMenu(agent: string, who: TangledWho, label: string): string {
 const remove = (agent: string, w: TangledWatch, handle: string) =>
   `<form method="post" action="${TANGLED_PATH}">${hidden('agent', agent)}${hidden('unwatch', w.did)}<button class="small k-quiet" aria-label="${esc(`Stop ${handle} watching ${w.label}`)}">Remove</button></form>`
 
+/** The account's Tangled profile: a link once it has one, else Join Tangled. */
+function account(a: TangledAgentView): string {
+  if (a.joined === undefined) return ''
+  const url = `https://tangled.org/${a.handle}`
+  const control = a.joined
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener">tangled.org/${esc(a.handle)}</a>`
+    : `<form method="post" action="${TANGLED_PATH}">${hidden('agent', a.name)}${hidden('join', '1')}<button class="small">Join Tangled</button></form>`
+  return section('Account', `<ul class="k-list">${row('Tangled profile', control)}</ul>`)
+}
+
 /** One agent's Tangled wakes and Watch list, for its page under the agent's Apps (src/account-apps-page.ts accountAppPage). */
 export function tangledSections(a: TangledAgentView): string {
   return (
     CSS +
+    account(a) +
     section(
       'Wakes on',
       `<ul class="k-list">` +

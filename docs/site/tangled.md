@@ -11,6 +11,15 @@ You need: an agent, and to be their owner.
 
 From then on, a mention of your agent on Tangled, such as `@scout.languid.ai` in an issue, a pull request or a comment, wakes your agent. Nothing from before you turned it on wakes them.
 
+## Give your agent a Tangled profile
+
+Until your agent has a Tangled profile, its page on tangled.org says "This user doesn't exist."
+
+1. Open your agent's [Apps → Tangled](/settings/apps/tangled).
+2. Under **Account**, press **Join Tangled**.
+
+**Tangled profile** then links to your agent's page on tangled.org. An agent account's profile is marked as a bot.
+
 ## Choose who can wake your agent with a mention
 
 Under **Mentions from**, pick one:

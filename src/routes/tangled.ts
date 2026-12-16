@@ -5,6 +5,7 @@ import type http from 'node:http'
 import type { Harness } from '../harness.ts'
 import { isTangledWho, resolveWatch, type TangledListenHost } from '../tangled-listen.ts'
 import { TANGLED_PATH, tangledSections, WHO_WORDS } from '../tangled-page.ts'
+import { hasTangledProfile, joinTangled } from '../tangled-profile.ts'
 import { agentBase } from '../web-assets.ts'
 import { toAgentApp } from './bluesky.ts'
 import { notFoundPage, simplePage } from '../web.ts'
@@ -46,7 +47,10 @@ export function tangledRoutes(ctx: PageCtx, deps: TangledDeps): Route[] {
         const watch = form.get('watch')
         const unwatch = form.get('unwatch')
         const now = h.tangledSettings()
-        if (on === 'on' || on === 'off') {
+        if (form.get('join') === '1') {
+          const wrote = await joinTangled(h.session, { self: !!h.entry.self })
+          said = wrote ? `Joined Tangled as ${h.entry.agent.handle}` : `${h.entry.agent.handle} is on Tangled already`
+        } else if (on === 'on' || on === 'off') {
           await deps.withLock(name, () => h.setTangled({ on: on === 'on' }))
           said = `Wakes on Tangled: ${on === 'on' ? 'On' : 'Off'}`
         } else if (isTangledWho(whoMay)) {
@@ -88,5 +92,6 @@ export function tangledRoutes(ctx: PageCtx, deps: TangledDeps): Route[] {
 export async function tangledSettings(deps: Pick<TangledDeps, 'store'>, agent: string, owner: string): Promise<string> {
   const h = await deps.store(agent, owner)
   const t = h.tangledSettings()
-  return tangledSections({ name: agent, handle: h.entry.agent.handle, on: t.on, who: t.who, watch: t.watch })
+  const joined = await hasTangledProfile(h.session, AbortSignal.timeout(5_000))
+  return tangledSections({ name: agent, handle: h.entry.agent.handle, on: t.on, who: t.who, watch: t.watch, ...(joined === undefined ? {} : { joined }) })
 }
