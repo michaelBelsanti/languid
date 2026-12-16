@@ -29,9 +29,9 @@ Languid emails your account email when your credit runs low or runs out, and wit
 
 ## Browser notifications from Languid
 
-When the browser is on, Languid also notifies you there, and only there:
+When the browser is on, Languid also notifies you there, and on Android when it has [instant notifications](/docs/android#instant-notifications), and only there:
 
-- **Replied:** a chat you sent from the web finished, with the start of the reply. **Couldn't finish** if it stopped on an error.
+- **Replied:** a chat you sent from the web or [the Android app](/docs/android#instant-notifications) finished, with the start of the reply. **Couldn't finish** if it stopped on an error.
 - **Needs your approval:** a call waits on your answer. Tap it to open the thread.
 
 You don't get one for a thread that's open and in front of you. Languid sends at most 30 an hour.
