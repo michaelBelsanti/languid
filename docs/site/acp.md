@@ -179,10 +179,11 @@ The app's mode menu sets what asks first. It's the same setting as the **Permiss
 | **Auto** | A small AI model runs the steps you asked for. Deleting, pushing, sending and spending still ask. See [Auto](computers.md#let-a-model-approve-safe-actions-auto). |
 | **Allow all** | Commands and file changes run without asking. |
 
-## Change the model, compact or stop
+## Change the model, reasoning, compact or stop
 
 - **Agent**: with `languid-acp`, or `languid acp` with no handle, the app's **Agent** menu lists your agents. Picking one starts a new conversation with that agent.
 - **Model**: the app's model menu lists the models your agent can use. Picking one changes your agent's model everywhere, as in [Settings](/agent/settings).
+- **Reasoning**: for a model that can reason, the app's reasoning menu lists that model's levels, such as Off, Low, Medium and High. Picking one changes how hard your agent's model thinks everywhere, as the reasoning menu does in the browser chat. Changing the model updates the menu to the new model's levels.
 - **`/compact`**: send it to summarize the thread's older messages now and free up room. Add what to keep: `/compact keep the test plan`.
 - **Stop**: the app's stop button ends your agent's answer, as **Stop** does in the browser chat.
 

@@ -35,7 +35,7 @@ import { getEnv } from './config.ts'
 /** What `languid acp` asks of the service: the LanguidClient methods it uses (a fake in tests). */
 export type AcpClient = Pick<
   LanguidClient,
-  'describe' | 'listModels' | 'setModel' | 'setApproval' | 'run' | 'getRun' | 'stopRun' | 'listApprovals' | 'answerApproval' | 'compact' | 'getContext' | 'listThreads'
+  'describe' | 'listModels' | 'modelPicker' | 'setModel' | 'setReasoning' | 'setApproval' | 'run' | 'getRun' | 'stopRun' | 'listApprovals' | 'answerApproval' | 'compact' | 'getContext' | 'listThreads'
 >
 
 /** The agent a session speaks for, and this machine's computer name when the agent has it. */
@@ -92,6 +92,9 @@ const MODES: { id: ApprovalMode; name: string; description: string }[] = [
   { id: 'auto', name: 'Auto', description: 'A quick check runs the steps you asked for. Deleting, pushing, sending and spending still ask.' },
   { id: 'allow', name: 'Allow all', description: 'Commands and file changes run without asking.' },
 ]
+
+/** Names for the reasoning levels the service lists (pi's thinking levels); an unknown one shows as itself. */
+const LEVEL_NAMES: Record<string, string> = { off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X-high', max: 'Max' }
 
 const COMMANDS = [{ name: 'compact', description: 'Summarize the older messages in this conversation to free up context', input: { hint: 'what to keep (optional)' } }]
 
@@ -209,9 +212,12 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
 
   const modeState = (mode: ApprovalMode): SessionModeState => ({ currentModeId: mode, availableModes: MODES })
 
-  /** The Agent picker (with AcpOptions.agents) and the model picker, when the service lists models. */
+  /**
+   * The Agent picker (with AcpOptions.agents), the model picker when the service lists models, and the reasoning
+   * picker when the agent's model has levels (the service's model picker says which, and the saved level).
+   */
   const configOptions = async (t: AcpTarget, info: AgentInfo): Promise<SessionConfigOption[]> => {
-    const [agents, models] = await Promise.all([
+    const [agents, models, picker] = await Promise.all([
       opts.agents?.().catch((e) => {
         log(`acp: couldn't list agents: ${errorText(e)}`)
         return []
@@ -220,6 +226,12 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
         log(`acp: couldn't list models: ${errorText(e)}`)
         return []
       }),
+      Promise.resolve()
+        .then(() => t.client.modelPicker())
+        .catch((e) => {
+          log(`acp: couldn't read the model's reasoning levels: ${errorText(e)}`)
+          return undefined
+        }),
     ])
     const out: SessionConfigOption[] = []
     if (agents.length && t.agent) {
@@ -232,6 +244,13 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
       const options = models.map((m) => ({ value: `${m.provider}/${m.id}`, name: m.name || m.id, description: m.provider }))
       if (!options.some((o) => o.value === current)) options.unshift({ value: current, name: info.model.id, description: info.model.provider })
       out.push({ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current, options })
+    }
+    const levels = picker?.current.levels ?? []
+    if (levels.length) {
+      const options = levels.map((l) => ({ value: l, name: LEVEL_NAMES[l] ?? l }))
+      const current = picker!.current.reasoning
+      if (current && !levels.includes(current)) options.unshift({ value: current, name: LEVEL_NAMES[current] ?? current })
+      out.push({ id: 'reasoning', name: 'Reasoning', description: 'How hard the model thinks', category: 'thought_level', type: 'select', currentValue: current || levels[0]!, options })
     }
     return out
   }
@@ -523,6 +542,11 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
         s.mode = info.approval ?? 'ask'
         await update(client, s.id, { sessionUpdate: 'current_mode_update', currentModeId: s.mode })
         return { configOptions: await configOptions(t, info) }
+      }
+      if (params.configId === 'reasoning') {
+        const t = s.target
+        await t.client.setReasoning(params.value)
+        return { configOptions: await configOptions(t, await t.client.describe()) }
       }
       if (params.configId !== 'model') throw RequestError.invalidParams(undefined, `unknown option ${params.configId}`)
       const slash = params.value.indexOf('/')

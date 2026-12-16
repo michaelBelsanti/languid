@@ -33,6 +33,10 @@ class FakeLanguid {
   calls: { method: string; args: unknown[] }[] = []
   runs = new Map<string, FakeRun>()
   approval: ApprovalMode = 'auto'
+  model = { provider: 'faux', id: 'faux-1' }
+  reasoning = 'medium'
+  /** Each model's reasoning levels, as ai.languid.model.picker lists them (none: the model doesn't reason). */
+  levels: Record<string, string[]> = { 'faux-1': ['off', 'low', 'medium', 'high', 'xhigh'] }
   /** The steps of the next run started. */
   next: FakeRun['steps'] = []
   answers = new Map<string, { approved: boolean; always?: boolean }>()
@@ -49,7 +53,7 @@ class FakeLanguid {
     const api = {
       async describe() {
         note('describe')
-        return { name: 'scout', handle: 'scout.test', model: { provider: 'faux', id: 'faux-1' }, computers: ['laptop'], approval: self.approval } as unknown as AgentInfo
+        return { name: 'scout', handle: 'scout.test', model: { ...self.model, reasoning: self.reasoning }, computers: ['laptop'], approval: self.approval } as unknown as AgentInfo
       },
       async listModels() {
         return [
@@ -57,8 +61,18 @@ class FakeLanguid {
           { provider: 'faux', id: 'faux-2', name: 'Faux Two' },
         ]
       },
+      async modelPicker() {
+        const levels = self.levels[self.model.id]
+        return { current: { ...self.model, name: self.model.id, reasoning: self.reasoning, ...(levels ? { levels } : {}) }, groups: [] }
+      },
       async setModel(provider: string, model: string) {
         note('setModel', provider, model)
+        self.model = { provider, id: model }
+        return {}
+      },
+      async setReasoning(reasoning: string) {
+        note('setReasoning', reasoning)
+        self.reasoning = reasoning
         return {}
       },
       async setApproval(mode: ApprovalMode) {
@@ -197,6 +211,34 @@ test('a new session has the saved permissions mode, the model picker and /compac
   assert.ok(c.updates.some((u) => u.sessionUpdate === 'current_mode_update' && u.currentModeId === 'ask'))
   await c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'model', value: 'faux/faux-2' })
   assert.deepEqual(fake.calls.find((x) => x.method === 'setModel')?.args, ['faux', 'faux-2'])
+  c.close()
+})
+
+test('the reasoning picker shows the saved level and the model\'s levels, saves a pick, and follows the model', async () => {
+  const fake = new FakeLanguid()
+  fake.levels['faux-2'] = ['low', 'high']
+  const c = connect(fake)
+  await init(c.agent)
+  const s = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
+  const pick = (opts: typeof s.configOptions) => {
+    const o = opts?.find((x) => x.id === 'reasoning')
+    return o && 'options' in o ? { category: o.category, current: o.currentValue, values: (o.options as { value: string; name: string }[]).map((x) => x.value), names: (o.options as { name: string }[]).map((x) => x.name) } : undefined
+  }
+  assert.deepEqual(s.configOptions?.map((o) => o.id), ['model', 'reasoning'])
+  assert.deepEqual(pick(s.configOptions), { category: 'thought_level', current: 'medium', values: ['off', 'low', 'medium', 'high', 'xhigh'], names: ['Off', 'Low', 'Medium', 'High', 'X-high'] })
+
+  // A pick is saved on the agent, through the service's setReasoning.
+  const set = await c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'reasoning', value: 'high' })
+  assert.deepEqual(fake.calls.find((x) => x.method === 'setReasoning')?.args, ['high'])
+  assert.equal(pick(set.configOptions)?.current, 'high')
+
+  // Another model: its own levels...
+  const other = await c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'model', value: 'faux/faux-2' })
+  assert.deepEqual(pick(other.configOptions)?.values, ['low', 'high'])
+  fake.levels['faux-2'] = []
+  // ...and a model that doesn't reason has no reasoning picker.
+  const plain = await c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'model', value: 'faux/faux-2' })
+  assert.deepEqual(plain.configOptions.map((o) => o.id), ['model'])
   c.close()
 })
 
@@ -560,7 +602,7 @@ test('with one fixed agent (languid acp <handle>): no Agent picker', async () =>
   const c = connect(new FakeLanguid())
   await init(c.agent)
   const s = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
-  assert.deepEqual(s.configOptions?.map((o) => o.id), ['model'])
+  assert.deepEqual(s.configOptions?.map((o) => o.id), ['model', 'reasoning'])
   await assert.rejects(c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'agent', value: 'heron' }), /unknown option agent/)
   c.close()
 })
