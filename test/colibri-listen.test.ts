@@ -234,7 +234,8 @@ async function until(cond: () => boolean, ms = 2000) {
   }
 }
 
-function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number; bot?: boolean; settings?: ColibriSettings } = {}) {
+// heartbeatMs: the stand-in socket never acks a heartbeat, so a fast beat drops it after two beats; only the heartbeat test wants that.
+function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number; bot?: boolean; settings?: ColibriSettings; heartbeatMs?: number } = {}) {
   const sockets: FakeSocket[] = []
   const woke: string[] = []
   const seen: unknown[] = []
@@ -270,7 +271,7 @@ function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; me
       return s
     },
   }
-  const l = new ColibriListener(host, { heartbeatMs: 20, staggerMs: 1, syncMs: o.syncMs ?? 60_000, backoff: () => 5 })
+  const l = new ColibriListener(host, { heartbeatMs: o.heartbeatMs ?? 60_000, staggerMs: 1, syncMs: o.syncMs ?? 60_000, backoff: () => 5 })
   return { l, sockets, woke, seen, lines, troubles, left: () => left, joined: () => joined, tokens: () => tokens }
 }
 
@@ -300,7 +301,7 @@ test('a socket subscribes, wakes on a mention once, and marks it seen', async (t
 })
 
 test('heartbeats; a missed ack, a close or a drain notice reconnects with a fresh token', async (t) => {
-  const h = harness()
+  const h = harness({ heartbeatMs: 20 })
   t.after(() => h.l.stop())
   h.l.start()
   await until(() => h.sockets.length === 1)
