@@ -1436,6 +1436,14 @@ const STYLE = [
   'body.rt #log .feedback>button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted)}',
   'body.rt #log .feedback>button:hover{background:var(--tint);color:var(--fg)}body.rt #log .feedback>button svg{width:16px;height:16px}',
   '@media(min-width:48rem){body.rt #log .feedback>button{opacity:1}}',
+  // Messenger keeps words between runs of tools in the transcript. Only a closed, successful fold
+  // trades its latest action for the step count; opening it restores the full trail.
+  'body.rt:has(.msgr) #log>.msg.assistant:not(.working){max-width:72ch}',
+  'body.rt:has(.msgr) #log>details.work.ok:not([open]):not(:has(.fails,.awaiting,.live))>summary :is(.what,.dot){display:none}',
+  'body.rt:has(.msgr) #log>details.work>summary .count{color:var(--muted)}body.rt:has(.msgr) #log>details.work>summary .fails{color:var(--fg)}',
+  'body.rt:has(.msgr) #log>details.work+.msg.assistant,body.rt:has(.msgr) #log>details.work+.grade-at+.msg.assistant,body.rt:has(.msgr) #log>.msg.assistant+details.work{margin-top:-10px}',
+  // Keep the row in flow and tabbable. Grades, submitted feedback and correction forms stay visible.
+  '@media(hover:hover) and (pointer:fine){body.rt:has(.msgr) #log>.msg.assistant:not(:hover,:focus-within)+.feedback:not(:hover,:focus-within,:has(form,.said,[aria-pressed=true]))>button:is([data-verdict],[data-copy],[data-correct]){opacity:0}}',
   // A reply's grade against the agent's evals (src/grading.ts), in the right margin beside its feedback row on a wide
   // screen, its bottom on the row; a small score tag in the row otherwise. Ink only: a check or an X per eval.
   'body.rt #log .feedback{position:relative}',
