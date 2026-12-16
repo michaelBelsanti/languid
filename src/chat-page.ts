@@ -1152,6 +1152,8 @@ export function chatPage(v: ChatView): Page {
     `<div class="head-acts">` +
     `<a class="k-chip" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false" aria-label="Send feedback" title="Send feedback">${ICON_FEEDBACK}</a>` +
     `<a class="k-chip" href="${base}?find" data-find data-base="${esc(base)}" aria-haspopup="dialog" aria-label="Search threads" title="Search threads (⌘K)">${ICON_SEARCH}</a>` +
+    // The agent's Settings, as on its other pages (agentGear).
+    `<a class="k-chip" href="${base}/settings" data-nav="agent-settings" aria-label="Settings" title="Settings">${NAV_GEAR}</a>` +
     `<button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details" aria-label="Thread details" title="Thread details">${ICON_PANEL}</button>` +
     `<a class="new-pill" href="${base}?new" data-nav="new-thread" aria-label="New thread"><span>New thread</span>${ICON_PLUS}</a>` +
     `</div></header>`

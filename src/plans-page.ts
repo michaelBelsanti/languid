@@ -195,6 +195,7 @@ export function plansPage(v: PlansView): Page {
     200,
     'Plans · Languid',
     `<style>${CSS}</style><section class="pl">` +
+      (v.signedIn ? `<p class="k-crumb"><a href="/billing">Billing</a></p>` : '') +
       `<h1>Support Languid</h1>` +
       `<p class="pl-lede">Languid offers plans designed to support development of the project.</p>` +
       notice +
@@ -210,12 +211,10 @@ export function plansPage(v: PlansView): Page {
       listing +
       wall +
       `</section>`,
-    {
-      path: '/plans',
-      // The page is wider than the reading column, header and footer included, so five tiers fit side by side.
-      bodyClass: 'plans',
-      style: 'body.plans{max-width:60rem}',
-      formAction: "'self' https://checkout.stripe.com",
-    },
+    // Signed in, Plans is a page of Settings under Billing (2026-12-16); signed out, a page of the site, wider than the
+    // reading column so five tiers fit side by side.
+    v.signedIn
+      ? { path: '/plans', app: true, settings: true, formAction: "'self' https://checkout.stripe.com" }
+      : { path: '/plans', bodyClass: 'plans', style: 'body.plans{max-width:60rem}', formAction: "'self' https://checkout.stripe.com" },
   )
 }

@@ -2,7 +2,7 @@
 // (Cameron, 2026-12-03: "I should be able to click threads and go to like a thread list view"). A search box (a plain GET
 // form, so it works without script), Active or Archived, and one row per thread that opens it.
 
-import { KIT_CSS } from './ui-kit.ts'
+import { KIT_CSS, segLinks } from './ui-kit.ts'
 import { agentBase, ago, esc, ICON_ARCHIVE, page, toast, type Page } from './web.ts'
 
 export interface ThreadsView {
@@ -48,6 +48,9 @@ function marked(text: string, q: string): string {
   return out
 }
 
+/** Threads | Runs at the head of an agent's Threads page (2026-12-16: Activity is the Runs view of Threads). */
+export const threadsViews = (at: string, view: 'threads' | 'runs') => segLinks('View', [[at, 'Threads', view === 'threads'], [`${at}?view=runs`, 'Runs', view === 'runs']])
+
 export function threadsPage(v: ThreadsView): Page {
   const base = agentBase(v.agent)
   const at = `${base}/threads`
@@ -77,7 +80,7 @@ export function threadsPage(v: ThreadsView): Page {
     'Threads · Languid',
     KIT_CSS +
       CSS +
-      `<h1>Threads</h1>` +
+      `<h1>Threads</h1><div class="k-views">${threadsViews(at, 'threads')}</div>` +
       toast(v.notice) +
       `<div class="th-bar"><form method="get" action="${at}" role="search">` +
       (v.archived ? '<input type="hidden" name="show" value="archived">' : '') +

@@ -3,8 +3,8 @@
 import { groupsEnabled } from './groups.ts'
 import { SETUP_STEP_LABEL, type SetupStep } from './home-page.ts'
 import {
-  AGENT_TABS,
   APP_AGENT,
+  APP_GEAR,
   APP_LIST,
   APP_RAIL,
   DESCRIPTION,
@@ -14,7 +14,6 @@ import {
   ICON_FEEDBACK,
   LOGO,
   NAV,
-  NAV_BELL,
   NAV_CHECK,
   NAV_CLOSE,
   NAV_DOCS,
@@ -32,6 +31,9 @@ import {
   RAIL_ROUTINES,
   RAIL_THREADS,
   RAIL_TRAINING,
+  RAIL_APPS,
+  RAIL_EVALS,
+  RAIL_ANALYTICS,
   RAIL_BLUESKY,
   SETTINGS_NAV,
   SOURCE_URL,
@@ -48,7 +50,6 @@ import {
   isSettingsPath,
   agentSelfLabel,
   agentTabOf,
-  type AgentTab,
   type Page,
   type RailView,
 } from './web-assets.ts'
@@ -62,6 +63,7 @@ export {
   AGENT_ONLY_OUTPUT,
   AGENT_TABS,
   APP_AGENT,
+  APP_GEAR,
   APP_LIST,
   APP_ICON,
   APP_RAIL,
@@ -209,41 +211,46 @@ export {
 
 /**
  * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): icon buttons with optional labels. The snail at the top
- * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home,
- * Inbox (a count only while something waits on the owner), Threads (the agent's threads page; ⌘K and the header's search stay the palette), Memory, Routines and Bluesky
- * (the owner's own, /bluesky, 2026-12-14); at the foot Settings
- * and the account. On a phone it's the sheet the menu button opens, each button with its name beside it.
+ * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home and
+ * Inbox (a count of what waits on the owner and of unread Updates), then the current agent's pages (2026-12-16: the rail holds them,
+ * no tab row): Threads, Memory, Routines, Apps, Evals; then the owner's own Bluesky (/bluesky), Training (only some), the agent's
+ * groups and Analytics (once the owner has a project); at the foot Settings and the account. On a phone it's the sheet the menu
+ * button opens, each button with its name beside it.
  */
 export function appRail(v: RailView): string {
   const cur = currentOf(v)
   const base = cur ? agentBase(cur.name) : ''
-  const waiting = v.inbox ?? 0
+  const waiting = (v.inbox ?? 0) + (v.notices ?? 0)
   const on = (yes: boolean) => (yes ? ' aria-current="page"' : '')
   const btn = (href: string, icon: string, label: string, current: boolean, extra = '', nav = label.toLowerCase()) =>
     `<a class="rb" href="${esc(href)}" title="${esc(label)}" data-nav="${nav}"${on(current)}${extra}>${icon}<span class="rl">${esc(label)}</span>`
   const tab = cur ? agentTabOf(v.path, cur.name) : undefined
+  const sub = (seg: string) => !!cur && (v.path === `${base}/${seg}` || v.path.startsWith(`${base}/${seg}/`))
   // The agent is named once, in the header (agentSwitch); the rail has a circle only to make the first one.
   const agent = cur ? '' : `<a class="rail-av new" href="/agents/new" title="New agent">${NAV_PLUS}<span class="rl">New agent</span></a>`
+  const title = (n: number) => (v.inbox && v.notices ? `${v.inbox} waiting on you, ${v.notices} unread` : v.notices ? `${n} unread` : `${n} waiting on you`)
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
     `<a class="rail-logo" href="/" aria-label="Languid" title="Languid">${LOGO}<span>Languid</span></a>` +
     agent +
     `<nav class="rail-items" aria-label="App">` +
     btn('/', NAV_HOME, 'Home', v.path === '/') + `</a>` +
-    btn('/inbox', ICON_INBOX, 'Inbox', v.path === '/inbox') + (waiting ? `<span class="state count" title="${waiting} waiting on you">${waiting}</span>` : '') + `</a>` +
+    btn('/inbox', ICON_INBOX, 'Inbox', v.path === '/inbox' || v.path.startsWith('/notifications')) + (waiting ? `<span class="state count" title="${title(waiting)}">${waiting}</span>` : '') + `</a>` +
     (cur
-      ? btn(`${base}/threads`, RAIL_THREADS, 'Threads', v.path === base || v.path === `${base}/threads`, ` data-base="${esc(base)}"`) + `</a>` +
+      ? btn(`${base}/threads`, RAIL_THREADS, 'Threads', v.path === base || sub('threads') || tab === 'activity', ` data-base="${esc(base)}"`) + `</a>` +
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
-        btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>`
+        btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>` +
+        btn(`${base}/apps`, RAIL_APPS, 'Apps', tab === 'apps') + `</a>` +
+        btn(`${base}/evals`, RAIL_EVALS, 'Evals', tab === 'evals') + `</a>`
       : '') +
     btn('/bluesky', RAIL_BLUESKY, 'Bluesky', v.path === '/bluesky') + `</a>` +
     (v.training ? btn('/training', RAIL_TRAINING, 'Training', v.path === '/training' || v.path.startsWith('/training/')) + `</a>` : '') +
     (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href, '', 'group') + (g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${g.waiting}</span>` : '') + `</a>`).join('') +
+    (v.analytics ? btn('/analytics', RAIL_ANALYTICS, 'Analytics', v.path === '/analytics' || v.path.startsWith('/analytics/')) + `</a>` : '') +
     `</nav>` +
     recentThreads(v.recent) +
     `<div class="rail-foot">` +
     `<button type="button" class="rb rail-labels" hidden aria-expanded="false" title="Show labels">${NAV_LABELS}<span class="rl">Show labels</span></button>` +
-    (v.notices ? btn('/notifications', NAV_BELL, 'Notifications', v.path === '/notifications') + `<span class="state count" title="${v.notices} unread">${v.notices}</span></a>` : '') +
     btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + `</a>` +
     accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, path: v.path }) +
     `</div>` +
@@ -315,8 +322,8 @@ const currentOf = (v: RailView) => v.agents.find((a) => v.path === agentBase(a.n
 /**
  * The agent switcher, in an agent page's header (Cameron, 2026-12-08: "let's put the switcher in the header, but let's drop the
  * like FV like little avatar image"): the agent's name and a caret, then a slash before the page's own name. It opens the
- * owner's agents, Waiting for approval on one that waits, then New agent. Agent settings comes first, apart from the list (Cameron,
- * 2026-12-16: he and a tester hunted for it at the bottom). No script: a details element (NAV_JS closes it on a click elsewhere).
+ * owner's agents, Waiting for approval on one that waits, then New agent. The agent's Settings is the gear at the right of the
+ * header (agentGear). No script: a details element (NAV_JS closes it on a click elsewhere).
  */
 export function agentSwitch(v: RailView): string {
   const cur = currentOf(v)
@@ -325,7 +332,6 @@ export function agentSwitch(v: RailView): string {
   return (
     `<details class="switch agent-switch" id="agent-switch"><summary title="Switch agent" data-nav="switch-agent"><span class="name">${esc(shown(cur))}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</summary>` +
     `<div class="menu">` +
-    `<a class="act" href="${agentBase(cur.name)}/settings" data-nav="agent-settings">${NAV_GEAR}Agent settings</a><hr>` +
     v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Waiting for approval</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
     `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
     `<span class="crumb-sep" aria-hidden="true">/</span>`
@@ -333,21 +339,21 @@ export function agentSwitch(v: RailView): string {
 }
 
 /** A Settings page in the nav: its address, its label, what follows the label (What's new's dot), and whether it opens in a new tab (Docs). */
-type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean; agent?: boolean }
+type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean; agent?: boolean; /** Other pages it stands for (Billing: Plans). */ also?: string[] }
 
 /** What the account Settings nav shows beyond its fixed pages: the owner's agents (each to its own Settings), Admin, What's new's dot. */
 type SettingsNavOptions = { admin?: boolean; news?: boolean; agents?: { name: string; label: string }[] }
 
-/** The account Settings pages, in groups. Agents, each to its own Settings (Cameron, 2026-12-16: agent settings were hard to find
- * from here); Admin only for admins; What's new with its dot. */
+/** The account Settings pages, in groups (2026-12-16: account Settings holds only what belongs to the owner). Agents, each to its
+ * own Settings, and New agent; Admin only for admins; What's new with its dot. Docs is in the account menu. */
 function settingsGroups(o: SettingsNavOptions): [string, SettingsLink[]][] {
   const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
   return [
     ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications'), l('/settings/layout', 'Layout')]],
-    ...(o.agents?.length ? [['Agents', o.agents.map((a) => l(`${agentBase(a.name)}/settings`, a.label, { agent: true }))] as [string, SettingsLink[]]] : []),
-    ['Connections', [...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : []), l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/settings/apps', 'Apps'), l('/settings/api-keys', 'API keys'), l('/analytics', 'Languid Analytics')]],
-    ['Money', [l('/usage', 'Usage'), l('/billing', 'Billing')]],
-    ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), l('/docs', 'Docs', { ext: true }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
+    ['Agents', [...(o.agents ?? []).map((a) => l(`${agentBase(a.name)}/settings`, a.label, { agent: true })), l('/agents/new', 'New agent')]],
+    ['Connections', [l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/settings/apps', 'Chat apps'), l('/settings/api-keys', 'API keys'), ...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : [])]],
+    ['Money', [l('/billing', 'Billing', { also: ['/plans'] }), l('/usage', 'Usage')]],
+    ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
   ]
 }
 
@@ -360,7 +366,7 @@ function settingsLinks(path: string, o: SettingsNavOptions, cls = ''): string {
   const link = (k: SettingsLink) =>
     k.ext
       ? `<a${cl(k)} href="${k.href}"${NEW_TAB}>${k.label}${ICON_EXTERNAL}</a>`
-      : `<a${cl(k)} href="${esc(k.href)}"${path === k.href || path.startsWith(k.href + '/') ? ' aria-current="page"' : ''}>${esc(k.label)}${k.extra ?? ''}</a>`
+      : `<a${cl(k)} href="${esc(k.href)}"${[k.href, ...(k.also ?? [])].some((h) => path === h || path.startsWith(h + '/')) ? ' aria-current="page"' : ''}>${esc(k.label)}${k.extra ?? ''}</a>`
   return settingsGroups(o).map(([g, links]) => `<h2>${g}</h2>${links.map(link).join('')}`).join('')
 }
 
@@ -370,24 +376,17 @@ export function settingsNav(path: string, o: SettingsNavOptions & { setup?: Setu
 }
 
 
-/** The head of an agent's page: its name in Comfortaa, its handle and computers, and the tab rail over its seven pages. */
-export function agentHead(agent: string, tab: AgentTab, o: { displayName?: string; handle?: string; computers?: { name: string; online: boolean }[] } = {}): string {
-  const base = agentBase(agent)
-  const computers = o.computers?.length ? `Works on ${o.computers.map((c) => esc(c.name)).join(', ')}` : ''
-  // A name that is the handle isn't said twice.
-  const meta = [o.handle && o.handle !== (o.displayName ?? agent) ? esc(o.handle) : '', computers].filter(Boolean).join(' · ')
-  return (
-    `<div class="agent-head"><h1>${esc(o.displayName ?? agent)}</h1>${meta ? `<p class="meta">${meta}</p>` : ''}</div>` +
-    `<nav class="tab-rail" aria-label="Agent pages">` +
-    AGENT_TABS.map(([k, label]) => `<a href="${base}/${k}"${k === tab ? ' aria-current="page"' : ''}>${label}</a>`).join('') +
-    `</nav>`
-  )
+/**
+ * The gear at the right of an agent page's header, to its Settings (Cameron, 2026-12-16: agent settings were hard to find). The
+ * agent's pages are in the rail and the header names the agent, so an agent page has no head or tab row of its own.
+ */
+export function agentGear(agent: string, current = false): string {
+  return `<a class="top-gear" href="${agentBase(agent)}/settings" title="Settings" aria-label="Settings"${current ? ' aria-current="page"' : ''} data-nav="agent-settings">${NAV_GEAR}</a>`
 }
-
 
 /**
  * The account icon at the foot of the rail opens a menu: credit,
- * Notifications, Send feedback, Docs and Source, then the browser's signed-in accounts (one click switches), adding
+ * Send feedback, Docs and Source, then the browser's signed-in accounts (one click switches), adding
  * another, and signing out of the one in use. No script: a details element.
  */
 function accountMenu(handle: string, others: { did: string; handle: string; avatar?: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The page it's on, for Send feedback. */ path?: string } = {}): string {
@@ -402,7 +401,6 @@ function accountMenu(handle: string, others: { did: string; handle: string; avat
   return (
     `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account" class="rb">${NAV_ACCOUNT}<span class="rl">${esc(handle)}</span></summary>` +
     `<div class="menu">${balance}${balance ? '<hr>' : ''}` +
-    `<a class="act" href="/notifications" data-nav="notifications">${NAV_BELL}Notifications</a>` +
     `<a class="act" href="${esc(feedbackHref(more.path ?? '/'))}" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"${more.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>` +
     `<a class="act" href="/docs" data-nav="docs"${NEW_TAB}>${NAV_DOCS}Docs</a>` +
     (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
@@ -467,7 +465,7 @@ export function page(
         `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
         `<div class="app-body"><header class="app-top${dup ? ' titled' : ''}"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
         `<div class="top-crumb">${APP_AGENT}<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b></div>` +
-        `<a class="m-inbox" href="/inbox" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
+        `${APP_GEAR}<a class="m-inbox" href="/inbox" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
         // An account Settings page sits in the Settings shell: its sub-nav (the server fills SETTINGS_NAV in) and the section.
         `<main>${opts.settings ? `<div class="settings-shell">${SETTINGS_NAV}<div class="set-pane">${main}</div></div>` : main}</main></div><script src="${FORMS_JS_HREF}" defer></script></html>`,
     }

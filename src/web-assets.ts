@@ -681,7 +681,7 @@ const SYSTEM = [
   '@media(min-width:48rem){.app-top.titled .app-crumb{visibility:hidden}.app-top.titled .crumb-sep{display:none}}',
   '@media(max-width:47.99rem){.app-body>main h1.dup{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.app-body>main h1.dup+:is(p,.lede){margin-top:0}}',
   // On a phone the groups' names are hidden, so agents' names would read as Settings pages: their Settings are in the header's switcher there.
-  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.agent{display:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
+  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
   // An agent's page: its name and handle, then the tab rail over its six pages (Foot and shell tabs: Comfortaa over a hairline, the current one underlined in ink).
   '.agent-head{margin:0 0 var(--s-3)}.app-body>main .agent-head h1{margin:0;font-size:var(--d-md);line-height:1.2}',
   '.agent-head .meta{margin:var(--s-1) 0 0;font-size:var(--t-xs);color:var(--muted)}',
@@ -837,6 +837,9 @@ const STYLE = [
   // Mobile navigation controls stay hidden on desktop; the MOBILE block at the end of STYLE reveals them below 48rem.
   '.nav-state,.nav-toggle,.nav-close,.nav-scrim,.app-top .app-mark,.app-top .m-inbox,.thread-bar .m-inbox{display:none}' +
   '.app-top .app-crumb{color:var(--fg);font-weight:500;font-size:var(--t-sm)}',
+  // An agent page's gear to its Settings, at the right of the header (agentGear).
+  '.app-top .top-gear{display:inline-grid;place-items:center;flex:none;margin-left:auto;width:2.25rem;height:2.25rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}' +
+  '.app-top .top-gear:hover,.app-top .top-gear[aria-current]{background:var(--tint2);color:var(--fg)}.app-top .top-gear svg{width:20px;height:20px}.app-top .top-gear~.m-inbox{margin-left:0}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
@@ -1678,6 +1681,8 @@ export const MSGR_RING = '<svg class="m-ring" viewBox="0 0 44 44" fill="none" st
 
 /** Where the server puts the agent switcher (see agentSwitch) in an agent page's header, or nothing on other pages. */
 export const APP_AGENT = '<!--languid:app-agent-->'
+/** Where the server puts the agent page header's gear (agentGear): to the agent's Settings, on its own pages. */
+export const APP_GEAR = '<!--languid:app-gear-->'
 
 
 /** Languid's icons: a 24px grid and the mark's round line (see the Foot and shell design). */
@@ -1716,6 +1721,12 @@ export const RAIL_ROUTINES = ICON_NAV('<path d="M4 8.5a8.2 8.2 0 1 1-.1 6M4 4v4.
 export const RAIL_BLUESKY = ICON_NAV(
   '<path d="M12 11c-1.4-2.8-4.9-6.3-7.2-6.3-1.5 0-1.6 2.5-1.2 4.6.4 2.3 2.3 3.2 4.4 3-2.5.6-3.5 2.6-1.9 4.3 1.8 2 4.5.3 5.9-3.1 1.4 3.4 4.1 5.1 5.9 3.1 1.6-1.7.6-3.7-1.9-4.3 2.1.2 4-.7 4.4-3 .4-2.1.3-4.6-1.2-4.6-2.3 0-5.8 3.5-7.2 6.3Z"/>',
 )
+/** Apps (an agent's apps, src/account-apps-page.ts): four tiles. */
+export const RAIL_APPS = ICON_NAV('<rect x="4.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.5"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.5"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.5"/>')
+/** Evals (src/eval-page.ts): a tick in a circle. */
+export const RAIL_EVALS = ICON_NAV('<path d="M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z"/><path d="m8.5 12.3 2.4 2.4 4.6-5"/>')
+/** Analytics (src/analytics.ts pages): three bars rising. */
+export const RAIL_ANALYTICS = ICON_NAV('<path d="M6 19.5v-5M12 19.5v-9M18 19.5V5"/>')
 /** Training (src/training.ts): a curve settling, over a baseline. */
 export const RAIL_TRAINING = ICON_NAV('<path d="M4 5c1.5 7 3.5 10 7 10.5S17 14 20 14"/><path d="M4 19.5h16"/>')
 /** Tool calls: a wrench. While they run, a quarter arc turning on a faint ring takes its place. */
@@ -1787,7 +1798,7 @@ export function setAgentHandles(of: (name: string) => string | undefined) {
 export const agentBase = (name: string) => `/agents/${encodeURIComponent(agentHandle(name) ?? name)}`
 
 /** The account's Settings pages: one page with a sub-nav (settingsNav), each under its own address. */
-export const SETTINGS_PATHS = ['/settings', '/profile', '/computers', '/discord', '/telegram', '/usage', '/billing', '/whats-new']
+export const SETTINGS_PATHS = ['/settings', '/profile', '/computers', '/discord', '/telegram', '/usage', '/billing', '/plans', '/whats-new']
 export const isSettingsPath = (path: string) => SETTINGS_PATHS.some((p) => path === p || path.startsWith(p + '/'))
 
 /** An agent's pages, the tabs of its page (agentHead), in order; the first is where its name leads. */
@@ -1838,6 +1849,8 @@ export interface RailView {
   groups?: { label: string; href: string; waiting?: number }[]
   /** Show Training (only LANGUID_TRAINING_HANDLES, src/training.ts). */
   training?: boolean
+  /** Show Analytics: the owner has a Languid Analytics project. */
+  analytics?: boolean
   /** The current agent's most recently active threads, for the phone drawer's Recent list; the open one is current. */
   recent?: { title: string; href: string; current?: boolean }[]
 }

@@ -1,4 +1,4 @@
-// Notifications (`/notifications`): messages from Languid (src/messages.ts), kept apart from Home, which is for what needs a
+// The Inbox's Updates (`/inbox?view=updates`, Notifications until 2026-12-16): messages from Languid (src/messages.ts), kept apart from Home, which is for what needs a
 // decision. One calm list, like an email inbox: who sent it, the subject, a line of the text and when, unread ones in medium
 // weight with a dot. A row opens the message on its own (which marks it read); Archive hides it, and Archived lists those.
 // Plain forms and links, no script.
@@ -6,9 +6,12 @@
 import { renderDoc } from './docs.ts'
 import type { InboxMessage } from './messages.ts'
 import { plainText } from './plain-text.ts'
+import { KIT_CSS, segLinks } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
 export const NOTIFICATIONS_PATH = '/notifications'
+/** Where the feed is now: the Updates view of the Inbox (2026-12-16; /notifications moves here). */
+export const UPDATES_PATH = '/inbox?view=updates'
 
 const ICON = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
@@ -57,7 +60,11 @@ const STYLE =
 const hidden = (n: string, v: string) => `<input type="hidden" name="${n}" value="${esc(v)}">`
 
 /** The list: the messages not archived, or (`archived`) those that are. */
-export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: string) => boolean; archived?: boolean; archivedCount?: number; now: number; notice?: string }): Page {
+/** Waiting | Updates at the head of the Inbox (2026-12-16: Notifications is the Inbox's Updates view); Updates' unread count beside it. */
+export const inboxViews = (view: 'waiting' | 'updates', unread = 0) =>
+  segLinks('View', [['/inbox', 'Waiting', view === 'waiting'], [UPDATES_PATH, unread ? `Updates ${unread}` : 'Updates', view === 'updates']])
+
+export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: string) => boolean; archived?: boolean; archivedCount?: number; now: number; notice?: string; unread?: number }): Page {
   const row = (m: InboxMessage) => {
     const unread = !v.archived && !v.read(m.rkey)
     const preview = plainText(m.body)
@@ -76,27 +83,27 @@ export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: st
       ? `<form class="nt-clear" method="post" action="${NOTIFICATIONS_PATH}">${hidden('action', 'clear')}<button title="Archive every notification">Clear all</button></form>`
       : ''
   const head = v.archived
-    ? `<div class="nt-head"><a class="back" href="${NOTIFICATIONS_PATH}">← Notifications</a></div>`
-    : `<div class="nt-head"><span class="back">Messages from Languid</span>${clear}<a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
+    ? `<div class="nt-head"><a class="back" href="${UPDATES_PATH}">← Updates</a></div>`
+    : `<div class="nt-head"><span class="back">Messages from Languid</span>${clear}<a href="${UPDATES_PATH}&archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
   const body = v.messages.length
     ? `<ul class="nt-list">${v.messages.map(row).join('')}</ul>`
     : `<p class="nt-empty">${v.archived ? 'Nothing archived.' : 'No notifications.'}</p>`
   return page(
     200,
-    `${v.archived ? 'Archived' : 'Notifications'} · Languid`,
-    STYLE + `<div class="nt">${head}${toast(v.notice ? { text: v.notice } : undefined)}${body}</div>`,
-    { path: NOTIFICATIONS_PATH, app: true },
+    'Inbox · Languid',
+    KIT_CSS + STYLE + `<h1>Inbox</h1><div class="k-views">${inboxViews('updates', v.unread)}</div><div class="nt">${head}${toast(v.notice ? { text: v.notice } : undefined)}${body}</div>`,
+    { path: '/inbox', app: true },
   )
 }
 
 /** One message on its own: who sent it and when, the subject, the text as Markdown, and Archive (or, archived, Move back). */
 export function notificationPage(m: InboxMessage, o: { archived: boolean; from?: string }): Page {
-  const action = o.archived ? ['restore', 'Move back to Notifications'] : ['archive', 'Archive']
+  const action = o.archived ? ['restore', 'Move back to Updates'] : ['archive', 'Archive']
   return page(
     200,
     `${m.title} · Languid`,
     STYLE +
-      `<article class="nt nt-msg"><div class="nt-head"><a class="back" href="${NOTIFICATIONS_PATH}${o.archived ? '?archived' : ''}">← ${o.archived ? 'Archived' : 'Notifications'}</a></div>` +
+      `<article class="nt nt-msg"><div class="nt-head"><a class="back" href="${UPDATES_PATH}${o.archived ? '&archived' : ''}">← ${o.archived ? 'Archived' : 'Updates'}</a></div>` +
       `<p class="meta">${SENDER}${o.from ? ` (${esc(o.from)})` : ''} · <time datetime="${esc(m.createdAt)}">${esc(new Date(m.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }))}</time></p>` +
       `<h1>${esc(m.title)}</h1><div class="body">${renderDoc(m.body).html}</div>` +
       `<div class="acts"><form method="post" action="${NOTIFICATIONS_PATH}">${hidden('action', action[0])}${hidden('message', m.rkey)}<button>${action[1]}</button></form></div>` +

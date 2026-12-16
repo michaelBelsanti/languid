@@ -153,7 +153,7 @@ import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNo
 import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { answerRedirectsInPlace } from './inplace.ts'
-import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_LIST, APP_AGENT, agentSwitch, appRail, messengerColumn, agentSelfLabel, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_LIST, APP_AGENT, agentSwitch, appRail, messengerColumn, agentSelfLabel, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentGear, APP_GEAR, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { type AboutState } from './about-page.ts'
 import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
 import { hostOrTailnet, isLoopback, RateLimiter, type LimitOptions } from './limits.ts'
@@ -11545,6 +11545,7 @@ export function createService(opts: ServeOptions) {
       let nav = ''
       let switcher = ''
       let list = ''
+      let gear = ''
       if (who) {
         const state = reads.view()
         const names = agentsOf(state, who.did)
@@ -11599,7 +11600,7 @@ export function createService(opts: ServeOptions) {
         const open = agent && path === agentBase(agent) && !query.has('new') ? (query.get('thread') ?? loaded?.recentThreads()[0]?.rkey) : undefined
         const recent = loaded ? loaded.recentThreads().map((t) => ({ title: t.name, href: `${agentBase(agent!)}?thread=${encodeURIComponent(t.rkey)}`, ...(t.rkey === open ? { current: true } : {}) })) : []
         // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
-        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: canTrain(who.did, who.handle), recent }
+        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: canTrain(who.did, who.handle), analytics: projects.known(who.did), recent }
         nav = appRail(railView)
         // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
         // account pages (Inbox, Settings) are no one agent's.
@@ -11616,20 +11617,15 @@ export function createService(opts: ServeOptions) {
             { current: here && names.includes(here) ? here : undefined },
           )
         }
-        // An agent's page gets its head: name, handle, computers and the tab rail.
-        const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
-        if (head && here && names.includes(here)) {
-          const h = loadedStores.get(here)
-          const computers = h ? [...h.computers.keys()].map((c) => ({ name: c, online: h.runners.online(c) })) : []
-          body = body.replace(head[0], () => agentHead(here!, head[1] as AgentTab, { displayName: displayNameOf(state.agents[here!]), handle: state.agents[here!].agent.handle, computers }))
-        }
+        // An agent's page: no head of its own (its pages are in the rail, the header names it), and a gear to its Settings.
+        if (here && names.includes(here)) gear = agentGear(here, path === `${agentBase(here)}/settings` || path.startsWith(`${agentBase(here)}/settings/`))
         // Rail clicks are counted (POST /nav-click) only for owners who share usage.
         if (sharesUsage(who.did)) {
           body = body.replace('<aside class="app-nav rail"', '<aside class="app-nav rail" data-usage')
           switcher = switcher.replace('<details class="switch agent-switch"', '<details class="switch agent-switch" data-usage')
         }
       }
-      body = body.replace(APP_RAIL, () => nav).replace(APP_LIST, () => list).replace(APP_AGENT, () => switcher)
+      body = body.replace(APP_RAIL, () => nav).replace(APP_LIST, () => list).replace(APP_AGENT, () => switcher).replace(APP_GEAR, () => gear).replace(/<!--languid:agent-head:[a-z]+-->/, '')
     }
     const timing = serverTiming()
     const hdrs = {
@@ -15940,6 +15936,7 @@ export function createService(opts: ServeOptions) {
       },
       mcpSignIns: (did) => mcpSignInCards(did),
       pairings: (did) => [...discord.pairingRequests(did), ...telegram.pairingRequests(did)],
+      unreadUpdates: (did) => (reads.view().ops ? opsMessages.unread(did, reads.view().owners?.[did]?.createdAt) : 0),
       answerPairing: (did, app, bot, code, approve) => (app === 'discord' ? discord.answerPairing(did, bot, code, approve) : app === 'telegram' ? telegram.answerPairing(did, bot, code, approve) : Promise.resolve(false)),
     }),
     ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
@@ -16524,15 +16521,13 @@ export function createService(opts: ServeOptions) {
       res.writeHead(getting ? 301 : 308, { location: `${agentBase(name)}/routines${oldWakeups[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
     }
-    const activityOfPath = /^\/agents\/([^/]+)\/activity$/.exec(url.pathname)
-    if (activityOfPath) {
-      let name = ''
-      try {
-        name = decodeURIComponent(activityOfPath[1])
-      } catch (e) {
-        dropped("a path segment that isn't valid URL encoding: not found", e)
-      }
-      return activityRequest(name, url, req, res, ip)
+    // Activity is the Runs view of Threads (2026-12-16): its old address moves there for good, its filters kept.
+    const activityOfPath = /^(\/agents\/[^/]+)\/activity$/.exec(url.pathname)
+    if (activityOfPath && (req.method === 'GET' || req.method === 'HEAD')) {
+      const q = new URLSearchParams(url.search)
+      q.set('view', 'runs')
+      res.writeHead(301, { location: `${activityOfPath[1]}/threads?${q}`, 'cache-control': 'no-store' })
+      return res.end()
     }
     const threadsOfPath = /^\/agents\/([^/]+)\/threads$/.exec(url.pathname)
     // GET the list; a form POST is Restore on an archived row (the chat's JSON calls go on to chatRequest).
@@ -16544,6 +16539,7 @@ export function createService(opts: ServeOptions) {
       } catch {
         name = ''
       }
+      if (url.searchParams.get('view') === 'runs' && req.method !== 'POST') return activityRequest(name, url, req, res, ip)
       return threadsListRequest(name, url, req, res, ip)
     }
     const machinesOfPath = /^\/agents\/([^/]+)\/routines(?:\/([^/]+))?$/.exec(url.pathname)

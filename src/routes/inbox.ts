@@ -1,4 +1,5 @@
-// /inbox: calls of the owner's agents waiting on their yes, answered from one page.
+// /inbox: calls of the owner's agents waiting on their yes, answered from one page (Waiting); Updates (`?view=updates`) is
+// the feed of messages from Languid, served by src/routes/notifications.ts.
 import type { PairingRow } from '../inbound/pairing.ts'
 import type http from 'node:http'
 import { serviceLabel } from '../atproto/service-proxy.ts'
@@ -39,11 +40,13 @@ export interface InboxDeps {
   pairings?: (did: string) => PairingRow[]
   /** Approve or deny one; false when it's gone or expired. */
   answerPairing?: (did: string, app: string, bot: string, code: string, approve: boolean) => Promise<boolean>
+  /** Messages from Languid the owner hasn't opened, for the Updates view's count. */
+  unreadUpdates?: (did: string) => number
 }
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, routinePauses, spendCaps, resumeRoutines, mcpSignIns, pairings, answerPairing, toReview } = deps
+  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, routinePauses, spendCaps, resumeRoutines, mcpSignIns, pairings, answerPairing, toReview, unreadUpdates } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -170,10 +173,10 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
     const undo = done && url.searchParams.get('undo')
-    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, paused: routinePauses?.(who.did) ?? [], capped: spendCaps?.(who.did) ?? [], mcp: mcpSignIns?.(who.did) ?? [], reviews, pairings: pairings?.(who.did) ?? [], now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
+    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, paused: routinePauses?.(who.did) ?? [], capped: spendCaps?.(who.did) ?? [], mcp: mcpSignIns?.(who.did) ?? [], reviews, pairings: pairings?.(who.did) ?? [], now: Date.now(), unread: unreadUpdates?.(who.did) ?? 0, notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
   }
 
   return [
-    { match: (url) => url.pathname === '/inbox', handle: inboxRequest },
+    { match: (url, req) => url.pathname === '/inbox' && !(url.searchParams.get('view') === 'updates' && (req.method === 'GET' || req.method === 'HEAD')), handle: inboxRequest },
   ]
 }

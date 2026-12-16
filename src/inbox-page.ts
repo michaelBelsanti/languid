@@ -5,7 +5,8 @@
 
 import type { PairingRow } from './inbound/pairing.ts'
 import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-card.ts'
-import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
+import { dots, DOTS_CSS, emptyState, KIT_CSS } from './ui-kit.ts'
+import { inboxViews } from './notifications-page.ts'
 import { allowedTag, suggestsAlways } from './always-suggest.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
@@ -366,7 +367,7 @@ function reviewCards(list: { agent: string; label: string; count: number }[]): s
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; capped?: SpendCapCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; capped?: SpendCapCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string; /** Unread Updates, beside the view switch. */ unread?: number }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
   const paused = v.paused ?? []
@@ -377,7 +378,7 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
   return page(
     200,
     'Inbox · Languid',
-    `<h1>Inbox</h1>` +
+    KIT_CSS + `<h1>Inbox</h1><div class="k-views">${inboxViews('waiting', v.unread)}</div>` +
       // Undo's form sits outside the toast (a form can't go inside a <p>); its button points at it.
       (v.notice && v.undo && !v.notice.error
         ? `<form id="inbox-undo" method="post" action="/inbox" hidden><input type="hidden" name="agent" value="${esc(v.undo)}"></form>` +

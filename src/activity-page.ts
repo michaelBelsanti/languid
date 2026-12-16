@@ -5,7 +5,9 @@
 
 import type { RunRecord } from './runs.ts'
 import { describeRunError } from './run-error.ts'
-import { AGENT_HEAD, esc, page, type Page } from './web.ts'
+import { threadsViews } from './threads-page.ts'
+import { KIT_CSS } from './ui-kit.ts'
+import { esc, page, type Page } from './web.ts'
 
 export const ACTIVITY_PAGE_SIZE = 50
 export const FILTERS = { all: 'All', chat: 'Chats', helper: 'Tasks', machine: 'Routines', failed: 'Failed' } as const
@@ -132,13 +134,13 @@ const CSS =
 
 export function activityPage(v: ActivityView): Page {
   const b = `/agents/${encodeURIComponent(v.agent)}`
-  const at = `${b}/activity`
+  // The Runs view of Threads (2026-12-16; /activity moves here).
+  const at = `${b}/threads`
   const href = (f: ActivityFilter, before?: string) => {
-    const q = new URLSearchParams()
+    const q = new URLSearchParams({ view: 'runs' })
     if (f !== 'all') q.set('show', f)
     if (before) q.set('before', before)
-    const s = q.toString()
-    return s ? `${at}?${s}` : at
+    return `${at}?${q}`
   }
   const row = ({ value: r }: ActivityRun) => {
     const title = v.threads.get(r.thread)
@@ -169,9 +171,10 @@ export function activityPage(v: ActivityView): Page {
   const m = v.month
   return page(
     200,
-    `Activity · Languid`,
-    CSS +
-      AGENT_HEAD('activity') +
+    `Threads · Languid`,
+    KIT_CSS +
+      CSS +
+      `<h1>Threads</h1><div class="k-views">${threadsViews(at, 'runs')}</div>` +
       `<p class="month"><span>Last 30 days</span><b>${m.runs.toLocaleString('en-US')} ${m.runs === 1 ? 'run' : 'runs'}</b>` +
       (m.failed ? `<b>${m.failed.toLocaleString('en-US')} failed</b>` : '') +
       (m.tokens ? `<b>${tokens(m.tokens)}</b>` : '') +
@@ -181,6 +184,6 @@ export function activityPage(v: ActivityView): Page {
         .join('')}</nav>` +
       (v.runs.length ? `<ul class="runs">${v.runs.map(row).join('')}</ul>` : `<p class="none">${v.filter === 'all' ? 'No runs yet.' : 'None.'}</p>`) +
       (v.older ? `<p class="older"><a href="${href(v.filter, v.older)}">Older</a></p>` : ''),
-    { path: at, app: true },
+    { path: `${at}?view=runs`, app: true },
   )
 }

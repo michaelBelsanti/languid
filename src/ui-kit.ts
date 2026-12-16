@@ -19,6 +19,8 @@ export const dots = (items: string[]) => `<span class="k-dots"><span>${items.fil
 
 export const KIT_CSS =
   '<style>' +
+  // A page's views (segLinks) under its heading.
+  '.k-views{margin:var(--s-1) 0 var(--s-5)}' +
   DOTS_CSS +
   // Head: the title, one line under it, and the page's own actions on the right.
   '.k-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3) var(--s-5);margin:0 0 var(--s-6)}' +
@@ -116,6 +118,10 @@ export function segmented(o: { name: string; value: string; options: [string, st
     `</span>`
   )
 }
+
+/** A segmented control of links (`.k-seg`), for views of one page: [href, label, current]. */
+export const segLinks = (label: string, items: [string, string, boolean][]) =>
+  `<nav class="k-seg" aria-label="${esc(label)}">${items.map(([href, text, on]) => `<a href="${esc(href)}"${on ? ' aria-current="page"' : ''}>${esc(text)}</a>`).join('')}</nav>`
 
 /** A status tag: on (filled dot), off (ring) or bad (a cross, in red text). */
 export const tag = (text: string, state: 'on' | 'off' | 'bad' = 'off') => `<span class="k-tag${state === 'off' ? '' : ` ${state}`}"><i aria-hidden="true"></i>${esc(text)}</span>`

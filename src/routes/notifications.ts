@@ -1,6 +1,6 @@
 // /notifications: messages from Languid, one list like an email inbox, and each message at /notifications/<key>.
 import type http from 'node:http'
-import { notificationPage, NOTIFICATIONS_PATH, notificationsPage } from '../notifications-page.ts'
+import { notificationPage, NOTIFICATIONS_PATH, notificationsPage, UPDATES_PATH } from '../notifications-page.ts'
 import { notFoundPage } from '../web.ts'
 import type { OpsMessages } from '../messages.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -35,15 +35,15 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
         clear: async () => {
           try {
             const n = await opsMessages.dismissAll(who.did, since)
-            return seeOtherWithNotice(res, who.did, NOTIFICATIONS_PATH, { text: n ? `Cleared ${n} notification${n === 1 ? '' : 's'}` : 'Nothing to clear' })
+            return seeOtherWithNotice(res, who.did, '/inbox', { text: n ? `Cleared ${n} notification${n === 1 ? '' : 's'}` : 'Nothing to clear' }, '&view=updates')
           } catch (e: unknown) {
             log(`notifications: clear for ${who.handle} failed: ${e instanceof Error ? e.message : String(e)}`)
-            return seeOtherWithNotice(res, who.did, NOTIFICATIONS_PATH, { text: "Couldn't clear your notifications. Try again.", error: true })
+            return seeOtherWithNotice(res, who.did, '/inbox', { text: "Couldn't clear your notifications. Try again.", error: true }, '&view=updates')
           }
         },
         archive: async (form) => {
           await opsMessages.dismiss(who.did, form.get('message') ?? '')
-          return go(NOTIFICATIONS_PATH)
+          return go(UPDATES_PATH)
         },
         restore: async (form) => {
           const key = form.get('message') ?? ''
@@ -53,9 +53,9 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
       },
       onError: (e, action) => {
         log(`notifications: ${action} for ${who.handle} failed: ${e instanceof Error ? e.message : String(e)}`)
-        return go(NOTIFICATIONS_PATH)
+        return go(UPDATES_PATH)
       },
-      otherwise: () => go(NOTIFICATIONS_PATH),
+      otherwise: () => go(UPDATES_PATH),
       otherMethods: 'Use the links on the page.',
       render: async () => {
         if (!state.ops) return writePage(req, res, notificationsPage({ messages: [], read: () => true, now: Date.now() }))
@@ -67,18 +67,26 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
           if (req.method === 'GET') await opsMessages.markRead(who.did, one).catch((e: any) => log(`notifications: marking read failed: ${e?.message ?? e}`))
           return writePage(req, res, notificationPage(m, { archived, ...(state.ops.handle ? { from: state.ops.handle } : {}) }))
         }
-        if (url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
+        // The feed's own address moved to the Inbox's Updates (2026-12-16).
+        if (url.pathname === NOTIFICATIONS_PATH) {
+          res.writeHead(301, { location: `${UPDATES_PATH}${url.searchParams.has('archived') ? '&archived' : ''}`, 'cache-control': 'no-store' })
+          return res.end()
+        }
+        if (url.pathname !== '/inbox') return writePage(req, res, notFoundPage(url.pathname))
         const archivedList = await opsMessages.archivedFor(who.did, since)
         const showArchived = url.searchParams.has('archived')
         const messages = showArchived ? archivedList : await opsMessages.for(who.did, since)
         const consume = req.method === 'GET'
-        const notice = takeNotice(who.did, NOTIFICATIONS_PATH, 'done', url.searchParams.get('done'), consume) ?? takeNotice(who.did, NOTIFICATIONS_PATH, 'error', url.searchParams.get('error'), consume)
-        return writePage(req, res, notificationsPage({ messages, read: (k) => opsMessages.isRead(who.did, k), archived: showArchived, archivedCount: archivedList.length, now: Date.now(), ...(notice ? { notice } : {}) }))
+        const notice = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume) ?? takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
+        const unread = showArchived ? opsMessages.unread(who.did, since) : messages.filter((m) => !opsMessages.isRead(who.did, m.rkey)).length
+        return writePage(req, res, notificationsPage({ messages, read: (k) => opsMessages.isRead(who.did, k), archived: showArchived, archivedCount: archivedList.length, now: Date.now(), unread, ...(notice ? { notice } : {}) }))
       },
     })
   }
 
   return [
     { match: (url) => url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`), handle: notificationsRequest },
+    // The Inbox's Updates view is this feed.
+    { match: (url, req) => url.pathname === '/inbox' && url.searchParams.get('view') === 'updates' && (req.method === 'GET' || req.method === 'HEAD'), handle: notificationsRequest },
   ]
 }

@@ -22,7 +22,7 @@ export function shortcutRoutes(ctx: PageCtx, deps: { currentAgent: (names: strin
 
   return [
     // The sidebar's Settings row opens on Models, the first Connections section.
-    { match: (url) => url.pathname === '/settings' || url.pathname === '/settings/', handle: (_url, _req, res) => seeOther(res, '/settings/models') },
+    { match: (url) => url.pathname === '/settings' || url.pathname === '/settings/', handle: (_url, _req, res) => seeOther(res, '/profile') },
     {
       // The page's old address, from when it was only ChatGPT.
       match: (url) => url.pathname === '/settings/chatgpt',
