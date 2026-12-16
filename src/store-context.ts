@@ -135,7 +135,7 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
   if (left.size) out.push({ key: 'files:over-room', group: 'files', text: `Pinned, but too big to show in full with your model's context window: ${[...left].map(shown).join(', ')}. View them when you need them; shorten or unpin files so the rest fit.` })
   if (session.machine) {
     out.push({ key: 'environment', text: `<environment>\nyou: ${host.entry.name} (${host.entry.agent.handle}, ${host.entry.agent.did})\nyour principal: ${host.handles.get(host.entry.owner) ?? host.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
-    if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner, inboxVisitor(host, thread)) })
+    if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner, inboxVisitor(host, thread), !!host.agents?.colleague?.(visitor.did)) })
     return out
   }
   const computers = ['<computers>']
@@ -176,7 +176,7 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
       `your principal: ${host.handles.has(host.entry.owner) ? `${host.handles.get(host.entry.owner)} (${host.entry.owner})` : host.entry.owner}\n` +
       `your PDS: ${host.entry.pds ?? host.state.pds}\n${whereThingsLive(host)}your model: ${host.config.provider}/${host.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
   })
-  if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner, inboxVisitor(host, thread)) })
+  if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner, inboxVisitor(host, thread), !!host.agents?.colleague?.(visitor.did)) })
   return out
 }
 
@@ -196,7 +196,7 @@ function whereThingsLive(host: Pick<ContextHost, 'entry' | 'agents'>): string {
       ? `your public repo: at://${did} (your principal's own account: what's there is public and theirs)`
       : `your public repo: at://${did} (only the public links between you and your principal; never write private things here)`,
   )
-  if (host.agents?.inbox && !host.entry.self) lines.push(`your inbox: ${inboxSpace(did)} (anyone writes, only you read; inbox_read shows it)`)
+  if (host.agents?.inbox && !host.entry.self) lines.push(`your inbox: ${inboxSpace(did)} (anyone writes, only you read). To message any account's inbox (dm_send) or read yours (inbox_read), call load_tools with { pack: "messaging" }`)
   return lines.map((l) => `${l}\n`).join('')
 }
 

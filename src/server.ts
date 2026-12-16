@@ -763,10 +763,13 @@ export function createService(opts: ServeOptions) {
       await startRun({ did: owner, via: 'token' }, { agent, prompt: text, thread, via: 'message', from: { did: sender, via: 'inbox', source: meta.source, admitted: meta.admitted }, clientMessageId: boundedId(`${sender}:${clientMessageId}`, { max: 128, rkey: false }), queue: true }, h.config.approval ?? 'ask')
     },
     threadVisitor: async (agent, thread) => (await store(agent, null)).threads.find((t) => t.rkey === thread)?.value.visitor?.did,
-    lastReply: async (agent, thread) => {
+    threadTurns: async (agent, thread) => {
       const h = await store(agent, null)
       await h.hydrate(thread)
-      return lastReply(h, thread)
+      return h.messages
+        .filter((m) => m.value.thread === thread && !(m.value.role === 'assistant' && m.value.stopReason === 'error'))
+        .sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1))
+        .map((m) => ({ role: m.value.role, author: m.value.author, via: m.value.via, source: m.value.source, createdAt: m.value.createdAt, text: textOf(m) }))
     },
   })
   /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
@@ -13335,7 +13338,10 @@ export function createService(opts: ServeOptions) {
           return id ? [`${agentBase(h.entry.name)}/images/${id}`] : []
         })
         const task = m.value.task ? taskResult(h, m.value.task, text) : undefined
-        const channel = task ? undefined : channelPost(text, m.value.via)
+        // An inbox message (src/inbox.ts) is drawn as a post from its sender, never as the viewer's own bubble.
+        const visitor = h.threads.find((t) => t.rkey === thread)?.value.visitor
+        const inboxSender = m.value.via === 'inbox' ? (h.handles.get(m.value.author) ?? (visitor?.did === m.value.author ? visitor.handle : undefined) ?? m.value.author) : undefined
+        const channel = task ? undefined : inboxSender ? { app: 'inbox', author: { name: inboxSender, ...(inboxSender.startsWith('did:') ? {} : { handle: inboxSender }) }, text, at: m.value.createdAt, earlier: [] } : channelPost(text, m.value.via)
         all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}), ...(task ? { task } : {}), ...(channel ? { channel } : {}) })
         continue
       }
@@ -15996,6 +16002,12 @@ export function createService(opts: ServeOptions) {
     task: startTask,
     running: runningWork,
     message: messageFromAgent,
+    // Another agent of the same principal: a colleague in a visitor thread's note (src/messaging.ts visitorNote).
+    colleague: (did: string) => {
+      const principal = entry?.owner ?? reads.installOwner()
+      if (!entry || !principal || did === entry.agent.did) return false
+      return Object.values(reads.view().agents).some((a) => a.agent.did === did && (a.owner ?? reads.installOwner()) === principal)
+    },
     ...(hasInbox(entry)
       ? {
           inbox: {

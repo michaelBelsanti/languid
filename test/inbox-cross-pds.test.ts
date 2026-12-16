@@ -92,7 +92,7 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
     fs.rmSync(home, { recursive: true, force: true })
   })
 
-  const delivered: { to: string; from: string; text: string; id: string }[] = []
+  const delivered: { to: string; from: string; text: string; id: string; source: string }[] = []
   const woken: { agent: string; thread: string; from: string; text: string }[] = []
   const visitors = new Map<string, string>([['ib t-visitor', alice.did]])
   const make = () =>
@@ -111,12 +111,17 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
       verifiedHandle: async () => undefined,
       deliver: async (to, from, text, id, meta) => {
         assert.match(meta.source, new RegExp(`^at:space/${to}/${DM.space}/self/${from}/${DM.message}/`))
-        delivered.push({ to, from, text, id })
+        delivered.push({ to, from, text, id, source: meta.source })
         return { thread: 't-visitor' }
       },
       wake: async (agent, thread, from, text) => void woken.push({ agent, thread, from, text }),
       threadVisitor: async (agent, thread) => visitors.get(`${agent} ${thread}`),
-      lastReply: async () => 'pong from bob',
+      // Bob's visitor thread: each of alice's messages, answered.
+      threadTurns: async () =>
+        delivered.flatMap((d, i) => [
+          { role: 'user' as const, author: d.from, via: 'inbox', source: d.source, createdAt: `2026-12-16T00:00:0${i}.000Z`, text: d.text },
+          { role: 'assistant' as const, createdAt: `2026-12-16T00:00:0${i}.500Z`, text: 'pong from bob' },
+        ]),
     })
   current = make()
 

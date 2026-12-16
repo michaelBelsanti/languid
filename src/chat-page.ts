@@ -820,7 +820,7 @@ export function sentPlace(output: string): string {
 }
 
 
-const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', tangled: 'Tangled' }
+const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', tangled: 'Tangled', inbox: 'Inbox' }
 
 /** A post's time, in UTC until the page puts it in the viewer's zone. */
 const postTime = (iso: string) => `<time datetime="${esc(iso)}">${esc(iso.slice(0, 16).replace('T', ' '))} UTC</time>`

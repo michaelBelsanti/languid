@@ -182,7 +182,7 @@ export function replaysFromApproval(nsid: string): boolean {
 
 export async function callMethod(store: AgentStore, nsid: string, args: unknown, callId: string, policy?: Policy, signal?: AbortSignal, approve?: ScriptApproval | null): Promise<{ value?: unknown; error?: string; calls: NestedCall[] }> {
   const m = METHODS.find((x) => x.nsid === nsid)
-  if (!m) return { error: `no method ${nsid}`, calls: [] }
+  if (!m) return { error: TOOL_SPECS.some((s) => s.name === nsid) ? notAMethod(nsid) : `no method ${nsid}`, calls: [] }
   const calls: NestedCall[] = []
   const getPolicy = policy ? () => policy : () => store.policy()
   const tool = sandboxTool(m, store, getPolicy, calls, undefined, signal, callId, { n: 0, waiting: new Set() }, approve)
@@ -206,6 +206,14 @@ function otherTools(words: string[]) {
       ? 'A tool, not a method: call it directly, not from a script. It is in your tools once you are in a Colibri Space, or when a message has a colibri.social/invite/ link.'
       : 'A tool, not a method: call it directly, not from a script, if it is in your tools.',
   }))
+}
+
+/** Why a name isn't a method here: one of the agent's own tools (load_tools, dm_send, ...) is called directly, never from a script. */
+export function notAMethod(name: unknown): string {
+  const spec = typeof name === 'string' ? TOOL_SPECS.find((s) => s.name === name) : undefined
+  if (!spec) return `no method ${JSON.stringify(name)}; ALL_TOOLS lists them`
+  const pack = spec.pack ? ` It comes in the ${spec.pack} pack: call the load_tools tool with { pack: "${spec.pack}" } first if it isn't in your tools.` : ''
+  return `${spec.name} is one of your tools, not a method: call it directly, not from a script.${pack}`
 }
 
 /** A script's approval asks: how many, the methods still waiting on the owner, and the script's clock. */
@@ -314,7 +322,7 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
       description: "A method's TypeScript declaration, by NSID or by its name on `tools`.",
       async execute(name) {
         const t = find(name)
-        if (!t) throw new Error(`no method ${JSON.stringify(name)}; ALL_TOOLS lists them`)
+        if (!t) throw new Error(notAMethod(name))
         const kind = METHODS.find((m) => m.nsid === t.name)!.kind
         return `// ${t.name} (${kind}): tools.${toCodemodeIdentifier(t.name)}(args)\n${renderDeclarations({ tools: [t] })}`
       },

@@ -198,11 +198,55 @@ export interface SeenRecord {
   lastRkey?: string
   /** Their repo's revision in the inbox when last read through. */
   repoRev?: string
-  /** The thread that last wrote to them: their replies go there. */
+  /** The thread that last wrote to them: a reply to a message of the agent's not in `sent` goes there. */
   thread?: string
-  /** Their message a visitor thread is answering: the reply goes back to their inbox. */
+  /** The agent's latest messages to them, by record key, and the thread that wrote each: their reply goes to that thread. */
+  sent?: Record<string, string>
+  /** Older records held this; read no more (replies go by `answeredAt` now). */
   awaiting?: string
+  /** The newest of their inbox messages the agent answered (its createdAt in the visitor thread). */
+  answeredAt?: string
   updatedAt: string
+}
+
+/** How many of the agent's own messages to one account keep the thread they came from. */
+const SENT_KEPT = 50
+
+/** One turn of a visitor thread, oldest first: what runEnded pairs into question and answer. */
+export interface ThreadTurn {
+  role: 'user' | 'assistant'
+  author?: string
+  via?: string
+  /** An inbox message's original record (Message.source). */
+  source?: string
+  createdAt: string
+  text: string
+}
+
+/**
+ * The answers a visitor thread owes, oldest first: each run of the sender's inbox messages after `since`, and the last
+ * thing the agent said before the next one. A message with no answer yet (a run still going) ends the list. Replies
+ * point at the last message they answer.
+ */
+export function answersOwed(turns: ThreadTurn[], visitor: string, since: string | undefined): { replyTo: string; at: string; text: string }[] {
+  const out: { replyTo: string; at: string; text: string }[] = []
+  let asked: ThreadTurn | undefined
+  let said: string | undefined
+  for (const t of turns) {
+    if (since && t.createdAt <= since) continue
+    if (t.role === 'user') {
+      if (asked && said !== undefined) {
+        out.push({ replyTo: asked.source!, at: asked.createdAt, text: said })
+        asked = undefined
+        said = undefined
+      }
+      if (t.author === visitor && t.via === 'inbox' && t.source) asked = t
+      continue
+    }
+    if (asked && t.text.trim()) said = t.text.trim()
+  }
+  if (asked && said !== undefined) out.push({ replyTo: asked.source!, at: asked.createdAt, text: said })
+  return out
 }
 
 const RENEW_EARLY_MS = 2 * 60_000
@@ -254,9 +298,9 @@ export interface InboxDeps {
   deliver: (agentDid: string, sender: string, text: string, clientMessageId: string, meta: { source: string; admitted: string }) => Promise<{ thread?: string }>
   /** A reply to the agent's message: into the thread that sent it, as a message from `sender`. */
   wake: (agent: string, thread: string, sender: string, text: string, clientMessageId: string, meta: { source: string; admitted: string }) => Promise<void>
-  /** The thread's visitor (a visitor thread's sender), and its last reply. */
+  /** The thread's visitor (a visitor thread's sender), and its turns, oldest first. */
   threadVisitor: (agent: string, thread: string) => Promise<string | undefined>
-  lastReply: (agent: string, thread: string) => Promise<string>
+  threadTurns: (agent: string, thread: string) => Promise<ThreadTurn[]>
 }
 
 export function createInbox(deps: InboxDeps) {
@@ -269,11 +313,23 @@ export function createInbox(deps: InboxDeps) {
   async function seenOf(agent: string, peer: string): Promise<SeenRecord | undefined> {
     return (await (await seenRepo(agent)).get<SeenRecord>(DM.seen, boundedId(peer)))?.value ?? undefined
   }
-  async function putSeen(agent: string, peer: string, change: Partial<SeenRecord>) {
+  /** One change at a time per agent and sender: reads, sends and replies each change the same record. */
+  const seenLocks = new Map<string, Promise<unknown>>()
+  function putSeen(agent: string, peer: string, change: Partial<SeenRecord> | ((old: SeenRecord | undefined) => Partial<SeenRecord>)) {
+    const key = `${agent}\u0000${peer}`
+    const next = (seenLocks.get(key) ?? Promise.resolve()).catch((e) => dropped('an earlier change to this seen record failed: this one runs anyway', e)).then(() => writeSeen(agent, peer, change))
+    seenLocks.set(key, next)
+    void next.finally(() => {
+      if (seenLocks.get(key) === next) seenLocks.delete(key)
+    }).catch((e) => dropped('the caller hears this failure from the promise it holds', e))
+    return next
+  }
+  async function writeSeen(agent: string, peer: string, change: Partial<SeenRecord> | ((old: SeenRecord | undefined) => Partial<SeenRecord>)) {
     const repo = await seenRepo(agent)
     const rkey = boundedId(peer)
     const old = (await repo.get<SeenRecord>(DM.seen, rkey))?.value
-    const next: SeenRecord = { ...(old ?? {}), ...change, peer, updatedAt: new Date().toISOString() }
+    const patch = typeof change === 'function' ? change(old) : change
+    const next: SeenRecord = { ...(old ?? {}), ...patch, peer, updatedAt: new Date().toISOString() }
     for (const k of Object.keys(next) as (keyof SeenRecord)[]) if (next[k] === undefined) delete next[k]
     await repo.put(DM.seen, rkey, next as unknown as Record<string, unknown>)
   }
@@ -367,20 +423,19 @@ export function createInbox(deps: InboxDeps) {
         await putSeen(agent, writer, { lastRkey: r.rkey })
         continue
       }
-      // A reply to the agent's own message, in the sender's inbox: back to the thread that wrote it.
-      const isReply = !!replyTo && replyTo.authorDid === me && replyTo.spaceDid === writer && !!seen?.thread
+      // A reply to the agent's own message, in the sender's inbox: back to the thread that wrote that message.
+      const isReply = !!replyTo && replyTo.authorDid === me && replyTo.spaceDid === writer
+      const from = isReply ? (seen?.sent?.[replyTo!.rkey ?? ''] ?? seen?.thread) : undefined
       // A reply in a conversation the sender started (their visitor thread): handed on as their next message, and answered again.
-      if (isReply && (await deps.threadVisitor(agent, seen!.thread!)) === writer) {
-        if (limit.take(agent, writer)) {
-          await deps.deliver(me, writer, text, id, { source: r.uri, admitted: 'reply' })
-          await putSeen(agent, writer, { lastRkey: r.rkey, awaiting: r.uri })
-        } else await putSeen(agent, writer, { lastRkey: r.rkey })
+      if (from && (await deps.threadVisitor(agent, from)) === writer) {
+        if (limit.take(agent, writer)) await deps.deliver(me, writer, text, id, { source: r.uri, admitted: 'reply' })
+        await putSeen(agent, writer, { lastRkey: r.rkey })
         continue
       }
-      if (isReply && seen?.thread) {
+      if (from) {
         if (limit.take(agent, writer)) {
-          await deps.wake(agent, seen.thread, writer, text, id, { source: r.uri, admitted: 'reply' })
-          log(`inbox: ${agent} got a reply from ${handle ?? writer} in ${seen.thread}`)
+          await deps.wake(agent, from, writer, text, id, { source: r.uri, admitted: 'reply' })
+          log(`inbox: ${agent} got a reply from ${handle ?? writer} in ${from}`)
         } else log(`inbox: ${agent}: ${handle ?? writer} is over the hourly limit; their reply stays in the inbox`)
         await putSeen(agent, writer, { lastRkey: r.rkey })
         continue
@@ -397,7 +452,7 @@ export function createInbox(deps: InboxDeps) {
         continue
       }
       await deps.deliver(me, writer, text, id, { source: r.uri, admitted: admitted.why })
-      await putSeen(agent, writer, { lastRkey: r.rkey, awaiting: r.uri })
+      await putSeen(agent, writer, { lastRkey: r.rkey })
       log(`inbox: ${agent} got a message from ${handle ?? writer} (${admitted.why})`)
     }
     if (repoRev) await putSeen(agent, writer, { repoRev })
@@ -471,22 +526,37 @@ export function createInbox(deps: InboxDeps) {
       [AGENT_MARKER]: { did: session.did, op: 'create' },
     }
     const out = await new SpaceRepo(session, inboxOf(to)).create(DM.message, record)
-    await putSeen(agent, to, { thread })
+    const rkey = out.uri.split('/').pop()!
+    await putSeen(agent, to, (old) => ({ thread, sent: Object.fromEntries([...Object.entries(old?.sent ?? {}), [rkey, thread] as [string, string]].slice(-SENT_KEPT)) }))
     log(`inbox: ${agent} wrote to ${to}'s inbox from ${thread}`)
     return { uri: out.uri, to }
   }
 
-  /** A visitor thread's run ended: its reply goes back to the inbox of the sender it answers, once. */
-  async function runEnded(agent: string, thread: string) {
+  /**
+   * A visitor thread's run ended: each inbox message it answered gets its answer back in the sender's inbox, once, with
+   * replyTo pointing at it. Back-to-back messages each get their own answer (a message answered together with the next
+   * one gets the shared answer, pointing at the last).
+   */
+  const answering = new Map<string, Promise<void>>()
+  function runEnded(agent: string, thread: string): Promise<void> {
+    const key = `${agent}\u0000${thread}`
+    const next = (answering.get(key) ?? Promise.resolve()).catch((e) => dropped('an earlier answer pass failed: this one runs anyway', e)).then(() => answerThread(agent, thread))
+    answering.set(key, next)
+    void next.finally(() => {
+      if (answering.get(key) === next) answering.delete(key)
+    }).catch((e) => dropped('the caller hears this failure from the promise it holds', e))
+    return next
+  }
+  async function answerThread(agent: string, thread: string) {
     const visitor = await deps.threadVisitor(agent, thread)
     if (!visitor) return
     const seen = await seenOf(agent, visitor)
-    if (!seen?.awaiting) return
-    const reply = (await deps.lastReply(agent, thread)).trim()
-    // Cleared first: a failed write is logged, never sent twice.
-    await putSeen(agent, visitor, { awaiting: undefined })
-    if (!reply) return
-    await send(agent, thread, { to: visitor, text: reply.slice(0, MAX_TEXT), replyTo: seen.awaiting })
+    const owed = answersOwed(await deps.threadTurns(agent, thread), visitor, seen?.answeredAt)
+    for (const a of owed) {
+      // Marked first: a failed write is logged, never sent twice.
+      await putSeen(agent, visitor, { answeredAt: a.at })
+      await send(agent, thread, { to: visitor, text: a.text.slice(0, MAX_TEXT), replyTo: a.replyTo })
+    }
   }
 
   /** inbox_read: the newest records in the agent's inbox, from everyone (or one sender). */

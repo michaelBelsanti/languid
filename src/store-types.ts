@@ -100,6 +100,8 @@ export interface AgentLink {
   running?(agent: string): RunningWork[]
   /** message_agent (src/messaging.ts): send `text` to another agent as this one, and wait a while for its reply. */
   message?(agent: string, args: { to: string; text: string }): Promise<ToolOutcome>
+  /** Whether `did` is another agent of this agent's principal: a colleague (its visitor note says so). */
+  colleague?(did: string): boolean
   /** The inbox tools (src/inbox.ts): absent while the service doesn't run inboxes. */
   inbox?: {
     read(agent: string, params: Record<string, unknown>): Promise<ToolOutcome>
