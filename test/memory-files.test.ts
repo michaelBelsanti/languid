@@ -8,15 +8,28 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createModels, fauxProvider } from '@earendil-works/pi-ai'
+import { createModels, fauxProvider, validateToolArguments, type Tool } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { fileTree, labelOf, listing, normalizePath, numbered, parseDocument, pathOfLabel, renderDocument, shown, viewLines } from '../src/files.ts'
 import { FileIndex, ftsQuery, PassageIndexer, passageDoc } from '../src/file-index.ts'
 import { decide, DEFAULT_POLICY } from '../src/policy.ts'
 import { waitFor } from './wait.ts'
+import { TOOL_SPECS } from '../src/tools.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+// "limit: unknown field" was reported twice: the schema the model sees is the one its call is checked against.
+test('the memory tool takes limit on create, str_replace and insert', () => {
+  const tool = { name: 'memory', description: '', parameters: TOOL_SPECS.find((s) => s.name === 'memory')!.parameters } as unknown as Tool
+  const check = (args: Record<string, unknown>) => validateToolArguments(tool, { type: 'toolCall', id: 'c1', name: 'memory', arguments: { call_intention: 'Saving notes', ...args } })
+  for (const args of [
+    { command: 'create', path: 'ai.languid.file/ref.md', file_text: 'x', limit: 20_000 },
+    { command: 'str_replace', path: 'ref.md', old_str: 'x', new_str: 'y', limit: 8000 },
+    { command: 'insert', path: 'ref.md', insert_line: 0, insert_text: 'z', limit: 8000 },
+  ]) assert.equal(check(args).limit, args.limit, args.command)
+  assert.throws(() => check({ command: 'create', path: 'ref.md', file_text: 'x', size: 9 }), /size: unknown field/)
+})
 
 test('paths: the ai.languid.file root, bare paths, and nothing outside', () => {
   assert.equal(normalizePath('ai.languid.file/notes.md'), 'notes.md')
