@@ -15014,6 +15014,11 @@ export function createService(opts: ServeOptions) {
     return chatPage({
       agent: name,
       firstChat, firstDraft,
+      ...(state.preferences?.[caller.did]?.messenger ? {
+        messengerThreads: threads.filter((t) => t.rkey !== thread).slice(0, 5).map((t) => ({
+          rkey: t.rkey, name: t.name, awaiting: t.awaiting, working: runs.activeFor(name, t.rkey)?.status === 'running',
+        })),
+      } : {}),
       rexJobs: thread ? rexJobs(h, thread) : [],
       viewer: caller.did,
       displayName: displayNameOf(state.agents[name] ?? h.entry),

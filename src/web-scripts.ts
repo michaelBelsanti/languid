@@ -3947,6 +3947,13 @@ ${ATTACHMENTS_JS}
     threadMenu.hidden = !open
     crumb.setAttribute('aria-expanded', open ? 'true' : 'false')
     if (!open) return
+    const currentRow = threadMenu.querySelector('.tp-row[aria-current]')
+    if (currentRow && thread) {
+      currentRow.hidden = false
+      currentRow.href = base + '?thread=' + encodeURIComponent(thread)
+      currentRow.querySelector('span').textContent = titleButton.dataset.name
+      currentRow.querySelector('small').textContent = run ? 'Working' : ''
+    }
     void refreshRex()
     if (markButton) {
       markButton.hidden = !thread

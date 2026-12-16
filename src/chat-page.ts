@@ -131,6 +131,7 @@ export interface ChatView {
   computers: { name: string; online: boolean }[]
   /** Owner only. An empty list can gain jobs after the next turn, without reloading. */
   rexJobs?: Array<{ job: string; computer: string; label: string; interactive: boolean; running: boolean }>
+  messengerThreads?: { rkey: string; name: string; awaiting?: boolean; working: boolean }[]
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string; awaiting?: boolean }[]
   /** No threads yet, even archived ones. A legacy welcome link may supply an unsent draft. */
   firstChat?: boolean
@@ -1178,6 +1179,17 @@ export function chatPage(v: ChatView): Page {
   const who = v.you ? v.handle : shown
   const rexButton = (menu: boolean) => v.rexJobs === undefined ? '' :
     `<button type="button"${menu ? ' role="menuitem" class="act"' : ''} data-rex aria-haspopup="dialog" aria-controls="rex-jobs"${v.thread && v.rexJobs.length ? '' : ' hidden'}>${menu ? ICON_COMPUTER : ''}Open in Rex</button>`
+  // Keep the open thread even if it is older than the recent window. A first send fills this row in place.
+  const threadPicker = v.messengerThreads ? (
+    `<a role="menuitem" class="act" href="${base}?new" data-nav="new-thread">${ICON_PLUS}New thread</a>` +
+    `<span class="tp-label" role="presentation">Recent threads</span>` +
+    `<a role="menuitem" class="act tp-row" aria-current="page" href="${base}?thread=${encodeURIComponent(v.thread ?? '')}"${v.thread ? '' : ' hidden'}>${ICON_CHECK}<span>${esc(threadName)}</span><small></small></a>` +
+    v.messengerThreads.map((t) =>
+      `<a role="menuitem" class="act tp-row" href="${base}?thread=${encodeURIComponent(t.rkey)}"><span>${esc(t.name)}</span>` +
+      (t.awaiting ? '<small>Needs you</small>' : t.working ? '<small>Working</small>' : '') + `</a>`
+    ).join('') +
+    `<a role="menuitem" class="act" href="${base}/threads">${ICON_SEARCH}View all threads</a><span class="tp-rule" role="separator"></span>`
+  ) : ''
   // The header (Cameron, 2026-12-05, "Rail + Trail"): agent / thread as one button that opens the thread's menu, then ⌘K
   // Threads, the details toggle and the one filled pill, New thread. On a phone: menu, the title over the agent, and +.
   const head =
@@ -1187,6 +1199,7 @@ export function chatPage(v: ChatView): Page {
     `<button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu">` +
     `<span class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}">${esc(threadName)}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</button>` +
     `<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>` +
+    threadPicker +
     `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +
     `<button type="button" role="menuitem" class="act" data-archive${v.thread ? '' : ' hidden'}>${ICON_ARCHIVE}Archive</button>` +
     `<button type="button" role="menuitem" class="act" data-mark hidden disabled>${ICON_UP}<span aria-live="polite">Mark as good</span></button>` +

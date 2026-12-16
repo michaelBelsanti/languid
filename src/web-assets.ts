@@ -1401,6 +1401,13 @@ const STYLE = [
   'body.rt .crumb-btn .caret{flex:none;width:14px;height:14px}',
   'body.rt .crumb .title-input{width:min(32rem,60vw);height:36px;padding:0 14px;border:1px solid var(--fg);border-radius:var(--r-pill);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--t-sm);outline:none}',
   'body.rt .thread-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:25;min-width:13rem;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg)}',
+  'body.rt .thread-menu:has(.tp-row){width:min(21rem,calc(100vw - 2rem));overflow-y:auto;max-height:calc(100dvh - 5rem - env(safe-area-inset-top));overscroll-behavior:contain}',
+  'body.rt .thread-menu .tp-label,body.rt .thread-menu .tp-rule{flex:none;border-top:1px solid var(--line);margin:5px 0}',
+  'body.rt .thread-menu:not(:has(.tp-row:not([hidden]))) .tp-label{display:none}',
+  'body.rt .thread-menu .tp-label{padding:10px 10px 0;color:var(--muted);font-size:var(--t-xs)}',
+  'body.rt .thread-menu .tp-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}',
+  'body.rt .thread-menu .tp-row small{color:var(--muted);flex:none}',
+  'body.rt .thread-menu .act.tp-row:not([aria-current]){padding-left:36px}body.rt .thread-menu .act.tp-row[aria-current]{background:var(--tint2);font-weight:600}',
   'body.rt .thread-menu .act{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer}',
   // Its buttons sit in a column: no button+button gap (Archive stood 8px right of Rename).
   'body.rt .thread-menu .act{margin:0}',
