@@ -2,7 +2,7 @@
 // one click. Most are vendor-run remote MCP servers, added like any server (server.ts addMcpServer), with the sign-in
 // on the service; atproto apps (Delve) need no MCP server, since the agent calls them as its own account (xrpc).
 //
-// Each entry was checked on 2026-12-10 (scripts/connections-check.ts): the server answers, and the sign-in it
+// Entries are checked before inclusion (scripts/connections-check.ts): the server answers, and the sign-in it
 // advertises is one Languid can do (CIMD or DCR for `oauth`, none for `none`; GitHub offers neither, so `token`).
 // No imports: tools.ts and the pages read it.
 
@@ -27,6 +27,7 @@ export interface ConnectionEntry {
 export const CONNECTIONS: readonly ConnectionEntry[] = [
   { id: 'linear', name: 'Linear', publisher: 'Linear', kind: 'mcp', url: 'https://mcp.linear.app/mcp', auth: 'oauth', what: 'Issues and projects' },
   { id: 'notion', name: 'Notion', publisher: 'Notion', kind: 'mcp', url: 'https://mcp.notion.com/mcp', auth: 'oauth', what: 'Pages and databases' },
+  { id: 'fastmail', name: 'Fastmail', publisher: 'Fastmail', kind: 'mcp', url: 'https://api.fastmail.com/mcp', auth: 'oauth', what: 'Email, calendars and contacts' },
   { id: 'sentry', name: 'Sentry', publisher: 'Sentry', kind: 'mcp', url: 'https://mcp.sentry.dev/mcp', auth: 'oauth', what: 'Errors and issues' },
   { id: 'stripe', name: 'Stripe', publisher: 'Stripe', kind: 'mcp', url: 'https://mcp.stripe.com', auth: 'oauth', what: 'Payments' },
   { id: 'cloudflare', name: 'Cloudflare', publisher: 'Cloudflare', kind: 'mcp', url: 'https://mcp.cloudflare.com/mcp', auth: 'oauth', what: 'Workers, DNS and the whole API' },

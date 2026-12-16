@@ -23,6 +23,8 @@ test('every Connection is well formed: unique ids, https MCP servers, atproto on
       assert.ok(c.reads?.length, c.id)
     }
   }
+  assert.equal(connectionFor('https://api.fastmail.com/mcp')?.id, 'fastmail')
+  assert.equal(connection('fastmail')?.auth, 'oauth')
   assert.equal(connection('linear')?.url, 'https://mcp.linear.app/mcp')
   assert.equal(connectionFor('https://mcp.sentry.dev/mcp')?.id, 'sentry')
   // Agents learn the ids from requestScopes's description.
@@ -33,6 +35,8 @@ test('every Connection is well formed: unique ids, https MCP servers, atproto on
 })
 
 test('an agent asks for a Connection by id: it is an MCP server request with the catalog address and name', async () => {
+  const fastmail = await check([{ kind: 'connection', id: 'fastmail' }])
+  assert.deepEqual(fastmail.requests, [{ kind: 'mcp-server', url: 'https://api.fastmail.com/mcp', name: 'Fastmail', connection: 'fastmail' }])
   const change = await check([{ kind: 'connection', id: 'Sentry' }, { kind: 'connection', id: 'linear' }])
   assert.deepEqual(change.requests, [
     { kind: 'mcp-server', url: 'https://mcp.sentry.dev/mcp', name: 'Sentry', connection: 'sentry' },
@@ -84,7 +88,7 @@ test('MCP Connections not added yet are one click each under Settings → Tools'
   assert.equal(html.match(/<form[^>]* data-navigate><input type="hidden" name="action" value="mcp-signin"/g)?.length, 4)
   assert.doesNotMatch(html, /Unreachable/)
   assert.match(html, /GitHub<\/span><span class="k-sub">Repositories · Token/)
-  assert.match(html, /name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><button class="small">Connect<\/button>/)
+  assert.match(html, /<form[^>]* data-navigate><input type="hidden" name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><button class="small">Connect<\/button>/)
 })
 
 test('a Delvetown mention reads like a Bluesky one, answered with a town.delve.feed.post', async () => {

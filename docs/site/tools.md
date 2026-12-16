@@ -19,6 +19,7 @@ The service then shows in the list of **MCP servers**, with its tools on. Read-o
 | Connection | Sign-in |
 | --- | --- |
 | Linear, Notion, Sentry, Stripe, Cloudflare, Vercel, Supabase | Sign in on the service's page |
+| Fastmail | Sign in with Fastmail for email, calendars and contacts. Choose read-only access if you only want your agent to look things up. |
 | Hugging Face, Context7 | None. Hugging Face also takes a sign-in or token for your own account. |
 | GitHub | A GitHub token, pasted under **MCP servers** after you press **Connect** |
 
