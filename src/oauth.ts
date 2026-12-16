@@ -708,7 +708,7 @@ interface Login {
   grant?: SpaceGrant
   /** A link-agent sign-in: the signed-in owner whose agent the account becomes. A move-agent sign-in: the owner moving it. */
   owner?: string
-  /** A self- or link-agent sign-in from the welcome page: the first message to send the new agent. */
+  /** A self- or link-agent sign-in from the welcome page can carry a draft, never a send. */
   setup?: AgentSetup
   /**
    * Started by someone already signed in here (an owner signing in again as their agent's account): their DID. Its
@@ -718,7 +718,7 @@ interface Login {
   by?: string
 }
 
-/** What the welcome page hands an agent made at the end of a sign-in: its first message. */
+/** An editable first-chat draft from a legacy welcome link. */
 export interface AgentSetup {
   prompt?: string
 }

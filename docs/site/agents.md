@@ -99,7 +99,7 @@ Your agent can also be a separate atproto account you already have, such as `hel
 1. On the welcome page, choose **Another account**, type the account's handle, and press **Start**. If you have agents already, do the same on **New agent** and press **Make agent**.
 2. That account's host asks you to sign in as the account and allow Languid to write your agent's private data, upload images and write to its public profile. Sign in as that account and allow it.
 
-Your agent's chat opens, with the first message on its way. Your agent goes by the account's display name.
+Your agent's chat opens. Type a message or pick a suggestion to edit, then press **Send**. Your agent goes by the account's display name.
 
 - **To talk to your agent later,** sign in as yourself. Signing in to Languid as your agent's account only shows whose agent it is.
 - **The account stays as it is.** Languid never changes the account's handle, profile or password. Deleting the agent leaves the account as it is.

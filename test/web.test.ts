@@ -331,7 +331,7 @@ test('landing page and web sign-in', async (t) => {
   const nameStep = await fetch(`${url}/`, { headers: { cookie: bobSession } })
   assert.match(nameStep.headers.get('content-security-policy')!, /script-src 'self'; connect-src 'self'/)
   const nameHtml = await nameStep.text()
-  // Start posts the agent and its first message, a hello.
+  // Start posts the welcome form. 'hello' is its empty default, not a message.
   assert.match(nameHtml, /<form method="post" action="\/agents\/new" class="wl-body wl-name"><input type="hidden" name="job" value="hello">/)
   assert.ok(!nameHtml.includes('First message'), 'no First message step')
   const offered = /data-names="([^"]+)"/.exec(nameHtml)![1].split(',')
@@ -442,7 +442,7 @@ test('landing page and web sign-in', async (t) => {
   const backHtml = await (await fetch(takenAt, { headers: { cookie: bobSession } })).text()
   assert.match(backHtml, /is taken\. Try scout-2\./)
   assert.match(backHtml, /name="name"[^>]*value="Scout"/)
-  assert.match(backHtml, /<input type="hidden" name="job" value="plan">/, 'the first message goes along to the next step')
+  assert.match(backHtml, /<input type="hidden" name="job" value="plan">/, 'the draft choice goes along to the next step')
   const made = await first({ name: '  Basil Bot ', handle: '' })
   assert.equal(made.status, 200)
   // This test's PDS is down, so making the account fails after the waking page; the way back keeps the name as typed and its handle.

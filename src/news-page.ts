@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 599, date: '2026-12-16', title: 'You start the first chat', body: 'Type your own message or pick one of three suggestions to edit. Your agent waits for Send instead of greeting you or looking up your Bluesky profile and posts.', href: '/docs/quickstart' },
   { n: 598, date: '2026-12-16', title: 'Agents can open Tangled issues and pull requests', body: 'Your agent can now open issues, pull requests and comments in a Tangled repository, as itself. Each one asks you first. To let it post without asking, set Open issues, pull requests and comments to Always under Tangled in Settings \u2192 Permissions.', href: '/docs/tangled#answering-on-tangled' },
   { n: 597, date: '2026-12-16', title: 'Copy is an icon', body: 'Copy buttons on code blocks, commands, links and keys show only the copy icon. Hover for its name. It turns to a check once copied.', href: '/docs/quickstart#chat-from-a-terminal' },
   { n: 596, date: '2026-12-16', title: 'Switch accounts in Languid Desktop', body: 'Open Account at the bottom of the sidebar and choose Add an account. In your browser, choose Use another account if needed and check the Desktop code. Back in the app, choose a handle to return to your chats and drafts. Sign out removes only the current account.', href: '/docs/desktop#switch-accounts' },

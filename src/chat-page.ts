@@ -132,6 +132,9 @@ export interface ChatView {
   /** Owner only. An empty list can gain jobs after the next turn, without reloading. */
   rexJobs?: Array<{ job: string; computer: string; label: string; interactive: boolean; running: boolean }>
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string; awaiting?: boolean }[]
+  /** No threads yet, even archived ones. A legacy welcome link may supply an unsent draft. */
+  firstChat?: boolean
+  firstDraft?: string
   /** The thread shown, or undefined for a new one. */
   thread?: string
   items: ChatItem[]
@@ -1103,6 +1106,19 @@ export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: s
   return { pill: modelPill, menu: modelMenu, currentName, byValue }
 }
 
+const STARTERS = [
+  'Find something interesting in my Bluesky feed.',
+  'Suggest three things you could help me with.',
+  'Build me something small.',
+]
+
+function startersHtml(draft?: string) {
+  const arrow = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12 4 4m0 7V4h7"/></svg>'
+  return `<div class="starters"${draft ? ` data-draft="${esc(draft)}"` : ''}>` +
+    `<p>Or pick a message to edit</p>` +
+    STARTERS.map((text) => `<button type="button" class="starter">${esc(text)}${arrow}</button>`).join('') + `</div>`
+}
+
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
@@ -1110,11 +1126,10 @@ export function chatPage(v: ChatView): Page {
   // The rail (appRail), which the server fills in; the threads are a palette away (⌘K), not a list down the side.
   const panel = `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>${APP_LIST}`
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
-  // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
-  // in place of the agent heading, so the name and the memory line aren't said twice.
   const fresh = !v.items.length && !v.hidden && !v.run
-  // A new thread is just who you're talking to: the box and its pills say the rest.
-  const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
+  const firstChat = fresh && v.firstChat && !v.thread
+  const greeting = firstChat ? '<h2>What’s on your mind?</h2>' : `<h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p>`
+  const welcome = `<section class="empty" aria-label="New thread">${greeting}</section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run, v.grades, v.retry && !v.interrupted && !v.waiting)) +
@@ -1238,7 +1253,9 @@ export function chatPage(v: ChatView): Page {
       `<div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden>` +
       `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button>` +
       `<hr>${modelPill}${computerPill}${approvalPill}</div>` +
-      `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
+      `${modelMenu}${computerMenu}${approvalMenu}</div></form>` +
+      (firstChat ? startersHtml(v.firstDraft) : '') +
+      `</div>` +
       details +
       `</div>` +
       (v.rexJobs === undefined ? '' : REX_DIALOG) +

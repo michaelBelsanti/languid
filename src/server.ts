@@ -76,7 +76,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, ownerSpaceRef, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type AutoAsked, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, ownerSpaceRef, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type AutoAsked, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepHostStateOutOfState, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { ACCOUNTS_CLOSED, agentRefusal, FREE_HOSTED_AGENTS, pdsAccountsOpen, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
@@ -12167,27 +12167,6 @@ export function createService(opts: ServeOptions) {
   /** Owners whose profile couldn't be read just now, and when to try again. */
   const ownerProfileRetry = new Map<string, number>()
 
-  /**
-   * A new agent's owner block: the owner's answers to Getting to know you, then their public profile from Bluesky's
-   * AppView (name and bio), so the agent's first reply starts from something (Cameron, 2026-12-08). Waits 3 seconds at most.
-   */
-  async function newOwnerAbout(did: string, profile: OwnerProfile | null | undefined): Promise<string | undefined> {
-    let pub: { displayName?: string; description?: string } | undefined
-    // Not under `node --test`: tests don't reach Bluesky.
-    if (!getEnv('NODE_TEST_CONTEXT')) {
-      try {
-        const r = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
-        if (r.ok) {
-          const j = (await r.json()) as { displayName?: unknown; description?: unknown }
-          pub = { ...(typeof j.displayName === 'string' ? { displayName: j.displayName } : {}), ...(typeof j.description === 'string' ? { description: j.description } : {}) }
-        }
-      } catch (e) {
-        log(`public profile of ${did}: ${e instanceof Error ? e.message : e}`)
-      }
-    }
-    return [profile ? ownerProfileMemory(profile) : '', publicProfileMemory(pub)].filter(Boolean).join('\n\n') || undefined
-  }
-
   /** What the owner said they use Languid for: the profile, null when they haven't said, undefined when it can't be read now. */
   async function ownerProfileOf(did: string): Promise<OwnerProfile | null | undefined> {
     if (ownerProfiles.has(did)) return ownerProfiles.get(did)
@@ -12407,12 +12386,10 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * The welcome page's Start: the agent waking up goes out at once, then the service makes the agent
-   * with its memory Machine, sends the first message (a hello unless an older link named a job), and ends the page by moving
-   * the browser to that chat (or back to the form, with the reason).
+   * Start creates the agent with its memory Machine, then opens an unsent chat (or goes back to the form with the reason).
    */
   async function firstAgentRequest(who: { did: string; handle: string }, form: URLSearchParams, asked: FirstJob, res: http.ServerResponse) {
-    // The welcome page's box: empty is a hello, an idea's title is that job, anything else goes as typed.
+    // Older links can still bring a task to edit. The default 'hello' is an empty chat.
     const fromBox = asked === 'hello' || asked === 'other' ? firstJobFromText(form.get('task')) : { job: asked }
     const job = fromBox.job
     const task = fromBox.task
@@ -12429,7 +12406,7 @@ export function createService(opts: ServeOptions) {
     const redirect = (location: string) => {
       seeOther(res, location)
     }
-    if (reads.agentNamesOf(who.did).length || !prompt) return redirect('/')
+    if (reads.agentNamesOf(who.did).length) return redirect('/')
     if (!display) return redirect(back('Give your agent a name.', 'form: no name'))
     if (!handleShapeOk(name)) return redirect(back('A handle uses at least 3 lowercase letters, numbers and single dashes, starting with a letter.', 'form: handle shape'))
     if (!handleFree(reads.view(), name)) {
@@ -12441,9 +12418,7 @@ export function createService(opts: ServeOptions) {
     let location: string
     try {
       await makeAgent(who, name)
-      location = agentBase(name)
-      const thread = await setupFirstAgent(who, name, display, prompt)
-      if (thread) location = `${agentBase(name)}?thread=${encodeURIComponent(thread)}`
+      location = await setupFirstAgent(who.did, name, display, prompt)
     } catch (e: unknown) {
       funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
       location = back(e instanceof XrpcHttpError && e.status === 429 ? e.message : webAgentCreateError(e, who.handle, name))
@@ -12462,17 +12437,12 @@ export function createService(opts: ServeOptions) {
     return approval
   }
 
-  /** Make the owner's own account their agent, with a first agent's memory Machine and first message when there's one. Returns where to go. */
+  /** Make the owner's own account their agent and open the chat. */
   async function runSelfAgent(who: { did: string; handle: string; pds?: string }, setup?: AgentSetup): Promise<string> {
     const first = agentsOf(reads.view(), who.did).length === 0
     const name = await makeSelfAgent(who)
-    // From the welcome page: the first agent's memory Machine and first message, as for a new account.
-    if (!first && !setup?.prompt) return agentBase(name)
-    const thread = await setupFirstAgent(who, name, who.handle, setup?.prompt || firstJobPrompt('hello')!).catch((e) => {
-      ops.event(errorEvent('warn', 'bug', e, { subject: name, method: 'setupFirstAgent' }))
-      return undefined
-    })
-    return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
+    if (!first) return agentBase(name)
+    return setupFirstAgent(who.did, name, who.handle, setup?.prompt)
   }
 
   /**
@@ -12506,19 +12476,21 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  /** After a first agent is made: its display name, its memory Machine and its first message. Each is best effort. Returns the thread. */
-  async function setupFirstAgent(who: { did: string; handle: string }, name: string, display: string, prompt: string): Promise<string | undefined> {
-    const h = await store(name, who.did)
-    await nameAgent(h, name, display).catch((e: unknown) => log(`first agent ${name}: display name not set: ${errMsg(e)}`))
-    await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: unknown) => log(`first agent ${name}: memory after conversations not made: ${errMsg(e)}`))
-    const mode = await applyPace(h, who.did)
+  // One handoff from an older job link to the composer, not a message or a task in the redirect URL.
+  const firstDrafts = new Lru<string, string>(500, 5 * 60_000)
+
+  /** Best-effort setup. Only a send in chat should make the thread and call the model. */
+  async function setupFirstAgent(did: string, name: string, display: string, draft?: string): Promise<string> {
+    if (draft) firstDrafts.set(`${did}\0${name}`, draft)
     try {
-      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, mode)
-      return started.thread
+      const h = await store(name, did)
+      await nameAgent(h, name, display).catch((e: unknown) => log(`first agent ${name}: display name not set: ${errMsg(e)}`))
+      await createMachine(h, { ...MEMORY_MACHINE }, did).catch((e: unknown) => log(`first agent ${name}: memory after conversations not made: ${errMsg(e)}`))
+      await applyPace(h, did)
     } catch (e: unknown) {
-      log(`first agent ${name}: first message not sent: ${errMsg(e)}`)
-      return undefined
+      ops.event(errorEvent('warn', 'bug', e, { subject: name, method: 'setupFirstAgent' }))
     }
+    return agentBase(name)
   }
 
   /** Why the owner may not make another agent here now, if they may not. The installation owner never hits a limit. */
@@ -12667,7 +12639,7 @@ export function createService(opts: ServeOptions) {
       let entry
       try {
         const profile = await ownerProfileOf(caller.did)
-        const ownerAbout = await newOwnerAbout(caller.did, profile)
+        const ownerAbout = profile && ownerProfileMemory(profile)
         // Every new agent walks their owner through setup (onboardingMemory), then unpins the block;
         // an owner's later agents check whether setup is done first.
         const first = agentsOf(state, caller.did).length === 0
@@ -12712,7 +12684,7 @@ export function createService(opts: ServeOptions) {
         try {
           const session = await protocol!.agent!(caller.did)
           const profile = await ownerProfileOf(caller.did)
-          const ownerAbout = await newOwnerAbout(caller.did, profile)
+          const ownerAbout = profile && ownerProfileMemory(profile)
           const first = agentsOf(state, caller.did).length === 0
           const onboarding = 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
           entry = await createSelfAgent(state, name, {
@@ -12738,8 +12710,7 @@ export function createService(opts: ServeOptions) {
 
   /**
    * An account the owner already has, on any PDS, run as their agent (the link-agent sign-in's end): its space under the
-   * owner's DID, written by the agent through its own OAuth sign-in. A first agent gets the welcome's memory Machine and
-   * hello. Returns where to go: the chat.
+   * owner's DID, written by the agent through its own OAuth sign-in. A first agent gets the welcome's memory Machine.
    */
   /**
    * The end of a move-agent sign-in: owner `from` gives agent `name` to the account that just signed in (src/transfer.ts).
@@ -12805,7 +12776,7 @@ export function createService(opts: ServeOptions) {
         }
         const session = await protocol!.agent!(agent.did)
         const profile = await ownerProfileOf(ownerDid)
-        const ownerAbout = await newOwnerAbout(ownerDid, profile)
+        const ownerAbout = profile && ownerProfileMemory(profile)
         const first = agentsOf(st, ownerDid).length === 0
         const onboarding = 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
         const entry = await createLinkedAgent(st, n, {
@@ -12831,17 +12802,13 @@ export function createService(opts: ServeOptions) {
       })
     })
     const first = agentsOf(reads.view(), ownerDid).length === 1
-    if (!first && !prompt) return agentBase(name)
+    if (!first) return agentBase(name)
     // Its name is the account's own display name, else its handle.
     const display = await protocol.agent(agent.did)
       .then((s) => s.call<{ value?: { displayName?: unknown } }>('com.atproto.repo.getRecord', { params: { repo: agent.did, collection: 'app.bsky.actor.profile', rkey: 'self' } }))
       .then((r) => (typeof r.value?.displayName === 'string' && r.value.displayName.trim() ? r.value.displayName.trim().slice(0, 64) : agent.handle))
       .catch(() => agent.handle)
-    const thread = await setupFirstAgent({ did: ownerDid, handle: ownerHandle }, name, display, prompt || firstJobPrompt('hello')!).catch((e) => {
-      ops.event(errorEvent('warn', 'bug', e, { subject: name, method: 'setupFirstAgent' }))
-      return undefined
-    })
-    return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
+    return setupFirstAgent(ownerDid, name, display, prompt)
   }
 
   /** The calls an owner's agents wait on their yes for, newest first: the Inbox, and the top of Home. */
@@ -12978,8 +12945,8 @@ export function createService(opts: ServeOptions) {
     const fallback = staticSuggestions({ name: unnamed ? '' : name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { rkey: first.rkey, name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
     try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch (e) { dropped("a timezone Intl can't format: use the UTC day", e) }
-    // Turned off: the fixed ideas, with no request to a model.
-    if (reads.preferences(did)?.homeIdeas === false) return fallback
+    // No model-written ideas before the owner starts a conversation, even if they open Home first.
+    if (!first || reads.preferences(did)?.homeIdeas === false) return fallback
     const key = `${did}\0${h.entry.name}`
     const cached = homeSuggestionCache.get(key)
     if (cached?.day === day) return settle(cached.items, fallback)
@@ -15033,8 +15000,14 @@ export function createService(opts: ServeOptions) {
     }
     const state = reads.view()
     const o = state.owners?.[caller.did]
+    // Count archived threads too. A later New thread should just show the agent's name.
+    const firstChat = !h.threads.length
+    const draftKey = `${caller.did}\0${name}`
+    const firstDraft = firstChat ? firstDrafts.get(draftKey) : undefined
+    if (firstDraft) firstDrafts.delete(draftKey)
     return chatPage({
       agent: name,
+      firstChat, firstDraft,
       rexJobs: thread ? rexJobs(h, thread) : [],
       viewer: caller.did,
       displayName: displayNameOf(state.agents[name] ?? h.entry),
@@ -16696,7 +16669,7 @@ export function createService(opts: ServeOptions) {
       const job = form.get('job')
       // The welcome page's Account choice: their own account goes through the self-agent sign-in.
       const firstOwn = !reads.agentNamesOf(who.did).length
-      // The first message from the welcome page goes along through the account's sign-in.
+      // Only a legacy task carries a draft through sign-in. Never send it from setup.
       const boxed = firstJobFromText(form.get('task'))
       const setup = isFirstJob(job) ? { prompt: firstJobPrompt(job === 'hello' || job === 'other' ? boxed.job : job, boxed.task) } : undefined
       if (form.get('where') === 'self' && selfAgentOffer(who)) return startSelfAgent(who, req, res, firstOwn ? '/' : '/agents/new', setup)

@@ -1512,6 +1512,14 @@ const STYLE = [
   'body.rt form.composer .activity{max-width:720px;margin:0 auto 8px}',
   // A new thread: who it's with, in the middle.
   'body.rt #chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:14vh}',
+  // Keep the box still when a draft hides the ideas. Reclaim that room for a phone keyboard.
+  'body.rt #chat:has(>#log>.empty):has(>.starters){justify-content:safe center;padding-bottom:0}',
+  'body.rt #chat:has(>.starters)>#log:has(>.empty){margin-bottom:16px}',
+  'body.rt .starters{flex:none;width:100%;max-width:390px;margin:0 auto}body.rt .starters p{margin:4px 0 8px;text-align:center;color:var(--muted);font-size:14px}',
+  'body.rt .starters[inert]{visibility:hidden}@media(max-height:499px){body.rt .starters[inert]{display:none}}',
+  'body.rt .starters button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;height:auto;margin:0;padding:10px 12px;border:0;border-radius:var(--r-block);background:none;color:var(--fg);font:inherit;font-size:15px;font-weight:400;line-height:1.4;text-align:left;white-space:normal}',
+  'body.rt .starters button svg{flex:none;color:var(--muted)}body.rt .starters button:is(:hover,:focus-visible){background:var(--tint)}body.rt .starters button:is(:hover,:focus-visible) svg{color:var(--fg)}',
+  '@media(max-width:540px){body.rt #chat:has(>.starters) h2{font-size:clamp(22px,7vw,30px)}body.rt .starters button{padding-inline:4px;text-wrap:pretty}}',
   // Thread details.
   'body.rt .rt-details{position:fixed;top:64px;right:0;bottom:0;z-index:10;width:300px;box-sizing:border-box;padding:8px 24px 24px;border-left:1px solid var(--hair);background:var(--bg);overflow-y:auto;display:flex;flex-direction:column;gap:26px;font-size:13.5px}',
   'body.rt .rt-details section{display:flex;flex-direction:column}',

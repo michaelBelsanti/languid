@@ -55,10 +55,12 @@ export interface ChatFixture {
   answers: unknown[]
 }
 
-export async function openChat(browser: Browser, opts: { width: number; height: number; items: ChatItem[]; dark?: boolean; reducedMotion?: boolean; mobile?: boolean; run?: boolean; polls?: RunEvent[][]; tiles?: Record<string, unknown>; csp?: boolean }): Promise<ChatFixture> {
+export async function openChat(browser: Browser, opts: { width: number; height: number; items: ChatItem[]; firstChat?: boolean; firstDraft?: string; dark?: boolean; reducedMotion?: boolean; mobile?: boolean; run?: boolean; polls?: RunEvent[][]; tiles?: Record<string, unknown>; csp?: boolean }): Promise<ChatFixture> {
   const view = chatPage({
     agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [],
-    thread: 't', threads: [{ rkey: 't', title: 'Build', name: 'Build', preview: 'Build', updatedAt: '2026-12-01T00:00:00Z' }],
+    ...(opts.firstChat ? { firstChat: true, firstDraft: opts.firstDraft, threads: [] } : {
+      thread: 't', threads: [{ rkey: 't', title: 'Build', name: 'Build', preview: 'Build', updatedAt: '2026-12-01T00:00:00Z' }],
+    }),
     items: opts.items, hidden: 0,
     ...(opts.run ? { run: { id: 'r1', since: 0, approvals: [] } } : {}),
   })
@@ -111,7 +113,7 @@ export async function openChat(browser: Browser, opts: { width: number; height: 
     if (font) return route.fulfill({ contentType: font.type, body: font.data })
     return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
   })
-  await page.goto('http://chat.test/agents/scout?thread=t')
+  await page.goto('http://chat.test/agents/scout' + (opts.firstChat ? '' : '?thread=t'))
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
   return fx
 }

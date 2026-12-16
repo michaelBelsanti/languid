@@ -427,9 +427,7 @@ export const handleShapeOk = (h: string) => /^[a-z][a-z0-9-]{2,30}$/.test(h) && 
 
 
 /**
- * First messages for a new owner's first agent, sent for them so the chat opens with the reply already
- * arriving. The welcome page sends `hello` (no job to pick since 2026-11-30, no First message step since 2026-12-03);
- * the others still work from older `/?job=` links.
+ * Editable drafts from older `/?job=` links. `hello` is the welcome form's empty default.
  */
 export const FIRST_JOBS = {
   day: {
@@ -494,7 +492,7 @@ export const FIRST_JOBS = {
     title: 'Just say hello',
     line: 'Meet your agent and see what they can do.',
     icon: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>',
-    prompt: "Hi! In two or three sentences, tell me who you are and what you can do for me right now with what's connected. Then look at what you can see about me, like my profile and recent posts, and suggest three specific things we could do today. Ask me which one to start with, or what's on my mind instead.",
+    prompt: undefined,
   },
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'
@@ -502,13 +500,13 @@ export type FirstJob = keyof typeof FIRST_JOBS | 'other'
 /** The longest "something else" a new owner can type as their first job. */
 export const FIRST_TASK_MAX = 500
 
-/** What the agent's first message says for a job (and, for "something else", what they typed). */
+/** The draft to offer, if any. */
 export function firstJobPrompt(job: FirstJob, task?: string): string | undefined {
   if (job === 'other') return task?.trim() ? task.trim().slice(0, FIRST_TASK_MAX) : undefined
   return FIRST_JOBS[job]?.prompt
 }
 /**
- * What a first message's text means: empty is a hello, a job's title is that job, and anything else is sent as typed.
+ * Empty means no draft, a job's title is that job, and anything else is a draft in the owner's words.
  */
 export function firstJobFromText(text: string | null | undefined): { job: FirstJob; task?: string } {
   const typed = (text ?? '').replace(/[ \t]+/g, ' ').trim().slice(0, FIRST_TASK_MAX)
@@ -612,8 +610,7 @@ const ICON_TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
  * What an owner with no agents sees at `/`: one step in a framed panel, with no sidebar (Cameron, 2026-12-01, after
  * Colibri's onboarding). The question is which account the agent lives on, and each choice shows the agent it makes: a new
  * account on Languid (picked, with a free name filled in), their own account (shown as "You"), or another account they
- * own. Start makes the agent, sends a hello for them and opens the chat with the agent's answer arriving (Cameron,
- * 2026-12-03: no First message step). It's a plain form, so Enter gets a new owner to a chat with no script.
+ * own. Start makes the agent and opens the chat without sending a message. The plain form works with no script.
  */
 export function welcomePage(v: {
   /** The name they typed (or tapped), if any; else the first suggestion. */
@@ -627,7 +624,7 @@ export function welcomePage(v: {
   /** Where the agent's account lives, and for `existing` the account's handle. */
   where?: AgentHome
   account?: string
-  /** The first message sent for them: a hello unless an older link named a job. */
+  /** A draft from an older job link. No job picker on the welcome page. */
   job?: FirstJob
   /** An older "Something else" link's text, sent as the first message. */
   task?: string

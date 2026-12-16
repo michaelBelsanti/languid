@@ -16,7 +16,7 @@ test('the welcome page is one step: where the agent lives, each choice showing t
   assert.match(html, /<h1 id="wl-ask">Where does your agent live\?<\/h1>/)
   // The handle is never shown big under the question, and never capitalized.
   assert.ok(!html.includes('wl-own') && !html.includes('Void.comind.network'))
-  // One form straight to Start: it makes the agent and sends a hello.
+  // One form straight to Start. The legacy 'hello' marker supplies no message.
   assert.match(html, /<form method="post" action="\/agents\/new" class="wl-body wl-name"><input type="hidden" name="job" value="hello"><div class="wl-q">/)
   assert.match(html, /<button>Start <kbd aria-hidden="true">↵<\/kbd><\/button>/)
   // Three cards, their own account first, picked and recommended; a new account on Languid second.
@@ -49,12 +49,12 @@ test('the welcome page is one step: where the agent lives, each choice showing t
   assert.match(typed, /name="name"[^>]*value="Basil Bot"/)
   assert.match(typed, /name="handle"[^>]*value="basil-bot"/)
   assert.match(welcomePage({ name: 'Basil Bot', handle: 'herb' }).body.toString(), /name="handle"[^>]*value="herb"/)
-  // An older link's job (or "Something else" words) goes along as the first message.
+  // An older link's job (or "Something else" words) goes along as a draft.
   assert.match(welcomePage({ name: '', job: 'plan' }).body.toString(), /<input type="hidden" name="job" value="plan"><div/)
   assert.match(welcomePage({ name: '', job: 'other', task: 'Sort my <inbox>' }).body.toString(), /<input type="hidden" name="job" value="other"><input type="hidden" name="task" value="Sort my &#60;inbox&#62;">/)
 })
 
-test('the box becomes the first message: empty is a hello, an idea is its job, anything else as typed', () => {
+test('legacy welcome text: empty is the default, an idea is its job, anything else as typed', () => {
   assert.deepEqual(firstJobFromText(''), { job: 'hello' })
   assert.deepEqual(firstJobFromText('   '), { job: 'hello' })
   assert.deepEqual(firstJobFromText(null), { job: 'hello' })
@@ -73,12 +73,12 @@ test('a handle comes from the name', () => {
   assert.ok(handleShapeOk('basil-bot') && !handleShapeOk('Basil') && !handleShapeOk('a--b') && !handleShapeOk('b-') && !handleShapeOk('1a') && !handleShapeOk('') && !handleShapeOk('ab') && handleShapeOk('abc'))
 })
 
-test('a job becomes the first message', () => {
+test('only a specific job supplies a draft', () => {
   assert.equal(firstJobPrompt('plan'), FIRST_JOBS.plan.prompt)
   // The agent has no files until a computer is connected: the repo job says so and asks for the steps first.
   assert.match(FIRST_JOBS.code.prompt, /can't see my files until I connect my computer/)
   assert.match(FIRST_JOBS.code.prompt, /exact steps to connect/)
-  assert.doesNotMatch(FIRST_JOBS.hello.prompt, /every|each (day|week|morning)|remind/i, 'a hello sets up no schedule')
+  assert.equal(firstJobPrompt('hello'), undefined)
   assert.equal(firstJobPrompt('other', '  Find me a recipe  '), 'Find me a recipe')
   assert.equal(firstJobPrompt('other', ' '), undefined)
   assert.ok(isFirstJob('habit') && !isFirstJob('write') && isFirstJob('other') && !isFirstJob('toString') && !isFirstJob(undefined))

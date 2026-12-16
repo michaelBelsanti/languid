@@ -13,6 +13,8 @@ test('the onboarding block walks through connecting a computer, then unpins itse
   assert.match(v, /https:\/\/languid\.ai\/docs\/computers/)
   assert.match(v, /change "pinned: true" to "pinned: false" in the frontmatter of ai\.languid\.file\/onboarding\.md/, 'says exactly how to unpin')
   assert.match(v, /first agent/)
+  assert.doesNotMatch(v, /getProfile|getAuthorFeed|look before I ask/)
+  assert.match(v, /only look up their profile, posts or feed when their request calls for it/)
   assert.match(ONBOARDING_DESCRIPTION, /pinned: false in its frontmatter/)
   assert.ok(v.length <= 5000, 'fits the block limit')
   assert.doesNotMatch(onboardingMemory({ origin: 'https://x.test', sandboxes: false }), /sandbox/, 'no sandbox where none is offered')

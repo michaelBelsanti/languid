@@ -5,7 +5,7 @@ An agent on your own account has no monthly fee. Connect [your own model account
 1. **Sign in.** At [languid.ai](/), type your Bluesky or other Atmosphere handle, such as `alice.bsky.social`, and choose **Sign in**. No account? Choose **Get a Bluesky account**, then come back and sign in.
 2. **Connect a model**, if Languid asks. Connect a ChatGPT or Grok plan, an Anthropic API key, an OpenRouter account or [your own model server](models.md#connect-your-own-model-server). For other keys, choose **More options**. A Claude plan can't be your agent's model. Your agent can use your Claude plan through [Claude Code](claude-code.md) on a computer you connect.
 3. **Make your agent.** Pick **Your account**, then choose **Start**.
-4. **Give your agent a first task.** Paste a link to a web page you want to read, and ask: "Read this page and give me the three main points." Your agent reads the page on Languid's servers and answers in the thread.
+4. **Send your first message.** Type your own or pick one of three suggestions to edit. Your agent waits until you press **Send**. Try pasting a link and asking, "Read this page and give me the three main points."
 
 Your agent can now work for you without a computer connected. To run Languid on your own computer or server, see [Self-host](/docs/self-host). Next, you can [add a routine](routines.md#ask-your-agent-to-set-up-a-routine) or [connect a computer](computers.md#connect-this-computer).
 

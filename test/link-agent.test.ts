@@ -157,7 +157,7 @@ test('an account the owner already has becomes their agent; the owner stays sign
   assert.equal(Object.keys(loadState().agents).length, 0)
 
   // Start with Dan: Dan's PDS is asked for the agent's grant; Bob stays signed in, with no new session.
-  const linked = await back(await fetch(`${url}/agents/new`, form({ job: 'hello', where: 'existing', account: dan.handle, task: 'Just say hello' }, cookie)), cookie)
+  const linked = await back(await fetch(`${url}/agents/new`, form({ job: 'other', where: 'existing', account: dan.handle, task: 'Sort my <inbox>' }, cookie)), cookie)
   assert.equal(asked.get(linked.st)?.scope, OWN_ACCOUNT_SCOPE)
   assert.equal(linked.res.status, 303, await linked.res.clone().text())
   assert.equal(sessionOf(linked.res), undefined, 'the owner stays signed in as himself')
@@ -177,14 +177,20 @@ test('an account the owner already has becomes their agent; the owner stays sign
   const danSession = await Session.login(pds, danAccount.did, danAccount.password)
   const pub = await danSession.call<{ records: { value: { owner: string } }[] }>('com.atproto.repo.listRecords', { params: { repo: dan.did, collection: NSID.agentOwner } })
   assert.equal(pub.records[0]?.value.owner, bob.did)
-  assert.ok(await new SpaceRepo(danSession, entry.space).get(NSID.agentConfig, 'self'))
+  const repo = new SpaceRepo(danSession, entry.space)
+  assert.ok(await repo.get(NSID.agentConfig, 'self'))
+  assert.deepEqual(await repo.list(NSID.thread), [])
+  assert.deepEqual(await repo.list(NSID.message), [])
+  assert.equal(new URL(linked.res.headers.get('location')!).search, '')
   const live = loadState()
   assert.equal((await agentSession(live, live.agents[name])).did, dan.did)
 
   // Bob, still signed in, sees the agent; Dan's account is the agent's, and signing in again keeps the agent's grant.
   const res = await fetch(`${url}/agents/${dan.handle}`, { headers: { cookie } })
   assert.equal(res.status, 200)
-  await res.text()
+  assert.match(await res.text(), /class="starters" data-draft="Sort my &#60;inbox&#62;"/)
+  const reload = await fetch(`${url}/agents/${dan.handle}`, { headers: { cookie } })
+  assert.doesNotMatch(await reload.text(), /data-draft=/, 'handoff happens once')
   const again = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
   assert.equal(asked.get(again.st)?.scope, OAUTH_SCOPE)
   assert.ok(!forgotten.includes(dan.did), "the agent's sign-in is kept")

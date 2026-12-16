@@ -2378,8 +2378,10 @@ ${ATTACHMENTS_JS}
   let sending = false
   let micOn = false
   let listening = false
+  const starters = root.querySelector('.starters')
   const canSend = () => {
     const empty = !input.value.trim() && !pending.length
+    if (starters) starters.inert = !empty || sending || !!run
     if (mic) mic.hidden = !micOn
     sendButton.hidden = empty
     sendButton.disabled = sending
@@ -3763,6 +3765,7 @@ ${ATTACHMENTS_JS}
         if (pickedSpeed) body.speed = pickedSpeed
       }
       const r = await api('/send', body)
+      starters?.remove()
       pickedModel = ''
       input.value = ''
       grow()
@@ -4222,6 +4225,21 @@ ${ATTACHMENTS_JS}
       grow()
       canSend()
     }
+  }
+  // A starter fills the same editable, restorable draft as typing. Never submit or replace a draft.
+  if (starters) {
+    const fill = (text) => {
+      if (!text || input.value.trim() || pending.length || sending || run) return
+      input.value = text
+      grow()
+      canSend()
+    }
+    fill(starters.dataset.draft)
+    for (const button of starters.querySelectorAll('button')) button.addEventListener('click', () => {
+      fill(button.textContent)
+      input.focus()
+      input.setSelectionRange(input.value.length, input.value.length)
+    })
   }
   // On a computer, the box is ready to type in.
   if (matchMedia('(pointer: fine)').matches && document.activeElement === document.body) {

@@ -304,19 +304,6 @@ export const OLD_SELF_PERSONA = /^I'm [a-z0-9-]+, my owner's agent\. I run on th
 /** The persona every agent started with before 2026-12-08; one still unchanged is rewritten on load (AgentStore.migrateBlocks). */
 export const OLD_PERSONA = /^I am ([a-z0-9-]+), an agent hosted by languid\. I am curious, direct, and careful with my owner's computers\.$/
 
-/** An owner's public profile, as Bluesky's AppView shows it. */
-export interface PublicProfile {
-  displayName?: string
-  description?: string
-}
-/** What a new agent's owner block says about the owner's public profile, so the first reply isn't "I don't know you yet". */
-export function publicProfileMemory(p: PublicProfile | undefined): string {
-  const name = p?.displayName?.replace(/\s+/g, ' ').trim().slice(0, 64)
-  const bio = p?.description?.trim().slice(0, 600)
-  if (!name && !bio) return ''
-  return ['Their public profile, when I was made:', ...(name ? [`- Name: ${name}`] : []), ...(bio ? [`- Bio: ${bio.replace(/\n+/g, ' / ')}`] : [])].join('\n')
-}
-
 /** The block every new agent starts with, pinned, to walk the owner through setup. The agent unpins it when it isn't needed. */
 export const ONBOARDING_LABEL = 'onboarding'
 export const ONBOARDING_DESCRIPTION = "Setup steps to walk your principal through. Unpin it (pinned: false in its frontmatter) once setup is done, they don't want help, or you can see it isn't needed."
@@ -327,9 +314,9 @@ export const ONBOARDING_MODEL_STEP =
 /** The model step as the block said it before 2026-12-08, rewritten on load (AgentStore.migrateBlocks). */
 export const OLD_ONBOARDING_MODEL_STEP =
   "My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections."
-/** What a new agent can do before any setup, and how it learns about its owner first (Cameron, 2026-12-08: be useful quickly, with what's in front of them). */
+/** What works before setup. No profile research as a side effect of a first conversation. */
 export const ONBOARDING_NOW =
-  "What I can do right now, with nothing set up: talk, remember things in my memory files, search and read the web, read Bluesky, and run routines on a schedule. <computers>, <environment> and my tools show what else is connected. If my owner file (owner.md) is thin, I look before I ask: their public profile and recent posts (xrpc app.bsky.actor.getProfile and app.bsky.feed.getAuthorFeed with their DID and auth: \"none\", which never asks), and I save what's useful to owner.md. I suggest things from what I find, and I don't claim to know more than I do."
+  "What I can do right now, with nothing set up: talk, remember things in my memory files, search and read the web, read Bluesky, and run routines on a schedule. <computers>, <environment> and my tools show what else is connected. I suggest things from what they tell me and what I can do. I only look up their profile, posts or feed when their request calls for it."
 
 /**
  * The onboarding block's value: the setup steps after sign-up, from the real install flow

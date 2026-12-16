@@ -10,7 +10,9 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -118,7 +120,14 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   let bobGrant: string | undefined
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, wakeups: false, discord: false, telegram: false })
+  const faux = fauxProvider({ models: [{ id: 'first', cost: { input: 1, output: 5, cacheRead: 0, cacheWrite: 0 } }] })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  faux.setResponses([fauxAssistantMessage([fauxText('Ready.')])])
+  const before = process.env.LANGUID_HOUSE_MODELS
+  process.env.LANGUID_HOUSE_MODELS = 'faux/first'
+  t.after(() => { if (before === undefined) delete process.env.LANGUID_HOUSE_MODELS; else process.env.LANGUID_HOUSE_MODELS = before })
+  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, models: async () => models, wakeups: false, discord: false, telegram: false })
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -166,7 +175,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   // New agent offers his own account; running it asks his PDS for the agent's grant, then makes the agent.
   const page = await (await fetch(`${url}/agents/new`, { headers: { cookie } })).text()
   assert.match(page, new RegExp(`<b>Your account</b><span class="k-tag">Recommended</span></label><div class="wl-res"><div class="wl-who">You</div><p class="wl-hd">${bob.handle.replace(/\./g, '\\.')}</p>`))
-  const self = await back(await fetch(`${url}/agents/self`, form({}, cookie)), cookie)
+  const self = await back(await fetch(`${url}/agents/new`, form({ where: 'self', job: 'hello' }, cookie)), cookie)
   assert.equal(asked.get(self.st)?.scope, OWN_ACCOUNT_SCOPE)
   assert.equal(self.res.status, 303, await self.res.clone().text())
   assert.equal(new URL(self.res.headers.get('location')!).pathname, `/agents/${bob.handle}`)
@@ -204,6 +213,13 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   // The chat page at the dotted handle names the account it was made for; its calls by the handle reach the agent.
   const chat = await (await fetch(`${url}/agents/${bob.handle}`, { headers: { cookie } })).text()
   assert.match(chat, new RegExp(`data-viewer="${bob.did}"`))
+  assert.match(chat, /class="starters">/)
+  assert.doesNotMatch(chat, /data-draft=/)
+  assert.equal(new URL(self.res.headers.get('location')!).search, '')
+  await (await fetch(`${url}/`, { headers: { cookie, accept: 'text/html' } })).text()
+  assert.equal((await repo.list(NSID.machine)).length, 1, 'memory after conversations is still configured')
+  for (const collection of [NSID.thread, NSID.message, NSID.run]) assert.deepEqual(await repo.list(collection), [], collection)
+  assert.equal(faux.getPendingResponseCount(), 1, 'creating the agent and opening chat and Home made no model call')
   const call = (method: string, tail: string, viewer: string) =>
     fetch(`${url}/agents/${bob.handle}${tail}`, {
       method,
@@ -219,6 +235,16 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
     assert.equal(stale.status, 409, tail)
     assert.deepEqual(await stale.json(), { error: 'AccountChanged', message: `you're signed in as ${bob.handle} now` })
   }
+  const sent = await call('POST', '/send', bob.did)
+  assert.equal(sent.status, 200, await sent.clone().text())
+  const { thread } = await sent.json() as { thread: string }
+  await waitFor(async () => (await repo.list(NSID.message)).length === 2, { label: 'the first reply' })
+  assert.equal(faux.getPendingResponseCount(), 0)
+  assert.deepEqual((await repo.list(NSID.thread)).map((r) => r.rkey), [thread])
+  const user = (await repo.list(NSID.message)).filter((r) => r.value.role === 'user')
+  assert.deepEqual(user.map((r) => r.value.parts[0].text), ['hi'])
+  const later = await (await fetch(`${url}/agents/${bob.handle}?new`, { headers: { cookie } })).text()
+  assert.doesNotMatch(later, /class="starters"/)
   const live = loadState()
   const session = await agentSession(live, live.agents[name])
   assert.equal(session.did, bob.did)
