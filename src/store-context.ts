@@ -187,7 +187,10 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
 function whereThingsLive(host: Pick<ContextHost, 'entry' | 'agents'>): string {
   const did = host.entry.agent.did
   const lines: string[] = []
-  if (host.entry.space) lines.push(`your private space: ${host.entry.space} (memory files, threads, messages, tool calls, settings; only you and your principal read it)`)
+  // An eval trial runs on a scratch copy (`<agent>.eval.<key>`, src/evals.ts isTrialSpace): it names the agent's own space,
+  // so a trial's prompt is the agent's, and trials of one case share their prompt (preference pairs need that).
+  const space = host.entry.space?.replace(/(\/ai\.languid\.space\.agent\/[a-z0-9-]+)\.eval\.[A-Za-z0-9._-]+$/, '$1')
+  if (space) lines.push(`your private space: ${space} (memory files, threads, messages, tool calls, settings; only you and your principal read it)`)
   lines.push(
     host.entry.self
       ? `your public repo: at://${did} (your principal's own account: what's there is public and theirs)`
