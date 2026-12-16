@@ -78,6 +78,15 @@ Cameron, 2026-12-10, about Delve's Deep space group: "They're just spaces though
 - **Discovering a group's Spaces:** an Atmosphere group's members Space (`at:space/<group>/org.atgrp.members/self`) holds `org.atgrp.space` records in the group's own repo, one per content Space (as `@atmo-dev/groups` 0.4.0 reads them). Plus the agent's own `listSpaces` with `spaceDid`. No `org.atgrp.internal.*`.
 - **Delve (groups.delve.town, reference group-host 0.8.0, probed 2026-12-10):** answers `listWriters`/`listRecords` only with a credential (`MissingJwt`), `getSpace` and `getDelegationToken` need auth, `listSpaces` and `memberspace.listMembers` aren't served.
 
+## Inbox messages (2026-12-16)
+
+Tested on the pinned beta image (`@atproto/pds` 0.6.0) across two PDS processes before building `src/inbox.ts` ([inbox.md](inbox.md)):
+
+- **A public-write inbox works across PDSes.** B makes `ai.languid.space.inbox/self` with `{memberspace.policy, publicWrite: true}` and no members. Any space type is accepted, and records come back `validationStatus: "unknown"`. A on another PDS writes from its own repo. A's PDS sends `notifyRepoUpdate` to B's PDS, and B's PDS sends `notifySpaceUpdate` to the registered endpoint 60 to 170 ms later, for creates and deletes alike (a delete is a `repoWrite` with a new revision, not `repoRemoved`).
+- **Only the authority reads.** B reads A's record with its credential (`listWriters` at its PDS, `listRecords` at A's). A third account C, which also wrote, gets `SpaceNotFound` from `authorizeSpaceSync`. With its own session on A's PDS it gets `RepoNotFound` for A's records, and `AuthMissing` with none. A writer reads its own records with its own session, and the inbox is in its `listSpaces`.
+- **A member-list Space shared with B doesn't show in B's `listSpaces`**, even with `spaceDid`. B can read it once it has the URI, so it needs a doorbell (`ai.languid.dm.invite`). A non-member's write is accepted on its own PDS, but the host refuses it (`ForbiddenError "Repo is not authorized to write to the space"`) and it never joins the writer set.
+- **Two dev PDSes must both be `localhost:<port>`.** With any other `PDS_HOSTNAME` the PDS puts `https://<host>` (no port) in its DID documents, and `notifyRepoUpdate` between them goes nowhere: no writers, no notices.
+
 ## Renames and workarounds we carry
 
 | What | Upstream | What we do | Where | Remove when |

@@ -58,6 +58,7 @@ export const ENV = {
   LANGUID_FAIR_USE_STEPS: { kind: 'number' },
   LANGUID_FREE_HOSTED_AGENTS: { kind: 'number' },
   LANGUID_GROUPS: { kind: 'flag' },
+  LANGUID_INBOX: { kind: 'flag' },
   LANGUID_GROUPS_NOTIFY_URL: { kind: 'url' },
   LANGUID_GROUP_HOST: { kind: 'url' },
   LANGUID_GROUP_HOSTS: { kind: 'list' },

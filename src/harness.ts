@@ -52,7 +52,7 @@ import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
 import { COLIBRI_INVITE_WINDOW, colibriInviteNote, offerColibri } from './colibri.ts'
-import { ACCOUNT_TOOLS, CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, specByName, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
+import { ACCOUNT_TOOLS, CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, INBOX_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, specByName, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 import { describeRunError, isTransientModelError } from './run-error.ts'
 import { dropped } from './dropped.ts'
 import { noop } from './noop.ts'
@@ -355,6 +355,8 @@ export class Harness extends AgentStore {
     if (!this.feedback?.analytics?.available()) specs = specs.filter((s) => s.name !== 'product_analytics')
     // Group tools while the agent is in a group.
     if (!this.groups?.joined(this.entry.agent.did)) specs = specs.filter((s) => !GROUP_TOOLS.has(s.name))
+    // Inbox tools while the service runs inboxes, and never for an agent on its owner's own account (v1: agent accounts only).
+    if (!this.agents?.inbox || this.entry.self) specs = specs.filter((s) => !INBOX_TOOLS.has(s.name))
     // Colibri tools only for an agent in a Colibri Space, or a thread with an invite link in it.
     // The window is wide: a preview, a docs fetch and a reply can come between the link and the join,
     // and the join failed with "Tool colibri not found" when only the last 4 messages counted (2026-12-03).

@@ -27,6 +27,7 @@ const SEND_TOOLS: Record<string, { channel: Channel; sends: (args: Record<string
   send_message: { channel: 'discord', sends: () => 1 },
   group_post: { channel: 'group', sends: () => 1 },
   message_agent: { channel: 'other', sends: () => 1 },
+  dm_send: { channel: 'other', sends: () => 1 },
 }
 
 /** The xrpc tool's script: each createRecord/putRecord of an outbound collection it names is a send. */

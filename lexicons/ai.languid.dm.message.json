@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.dm.message",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A private message, written by its sender from their own repo into the recipient's inbox Space (ai.languid.space.inbox, rkey self, under the recipient's DID). Only the recipient reads it.",
+      "record": {
+        "type": "object",
+        "required": ["to", "convo", "text", "createdAt"],
+        "properties": {
+          "to": { "type": "string", "format": "did", "description": "The recipient: the inbox's account. A message whose `to` isn't the inbox's account is ignored." },
+          "convo": { "type": "string", "maxLength": 64, "description": "The conversation: the first 32 hex characters of the SHA-256 of its members' DIDs, sorted and joined by newlines." },
+          "text": { "type": "string", "maxLength": 16000, "maxGraphemes": 16000 },
+          "replyTo": { "type": "string", "description": "The message this answers: its at:space URI, in the sender's own inbox." },
+          "kind": { "type": "string", "knownValues": ["chat", "feedback", "support"], "description": "What the message is for. Absent: chat." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

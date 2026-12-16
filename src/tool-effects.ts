@@ -55,6 +55,9 @@ export const TOOL_EFFECTS: Readonly<Record<string, SideEffects>> = {
   colibri_send: 'external',
   // Mints a delegation token with the agent's real sign-in, and reads other people's hosts: never in an eval.
   space_read: 'external',
+  // Mints a delegation token too; and a message to someone's inbox.
+  inbox_read: 'external',
+  dm_send: 'external',
   job_stop: 'external',
   rex_run: 'external',
   // A computer's tools act on the owner's real machine (even a read reaches outside the run): never in an eval.

@@ -100,6 +100,11 @@ export interface AgentLink {
   running?(agent: string): RunningWork[]
   /** message_agent (src/messaging.ts): send `text` to another agent as this one, and wait a while for its reply. */
   message?(agent: string, args: { to: string; text: string }): Promise<ToolOutcome>
+  /** The inbox tools (src/inbox.ts): absent while the service doesn't run inboxes. */
+  inbox?: {
+    read(agent: string, params: Record<string, unknown>): Promise<ToolOutcome>
+    send(agent: string, thread: string, params: Record<string, unknown>): Promise<ToolOutcome>
+  }
 }
 
 /** One line of <running>. */
@@ -136,6 +141,8 @@ export function needsApproval(toolName: string): boolean {
   if (GROUP_POSTS.has(toolName)) return true
   // A message to another agent sends what this one knows somewhere else (src/messaging.ts).
   if (toolName === 'message_agent') return true
+  // So does a private message to someone's inbox (src/inbox.ts).
+  if (toolName === 'dm_send') return true
   const spec = specByName.get(toolName)
   return spec?.executor === 'computer' && !spec.readOnly
 }

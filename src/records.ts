@@ -84,6 +84,8 @@ export const NSID = {
   mcpServers: 'ai.languid.mcp.servers',
   /** The owner's settings for one group the agent is in (src/groups-service.ts), rkey: the group's DID. */
   groupSettings: 'ai.languid.group.settings',
+  /** Per sender of inbox messages (src/inbox.ts), rkey: their DID (bounded): how far their messages were handed on, and the thread talking with them. */
+  dmSeen: 'ai.languid.dm.seen',
   /** The agent asked to join a Space (src/space-access.ts), and the answer, under the same unguessable rkey. */
   spaceAccessRequest: 'ai.languid.space.accessRequest',
   spaceAccessDecision: 'ai.languid.space.accessDecision',
@@ -482,6 +484,8 @@ export interface AgentConfig {
    * through. Counted only in a config the service sealed.
    */
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }
+  /** Whose inbox messages wake the agent (src/inbox.ts): handle patterns, accounts, Bluesky follows or mutuals. Absent: mutuals only. Counted only in a config the service sealed. */
+  inbox?: { domains?: string[]; allow?: string[]; follows?: boolean; mutuals?: boolean }
   /**
    * Members: accounts the owner trusts like themselves (DIDs), such as the owner's other accounts (Cameron, 2026-12-09:
    * "authorized members"). Their turns say relation "member" rather than "other", Bluesky gives them no guest caps, and

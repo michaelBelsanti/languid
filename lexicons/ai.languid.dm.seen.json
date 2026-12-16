@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.dm.seen",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Per sender of inbox messages, in the reader's private space, keyed by the sender's DID (bounded to a record key): how far their messages were handed on, and the thread talking with them.",
+      "record": {
+        "type": "object",
+        "required": ["peer", "updatedAt"],
+        "properties": {
+          "peer": { "type": "string", "format": "did" },
+          "lastRkey": { "type": "string", "description": "The newest of their messages handed on." },
+          "repoRev": { "type": "string", "description": "Their repo's revision in the inbox when last read through." },
+          "thread": { "type": "string", "description": "The thread that last wrote to them; their replies go there." },
+          "awaiting": { "type": "string", "description": "Their message a thread is answering (at:space URI): the reply goes back to their inbox." },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

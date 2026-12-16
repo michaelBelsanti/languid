@@ -1153,7 +1153,7 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'delveWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync' | 'speed'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'inbox' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'delveWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync' | 'speed'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
@@ -1655,6 +1655,11 @@ export class AgentStore {
     return this.configTrusted ? this.config.limitGuests === true : false
   }
 
+  /** Whose inbox messages wake the agent (src/inbox.ts), counted only in a config the service sealed. */
+  inboxPolicy(): AgentConfig['inbox'] {
+    return this.configTrusted ? this.config.inbox : undefined
+  }
+
   messaging(): NonNullable<AgentConfig['messaging']> {
     return (this.configTrusted ? this.config.messaging : undefined) ?? { who: 'me' }
   }
@@ -2033,6 +2038,18 @@ export class AgentStore {
       const next = this.colibriSending.then(run, run)
       this.colibriSending = next
       return next
+    }
+    if (name === 'inbox_read' || name === 'dm_send') {
+      const inbox = this.agents?.inbox
+      if (!inbox || this.entry.self) return { text: 'Inbox messages work only for agent accounts on a Languid service that runs them.', isError: true }
+      const rec = this.callsById.get(toolCallId)
+      try {
+        if (name === 'inbox_read') return await inbox.read(this.entry.name, params ?? {})
+        if (!rec) return { text: 'dm_send works only in a run.', isError: true }
+        return await inbox.send(this.entry.name, rec.value.thread, params ?? {})
+      } catch (e: unknown) {
+        return { text: `${name === 'dm_send' ? 'Not sent' : 'Not read'}: ${e instanceof Error ? e.message : String(e)}`, isError: true }
+      }
     }
     if (name === 'space_read') return runSpaceRead(this.session, params ?? {}, { localPds: this.state.pds, oauth: !!this.entry.self })
     if (name.startsWith('group_')) {

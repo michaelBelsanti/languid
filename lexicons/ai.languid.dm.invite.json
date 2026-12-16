@@ -1,0 +1,20 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.dm.invite",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A doorbell for a shared Space: written into an account's inbox (ai.languid.space.inbox) by someone who added them to a member-list Space, so the invitee's app knows to read and watch it. Spaces an account is a member of but never wrote in don't show in its listSpaces.",
+      "record": {
+        "type": "object",
+        "required": ["space", "createdAt"],
+        "properties": {
+          "space": { "type": "string", "description": "The shared Space: its at:space URI." },
+          "note": { "type": "string", "maxLength": 3000, "maxGraphemes": 1000 },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

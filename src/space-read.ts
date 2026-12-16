@@ -160,12 +160,24 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v 
 
 /** The writers of a Space (repos it tracks), at its host. */
 export async function spaceWriters(session: AgentSession, space: string, localPds: string): Promise<string[]> {
+  return (await spaceWriterRevs(session, space, localPds)).map((w) => w.repo)
+}
+
+/** The writers of a Space and each one's current revision in it, at its host. */
+export async function spaceWriterRevs(session: AgentSession, space: string, localPds: string): Promise<{ repo: string; repoRev?: string }[]> {
   const ref = spaceRef(space)
   const authority = parseSpaceUri(ref)!.spaceDid
   const host = await pdsFor(authority, localPds)
   try {
-    const out = await credentialCall<{ repos?: { $type?: unknown; repo?: unknown }[] }>(session, ref, host, host, authority, 'com.atproto.space.listWriters', { space: ref, limit: 200 }, localPds)
-    return (out.repos ?? []).filter((r) => r.$type !== 'com.atproto.space.defs#repoRemoved').map((r) => str(r.repo)).filter((r): r is string => !!r?.startsWith('did:'))
+    const out = await credentialCall<{ repos?: { $type?: unknown; repo?: unknown; repoRev?: unknown }[] }>(session, ref, host, host, authority, 'com.atproto.space.listWriters', { space: ref, limit: 200 }, localPds)
+    const writers: { repo: string; repoRev?: string }[] = []
+    for (const r of out.repos ?? []) {
+      const repo = str(r.repo)
+      if (r.$type === 'com.atproto.space.defs#repoRemoved' || !repo?.startsWith('did:')) continue
+      const repoRev = str(r.repoRev)
+      writers.push({ repo, ...(repoRev ? { repoRev } : {}) })
+    }
+    return writers
   } catch (e) {
     explain(e, ref)
   }

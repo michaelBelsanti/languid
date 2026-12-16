@@ -164,7 +164,8 @@ import { MAX_AUTO_RESUMES, nextResumes, OPEN_RUNS_NS, pickUpDecision, type OpenR
 import { WakeupBackoff } from './wakeup-backoff.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
-import { GroupIndex, groupsEnabled } from './groups.ts'
+import { createInbox, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parsePolicy as parseInboxPolicy, policyOf } from './inbox.ts'
+import { GroupError, GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, agentCollectionScope, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
   mcpTaskId,
@@ -719,6 +720,50 @@ export function createService(opts: ServeOptions) {
     startRun: (owner, input, approval) => startRun({ did: owner, via: 'token' }, { ...input, via: 'group' }, approval),
     startTask: (agent, from, args) => startTask(agent, from, args),
     ownerOf: (agent) => reads.agent(agent)?.owner ?? reads.installOwner() ?? '',
+  })
+  /** Inbox messages (src/inbox.ts): each agent's inbox Space, its notices, and who wakes it. */
+  const dmInbox = createInbox({
+    index: new InboxIndex(),
+    secret: recoverySecret,
+    localPds: () => reads.view().pds,
+    origin: () => getEnv('LANGUID_GROUPS_NOTIFY_URL') || opts.url,
+    log: (line) => log(line),
+    agentByDid: (did) => {
+      const a = Object.values(reads.view().agents).find((x) => x.agent.did === did)
+      return a ? { name: a.name, did: a.agent.did, handle: a.agent.handle, ...(a.self ? { self: true } : {}) } : undefined
+    },
+    session: (agent) => pollSession(agent),
+    privateSpace: (agent) => reads.requireAgent(agent).space,
+    policy: async (agent) => {
+      const h = await store(agent, null)
+      return { policy: policyOf(h.inboxPolicy()), deny: h.messaging().deny ?? [] }
+    },
+    relationship: (actor, other) => bskyRelationship(actor, other),
+    verifiedHandle: (did) => verifiedHandle(did, reads.view().pds),
+    deliver: async (agentDid, sender, text, clientMessageId) => {
+      try {
+        const out = await deliverMessage({ did: sender, via: 'message' }, { agent: agentDid, text, clientMessageId }, true)
+        return { ...(out.status === 'sent' ? { thread: out.thread } : {}) }
+      } catch (e) {
+        // Refused for good (the owner's own account, too long): not tried again. A 5xx is, from where it stopped.
+        if (e instanceof XrpcHttpError && e.status < 500) {
+          log(`inbox: a message from ${sender} to ${agentDid} wasn't handed on: ${e.message}`)
+          return {}
+        }
+        throw e
+      }
+    },
+    wake: async (agent, thread, sender, text, clientMessageId) => {
+      const h = await store(agent, null)
+      const owner = h.entry.owner ?? reads.installOwner() ?? ''
+      await startRun({ did: owner, via: 'token' }, { agent, prompt: text, thread, via: 'message', from: { did: sender, via: 'message' }, clientMessageId: boundedId(`${sender}:${clientMessageId}`, { max: 128, rkey: false }), queue: true }, h.config.approval ?? 'ask')
+    },
+    threadVisitor: async (agent, thread) => (await store(agent, null)).threads.find((t) => t.rkey === thread)?.value.visitor?.did,
+    lastReply: async (agent, thread) => {
+      const h = await store(agent, null)
+      await h.hydrate(thread)
+      return lastReply(h, thread)
+    },
   })
   /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
   const opsSpace = new OpsSpace({
@@ -1615,6 +1660,7 @@ export function createService(opts: ServeOptions) {
     void sleepNightly()
     // Notice registrations for groups' spaces and agents' inboxes run out: renew the ones that are about to (no reads from any group).
     if (groupsEnabled().on) void groups.renew().catch((e: unknown) => log(`groups: renewing failed: ${e instanceof Error ? e.message : e}`))
+    if (inboxEnabled().on) void dmInbox.renew().catch((e: unknown) => log(`inbox: renewing failed: ${e instanceof Error ? e.message : e}`))
     ticking = (async () => {
       if (Date.now() - lastPurge > 3600000) {
         lastPurge = Date.now()
@@ -4454,6 +4500,8 @@ export function createService(opts: ServeOptions) {
           writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.rawError ?? run.error, startedAt, finishedAt: run.finishedAt }), tally)
           // A task's run ended: its result wakes the thread that started it (deliverTask).
           if (taskEntry(name, th)) void deliverTask(name, th)
+          // A visitor thread answered an inbox message: the reply goes back to the sender's inbox (src/inbox.ts).
+          if (outcome === 'done' && inboxEnabled().on && h.threads.find((t) => t.rkey === th)?.value.visitor) void dmInbox.runEnded(name, th).catch((e: unknown) => log(`inbox: ${name}'s reply in ${th} not sent: ${errMsg(e)}`))
         }
       }
     })(), o.machine ? { machine: o.machine.key, source: 'machine' } : { source: runSource(chatKind(via), via) })
@@ -9281,6 +9329,35 @@ export function createService(opts: ServeOptions) {
     editState((s) => setSpendCap(s, h.entry.name, cap))
     log(`${caller.handle ?? caller.did} ${cap === null ? 'removed' : `set $${cap}/day as`} ${h.entry.name}'s credit cap`)
     return cap === null ? {} : { dailyUsd: cap }
+  }
+
+  // Whose inbox messages wake an agent (src/inbox.ts). Owner only: the agent never changes its own list.
+  const inboxView = async (h: Harness) => {
+    const p = policyOf(h.inboxPolicy())
+    const lines = [
+      'Anyone can write to this agent\'s inbox; only these senders wake it. It can read the rest itself.',
+      p.domains.length ? `Handles: ${p.domains.join(', ')}.` : 'No handles or domains listed.',
+      p.allow.length ? `Accounts: ${p.allow.join(', ')}.` : 'No accounts listed.',
+      p.mutuals && p.follows ? 'Accounts it follows on Bluesky.' : p.mutuals ? 'Accounts it follows that follow it back.' : p.follows ? 'Accounts it follows on Bluesky.' : 'Nobody by Bluesky follows.',
+    ]
+    return { inbox: inboxOf(h.entry.agent.did), ...p, lines }
+  }
+  queries['ai.languid.inbox.getPolicy'] = async (input, caller) => {
+    const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
+    return inboxView(await store(name, caller.did))
+  }
+  procedures['ai.languid.inbox.setPolicy'] = async (input, caller) => {
+    const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
+    const h = await store(name, caller.did)
+    let next
+    try {
+      next = parseInboxPolicy((input ?? {}) as Record<string, unknown>, h.inboxPolicy())
+    } catch (e) {
+      throw invalid(errMsg(e))
+    }
+    await withLock(h.entry.name, () => h.updateConfig({ inbox: next }))
+    log(`${caller.handle ?? caller.did} changed who wakes ${h.entry.name} from its inbox`)
+    return inboxView(h)
   }
 
   // ---- Many agents at once (Cameron, 2026-12-16): the /agents table offers Change model, Pause, Resume and Add to
@@ -15202,6 +15279,18 @@ export function createService(opts: ServeOptions) {
     return entry
   }
 
+  /** Whether `actor` follows `other` and back, from the public AppView. */
+  async function bskyRelationship(actor: string, other: string): Promise<{ following: boolean; followedBy: boolean }> {
+    const u = new URL('https://public.api.bsky.app/xrpc/app.bsky.graph.getRelationships')
+    u.searchParams.set('actor', actor)
+    u.searchParams.append('others', other)
+    const r = await fetch(u, { signal: AbortSignal.timeout(5000) })
+    if (!r.ok) return { following: false, followedBy: false }
+    const body = (await r.json()) as { relationships?: { did?: string; following?: string; followedBy?: string }[] }
+    const rel = body.relationships?.find((x) => x.did === other)
+    return { following: !!rel?.following, followedBy: !!rel?.followedBy }
+  }
+
   /** Whether `owner` follows `sender` on Bluesky, from the public AppView. */
   async function ownerFollows(owner: string, sender: string): Promise<boolean> {
     const u = new URL('https://public.api.bsky.app/xrpc/app.bsky.graph.getRelationships')
@@ -15925,7 +16014,26 @@ export function createService(opts: ServeOptions) {
     return out
   }
 
-  const agentLink = (): AgentLink => ({ task: startTask, running: runningWork, message: messageFromAgent })
+  const agentLink = (): AgentLink => ({
+    task: startTask,
+    running: runningWork,
+    message: messageFromAgent,
+    ...(inboxEnabled().on
+      ? {
+          inbox: {
+            read: (agent: string, params: Record<string, unknown>) => dmInbox.read(agent, params),
+            send: async (agent: string, thread: string, params: Record<string, unknown>) => {
+              const to = typeof params.to === 'string' ? params.to.trim().replace(/^@/, '') : ''
+              const text = typeof params.text === 'string' ? params.text : ''
+              if (!to || !text.trim()) return { text: 'to and text are required. Nothing was sent.', isError: true }
+              const did = to.startsWith('did:') ? to : (await resolveRepo(to, reads.view().pds)).did
+              const sent = await dmInbox.send(agent, thread, { to: did, text, ...(typeof params.kind === 'string' && params.kind ? { kind: params.kind } : {}) })
+              return { text: `Sent to ${to}'s inbox (${sent.uri}). Only they can read it. If they reply, it comes back to this thread. If they have no Languid inbox, nobody gets it.`, isError: false }
+            },
+          },
+        }
+      : {}),
+  })
 
   const agentSchema = { type: 'string', description: 'The agent: its name, handle or DID, from list_agents.' }
   const waitSchema = { type: 'integer', minimum: 0, maximum: MCP_MAX_WAIT_MS, description: `How long to wait for the reply, in milliseconds (default 20000, at most ${MCP_MAX_WAIT_MS}). Running out never cancels the send.` }
@@ -16965,7 +17073,18 @@ export function createService(opts: ServeOptions) {
     if ((nsid === 'com.atproto.space.notifySpaceUpdate' || nsid === 'com.atproto.space.confirmRegistration') && req.method === 'POST') {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
-      const out = await groupNotice(groups, nsid, await readJson(req, 64 * 1024))
+      const body = await readJson(req, 64 * 1024)
+      if (inboxEnabled().on && body && typeof body === 'object' && isInboxNotice(body as Record<string, unknown>)) {
+        try {
+          if (nsid === 'com.atproto.space.confirmRegistration') return send(200, dmInbox.confirmRegistration(body as Record<string, unknown>))
+          dmInbox.notifySpaceUpdate(body as Record<string, unknown>)
+          return send(200, {})
+        } catch (e) {
+          if (e instanceof GroupError) return send(e.status, { error: e.error ?? 'InvalidRequest', message: e.message })
+          throw e
+        }
+      }
+      const out = await groupNotice(groups, nsid, body)
       return send(out.status, out.body)
     }
     // A method this service doesn't have answers 404 before any sign-in check, so a mistyped name doesn't look like a bad key.
@@ -17241,6 +17360,8 @@ export function createService(opts: ServeOptions) {
         .catch((e: unknown) => log(`picking up runs after the restart failed: ${errMsg(e)}`))
       resumeTasks()
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
+      // Inbox messages on: every agent account gets its inbox, registered for notices, and catches up on what came meanwhile.
+      if (inboxEnabled().on && !opts.state) void dmInbox.start(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
       // Familiars became paid: once, every owner keeps the ones they have free (src/agent-tier.ts).
       if (stripeConfig() && !reads.view().familiarsFrom) changeBilling((s) => { if (grandfatherFamiliars(s)) log(`familiars: kept existing ones free for ${Object.values(s.owners ?? {}).filter((o) => o.freeFamiliars).length} owners`) })
