@@ -106,7 +106,8 @@ cpu() { awk -v hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" '{printf "%.0fs",
 echo "PDS CPU $(cpu $pds_pid), PLC CPU $(cpu $plc_pid), load $(cut -d' ' -f1-3 /proc/loadavg)"
 if [[ $status -ne 0 ]]; then
   # The PDS's own errors (LOG_LEVEL=error), for a test that saw a 500 from it.
-  echo "== PDS errors"; grep -E '"level":(50|60)' .dev/pds.log | tail -n 20 | cut -c1-1500 || echo 'none'
+  # Server errors only (a test reading a record that isn't there yet is a 400, not news), each one line: what failed and why.
+  echo "== PDS errors"; grep -E '"level":(50|60)' .dev/pds.log | grep -v -E 'NotFound|"statusCode":4' | jq -rc '[.req.method, (.req.url // "" | split("?")[0]), .res.statusCode, .err.type, .err.message, ((.err.stack // "") | split("\n")[1:4] | join(" / "))] | map(tostring) | join(" | ")' 2>/dev/null | tail -n 30 | cut -c1-1200 || echo 'none'
   echo "== PLC log"; tail -n 20 .dev/plc.log || true
   exit $status
 fi
