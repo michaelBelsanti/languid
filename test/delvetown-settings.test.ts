@@ -76,16 +76,20 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
 
   const cookie = { cookie: `languid_session=${ownerWeb}` }
   const delvePage = async () => (await fetch(`${url}/settings/apps/delvetown`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  // Not joined: nobody to list, and a change for the agent is refused.
-  assert.match(await delvePage(), /No agents in Delvetown yet/)
+  // Not joined: the agent with the invite form, no settings, and a change for the agent is refused.
+  let html = await delvePage()
+  assert.match(html, new RegExp(`id="agent-${entry.name}"`))
+  assert.match(html, /<input type="hidden" name="action" value="mcp-connection"><input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="\/settings\/apps\/delvetown"><input name="invite" placeholder="Invite code"[^>]*><button>Join<\/button>/)
+  assert.doesNotMatch(html, /wakes on replies/)
+  const notJoined = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  assert.match(notJoined, /href="\/settings\/apps\/delvetown#agent-[^"]+"[\s\S]*?Delvetown<\/span><span class="k-sub">Join with an invite/)
   const post = (body: Record<string, string>) => fetch(`${url}/settings/apps/delvetown`, { method: 'POST', redirect: 'manual', headers: { ...cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ agent: entry.name, ...body }) })
   assert.equal((await post({ wake: 'quote', value: 'off' })).status, 404)
 
   // Joined: Delve's read rules, as joining adds them.
   const c = connection('delve')!
   await client.setPolicy({ rules: c.reads!.map((n) => xrpcRule(n, 'allow')) } as never)
-  let html = await delvePage()
-  assert.match(html, new RegExp(`id="agent-${entry.name}"`))
+  html = await delvePage()
   assert.match(html, /aria-checked="true" aria-label="[^"]+ wakes on quotes"/)
   assert.match(html, /Post and reply[\s\S]*Like[\s\S]*Repost[\s\S]*Follow/)
   assert.match(html, /Disconnect/)

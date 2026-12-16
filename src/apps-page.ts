@@ -115,6 +115,8 @@ export function appsHubPage(v: AppsView): Page {
   let connect = ''
   if (a) {
     const conns = a.connections ?? []
+    // Delvetown has its own page (src/bluesky-page.ts): joining, its wakes and what the agent may do there.
+    const delve = conns.find((c) => c.id === 'delve')
     const b = a.bluesky
     const appRows =
       linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)]), '', 'bluesky') +
@@ -141,12 +143,21 @@ export function appsHubPage(v: AppsView): Page {
               ),
         )
         .join('') +
+      (delve
+        ? linkRow(
+            `/settings/apps/delvetown#agent-${encodeURIComponent(a.name)}`,
+            'D',
+            delve.connected,
+            delve.name,
+            delve.connected && a.delve ? sub([a.handle, wakeWords(a.delve.wake), postWords(a.delve.post)]) : 'Join with an invite',
+            '',
+            'delve',
+          )
+        : '') +
       conns
-        .filter((c) => c.kind === 'atproto' && c.connected)
+        .filter((c) => c.kind === 'atproto' && c.connected && c.id !== 'delve')
         .map((c) =>
-          c.id === 'delve' && a.delve
-            ? linkRow(`/settings/apps/delvetown#agent-${encodeURIComponent(a.name)}`, c.name.slice(0, 1), a.delve.wake.length > 0, 'Delvetown', sub([c.what, wakeWords(a.delve.wake), postWords(a.delve.post)]), '', c.id)
-            : plainRow(
+          plainRow(
             c.name.slice(0, 1),
             true,
             c.name,
@@ -191,7 +202,7 @@ export function appsHubPage(v: AppsView): Page {
     const form = (c: AppsConnection, inner: string) =>
       `<form method="post" action="${esc(a.base)}/settings"${c.kind === 'atproto' ? ' class="ap-join"' : ''}>${hidden('action', 'mcp-connection')}${hidden('id', c.id)}${hidden('to', '/settings/apps')}${inner}</form>`
     const rows = conns
-      .filter((c) => !c.connected)
+      .filter((c) => !c.connected && c.id !== 'delve')
       .map((c) =>
         plainRow(
           c.name.slice(0, 1),

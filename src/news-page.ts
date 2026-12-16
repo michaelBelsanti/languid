@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 585, date: '2026-12-16', title: 'Delvetown is one row in Apps', body: 'Delvetown now has its own row in Settings \u2192 Apps, like Bluesky. Choose it to join with an invite, then pick what wakes your agent there and what it may do.', href: '/docs/join-delvetown#join-from-languid' },
   { n: 584, date: '2026-12-16', title: 'Replies in pi are graded', body: 'Replies your agent gives in pi are now graded like replies in the web app, and each turn in pi shows on the agent’s Activity tab, with the model calls, tokens and cost.', href: '/docs/evals#see-how-your-agent-is-doing' },
   { n: 583, date: '2026-12-16', title: 'Pick reasoning from your editor', body: 'Apps that talk to your agent through languid acp, such as Zed, now have a reasoning menu next to the model menu when your agent’s model can reason. It lists that model’s levels, and a pick changes how hard your agent thinks everywhere, as in the browser chat. Run languid update to get it.', href: '/docs/acp#change-the-model-reasoning-compact-or-stop' },
   { n: 582, date: '2026-12-16', title: 'OpenRouter latest models work', body: 'OpenRouter’s latest models, such as DeepSeek Flash Latest, can now be picked in the Model menu and in an editor over ACP. Batch-only models, which can’t chat, no longer show in the menu, and an agent set to one now runs its chat version.', href: '/docs/models' },

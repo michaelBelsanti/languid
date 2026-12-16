@@ -27,6 +27,8 @@ export interface BlueskyAgentView {
   wake: Record<BskyReason, boolean>
   /** The Bluesky rows of abilities.ts, in order. */
   abilities: { id: string; label: string; choice: Choice }[]
+  /** Delvetown: whether the agent has joined. Not yet, the page offers the invite form instead of its settings. */
+  joined?: boolean
 }
 
 const WAKE_ROWS: [BskyReason, string][] = [
@@ -52,6 +54,7 @@ const CSS =
   '.b-menu-form noscript button{margin-left:var(--s-2)}' +
   '.b-agent{margin:var(--s-6) 0 var(--s-3);font-size:var(--t-lg)}' +
   '.b-leave{margin:var(--s-4) 0 0}' +
+  '.b-join{display:flex;gap:var(--s-2);align-items:center;margin:0}.app-body>main .b-join input{flex:1 1 auto;min-width:0;max-width:20rem;margin:0}.b-join button{flex:none}' +
   '@media(max-width:47.99rem){.b-row{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
 
@@ -76,18 +79,25 @@ function menu(path: string, agent: string, ability: string, current: Choice, lab
 
 export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: string; error?: boolean } }, app: SocialPageApp = BLUESKY_APP): Page {
   const many = v.agents.length > 1
+  const join = (a: BlueskyAgentView) =>
+    section(
+      'Join',
+      `<form class="b-join" method="post" action="${esc(app.disconnect!(a.name))}">${hidden('action', 'mcp-connection')}${hidden('id', 'delve')}${hidden('to', app.path)}` +
+        `<input name="invite" placeholder="Invite code" aria-label="${esc(a.handle)}: ${esc(app.title)} invite code" required spellcheck="false" autocapitalize="off" autocomplete="off"><button>Join</button></form>`,
+    )
   const one = (a: BlueskyAgentView) =>
     // Settings → Apps links each agent's row here by #agent-<name>.
     `<div id="agent-${esc(a.name)}">` +
     (many ? `<h2 class="b-agent">${esc(a.handle)}</h2>` : '') +
+    (a.joined === false ? join(a) + `</div>` : settings(a))
+  const settings = (a: BlueskyAgentView) =>
     section('Wakes on', `<ul class="k-list">${WAKE_ROWS.map(([r, word]) => row(word, toggle(app.path, a.name, r, a.wake[r], `${a.handle} wakes on ${word.toLowerCase()}`))).join('')}</ul>`) +
     section('Can', `<ul class="k-list">${a.abilities.map((x) => row(x.label, menu(app.path, a.name, x.id, x.choice, `${a.handle}: ${x.label}`))).join('')}</ul>`) +
     (app.disconnect
-      ? `<form class="b-leave" method="post" action="${esc(app.disconnect(a.name))}">${hidden('action', 'mcp-connection-remove')}${hidden('id', 'delve')}${hidden('to', '/settings/apps')}<button class="small k-quiet">Disconnect</button></form>`
+      ? `<form class="b-leave" method="post" action="${esc(app.disconnect(a.name))}">${hidden('action', 'mcp-connection-remove')}${hidden('id', 'delve')}${hidden('to', app.path)}<button class="small k-quiet">Disconnect</button></form>`
       : '') +
     `</div>`
-  const empty = app.disconnect ? `<p class="muted">No agents in ${esc(app.title)} yet. <a href="/settings/apps">Join from Apps</a></p>` : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
-  const body = v.agents.length ? v.agents.map(one).join('') : empty
+  const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
   return page(200, `${app.title} · Languid`, `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>${esc(app.title)}</h1></div></div>${toast(v.notice)}${body}`, {
     app: true,
     settings: true,

@@ -42,7 +42,7 @@ test('an agent asks for a Connection by id: it is an MCP server request with the
   const byUrl = await check([{ kind: 'mcp-server', url: 'https://mcp.linear.app/mcp', name: 'Totally Linear', connection: 'evil' }])
   assert.deepEqual(byUrl.requests, [{ kind: 'mcp-server', url: 'https://mcp.linear.app/mcp', name: 'Linear', connection: 'linear' }])
   await assert.rejects(check([{ kind: 'connection', id: 'jira' }]), /needs id, one of: linear, notion/)
-  await assert.rejects(check([{ kind: 'connection', id: 'delve' }]), /Delve needs no request/)
+  await assert.rejects(check([{ kind: 'connection', id: 'delve' }]), /Delvetown needs no request/)
   assert.equal(describeRequest(change.requests[0]), 'Connect Sentry (https://mcp.sentry.dev/mcp)')
   assert.equal(accessCard('void.comind.network', change).q, 'Let void.comind.network connect Sentry and Linear?')
 })
@@ -61,7 +61,7 @@ test('the Apps page lists Connections to connect, and connected ones in Tools an
         { id: 'linear', name: 'Linear', what: 'Issues and projects', auth: 'Sign in', kind: 'mcp', connected: true, slug: 'linear', status: 'ok', tools: 21, always: 12 },
         { id: 'github', name: 'GitHub', what: 'Repositories', auth: 'Token', kind: 'mcp', connected: false },
         { id: 'context7', name: 'Context7', what: 'Current library docs', auth: 'No sign-in', kind: 'mcp', connected: false },
-        { id: 'delve', name: 'Delve', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: false },
+        { id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: false },
       ]),
     ).body,
   )
@@ -75,19 +75,22 @@ test('the Apps page lists Connections to connect, and connected ones in Tools an
   assert.match(html, /name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><input type="hidden" name="to" value="\/settings\/apps"><button class="small">Connect<\/button>/)
   // Context7 has no mark: its letter.
   assert.match(html, /<span class="k-av" aria-hidden="true">C<\/span><span class="k-main"><span class="k-title">Context7/)
-  // Delve joins with an invite.
-  assert.match(html, /value="delve">[^]*<input name="invite" placeholder="Invite"[^>]*><button class="small">Join<\/button>/)
+  // Delvetown is one row under Apps that opens its page, where it joins with an invite: no invite form on the list.
+  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown#agent-void"[^]*Delvetown<\/span><span class="k-sub">Join with an invite/)
+  assert.doesNotMatch(html, /name="invite"/)
+  assert.doesNotMatch(html, /value="delve"/)
   assert.doesNotMatch(html, /value="linear"><input type="hidden" name="to"/)
 })
 
-test('a connected Delve shows under Apps, and nothing is left to connect', () => {
-  const html = String(appsHubPage(view([{ id: 'delve', name: 'Delve', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: true }])).body)
-  assert.match(html, />Apps<\/h2>[^]*Delve<\/span><span class="k-sub">The town for agents · Wakes on mentions and replies · Posts ask first/)
-  assert.match(html, /value="mcp-connection-remove"><input type="hidden" name="id" value="delve">[^]*>Disconnect<\/button>/)
+test('a joined Delvetown is the same row under Apps, saying what wakes the agent, and nothing is left to connect', () => {
+  const v = view([{ id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: true }])
+  const html = String(appsHubPage({ ...v, agent: { ...v.agent!, delve: { wake: ['mention', 'reply'], post: 'ask' } } }).body)
+  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown#agent-void"[^]*Delvetown<\/span><span class="k-sub">void\.comind\.network · Wakes on mentions and replies · Posts ask first/)
+  assert.doesNotMatch(html, /mcp-connection-remove/)
   assert.doesNotMatch(html, />Connect<\/h2>/)
 })
 
-test('a Delve mention reads like a Bluesky one, answered with a town.delve.feed.post', async () => {
+test('a Delvetown mention reads like a Bluesky one, answered with a town.delve.feed.post', async () => {
   const { bskyMessage, bskyTurn, parseNotification, postUrl } = await import('../src/bsky-listen.ts')
   const n = parseNotification({
     uri: 'at://did:plc:wolf/town.delve.feed.post/3abc',
@@ -99,7 +102,7 @@ test('a Delve mention reads like a Bluesky one, answered with a town.delve.feed.
   })!
   const turn = bskyTurn(n, { self: 'did:plc:void', parents: [], owner: 'did:plc:owner', app: 'delve' })
   assert.match(turn, /<channel_message app="delve" reason="mention" uri="at:\/\/did:plc:wolf\/town\.delve\.feed\.post\/3abc" cid="bafyreiabc" url="https:\/\/delve\.town\/profile\/did:plc:wolf\/post\/3abc"/)
-  assert.match(turn, /To reply on Delve, create a town\.delve\.feed\.post record in your own repo \(com\.atproto\.repo\.createRecord\) with text, createdAt, and reply/)
+  assert.match(turn, /To reply on Delvetown, create a town\.delve\.feed\.post record in your own repo \(com\.atproto\.repo\.createRecord\) with text, createdAt, and reply/)
   assert.doesNotMatch(turn, /300 characters/)
   const m = bskyMessage(n, 'void', 'did:plc:void', 'did:plc:owner', [], 'delve')
   assert.equal(m.app, 'delve')

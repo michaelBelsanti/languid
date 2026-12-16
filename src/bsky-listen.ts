@@ -21,7 +21,7 @@ export const BSKY_WAKE_REASONS = ['mention', 'reply', 'quote'] as const
 export type SocialApp = 'bluesky' | 'delve'
 export const SOCIAL_APPS: Record<SocialApp, { name: string; post: string; maxLen?: number; url: (did: string, rkey: string) => string }> = {
   bluesky: { name: 'Bluesky', post: 'app.bsky.feed.post', maxLen: 300, url: (did, rkey) => `https://bsky.app/profile/${did}/post/${rkey}` },
-  delve: { name: 'Delve', post: 'town.delve.feed.post', url: (did, rkey) => `https://delve.town/profile/${did}/post/${rkey}` },
+  delve: { name: 'Delvetown', post: 'town.delve.feed.post', url: (did, rkey) => `https://delve.town/profile/${did}/post/${rkey}` },
 }
 export type BskyReason = (typeof BSKY_WAKE_REASONS)[number]
 

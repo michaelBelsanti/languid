@@ -25,6 +25,7 @@ interface SocialApp {
   page: SocialPageApp
   name: string
   rows: readonly Ability[]
+  /** Whether the agent's settings here apply: Bluesky always, Delvetown once it joined. */
   listed: (h: Harness) => boolean
   wakes: (h: Harness) => Set<BskyReason>
   setWake: (h: Harness, on: boolean, reason: BskyReason) => Promise<void>
@@ -95,9 +96,7 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
     const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
     const stores = await Promise.all(mine.map((name) => deps.store(name, who.did)))
-    const agents = stores
-      .filter((h) => app.listed(h))
-      .map((h) => {
+    const agents = stores.map((h) => {
         const wake = app.wakes(h)
         const rules = h.policy().rules
         return {
@@ -105,6 +104,7 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
           handle: h.entry.agent.handle,
           wake: { mention: wake.has('mention'), reply: wake.has('reply'), quote: wake.has('quote') },
           abilities: app.rows.map((a) => ({ id: a.id, label: a.label, choice: abilityChoice(rules, a) })),
+          ...(app.page.disconnect ? { joined: app.listed(h) } : {}),
         }
       })
     return writePage(req, res, blueskyPage({ agents, ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }, app.page))

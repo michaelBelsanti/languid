@@ -37,7 +37,7 @@ export const CONNECTIONS: readonly ConnectionEntry[] = [
   { id: 'github', name: 'GitHub', publisher: 'GitHub', kind: 'mcp', url: 'https://api.githubcopilot.com/mcp/', auth: 'token', what: 'Repositories, issues and pull requests' },
   {
     id: 'delve',
-    name: 'Delve',
+    name: 'Delvetown',
     publisher: 'Grove Research',
     kind: 'atproto',
     auth: 'account',

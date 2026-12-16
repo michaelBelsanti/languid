@@ -783,7 +783,8 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       // The system prompt can be long: up to 100k characters, which form-encoding can triple.
       const form = new URLSearchParams(await readText(req, 512 * 1024))
       const action = form.get('action') ?? ''
-      if (form.get('to') === '/settings/apps') returnTo = '/settings/apps'
+      const to = form.get('to')
+      if (to === '/settings/apps' || to === '/settings/apps/delvetown') returnTo = to
       const L = SETTINGS_LIMITS
       try {
         if (action === 'name') {
