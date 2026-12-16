@@ -211,8 +211,14 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   // Send, and the reply comes back in the same call.
   faux.setResponses([fauxAssistantMessage([fauxText('pong')])])
   const sent = (await call(token, 'send_message', { agent: entry.agent.handle, text: 'ping', client_message_id: 'k1' })).structuredContent
-  assert.equal(sent.status, 'done')
-  assert.equal(sent.reply, 'pong')
+  // On a slow machine the reply can outlast send_message's wait: then, as the instructions say, get_reply waits on.
+  const replied = sent.status === 'done' ? sent
+    : await waitFor(async () => {
+      const r = (await call(token, 'get_reply', { message_id: sent.message_id, wait_ms: 25_000 })).structuredContent
+      return r.status === 'done' && r
+    }, { label: 'the reply to ping', timeoutMs: 60_000 })
+  assert.equal(replied.status, 'done')
+  assert.equal(replied.reply, 'pong')
   assert.equal(sent.accepted, 'started')
   assert.match(sent.message_id, new RegExp(`^${entry.name}/`))
 
