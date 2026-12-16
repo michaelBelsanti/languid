@@ -125,7 +125,8 @@ import { groupApprovals, type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { cardsFor as mcpCardsFor, clearCard as clearMcpCard, serverName, setCard as setMcpCard } from './mcp-signin-cards.ts'
 import { guardedMcpFetch } from './mcp-net.ts'
-import { appsHubPage } from './apps-page.ts'
+import { chatAppsPage } from './apps-page.ts'
+import type { AppsHub } from './account-apps-page.ts'
 import { CONNECT_APPS, PendingConnects, } from './mcp-connect.ts'
 import { authWords, connection, CONNECTIONS, DELVE_APPVIEW } from './connections.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
@@ -248,10 +249,10 @@ import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
 import { layoutRoutes } from './routes/layout.ts'
-import { blueskyRoutes } from './routes/bluesky.ts'
+import { blueskyRoutes, socialSettings } from './routes/bluesky.ts'
 import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.ts'
 import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
-import { tangledRoutes } from './routes/tangled.ts'
+import { tangledRoutes, tangledSettings } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
 import { connectDelvetown, delveInRepo, repoRecord } from './delvetown.ts'
 import { DELVE_WATCH, MAX_FROM, NetworkListener, type NetworkEvent, networkPrompt, postNotification, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
@@ -13916,7 +13917,7 @@ export function createService(opts: ServeOptions) {
     if (!h.entry.delve?.listen) return 'gone'
     const self = h.entry.agent.did
     const reason = postNotification(e.record, self)
-    // Settings → Apps → Delvetown: the kinds its owner turned off don't wake it.
+    // Apps → Delvetown: the kinds its owner turned off don't wake it.
     if (!reason || !h.delveWakeReasons().has(reason)) return 'gone'
     const since = h.entry.delve.since ? Date.parse(h.entry.delve.since) : Number.NaN
     if (Number.isFinite(since) && Math.floor(e.timeUs / 1000) < since) return 'gone'
@@ -13950,7 +13951,7 @@ export function createService(opts: ServeOptions) {
 
   /**
    * Tangled wakes (src/tangled-listen.ts): one host-wide Jetstream socket for Tangled's issues, pull requests, patch
-   * rounds and comments, open while any agent's owner turned it on (Settings → Apps → Tangled). A mention by someone the
+   * rounds and comments, open while any agent's owner turned it on (the agent’s Apps → Tangled). A mention by someone the
    * owner lets in, or anything new in a watched repository, is a run in the thread kept for that issue or pull request.
    * Guest caps follow the agent's Limit guests switch (off by default); nothing is posted here.
    */
@@ -14465,88 +14466,50 @@ export function createService(opts: ServeOptions) {
     return [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!))[0]
   }
 
-  /** Settings → Apps for one of the owner's agents (`?agent=`, else the current one): its apps, its MCP servers, and where to talk to it from. */
-  async function appsView(owner: string, url: URL, cookies: string | undefined, mcpUrl: string) {
-    const names = reads.agentNamesOf(owner)
-    const label = (n: string) => {
+  /** Settings → Chat apps: where the owner talks to their agents from (Discord, Telegram, the MCP connector, Claude Code, ACP). */
+  function chatAppsView(owner: string, url: URL, mcpUrl: string) {
+    const agents = reads.agentNamesOf(owner).map((n) => {
       const e = reads.agent(n)
-      return e ? displayNameOf(e) : n
-    }
-    const agents = names.map((n) => ({ name: n, label: label(n) }))
-    const wanted = url.searchParams.get('agent')
-    const name = wanted && names.includes(wanted) ? wanted : currentAgent(names, cookies)
+      return { label: e ? displayNameOf(e) : n, handle: e?.agent.handle ?? n }
+    })
     const done = takeNotice(owner, '/settings/apps', 'done', url.searchParams.get('done')?.slice(0, 300))
     const failed = takeNotice(owner, '/settings/apps', 'error', url.searchParams.get('error')?.slice(0, 300))
     const shown = failed ? { text: failed, error: true } : done ? { text: done } : undefined
-    const chat = (n?: string) => ({
-      discord: discord.list(owner).filter((b) => !n || b.agent === n).map((b) => b.name),
-      telegram: telegram.list(owner).filter((b) => (!n || b.agent === n) && b.linked).map((b) => (b.username ? `@${b.username}` : b.name)),
-    })
-    if (!name) return appsHubPage({ agents, mcpUrl, chat: chat(), ...(shown ? { notice: shown } : {}) })
-    // An agent whose account can't be reached now still leaves the page: where to talk from, and the other agents.
-    const h = await store(name, owner).catch((e: unknown) => {
-      log(`settings/apps: can't open ${name}: ${e instanceof Error ? e.message : String(e)}`)
-      return undefined
-    })
-    if (!h) return appsHubPage({ agents, mcpUrl, chat: chat(name), notice: { text: `Languid can’t reach ${label(name)}’s account right now.`, error: true } })
-    const m = h.mcp as AgentMcp
-    const remote = m.servers().filter((s) => s.url)
-    // Each server's tools as last seen, else a quick look: a slow server shows without a count.
-    const look = async (s: McpServerSetting) => {
-      const who = m.principal(s)
-      const cached = mcpHost().cached(who, s.url!)
-      const p = cached ? { status: 'ok' as const, tools: cached } : await mcpHost().probe(who, s.url!, AbortSignal.timeout(4_000)).catch((e: unknown) => {
-            log(`settings/apps: ${s.slug} didn't answer: ${e instanceof Error ? e.message : String(e)}`)
-            return undefined
-          })
-      if (!p) return { status: 'ok' as const }
-      if (p.status !== 'ok') return { status: p.status === 'auth' ? ('auth' as const) : ('error' as const) }
-      return { status: 'ok' as const, tools: p.tools.length, always: p.tools.filter((t) => modeOf(s.tools[t.name], t).mode === 'always').length }
-    }
-    const looked = await Promise.all(remote.map(async (s) => ({ s, ...(await look(s)) })))
-    const rules = h.policy().rules
-    const ability = (id: string) => abilityChoice(rules, ABILITIES.find((a) => a.id === id)!)
-    return appsHubPage({
+    return chatAppsPage({
       agents,
       mcpUrl,
-      chat: chat(name),
-      ...(shown ? { notice: shown } : {}),
-      agent: {
-        name,
-        label: label(name),
-        handle: h.entry.agent.handle,
-        base: agentBase(name),
-        bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
-        tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
-        delve: {
-          wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.delveWakeReasons().has(r)),
-          post: abilityChoice(rules, DELVE_ABILITIES[0]),
-          // Joined in the browser, not connected here: Delvetown says so (cached).
-          ...(delveConn && !atprotoConnected(h, delveConn) && (await delveMember(name)) ? { member: true } : {}),
-        },
-        ...(colibriEnabled()
-          ? {
-              colibri: {
-                spaces: !!h.entry.colibri,
-                // An agent on its owner's own account hears nothing in Colibri until that account carries the bot label.
-                ...(h.entry.colibri && h.entry.self && h.entry.agent.did === h.entry.owner ? { listening: await hasBotLabel(h.session).catch(() => true) } : {}),
-              },
-            }
-          : {}),
-        connect: CONNECT_APPS.map((app) => {
-          const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')
-          return { id: app.id, name: app.name, what: 'Code hosting', connected: !!x, ...(x ? { status: x.status } : {}) }
-        }),
-        connections: CONNECTIONS.map((c) => {
-          const x = c.url ? looked.find((l) => l.s.url === c.url && l.s.account !== 'agent') : undefined
-          return { id: c.id, name: c.name, what: c.what, auth: authWords(c), kind: c.kind, connected: c.kind === 'atproto' ? atprotoConnected(h, c) : !!x, ...(x ? { slug: x.s.slug, status: x.status, ...(x.tools !== undefined ? { tools: x.tools } : {}), ...(x.always ? { always: x.always } : {}) } : {}) }
-        }),
-        servers: looked
-          .filter((l) => !CONNECT_APPS.some((app) => app.url === l.s.url && l.s.account === 'agent'))
-          .filter((l) => !CONNECTIONS.some((c) => c.url === l.s.url && l.s.account !== 'agent'))
-          .map((l) => ({ slug: l.s.slug, host: new URL(l.s.url!).host, status: l.status, ...(l.tools !== undefined ? { tools: l.tools } : {}), ...(l.always ? { always: l.always } : {}) })),
+      chat: {
+        discord: discord.list(owner).map((b) => b.name),
+        telegram: telegram.list(owner).filter((b) => b.linked).map((b) => (b.username ? `@${b.username}` : b.name)),
       },
+      ...(shown ? { notice: shown } : {}),
     })
+  }
+
+  /** An agent's Apps rows: what wakes it on Bluesky, Tangled and Delvetown, whether it posts, Colibri, and the apps it joined or can join. */
+  async function agentAppsHub(name: string, owner: string): Promise<AppsHub> {
+    const h = await store(name, owner)
+    const servers = (h.mcp as AgentMcp).servers()
+    const rules = h.policy().rules
+    const wakes = (w: Set<'mention' | 'reply' | 'quote'>) => (['mention', 'reply', 'quote'] as const).filter((r) => w.has(r))
+    return {
+      bluesky: { wake: wakes(h.bskyWakeReasons()), post: abilityChoice(rules, ABILITIES.find((a) => a.id === 'bluesky-post')!) },
+      tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
+      delve: { wake: wakes(h.delveWakeReasons()), post: abilityChoice(rules, DELVE_ABILITIES[0]) },
+      ...(colibriEnabled()
+        ? {
+            colibri: {
+              spaces: !!h.entry.colibri,
+              // An agent on its owner's own account hears nothing in Colibri until that account carries the bot label.
+              ...(h.entry.colibri && h.entry.self && h.entry.agent.did === h.entry.owner ? { listening: await hasBotLabel(h.session).catch(() => true) } : {}),
+            },
+          }
+        : {}),
+      connect: CONNECT_APPS.map((app) => ({ id: app.id, name: app.name, what: 'Code hosting', connected: servers.some((s) => s.url === app.url && s.account === 'agent') })),
+      join: CONNECTIONS.filter((c) => c.kind === 'atproto').map((c) => ({ id: c.id, name: c.name, what: c.what, auth: authWords(c), connected: atprotoConnected(h, c) })),
+      // Joined in the browser, not connected here: Delvetown says so (cached).
+      ...(delveConn && !atprotoConnected(h, delveConn) && (await delveMember(name)) ? { delveMember: true } : {}),
+    }
   }
 
   /**
@@ -15869,6 +15832,7 @@ export function createService(opts: ServeOptions) {
     ...tangledRoutes(pageCtx, {
       store,
       withLock,
+      currentAgent,
       api: tangledApi,
       resolveHandle: (handle) =>
         resolveRepo(handle, reads.view().pds, AbortSignal.timeout(8000)).then(
@@ -15991,6 +15955,8 @@ export function createService(opts: ServeOptions) {
           log: () => h.accountChangeLog(),
         }
       },
+      hub: agentAppsHub,
+      appSettings: async (agent, owner, slug) => (slug === 'tangled' ? tangledSettings({ store }, agent, owner) : socialSettings({ store, delveMember: (h) => delveMember(h.entry.name) }, agent, owner, slug)),
     }),
     ...usageRoutes(pageCtx, {
       agentsOf,
@@ -16211,7 +16177,7 @@ export function createService(opts: ServeOptions) {
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
     const cooling = limiter?.wait('authFailures', ip) ?? 0
     if (cooling) return tooMany(res, cooling, `too many requests with a wrong token from this address; try again in ${cooling}s`)
-    // Discord and Telegram live under Settings → Apps (Cameron, 2026-12-08: "That should be moved into apps as well"). Their
+    // Discord and Telegram live under Settings → Chat apps (Cameron, 2026-12-08: "That should be moved into apps as well"). Their
     // pages answer at /settings/apps/<app>…, handled as their old addresses; an old page address (a GET) moves there.
     // Webhooks, avatars and form posts keep the old addresses.
     const chatApp = /^\/settings\/apps\/(discord|telegram)(\/[^/]+)?$/.exec(url.pathname)
@@ -16443,7 +16409,7 @@ export function createService(opts: ServeOptions) {
       const who = signedInPage(req, res, ip)
       if (!who) return
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-      return writePage(req, res, await appsView(who.did, url, req.headers.cookie, `${origin}/mcp`))
+      return writePage(req, res, chatAppsView(who.did, url, `${origin}/mcp`))
     }
     if (url.pathname === '/settings/models' || url.pathname.startsWith('/settings/models/')) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === NEWS_PATH) {
@@ -16493,7 +16459,14 @@ export function createService(opts: ServeOptions) {
       })()
       return scopeSignInRoute(name, url, req, res, ip)
     }
-    const colibriOf = /^\/agents\/([^/]+)\/settings\/colibri(?:\/([^/]+))?$/.exec(url.pathname)
+    // Colibri moved from the agent's Settings to its Apps (2026-12-16): an old page address moves for good; a form posted
+    // from a page loaded before is served where it is.
+    const oldColibri = /^(\/agents\/[^/]+\/)settings\/colibri((?:\/[^/]+)?)$/.exec(url.pathname)
+    if (oldColibri && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(301, { location: `${oldColibri[1]}apps/colibri${oldColibri[2]}${url.search}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const colibriOf = /^\/agents\/([^/]+)\/(?:settings|apps)\/colibri(?:\/([^/]+))?$/.exec(url.pathname)
     // Colibri off (colibriEnabled): its pages answer 404 like any unknown path.
     if (colibriOf && colibriEnabled()) {
       let name = ''
@@ -16516,15 +16489,15 @@ export function createService(opts: ServeOptions) {
       }
       return connectRequest(name, url, req, res, ip)
     }
-    const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
+    const settingsOf = /^\/agents\/([^/]+)\/settings(?:\/(rules|scripts))?$/.exec(url.pathname)
     if (settingsOf) {
       let name = ''
       try {
-        name = decodeURIComponent(settingsOf)
+        name = decodeURIComponent(settingsOf[1])
       } catch (e) {
         dropped("a path segment that isn't valid URL encoding: not found", e)
       }
-      return agentSettingsRequest(name, url, req, res, ip)
+      return agentSettingsRequest(name, url, req, res, ip, settingsOf[2] as 'rules' | 'scripts' | undefined)
     }
     const memoryOf = /^\/agents\/([^/]+)\/memory$/.exec(url.pathname)?.[1]
     if (memoryOf) {

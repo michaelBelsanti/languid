@@ -71,7 +71,7 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
         const c = connection(typeof x.id === 'string' ? x.id.trim().toLowerCase() : undefined)
         if (!c) throw new Error(`a "connection" request needs id, one of: ${CONNECTIONS.filter((y) => y.kind === 'mcp').map((y) => y.id).join(', ')}`)
         if (c.kind !== 'mcp' || !c.url)
-          throw new Error(`${c.name} needs no request: call its methods with xrpc (service "${DELVE_APPVIEW}"). Your principal joins it with an invite on Settings → Apps.`)
+          throw new Error(`${c.name} needs no request: call its methods with xrpc (service "${DELVE_APPVIEW}"). Your principal joins it with an invite on your Apps page in Languid.`)
         // As an MCP server request, with the catalog's address and name: the card says Connect <name>.
         Object.assign(r as object, { kind: 'mcp-server', url: c.url, name: c.name, connection: c.id })
         continue

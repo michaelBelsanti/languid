@@ -524,7 +524,7 @@ async function acpCommand(arg: string | undefined) {
 function colibriText(r: import('./client.ts').ColibriSettingsView): string {
   const word = { off: 'off', mentions: 'mentions', all: 'all' } as const
   const lines: string[] = []
-  if (r.listening !== undefined) lines.push(r.listening ? 'listening: on' : 'listening: off (your account isn\'t labelled as a bot: Settings → Apps → Colibri)')
+  if (r.listening !== undefined) lines.push(r.listening ? 'listening: on' : 'listening: off (your account isn\'t labelled as a bot: your agent\'s Apps → Colibri)')
   if (!r.spaces.length) lines.push('not in a Colibri Space')
   for (const sp of r.spaces) {
     lines.push('', `${sp.name}${sp.handle ? ` (${sp.handle})` : ''}`)

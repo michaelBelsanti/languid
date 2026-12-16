@@ -205,7 +205,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
       notifyPage({
         discord: { bots: bots(), on: isOn(settings, 'discord') },
         telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.username })), on: isOn(settings, 'telegram') },
-        colibri: agentsOf(state, who.did).filter((a) => colibriEnabled() && state.agents[a]?.colibri).map((a) => ({ name: nameOf(a) || a, href: `${agentBase(a)}/settings/colibri` })),
+        colibri: agentsOf(state, who.did).filter((a) => colibriEnabled() && state.agents[a]?.colibri).map((a) => ({ name: nameOf(a) || a, href: `${agentBase(a)}/apps/colibri` })),
         email: { configured: !!comailConfig(), address: emailOf(settings), newAddress: unconfirmedEmailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, linkSent: !!settings?.email?.linkHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
         zone: zoneOf(req),

@@ -42,7 +42,7 @@ export const ABILITIES: readonly Ability[] = [
 ]
 
 /**
- * Delvetown's rows (Settings → Apps → Delvetown, src/bluesky-page.ts): the same records as Bluesky's under town.delve.*.
+ * Delvetown's rows (the agent’s Apps → Delvetown, src/bluesky-page.ts): the same records as Bluesky's under town.delve.*.
  * Reading needs no row: connecting Delve allows its reads (src/connections.ts). Not on the agent's Permissions tab.
  */
 export const DELVE_ABILITIES: readonly Ability[] = [

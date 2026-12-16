@@ -1,10 +1,10 @@
-// Settings → Apps → Tangled (src/tangled-listen.ts): each of the signed-in account's agents, whether Tangled wakes
-// it, who may wake it by mentioning it, and the repos it watches. Built like the Bluesky page: kit rows, a switch
+// An agent's Apps → Tangled (src/tangled-listen.ts): whether Tangled wakes the agent, who may wake it by mentioning
+// it, and the repos it watches. Built like the Bluesky page: kit rows, a switch
 // that saves on press, a quiet menu that saves on change, a form to add to the Watch list.
 
 import type { TangledWatch, TangledWho } from './tangled-listen.ts'
-import { KIT_CSS, section } from './ui-kit.ts'
-import { esc, toast, page, type Page } from './web.ts'
+import { section } from './ui-kit.ts'
+import { esc } from './web.ts'
 
 export const TANGLED_PATH = '/settings/apps/tangled'
 
@@ -30,7 +30,6 @@ const CSS =
   '.t-menu-form noscript button{margin-left:var(--s-2)}' +
   '.t-row button.k-quiet{color:var(--muted)}.app-body>main .t-row button.k-quiet:hover{color:var(--fg)}' +
   '.t-add{display:flex;gap:var(--s-2);align-items:center;margin-top:var(--s-3)}.t-add input{flex:1 1 12rem;min-width:0}.t-add button{flex:none;white-space:nowrap}' +
-  '.t-agent{margin:var(--s-6) 0 var(--s-3);font-size:var(--t-lg)}' +
   '@media(max-width:47.99rem){.t-row{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
 
@@ -57,12 +56,10 @@ function whoMenu(agent: string, who: TangledWho, label: string): string {
 const remove = (agent: string, w: TangledWatch, handle: string) =>
   `<form method="post" action="${TANGLED_PATH}">${hidden('agent', agent)}${hidden('unwatch', w.did)}<button class="small k-quiet" aria-label="${esc(`Stop ${handle} watching ${w.label}`)}">Remove</button></form>`
 
-export function tangledPage(v: { agents: TangledAgentView[]; notice?: { text: string; error?: boolean } }): Page {
-  const many = v.agents.length > 1
-  const one = (a: TangledAgentView) =>
-    // Settings → Apps links each agent's row here by #agent-<name>.
-    `<div id="agent-${esc(a.name)}">` +
-    (many ? `<h2 class="t-agent">${esc(a.handle)}</h2>` : '') +
+/** One agent's Tangled wakes and Watch list, for its page under the agent's Apps (src/account-apps-page.ts accountAppPage). */
+export function tangledSections(a: TangledAgentView): string {
+  return (
+    CSS +
     section(
       'Wakes on',
       `<ul class="k-list">` +
@@ -76,11 +73,6 @@ export function tangledPage(v: { agents: TangledAgentView[]; notice?: { text: st
         `<form method="post" action="${TANGLED_PATH}" class="t-add">${hidden('agent', a.name)}` +
         `<input name="watch" placeholder="owner/repository or handle" aria-label="${esc(`Repository or account for ${a.handle} to watch`)}" spellcheck="false" autocapitalize="off" autocomplete="off" required>` +
         `<button>Watch</button></form>`,
-    ) +
-    `</div>`
-  const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
-  return page(200, 'Tangled · Languid', `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>Tangled</h1></div></div>${toast(v.notice)}${body}`, {
-    app: true,
-    settings: true,
-  })
+    )
+  )
 }

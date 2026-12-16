@@ -57,10 +57,10 @@ export function colibriEnabled(env: NodeJS.ProcessEnv = processEnv()): boolean {
 
 /** The line an agent without its Colibri tools gets, so it can say how it joins Colibri. */
 /** How an owner sets up where the agent takes part, so the agent can walk them through it (the hint, and the colibri tool's description). */
-export const COLIBRI_SETUP = 'Your principal sets each channel to Off (the default), Mentions or All at Settings → Apps → Colibri, and can paste an invite there; on their own account you wake only once it is labelled a bot (Label as bot, same page).'
+export const COLIBRI_SETUP = 'Your principal sets each channel to Off (the default), Mentions or All on your Apps → Colibri page in Languid, and can paste an invite there; on their own account you wake only once it is labelled a bot (Label as bot, same page).'
 
 /** The same, in the colibri tool's description: shorter, since every agent in a Space carries it. */
-export const COLIBRI_TOOL_SETUP = 'Your principal sets channels (Off by default, Mentions, All) and your bot label at Settings → Apps → Colibri.'
+export const COLIBRI_TOOL_SETUP = 'Your principal sets channels (Off by default, Mentions, All) and your bot label on your Apps → Colibri page in Languid.'
 
 export const COLIBRI_HINT = `Colibri (colibri.social) is a chat app you can join. Your colibri tools appear in a chat with a colibri.social/invite/ link in it, and stay once you are in a Space. ${COLIBRI_SETUP}`
 

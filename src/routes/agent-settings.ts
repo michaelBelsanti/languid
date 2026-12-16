@@ -27,7 +27,7 @@ import { DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, se
 import { AgentMcp, McpHost, } from '../mcp-host.ts'
 import { checkMcpUrl, } from '../mcp-net.ts'
 import { clientMatches, CONNECT_APPS, ConnectError, connectApp, connectAppFor, consent, CookieJar, openAuthorize, pdsFetch, PendingConnects, submitHandle } from '../mcp-connect.ts'
-import { connection, type ConnectionEntry } from '../connections.ts'
+import { authWords, CONNECTIONS, connection, type ConnectionEntry } from '../connections.ts'
 import { defaultMode, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from '../mcp-config.ts'
 import type { McpTool as RemoteTool } from '../mcp-client.ts'
 import { withSource } from '../usage.ts'
@@ -35,7 +35,6 @@ import { agentBase, esc, notFoundPage, sentence, simplePage, flowPage, } from '.
 import { managedPrice, MANAGED_MARKUP, houseModels, slowHouseModels, HANDLE_LABEL, } from '../owners.ts'
 import { SPEEDS_SHOWN, speedOf } from '../speed.ts'
 import { transferRefusal } from '../transfer.ts'
-import { isMemoryMachine, } from '../machines.ts'
 import { runKey, } from '../runs.ts'
 import { errorEvent, OpsLog, } from '../ops.ts'
 import { invalid, XrpcHttpError } from '../xrpc-error.ts'
@@ -583,13 +582,13 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const h = await store(name, who.did)
-    const path = spaceId ? colibriSpacePath(agentBase(name), spaceId) : `${agentBase(name)}/settings/colibri`
+    const path = spaceId ? colibriSpacePath(agentBase(name), spaceId) : `${agentBase(name)}/apps/colibri`
     if (spaceId !== undefined && !spaceId.startsWith('did:')) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 16 * 1024))
-      const overview = `${agentBase(name)}/settings/colibri`
+      const overview = `${agentBase(name)}/apps/colibri`
       const ownAccount = h.entry.self && h.entry.agent.did === h.entry.owner
       // The owner's own account gains or loses the bot self-label (what the listener checks), after a confirm: it's on their public profile.
       if (form.get('action') === 'bot-label' && !spaceId) {
@@ -632,7 +631,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       }
       // Back to the Space's page for a change in a Space, else the overview.
       const changed = form.get('space')
-      const back = changed?.startsWith('did:') ? colibriSpacePath(agentBase(name), changed) : `${agentBase(name)}/settings/colibri`
+      const back = changed?.startsWith('did:') ? colibriSpacePath(agentBase(name), changed) : `${agentBase(name)}/apps/colibri`
       const next = changeColibriSettings(h.colibriSettings(), {
         space: form.get('space') ?? undefined,
         channel: form.get('channel') ?? undefined,
@@ -690,7 +689,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     )
   }
 
-  async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+  async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, sub?: 'rules' | 'scripts') {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
@@ -698,7 +697,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     // Read again when going back: changing its handle moves the page.
     const settingsPath = () => `${agentBase(name)}/settings`
     const path = settingsPath()
-    /** A form on Settings → Apps (src/apps-page.ts) says where to come back to. */
+    /** A form on the agent's Apps (src/account-apps-page.ts) says where to come back to. */
     let returnTo: string | undefined
     // A field that saves as you change it (form[data-autosave], FORMS_JS) asks for JSON: what happened, and where the page is now.
     const autosave = /application\/json/.test(req.headers.accept ?? '')
@@ -712,7 +711,9 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       const path = settingsPath()
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      seeOther(res, `${path}?tab=${tabOf(section)}&${q}#${section}`)
+      // More rules and Script permissions are pages of their own: their saves go back there.
+      const sub = ['sites', 'services', 'writes'].includes(section) ? 'rules' : section === 'scripts' ? 'scripts' : undefined
+      seeOther(res, sub ? `${path}/${sub}?${q}#${section}` : `${path}?tab=${tabOf(section)}&${q}#${section}`)
     }
     const h = await store(name, who.did)
     /** Before checking a change against the evals: how many there are and, on Languid credit, about what it costs. */
@@ -748,8 +749,9 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       // The system prompt can be long: up to 100k characters, which form-encoding can triple.
       const form = new URLSearchParams(await readText(req, 512 * 1024))
       const action = form.get('action') ?? ''
-      const to = form.get('to')
-      if (to === '/settings/apps' || to === '/settings/apps/delvetown') returnTo = to
+      // The agent's Apps (Join, Connect, Disconnect) post here and come back.
+      const to = form.get('to') ?? ''
+      if (['apps', 'apps/delvetown', 'evals', 'memory'].some((p) => to === `${agentBase(name)}/${p}`)) returnTo = to
       const L = SETTINGS_LIMITS
       try {
         if (action === 'name') {
@@ -1421,6 +1423,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         handleDomain: await ownerDomain().catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
+        ...(sub ? { sub } : {}),
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: (() => {
           try {
@@ -1455,7 +1458,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         limits: h.compactionSettings(),
         ...(await (async () => {
           const ms = await withLock(h.entry.name, () => migrated(h))
-          return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled), memoryAfter: ms.some((m) => isMemoryMachine(m.value) && m.value.enabled), ...(h.config.evals?.rubricAware ? { rubricAware: true } : {}) }
+          return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled) }
         })()),
         approval: permissionsOf(h),
         computers,
@@ -1470,9 +1473,10 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
           return { who: m.who, allow: await named(m.allow), deny: await named(m.deny) }
         })(),
         spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: colibriEnabled() && !!h.entry.colibri },
+        // The MCP Connections not added yet: one click each, under MCP servers (they were on Settings → Apps).
+        mcpConnections: CONNECTIONS.filter((c) => c.kind === 'mcp' && !(h.mcp as AgentMcp).servers().some((x) => x.url === c.url && x.account !== 'agent')).map((c) => ({ id: c.id, name: c.name, what: c.what, auth: authWords(c) })),
         members: await Promise.all(h.members().map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) }))),
         limitGuests: h.limitGuests(),
-        bskyWake: h.bskyWake(),
         // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
         writeRules: h.policy().rules.filter((r) => isWriteRule(r) && !ABILITIES.some((a) => ruleOf(a, r))),
         serviceRules: h.policy().rules.filter(isServiceRule),

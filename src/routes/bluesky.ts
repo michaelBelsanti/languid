@@ -1,11 +1,12 @@
-// Settings → Apps → Bluesky and → Delvetown (src/bluesky-page.ts): each of the signed-in account's agents, what wakes
-// it there and what it may do there. Delvetown is a fork of Bluesky's app with the same notifications and records under
-// town.delve.*, so it's the same page, for the agents that joined it (src/connections.ts).
+// An agent's Apps → Bluesky and → Delvetown (src/bluesky-page.ts): what wakes it there and what it may do there, shown on
+// /agents/<a>/apps/<app> (src/routes/agent-apps.ts, through socialSettings). The controls post to /settings/apps/<app> with
+// the agent; an old page address there (a GET) moves to the agent's own page. Delvetown is a fork of Bluesky's app with the
+// same notifications and records under town.delve.*, so it's the same page, for the agents that joined it (src/connections.ts).
 import type http from 'node:http'
 import { ABILITIES, abilityChoice, DELVE_ABILITIES, setAbility, type Ability } from '../abilities.ts'
 import { SETTINGS_LIMITS } from '../agent-settings.ts'
 import { agentBase } from '../web-assets.ts'
-import { BLUESKY_APP, BLUESKY_PATH, blueskyPage, DELVE_PATH, type SocialPageApp } from '../bluesky-page.ts'
+import { BLUESKY_APP, BLUESKY_PATH, DELVE_PATH, socialSections, type SocialPageApp } from '../bluesky-page.ts'
 import type { BskyReason } from '../bsky-listen.ts'
 import { connection } from '../connections.ts'
 import type { Harness } from '../harness.ts'
@@ -18,18 +19,26 @@ import type { PageCtx, Route } from './ctx.ts'
 export interface BlueskyDeps {
   store: (agent: string, owner: string) => Promise<Harness>
   withLock: <T>(name: string, fn: () => Promise<T>) => Promise<T>
+  /** The owner's current agent (the last one opened), for an old address that names none. */
+  currentAgent: (names: string[], cookies: string | undefined) => string | undefined
   /** Whether Delvetown has the agent as a member already (joined in the browser); undefined when it couldn't say. */
   delveMember?: (h: Harness) => Promise<boolean | undefined>
-  /** The owner's current agent (the header's switcher), when the page names none. */
-  currentAgent?: (names: string[], cookies: string | undefined) => string | undefined
+}
+
+/** An old Settings → Apps → <app> address (a GET): to that app's page under the agent it names (`?agent=`), else the current one. */
+export function toAgentApp(res: http.ServerResponse, url: URL, mine: string[], current: string | undefined, slug: string) {
+  const wanted = url.searchParams.get('agent')
+  const name = wanted && mine.includes(wanted) ? wanted : current
+  res.writeHead(301, { location: name ? `${agentBase(name)}/apps/${slug}` : '/agents/new', 'cache-control': 'no-store' })
+  res.end()
 }
 
 /** One app's page: its rows, which agents it lists, and how its wakes are read and set. */
 interface SocialApp {
   page: SocialPageApp
+  slug: string
   name: string
   rows: readonly Ability[]
-  /** Whether the agent's settings here apply: Bluesky always, Delvetown once it joined. */
   listed: (h: Harness) => boolean
   wakes: (h: Harness) => Set<BskyReason>
   setWake: (h: Harness, on: boolean, reason: BskyReason) => Promise<void>
@@ -40,6 +49,7 @@ const DELVE = connection('delve')
 const APPS: SocialApp[] = [
   {
     page: BLUESKY_APP,
+    slug: 'bluesky',
     name: 'Bluesky',
     rows: ABILITIES.filter((a) => a.group === 'Bluesky'),
     listed: () => true,
@@ -48,6 +58,7 @@ const APPS: SocialApp[] = [
   },
   {
     page: { path: DELVE_PATH, title: 'Delvetown', disconnect: (agent) => `${agentBase(agent)}/settings` },
+    slug: 'delvetown',
     name: 'Delvetown',
     rows: DELVE_ABILITIES,
     listed: (h) => !!DELVE && atprotoConnected(h, DELVE),
@@ -57,7 +68,7 @@ const APPS: SocialApp[] = [
 ]
 
 export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
-  const { reads, log, signedInPage, writePage, readText, seeOtherWithNotice, takeNotice } = ctx
+  const { reads, log, signedInPage, writePage, readText, seeOtherWithNotice } = ctx
 
   const handler = (app: SocialApp) => async (url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) => {
     const who = signedInPage(req, res, ip, true)
@@ -69,6 +80,7 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const name = form.get('agent') ?? ''
       if (!mine.includes(name)) return writePage(req, res, notFoundPage(path))
+      const back = `${agentBase(name)}/apps/${app.slug}`
       const h = await deps.store(name, who.did)
       if (!app.listed(h)) return writePage(req, res, notFoundPage(path))
       let said = ''
@@ -92,30 +104,13 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
           said = `${ability.label}: ${choice === 'always' ? 'Always' : choice === 'ask' ? 'Ask' : 'Never'}`
         }
       } catch (e: unknown) {
-        return seeOtherWithNotice(res, who.did, path, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true }, `&agent=${encodeURIComponent(name)}`)
+        return seeOtherWithNotice(res, who.did, back, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true })
       }
       if (said) log(`${who.handle} set ${name}'s ${app.name} settings: ${said}`)
-      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, `&agent=${encodeURIComponent(name)}`)
+      return seeOtherWithNotice(res, who.did, back, { text: said ? `Saved: ${said}.` : 'Nothing changed.' })
     }
-    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
-    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
-    // One agent (Cameron, 2026-12-16: a list of every agent "does not scale to hundreds of agents"): `?agent=`, else the current one.
-    const wanted = url.searchParams.get('agent')
-    const one = wanted && mine.includes(wanted) ? wanted : (deps.currentAgent?.(mine, req.headers.cookie) ?? mine[0])
-    const stores = one ? [await deps.store(one, who.did)] : []
-    const members = await Promise.all(stores.map(async (h) => (app.page.disconnect && !app.listed(h) && deps.delveMember ? (await deps.delveMember(h)) === true : false)))
-    const agents = stores.map((h, i) => {
-        const wake = app.wakes(h)
-        const rules = h.policy().rules
-        return {
-          name: h.entry.name,
-          handle: h.entry.agent.handle,
-          wake: { mention: wake.has('mention'), reply: wake.has('reply'), quote: wake.has('quote') },
-          abilities: app.rows.map((a) => ({ id: a.id, label: a.label, choice: abilityChoice(rules, a) })),
-          ...(app.page.disconnect ? { joined: app.listed(h), ...(members[i] ? { member: true } : {}) } : {}),
-        }
-      })
-    return writePage(req, res, blueskyPage({ agents, ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }, app.page))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Not allowed', '<p>Use the controls on the page.</p>'))
+    return toAgentApp(res, url, mine, deps.currentAgent(mine, req.headers.cookie), app.slug)
   }
 
   const [bluesky, delve] = APPS
@@ -125,3 +120,27 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
   ]
 }
 
+
+/** One agent's Wakes on and Can for Bluesky or Delvetown, for its page under the agent's Apps; undefined for another app or an agent not in it. */
+export async function socialSettings(deps: Pick<BlueskyDeps, 'store' | 'delveMember'>, agent: string, owner: string, slug: string): Promise<string | undefined> {
+  const app = APPS.find((a) => a.slug === slug)
+  if (!app) return undefined
+  const h = await deps.store(agent, owner)
+  // Delvetown before the agent joined: its page offers Join (or Connect, a member already).
+  if (!app.listed(h)) {
+    if (!app.page.disconnect || !DELVE) return undefined
+    const member = (await deps.delveMember?.(h)) === true
+    return socialSections({ name: h.entry.name, handle: h.entry.agent.handle, wake: { mention: false, reply: false, quote: false }, abilities: [], joined: false, ...(member ? { member: true } : {}) }, app.page)
+  }
+  const wake = app.wakes(h)
+  const rules = h.policy().rules
+  return socialSections(
+    {
+      name: h.entry.name,
+      handle: h.entry.agent.handle,
+      wake: { mention: wake.has('mention'), reply: wake.has('reply'), quote: wake.has('quote') },
+      abilities: app.rows.map((a) => ({ id: a.id, label: a.label, choice: abilityChoice(rules, a) })),
+    },
+    app.page,
+  )
+}

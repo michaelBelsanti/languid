@@ -1,4 +1,4 @@
-// An agent's Colibri settings (`/agents/<name>/settings/colibri`): for each Space it's in, how it takes part (Off,
+// An agent's Colibri settings (`/agents/<name>/apps/colibri`): for each Space it's in, how it takes part (Off,
 // Mentions, All) by channel and for new channels, Threads for work, Typing and Instructions; and whether
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
@@ -84,8 +84,8 @@ function toggle(action: string, name: string, on: boolean, label: string, space?
   )
 }
 
-/** A Space's page address: /agents/<handle>/settings/colibri/<community DID>. */
-export const colibriSpacePath = (base: string, did: string) => `${base}/settings/colibri/${encodeURIComponent(did)}`
+/** A Space's page address: /agents/<handle>/apps/colibri/<community DID>. */
+export const colibriSpacePath = (base: string, did: string) => `${base}/apps/colibri/${encodeURIComponent(did)}`
 
 /** How many of a Space's channels the agent takes part in, in a word or two: "Off", "1 channel", "3 channels". */
 export function spaceSummary(sp: ColibriPageView['spaces'][number]): string {
@@ -97,7 +97,7 @@ const row = (title: string, control: string, dim = false) => `<li><div class="c-
 
 /** The Colibri overview: Access when a sign-in is needed, a row per Space to open, and joining and leaving. */
 export function colibriSettingsPage(v: ColibriPageView): Page {
-  const action = `${v.base}/settings/colibri`
+  const action = `${v.base}/apps/colibri`
   const spaces = v.spaces.length
     ? section(
         'Spaces',
@@ -144,7 +144,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
     `Colibri · ${v.agent} · Languid`,
     KIT_CSS +
       CSS +
-      `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a></p>` +
+      `<p class="k-crumb"><a href="${esc(v.base)}/apps">Apps</a></p>` +
       `<div class="k-head"><div><h1>Colibri</h1></div></div>` +
       toast(v.notice) +
       access +
@@ -159,7 +159,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
 
 /** One Space: its channels (Off, Mentions, All), New channels, the switches and Instructions. */
 export function colibriSpacePage(v: { agent: string; base: string; space: ColibriPageView['spaces'][number]; notice?: { text: string; error?: boolean } }): Page {
-  const action = `${v.base}/settings/colibri`
+  const action = `${v.base}/apps/colibri`
   const sp = v.space
   // A channel row: a dot when the agent listens there, muted when Off.
   const levelRow = (title: string, level: ColibriLevel, control: string) =>
@@ -188,7 +188,7 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
     `${sp.name} · Colibri · ${v.agent} · Languid`,
     KIT_CSS +
       CSS +
-      `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a> / <a href="${esc(action)}">Colibri</a></p>` +
+      `<p class="k-crumb"><a href="${esc(v.base)}/apps">Apps</a> / <a href="${esc(action)}">Colibri</a></p>` +
       `<div class="k-head"><div><h1>${esc(sp.name)}</h1></div></div>` +
       toast(v.notice) +
       channels +
@@ -199,13 +199,13 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
 
 /** The confirm before the owner's own profile gains or loses the bot self-label: it shows on their public profile. */
 export function colibriBotLabelPage(v: { agent: string; base: string; handle: string; on: boolean }): Page {
-  const action = `${v.base}/settings/colibri`
+  const action = `${v.base}/apps/colibri`
   return page(
     200,
     `${v.on ? 'Label as bot' : 'Remove bot label'} · Colibri · ${v.agent} · Languid`,
     KIT_CSS +
       CSS +
-      `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a> / <a href="${esc(action)}">Colibri</a></p>` +
+      `<p class="k-crumb"><a href="${esc(v.base)}/apps">Apps</a> / <a href="${esc(action)}">Colibri</a></p>` +
       `<div class="k-head"><div><h1>${v.on ? `Label @${esc(v.handle)} as a bot?` : `Remove the bot label from @${esc(v.handle)}?`}</h1></div></div>` +
       section('Profile', `<ul class="k-list">${row('Bluesky and Colibri', tag(v.on ? 'Bot' : 'Person'))}</ul>`) +
       `<form method="post" action="${esc(action)}" class="c-acc">${hidden('action', 'bot-label')}${hidden('value', v.on ? 'on' : 'off')}${hidden('confirm', '1')}` +

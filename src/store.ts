@@ -2019,7 +2019,7 @@ export class AgentStore {
           const now = Date.now()
           this.colibriPosts = [...this.colibriPosts.filter((x) => now - x.at <= SENT_WINDOW_MS), { ...p, ...(thread ? { thread } : {}) }]
         },
-        ...(this.entry.self ? { settingsPath: `/agents/${encodeURIComponent(this.entry.agent.handle)}/settings/colibri` } : {}),
+        ...(this.entry.self ? { settingsPath: `/agents/${encodeURIComponent(this.entry.agent.handle)}/apps/colibri` } : {}),
         // Posts go where this run was woken (its place routes to this thread), or anywhere the settings say.
         check: colibriCheck(this.colibriSettings(), {
           here: (place) => !!thread && this.entry.colibriRoutes?.[place] === thread,

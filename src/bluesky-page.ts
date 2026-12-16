@@ -1,16 +1,17 @@
-// Settings → Apps → Bluesky (Cameron, 2026-12-08: "have a separate blue sky tab here"; then "They're all collapsed
-// into one and not broken out into different things"): each of the signed-in account's agents, with what wakes it
+// An agent's Apps → Bluesky and → Delvetown (Cameron, 2026-12-08: "have a separate blue sky tab here"; on the agent's
+// own Apps since 2026-12-16): what wakes the agent
 // (src/bsky-listen.ts: mentions, replies, quotes, each a switch) and what it may do on Bluesky (the Bluesky rows of
 // abilities.ts, each Always / Ask / Never, the same rules as the agent's Settings → Permissions). Built like the
 // Colibri page: kit rows, switches that save on press, quiet menus that save on change.
 
 import type { Choice } from './abilities.ts'
 import type { BskyReason } from './bsky-listen.ts'
-import { KIT_CSS, section } from './ui-kit.ts'
-import { esc, toast, page, type Page } from './web.ts'
+import { section } from './ui-kit.ts'
+import { agentBase, esc } from './web.ts'
 
+/** Where the controls post (and an old page address, which moves to the agent's Apps → Bluesky). */
 export const BLUESKY_PATH = '/settings/apps/bluesky'
-/** Settings → Apps → Delvetown: the same page for agents that joined Delvetown (src/connections.ts). */
+/** Where Delvetown's controls post: the same handler, for agents that joined Delvetown (src/connections.ts). */
 export const DELVE_PATH = '/settings/apps/delvetown'
 
 /** Which app the page is for: where it posts, its title, and (Delvetown) where Disconnect posts for an agent. */
@@ -54,9 +55,7 @@ const CSS =
   'background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - .8rem) 55%,calc(100% - .5rem) 55%;background-size:.3rem .3rem;background-repeat:no-repeat}' +
   '.app-body>main select.b-menu:hover{border-color:var(--line)}.app-body>main select.b-menu:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:1px}' +
   '.b-menu-form noscript button{margin-left:var(--s-2)}' +
-  '.b-agent{margin:var(--s-6) 0 var(--s-3);font-size:var(--t-lg)}' +
   '.b-leave{margin:var(--s-4) 0 0}' +
-  '.b-who{margin:var(--s-1) 0 0;color:var(--muted);font-size:var(--t-sm)}' +
   '.b-join{display:flex;gap:var(--s-2);align-items:center;margin:0}.app-body>main .b-join input{flex:1 1 auto;min-width:0;max-width:20rem;margin:0}.b-join button{flex:none}' +
   '@media(max-width:47.99rem){.b-row{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
@@ -80,34 +79,26 @@ function menu(path: string, agent: string, ability: string, current: Choice, lab
   )
 }
 
-export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: string; error?: boolean } }, app: SocialPageApp = BLUESKY_APP): Page {
-  const many = v.agents.length > 1
-  const join = (a: BlueskyAgentView) =>
-    a.member
-      ? section(
-          'Joined',
-          `<form class="b-join" method="post" action="${esc(app.disconnect!(a.name))}">${hidden('action', 'mcp-connection')}${hidden('id', 'delve')}${hidden('to', app.path)}<button>Connect</button></form>`,
-        )
-      : section(
-      'Join',
-      `<form class="b-join" method="post" action="${esc(app.disconnect!(a.name))}">${hidden('action', 'mcp-connection')}${hidden('id', 'delve')}${hidden('to', app.path)}` +
-        `<input name="invite" placeholder="Invite code" aria-label="${esc(a.handle)}: ${esc(app.title)} invite code" required spellcheck="false" autocapitalize="off" autocomplete="off"><button>Join</button></form>`,
+/** One agent's Wakes on and Can for the app, for its page under the agent's Apps (src/account-apps-page.ts accountAppPage). */
+export function socialSections(a: BlueskyAgentView, app: SocialPageApp = BLUESKY_APP): string {
+  const back = `${agentBase(a.name)}/apps/${app.title.toLowerCase()}`
+  // Delvetown before the agent joined: Connect when it's a member already (joined in the browser), else the invite.
+  if (a.joined === false && app.disconnect)
+    return (
+      CSS +
+      section(
+        a.member ? 'Joined' : 'Join',
+        `<form class="b-join" method="post" action="${esc(app.disconnect(a.name))}">${hidden('action', 'mcp-connection')}${hidden('id', 'delve')}${hidden('to', back)}` +
+          (a.member ? '' : `<input name="invite" placeholder="Invite code" aria-label="${esc(app.title)} invite code" required spellcheck="false" autocapitalize="off" autocomplete="off">`) +
+          `<button>${a.member ? 'Connect' : 'Join'}</button></form>`,
+      )
     )
-  const one = (a: BlueskyAgentView) =>
-    // Settings → Apps links each agent's row here by #agent-<name>.
-    `<div id="agent-${esc(a.name)}">` +
-    (many ? `<h2 class="b-agent">${esc(a.handle)}</h2>` : '') +
-    (a.joined === false ? join(a) + `</div>` : settings(a))
-  const settings = (a: BlueskyAgentView) =>
+  return (
+    CSS +
     section('Wakes on', `<ul class="k-list">${WAKE_ROWS.map(([r, word]) => row(word, toggle(app.path, a.name, r, a.wake[r], `${a.handle} wakes on ${word.toLowerCase()}`))).join('')}</ul>`) +
     section('Can', `<ul class="k-list">${a.abilities.map((x) => row(x.label, menu(app.path, a.name, x.id, x.choice, `${a.handle}: ${x.label}`))).join('')}</ul>`) +
     (app.disconnect
-      ? `<form class="b-leave" method="post" action="${esc(app.disconnect(a.name))}">${hidden('action', 'mcp-connection-remove')}${hidden('id', 'delve')}${hidden('to', app.path)}<button class="small k-quiet">Disconnect</button></form>`
-      : '') +
-    `</div>`
-  const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
-  return page(200, `${app.title} · Languid`, `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>${esc(app.title)}</h1>${v.agents.length === 1 ? `<p class="b-who">${esc(v.agents[0].handle)}</p>` : ''}</div></div>${toast(v.notice)}${body}`, {
-    app: true,
-    settings: true,
-  })
+      ? `<form class="b-leave" method="post" action="${esc(app.disconnect(a.name))}">${hidden('action', 'mcp-connection-remove')}${hidden('id', 'delve')}${hidden('to', back)}<button class="small k-quiet">Disconnect</button></form>`
+      : '')
+  )
 }

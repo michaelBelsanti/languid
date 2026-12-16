@@ -1,9 +1,12 @@
-// Settings → Apps → Tangled (src/tangled-page.ts): each of the signed-in account's agents, whether Tangled
-// wakes it, who may wake it by mentioning it, and the repositories it watches.
+// An agent's Apps → Tangled (src/tangled-page.ts): whether Tangled wakes it, who may wake it by mentioning it, and the
+// repositories it watches, shown on /agents/<a>/apps/tangled (through tangledSettings). The controls post to
+// /settings/apps/tangled with the agent; an old page address there (a GET) moves to the agent's own page.
 import type http from 'node:http'
 import type { Harness } from '../harness.ts'
 import { isTangledWho, resolveWatch, type TangledListenHost } from '../tangled-listen.ts'
-import { TANGLED_PATH, tangledPage, WHO_WORDS } from '../tangled-page.ts'
+import { TANGLED_PATH, tangledSections, WHO_WORDS } from '../tangled-page.ts'
+import { agentBase } from '../web-assets.ts'
+import { toAgentApp } from './bluesky.ts'
 import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
@@ -18,21 +21,23 @@ export interface TangledDeps {
   resolveHandle: (handle: string) => Promise<string | undefined>
   /** A settings change: connect or disconnect the listener now. */
   changed: () => void
+  /** The owner's current agent (the last one opened), for an old address that names none. */
+  currentAgent: (names: string[], cookies: string | undefined) => string | undefined
 }
 
 export function tangledRoutes(ctx: PageCtx, deps: TangledDeps): Route[] {
-  const { reads, log, signedInPage, writePage, readText, seeOtherWithNotice, takeNotice } = ctx
+  const { reads, log, signedInPage, writePage, readText, seeOtherWithNotice } = ctx
 
   async function tangledSettingsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const path = TANGLED_PATH
     const mine = reads.agentNamesOf(who.did).filter((n) => reads.agent(n)?.owner === who.did)
     if (req.method === 'POST') {
       if (!ctx.logins?.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const name = form.get('agent') ?? ''
-      if (!mine.includes(name)) return writePage(req, res, notFoundPage(path))
+      if (!mine.includes(name)) return writePage(req, res, notFoundPage(TANGLED_PATH))
+      const path = `${agentBase(name)}/apps/tangled`
       const h = await deps.store(name, who.did)
       let said = ''
       try {
@@ -70,19 +75,18 @@ export function tangledRoutes(ctx: PageCtx, deps: TangledDeps): Route[] {
         log(`${who.handle} set ${name}'s Tangled settings: ${said}`)
         deps.changed()
       }
-      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, `#agent-${encodeURIComponent(name)}`)
+      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' })
     }
-    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
-    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
-    const agents = await Promise.all(
-      mine.map(async (name) => {
-        const h = await deps.store(name, who.did)
-        const t = h.tangledSettings()
-        return { name, handle: h.entry.agent.handle, on: t.on, who: t.who, watch: t.watch }
-      }),
-    )
-    return writePage(req, res, tangledPage({ agents, ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Not allowed', '<p>Use the controls on the page.</p>'))
+    return toAgentApp(res, url, mine, deps.currentAgent(mine, req.headers.cookie), 'tangled')
   }
 
   return [{ match: (url) => url.pathname === TANGLED_PATH, handle: tangledSettingsRequest }]
+}
+
+/** One agent's Tangled settings, for its page under the agent's Apps. */
+export async function tangledSettings(deps: Pick<TangledDeps, 'store'>, agent: string, owner: string): Promise<string> {
+  const h = await deps.store(agent, owner)
+  const t = h.tangledSettings()
+  return tangledSections({ name: agent, handle: h.entry.agent.handle, on: t.on, who: t.who, watch: t.watch })
 }

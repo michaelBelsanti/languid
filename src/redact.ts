@@ -197,7 +197,7 @@ export const gateText = (text: string): string => gateSecrets(text).text
 export function removedNote(removed: string[]): string {
   const kinds = [...new Set(removed)]
   const what = removed.length === 1 ? `${/^[AEIOU]/i.test(kinds[0]) ? 'an' : 'a'} ${kinds[0]}` : `${removed.length} secrets (${kinds.join(', ')})`
-  return `[Languid removed ${what} from this message before your agent saw it: agents never see keys. To let Languid use a key, add it in Settings → Models (/settings/models) or Settings → Apps (/settings/apps).]`
+  return `[Languid removed ${what} from this message before your agent saw it: agents never see keys. To let Languid use a key, add it in Settings → Models (/settings/models) or, for an MCP server, in the agent’s Settings → Tools.]`
 }
 
 type Part = { type?: string; text?: unknown; thinking?: unknown }
