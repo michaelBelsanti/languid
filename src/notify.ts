@@ -329,7 +329,7 @@ export function addPushDevice(state: State, did: string, subscription: unknown, 
 
 /** An app's push endpoint and its Web Push keys (RFC 8291), as UnifiedPush's connector gives them: any public HTTPS URL. */
 export function parseAppEndpoint(raw: unknown): { endpoint: string; keys: { p256dh: string; auth: string } } {
-  const sub: any = typeof raw === 'string' ? JSON.parse(raw) : raw
+  const sub = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | undefined
   const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint : ''
   let u: URL
   try {
