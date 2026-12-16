@@ -595,12 +595,15 @@ export const FORMS_JS = String.raw`(() => {
   // Toasts (web.ts, toast()): stack them in the corner, above a composer docked at the bottom, each with a close button.
   // A success goes after 6 seconds, held while the pointer or focus is on it; an error, or one with a control in it,
   // stays until closed. The ?done=, ?error= and ?deleted= that carried them leave the address, so a reload doesn't repeat them.
-  {
-    const items = [...document.querySelectorAll('p[data-toast]')]
+  // showToasts: also for the toasts a page refreshed in place brings (below).
+  let stack = null
+  const showToasts = (items) => {
     if (items.length) {
-      const stack = document.createElement('div')
-      stack.className = 'toasts'
-      document.body.append(stack)
+      if (!stack || !stack.isConnected) {
+        stack = document.createElement('div')
+        stack.className = 'toasts'
+        document.body.append(stack)
+      }
       const lift = () => {
         const c = document.querySelector('form.composer')
         const r = c && c.getBoundingClientRect()
@@ -643,6 +646,9 @@ export const FORMS_JS = String.raw`(() => {
         arm()
       }
     }
+  }
+  {
+    showToasts([...document.querySelectorAll('p[data-toast]')])
     const u = new URL(location.href)
     const flash = ['done', 'error', 'deleted'].filter((k) => u.searchParams.has(k))
     if (flash.length) {
@@ -759,8 +765,9 @@ export const FORMS_JS = String.raw`(() => {
   // An index of a page's groups (nav[data-spy], an agent's Settings): the group in view is marked, and a phone's menu names it
   // and closes on a pick. ?tab= (an old link to a tab) starts at that group.
   const spies = document.querySelectorAll('nav[data-spy]')
+  let spyWatch = () => undefined
   if (spies.length && 'IntersectionObserver' in window) {
-    const groups = [...document.querySelectorAll('section.grp[id]')]
+    let groups = [...document.querySelectorAll('section.grp[id]')]
     const mark = (id) => {
       for (const nav of spies) for (const a of nav.querySelectorAll('a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + id)
       const pick = document.querySelector('[data-spy-pick]')
@@ -777,6 +784,13 @@ export const FORMS_JS = String.raw`(() => {
       if (first) mark(first.id)
     }, { rootMargin: '-80px 0px -55% 0px' })
     for (const g of groups) io.observe(g)
+    // A page refreshed in place has new groups to watch.
+    spyWatch = () => {
+      io.disconnect()
+      seen.clear()
+      groups = [...document.querySelectorAll('section.grp[id]')]
+      for (const g of groups) io.observe(g)
+    }
     document.addEventListener('click', (e) => {
       const a = e.target.closest && e.target.closest('[data-spy-pick] a')
       if (a) a.closest('details').open = false
@@ -859,6 +873,139 @@ export const FORMS_JS = String.raw`(() => {
     // A download or a response that doesn't leave the page: give the button back after a while.
     setTimeout(() => reset(form), 20000)
   })
+  // A form that posts and comes back to this page (a toggle, Approve, a row's Delete) refreshes the page in place: the
+  // post goes by fetch, the server answers its redirect as x-languid-location (src/inplace.ts), and the page's <main>
+  // is swapped for the new one, keeping the scroll and focus. A redirect to another page goes there as it would have.
+  // A page whose own script runs <main> reloads instead, back at the same scroll. Without a script, or with
+  // data-navigate on the form, it's a plain post.
+  const KEEP = 'languid:keep-scroll'
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEEP) || 'null')
+    sessionStorage.removeItem(KEEP)
+    if (kept && kept.path === location.pathname) scrollTo(0, kept.y)
+  } catch {}
+  const FLASH = ['done', 'error', 'deleted']
+  const reload = (to) => {
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ path: to.pathname, y: scrollY })) } catch {}
+    to.hash = ''
+    location.assign(to.href)
+  }
+  const arrive = (to, form, submitter) => {
+    if (to.origin !== location.origin || to.pathname !== location.pathname) return location.assign(to.href)
+    return fetch(to.href, { headers: { accept: 'text/html' }, credentials: 'same-origin' }).then((r) => {
+      const at = new URL(r.url || to.href)
+      if (at.pathname !== location.pathname) return location.assign(at.href)
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('text/html')) return reload(to)
+      return r.text().then((html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+        const main = document.querySelector('main')
+        const next = doc.querySelector('main')
+        // Another shell (signed out, another account's rail) is another page.
+        if (!main || !next || doc.body.className !== document.body.className) return reload(to)
+        // A part that runs its own script (a card with its <script>, inside an element with an id) stays as it is, the
+        // script's work and all; a script that isn't in such a part (a whole page's) means a reload.
+        const kept = []
+        const boxOf = (sc) => sc.parentElement && sc.parentElement.closest('[id]')
+        for (const sc of main.querySelectorAll('script')) {
+          const box = boxOf(sc)
+          const fresh = box && main.contains(box) && next.querySelector('#' + CSS.escape(box.id))
+          if (!fresh) return reload(to)
+          kept.push([fresh, box])
+        }
+        for (const sc of next.querySelectorAll('script')) {
+          const box = boxOf(sc)
+          if (!box || !next.contains(box) || !kept.some(([fresh]) => fresh === box)) return reload(to)
+        }
+        const sx = scrollX, sy = scrollY
+        const focusId = document.activeElement && document.activeElement !== document.body ? document.activeElement.id : ''
+        const inner = [...main.querySelectorAll('[id]')].filter((el) => el.scrollTop > 0).map((el) => [el.id, el.scrollTop])
+        const open = [...main.querySelectorAll('details[id][open]')].map((d) => d.id)
+        const formAt = [...main.querySelectorAll('form')].filter((g) => g.getAttribute('action') === form.getAttribute('action')).indexOf(form)
+        main.replaceWith(next)
+        for (const [fresh, box] of kept) fresh.replaceWith(box)
+        if (doc.title) document.title = doc.title
+        for (const id of open) { const d = document.getElementById(id); if (d && d.tagName === 'DETAILS') d.open = true }
+        for (const [id, top] of inner) { const el = document.getElementById(id); if (el) el.scrollTop = top }
+        scrollTo(sx, sy)
+        for (const k of FLASH) at.searchParams.delete(k)
+        history.replaceState(history.state, '', at.pathname + at.search + location.hash)
+        initRoot(next)
+        spyWatch()
+        showToasts([...next.querySelectorAll('p[data-toast]')])
+        // Focus stays where it was: the same element, else the same form's button, else the new main.
+        let f = focusId && document.getElementById(focusId)
+        if (!f && formAt >= 0) {
+          const same = [...next.querySelectorAll('form')].filter((g) => g.getAttribute('action') === form.getAttribute('action'))[formAt]
+          f = same && (submitter && submitter.name ? same.querySelector('button[name="' + CSS.escape(submitter.name) + '"]') : same.querySelector('button:not([type=button])'))
+        }
+        if (f && f.focus) f.focus({ preventScroll: true })
+      })
+    })
+  }
+  document.addEventListener('submit', (e) => {
+    const form = e.target
+    if (!(form instanceof HTMLFormElement) || e.defaultPrevented || typeof fetch !== 'function' || typeof DOMParser !== 'function') return
+    const submitter = e.submitter instanceof HTMLElement ? e.submitter : null
+    const method = ((submitter && submitter.getAttribute('formmethod')) || form.getAttribute('method') || '').toLowerCase()
+    if (method !== 'post' || form.target || (submitter && submitter.getAttribute('formtarget')) || form.hasAttribute('data-navigate') || form.hasAttribute('data-no-busy')) return
+    let url
+    try { url = new URL((submitter && submitter.getAttribute('formaction')) || form.getAttribute('action') || location.href, location.href) } catch { return }
+    // Signing in, out or switching accounts changes the whole page.
+    if (url.origin !== location.origin || url.pathname.startsWith('/oauth/')) return
+    e.preventDefault()
+    const data = new FormData(form)
+    if (submitter && submitter.name) data.append(submitter.name, submitter.value || '')
+    const multipart = ((submitter && submitter.getAttribute('formenctype')) || form.enctype) === 'multipart/form-data'
+    const plain = () => {
+      // The post didn't go: send it the ordinary way, with the pressed button's value.
+      reset(form)
+      if (submitter && submitter.name) {
+        const h = document.createElement('input')
+        h.type = 'hidden'
+        h.name = submitter.name
+        h.value = submitter.value || ''
+        form.append(h)
+      }
+      form.setAttribute('data-navigate', '')
+      HTMLFormElement.prototype.submit.call(form)
+    }
+    let sent
+    try {
+      sent = fetch(url.href, { method: 'POST', body: multipart ? data : new URLSearchParams(data), headers: { 'x-languid-inplace': '1', accept: 'text/html' }, credentials: 'same-origin' })
+    } catch { return plain() }
+    sent.then((r) => {
+      const to = r.headers.get('x-languid-location')
+      if (to) return arrive(new URL(to, url), form, submitter).then(() => form.isConnected && reset(form))
+      // A page of its own (an error, a result, the waking page as an agent starts) shows as the post would have
+      // shown it, written as it comes.
+      const type = r.headers.get('content-type') || ''
+      if (type.includes('text/html')) {
+        if (!r.body || !window.TextDecoder) return r.text().then((html) => { document.open(); document.write(html); document.close() })
+        const reader = r.body.getReader()
+        const dec = new TextDecoder()
+        document.open()
+        const pump = () => reader.read().then(({ done, value }) => {
+          if (done) { document.write(dec.decode()); document.close(); return }
+          document.write(dec.decode(value, { stream: true }))
+          return pump()
+        })
+        return pump()
+      }
+      return r.blob().then((b) => {
+        const name = /filename="?([^";]+)"?/.exec(r.headers.get('content-disposition') || '')
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(b)
+        if (name) a.download = name[1]
+        document.body.append(a)
+        a.click()
+        a.remove()
+        reset(form)
+      })
+    }, plain).catch(() => {
+      // The post went but showing its result failed: reload, at the same scroll.
+      reload(new URL(location.href))
+    })
+  })
   // A row's Delete asks first, in the row itself: the question and Cancel, then the real button (KIT_CSS .k-ask).
   document.addEventListener('click', (e) => {
     const ask = e.target.closest?.('[data-ask]')
@@ -884,7 +1031,9 @@ export const FORMS_JS = String.raw`(() => {
   // field the server had no saved zone for (an unsaved start moves to the next hour there).
   const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
   if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax'
-  for (const sel of document.querySelectorAll('select[data-zone-guess]')) {
+  // What a page's own content sets up; run again on what a page refreshed in place brings.
+  const initRoot = (root) => {
+  for (const sel of root.querySelectorAll('select[data-zone-guess]')) {
     if (!tz || ![...sel.options].some((o) => o.value === tz)) continue
     sel.value = tz
     const at = sel.form && sel.form.querySelector('input[data-next-hour]')
@@ -902,7 +1051,7 @@ export const FORMS_JS = String.raw`(() => {
   }
   // A new grader's lines (eval-editor.ts): Enter goes to the next line or adds one, Add line adds one, x removes one; a line
   // past its soft length shows how long it is. Without a script, the page has an empty line to fill and blanks are dropped.
-  for (const list of document.querySelectorAll('ul[data-items]')) {
+  for (const list of root.querySelectorAll('ul[data-items]')) {
     const max = Number(list.dataset.max) || 16
     const first = list.querySelector('li')
     if (!first) continue
@@ -957,7 +1106,7 @@ export const FORMS_JS = String.raw`(() => {
   // A field with a grapheme limit (/bluesky's composer): the count left beside it, red past the limit, and its button off.
   if (typeof Intl !== 'undefined' && Intl.Segmenter) {
     const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-    for (const field of document.querySelectorAll('textarea[data-max-graphemes]')) {
+    for (const field of root.querySelectorAll('textarea[data-max-graphemes]')) {
       const max = Number(field.dataset.maxGraphemes)
       const out = field.form && field.form.querySelector('output[data-count-for="' + field.name + '"]')
       const send = field.form && field.form.querySelector('button:not([type=button])')
@@ -973,6 +1122,8 @@ export const FORMS_JS = String.raw`(() => {
       count()
     }
   }
+  }
+  initRoot(document)
 })()`
 export const FORMS_JS_HREF = `/forms.js?v=${crypto.createHash('sha256').update(FORMS_JS).digest('hex').slice(0, 10)}`
 
@@ -1072,6 +1223,12 @@ export const WELCOME_JS_HREF = `/welcome.js?v=${crypto.createHash('sha256').upda
 /** The docs pages' script: copy buttons on the commands, the phone's page sheet, the section in view, and search (⌘K). */
 export const DOCS_JS = String.raw`(() => {
   'use strict'
+  // What belongs to the page shown: run again for each page the docs open in place (below).
+  let pageDone = new AbortController()
+  const initPage = () => {
+    pageDone.abort()
+    pageDone = new AbortController()
+    const signal = pageDone.signal
   for (const button of document.querySelectorAll('.cmd .copy, .code-block .copy')) {
     button.hidden = false
     let timer
@@ -1093,8 +1250,6 @@ export const DOCS_JS = String.raw`(() => {
       }, 1600)
     })
   }
-  // Quick start used to be /docs: send its old anchors (/docs#2-install) on to /docs/quickstart.
-  if (location.pathname === '/docs' && location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1)))) location.replace('/docs/quickstart' + location.hash)
   // "A turn, step by step": the steps under the map become a stepper, and each lights up its parts of the map.
   const map = document.querySelector('.turn-map')
   if (map) {
@@ -1171,6 +1326,42 @@ export const DOCS_JS = String.raw`(() => {
       show(linked < 0 ? 0 : linked)
     }
   }
+  // On this page: the section in view is marked at the right (and named in the phone's row).
+  const tocLinks = [...document.querySelectorAll('a[data-toc]')]
+  const tocSections = [...new Set(tocLinks.map((a) => a.hash))].map((h) => document.getElementById(decodeURIComponent(h.slice(1)))).filter(Boolean)
+  const otp = document.querySelector('.docs-otp')
+  const otpCur = otp && otp.querySelector('.cur')
+  if (tocSections.length) {
+    let shown = ''
+    const markToc = () => {
+      let current = tocSections[0]
+      for (const s of tocSections) if (s.getBoundingClientRect().top < innerHeight * 0.3) current = s
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = tocSections[tocSections.length - 1]
+      if (current.id === shown) return
+      shown = current.id
+      for (const a of tocLinks) {
+        const on = a.hash === '#' + current.id
+        a.classList.toggle('on', on)
+        if (on) a.setAttribute('aria-current', 'location')
+        else a.removeAttribute('aria-current')
+      }
+      if (otpCur) otpCur.textContent = current.textContent
+    }
+    let queued = false
+    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; markToc() }) } }
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(queue, { rootMargin: '0px 0px -70% 0px' })
+      for (const s of tocSections) io.observe(s)
+      signal.addEventListener('abort', () => io.disconnect())
+    }
+    addEventListener('scroll', queue, { passive: true, signal })
+    markToc()
+  }
+  if (otp) for (const a of otp.querySelectorAll('a')) a.addEventListener('click', () => { otp.open = false })
+  }
+  initPage()
+  // Quick start used to be /docs: send its old anchors (/docs#2-install) on to /docs/quickstart.
+  if (location.pathname === '/docs' && location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1)))) location.replace('/docs/quickstart' + location.hash)
   // The sign-in field's account suggestions (signInForm): asked for as you type, shown with avatars.
   // Arrows move, Enter or a click signs in as that account, Escape closes. Plain field without this.
   {
@@ -1248,39 +1439,122 @@ export const DOCS_JS = String.raw`(() => {
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && navBox.checked) { navBox.checked = false; sync(); menu.focus() }
     })
-    for (const a of document.querySelectorAll('.docs-panel a')) a.addEventListener('click', () => { navBox.checked = false; sync() })
+    const panel = document.querySelector('.docs-panel')
+    if (panel) panel.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) { navBox.checked = false; sync() } })
   }
-  // On this page: the section in view is marked at the right (and named in the phone's row).
-  const tocLinks = [...document.querySelectorAll('a[data-toc]')]
-  const tocSections = [...new Set(tocLinks.map((a) => a.hash))].map((h) => document.getElementById(decodeURIComponent(h.slice(1)))).filter(Boolean)
-  const otp = document.querySelector('.docs-otp')
-  const otpCur = otp && otp.querySelector('.cur')
-  if (tocSections.length) {
-    let shown = ''
-    const markToc = () => {
-      let current = tocSections[0]
-      for (const s of tocSections) if (s.getBoundingClientRect().top < innerHeight * 0.3) current = s
-      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = tocSections[tocSections.length - 1]
-      if (current.id === shown) return
-      shown = current.id
-      for (const a of tocLinks) {
-        const on = a.hash === '#' + current.id
-        a.classList.toggle('on', on)
-        if (on) a.setAttribute('aria-current', 'location')
-        else a.removeAttribute('aria-current')
+  // The docs open their pages in place: a link to another docs page swaps the page, its sections and the sidebar's
+  // marks, and the sidebar stays where it was scrolled. Back and Forward do the same. Anything else (a new tab, a
+  // modifier key, the Markdown, a page that isn't the docs, a failure) is an ordinary load.
+  let openDoc = (href) => location.assign(href)
+  const side = document.querySelector('body.docs .docs-panel')
+  if (side) {
+    // The current page's row in view in the sidebar, where it was left on the last page if that shows it.
+    const reveal = () => {
+      const cur = side.querySelector('.docs-tree a[aria-current]')
+      if (!cur || !side.clientHeight) return
+      const top = cur.offsetTop, bottom = top + cur.offsetHeight
+      if (top < side.scrollTop || bottom > side.scrollTop + side.clientHeight) side.scrollTop = Math.max(0, top - side.clientHeight / 3)
+    }
+    try {
+      const kept = Number(sessionStorage.getItem('languid:docs-side'))
+      if (kept > 0) side.scrollTop = kept
+    } catch {}
+    reveal()
+    addEventListener('pagehide', () => { try { sessionStorage.setItem('languid:docs-side', String(side.scrollTop)) } catch {} })
+    const isDoc = (u) => u.origin === location.origin && (u.pathname === '/docs' || u.pathname.startsWith('/docs/')) && !/\.(md|json|txt|png|svg|xml|js|mjs)$/i.test(u.pathname)
+    if (window.fetch && window.DOMParser && history.pushState) {
+      let shown = location.pathname + location.search
+      let seq = 0
+      const swap = (doc, at, how) => {
+        const put = (sel, where) => {
+          const old = document.querySelector(sel), next = doc.querySelector(sel)
+          if (old && next) old.replaceWith(next)
+          else if (old) old.remove()
+          else if (next && where) where.before(next)
+        }
+        put('.docs-wrap')
+        put('.docs-otp', document.querySelector('.docs-wrap'))
+        put('.docs-prods')
+        put('.docs-panel-foot')
+        const md = document.querySelector('.docs-top .docs-md'), nextMd = doc.querySelector('.docs-top .docs-md')
+        if (md && nextMd) md.setAttribute('href', nextMd.getAttribute('href'))
+        const alt = document.querySelector('link[rel=alternate][type="text/markdown"]'), nextAlt = doc.querySelector('link[rel=alternate][type="text/markdown"]')
+        if (alt && nextAlt) alt.setAttribute('href', nextAlt.getAttribute('href'))
+        // The same product keeps its list and only moves the mark; another product brings its own list.
+        const tree = side.querySelector('.docs-tree'), nextTree = doc.querySelector('.docs-tree')
+        const hrefs = (t) => [...t.querySelectorAll('a')].map((a) => a.getAttribute('href')).join(' ')
+        if (tree && nextTree && hrefs(tree) === hrefs(nextTree)) {
+          const marked = new Set([...nextTree.querySelectorAll('a[aria-current]')].map((a) => a.getAttribute('href')))
+          for (const a of tree.querySelectorAll('a')) {
+            if (marked.has(a.getAttribute('href'))) a.setAttribute('aria-current', 'page')
+            else a.removeAttribute('aria-current')
+          }
+        } else if (tree && nextTree) {
+          tree.replaceWith(nextTree)
+          side.scrollTop = 0
+        }
+        reveal()
+        document.title = doc.title
+        shown = at.pathname + at.search
+        if (how.push) {
+          history.replaceState({ ...(history.state || {}), y: scrollY }, '')
+          history.pushState({ y: 0 }, '', at.pathname + at.search + at.hash)
+        }
+        initPage()
+        const target = at.hash && document.getElementById(decodeURIComponent(at.hash.slice(1)))
+        if (how.y !== undefined) scrollTo(0, how.y)
+        else if (target) target.scrollIntoView()
+        else scrollTo(0, 0)
+        // Focus moves to the new page's heading, where a screen reader starts reading.
+        const h1 = document.querySelector('article.docs h1')
+        if (h1 && how.push) {
+          h1.setAttribute('tabindex', '-1')
+          h1.focus({ preventScroll: true })
+        }
       }
-      if (otpCur) otpCur.textContent = current.textContent
+      const go = (u, how) => {
+        const mine = ++seq
+        const fail = () => { if (mine === seq) how.push ? location.assign(u.href) : location.reload() }
+        return fetch(u.pathname + u.search, { headers: { accept: 'text/html' }, credentials: 'same-origin' })
+          .then((r) => {
+            const at = new URL(r.url || u.href)
+            at.hash = u.hash
+            if (!r.ok || !(r.headers.get('content-type') || '').includes('text/html') || !isDoc(at)) return fail()
+            return r.text().then((html) => {
+              if (mine !== seq) return
+              const doc = new DOMParser().parseFromString(html, 'text/html')
+              if (!doc.body.classList.contains('docs') || !doc.querySelector('.docs-wrap')) return fail()
+              history.scrollRestoration = 'manual'
+              swap(doc, at, how)
+            })
+          })
+          .catch(fail)
+      }
+      openDoc = (href) => {
+        const u = new URL(href, location.href)
+        if (!isDoc(u)) return location.assign(u.href)
+        if (u.pathname + u.search === shown) {
+          location.hash = u.hash
+          return
+        }
+        go(u, { push: true })
+      }
+      document.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        const a = e.target instanceof Element ? e.target.closest('a[href]') : null
+        if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return
+        const u = new URL(a.href, location.href)
+        // Within the page (a section, a heading's anchor), the browser does it.
+        if (!isDoc(u) || u.pathname + u.search === shown) return
+        e.preventDefault()
+        go(u, { push: true })
+      })
+      addEventListener('popstate', (e) => {
+        if (location.pathname + location.search === shown) return
+        go(new URL(location.href), { push: false, y: (e.state && e.state.y) || 0 })
+      })
     }
-    let queued = false
-    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; markToc() }) } }
-    if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver(queue, { rootMargin: '0px 0px -70% 0px' })
-      for (const s of tocSections) io.observe(s)
-    }
-    addEventListener('scroll', queue, { passive: true })
-    markToc()
   }
-  if (otp) for (const a of otp.querySelectorAll('a')) a.addEventListener('click', () => { otp.open = false })
   // Search (⌘K, Ctrl+K or /): pages, their headings, and the languid commands in them, from
   // /docs/search.json on first open. Enter opens a page or heading, or copies a command.
   const find = document.querySelector('dialog.docs-find')
@@ -1325,7 +1599,7 @@ export const DOCS_JS = String.raw`(() => {
         return
       }
       close()
-      location.assign(li.dataset.href)
+      openDoc(li.dataset.href)
     }
     const render = () => {
       list.textContent = ''

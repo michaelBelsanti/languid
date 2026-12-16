@@ -151,6 +151,7 @@ import { servicesSummary } from './services-summary.ts'
 import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
 import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
+import { answerRedirectsInPlace } from './inplace.ts'
 import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_LIST, APP_AGENT, agentSwitch, appRail, messengerColumn, agentSelfLabel, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, sentence, simplePage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
 import { type AboutState } from './about-page.ts'
 import { addOwnerSpend, SLOW_HOUSE, slowHouseModels, budgetLeft, budgetRefusal, BudgetError, managedPrice, MANAGED_MARKUP, onLanguidKeys, MAX_INVITE_USES, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, meteredModels, flushMeterWrites, newOwnerInvite, ownerLastSeen, ownerSpent, ownerSummary, setOwnerLastSeen } from './owners.ts'
@@ -16667,6 +16668,7 @@ export function createService(opts: ServeOptions) {
   }
 
   const server = http.createServer(async (req, res) => {
+    answerRedirectsInPlace(req, res)
     const send = (status: number, body: unknown, retryAfter?: number) => {
       if (res.headersSent || res.destroyed) return
       // After a refused body the rest of it is unread: close the connection rather than reuse it.

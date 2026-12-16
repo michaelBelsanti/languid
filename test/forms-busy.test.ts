@@ -30,10 +30,11 @@ class FakeForm {
 
 test('a submitted form says what it is doing, once, and the back button restores it', () => {
   const listeners: Record<string, (e: any) => void> = {}
+  const submits: ((e: unknown) => void)[] = []
   const timers: (() => void)[] = []
   const forms: FakeForm[] = []
   vm.runInNewContext(FORMS_JS, {
-    document: { addEventListener: (t: string, f: any) => (listeners[t] = f), querySelectorAll: () => forms.filter((f) => f.dataset.busy) },
+    document: { addEventListener: (t: string, f: any) => (t === 'submit' ? submits.push(f) : (listeners[t] = f)), querySelectorAll: () => forms.filter((f) => f.dataset.busy) },
     addEventListener: (t: string, f: any) => (listeners[`window:${t}`] = f),
     HTMLFormElement: FakeForm,
     HTMLButtonElement: FakeButton,
@@ -45,7 +46,9 @@ test('a submitted form says what it is doing, once, and the back button restores
   const form = new FakeForm()
   forms.push(form)
   let prevented = 0
-  const submit = (f: FakeForm, defaultPrevented = false) => listeners.submit({ target: f, submitter: f.button, defaultPrevented, preventDefault: () => prevented++ })
+  const submit = (f: FakeForm, defaultPrevented = false) => {
+    for (const l of submits) l({ target: f, submitter: f.button, defaultPrevented, preventDefault: () => prevented++ })
+  }
 
   submit(form)
   assert.equal(form.button.attrs.get('aria-busy'), 'true')
