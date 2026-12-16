@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { verdictOf } from '../scripts/ci-status.ts'
+import { passedCommits, verdictOf } from '../scripts/ci-status.ts'
 
 // Cut down from tangled.org/<repo>/pipelines: one card per pipeline, newest first.
 const card = (sha: string, title?: string) =>
@@ -20,4 +20,17 @@ test('the deploy gate reads a commit’s CI verdict from the pipelines page', ()
   assert.equal(verdictOf(page, 'bb'.repeat(20)).verdict, 'running')
   assert.equal(verdictOf(page, 'cc'.repeat(20)).verdict, 'missing')
   assert.equal(verdictOf('', A).verdict, 'missing')
+})
+
+test('a run cancelled by a newer push is no verdict, and the newest passed commits are listed for the gate to check', () => {
+  const D = 'dd'.repeat(20)
+  const E = 'ee'.repeat(20)
+  const superseded = `<html>${card(E, '4/4 passed')}${card(D, '2/4 passed, 2/4 cancelled')}${card(A, '4/4 cancelled')}${card(B, '1/4 running, 3/4 cancelled')}${card(C, '3/4 passed, 1/4 failed')}${card(E, '4/4 failed')}</html>`
+  assert.equal(verdictOf(superseded, D).verdict, 'cancelled')
+  assert.equal(verdictOf(superseded, A).verdict, 'cancelled')
+  assert.equal(verdictOf(superseded, B).verdict, 'running', 'still going: wait')
+  assert.equal(verdictOf(superseded, C).verdict, 'failed', 'a failure is never excused')
+  // E's newest pipeline passed (an older one on the same commit failed); only newest-per-commit counts.
+  assert.deepEqual(passedCommits(superseded), [E])
+  assert.deepEqual(passedCommits(page), [A])
 })
