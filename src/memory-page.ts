@@ -4,7 +4,7 @@
 
 import crypto from 'node:crypto'
 import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
-import { pathOfLabel, shown } from './files.ts'
+import { pathOfLabel } from './files.ts'
 import { CHEVRON, dots, KIT_CSS, section, switchRow } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 
@@ -40,20 +40,17 @@ const CSS =
   '.mem .acts{display:flow-root;margin:var(--s-4) 0 0}' +
   '.mem .acts>form{float:left;margin:0 var(--s-3) 0 0}' +
   '.mem .acts>.facts{float:right;display:flex;align-items:center;min-height:var(--control);margin-left:var(--s-3);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums}' +
-  '.mem .acts button svg,.mem :is(.correct,.edit)>summary svg{width:14px;height:14px;flex:none}' +
-  '.mem :is(.correct,.edit)>summary{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);box-sizing:border-box;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);cursor:pointer;list-style:none;vertical-align:top}' +
-  '.mem :is(.correct,.edit)>summary::-webkit-details-marker{display:none}.mem :is(.correct,.edit)>summary:hover,.mem :is(.correct,.edit)[open]>summary{border-color:var(--fg);background:var(--tint2)}' +
-  '.mem :is(.correct,.edit) form{clear:both;display:grid;gap:var(--s-2);max-width:42rem;margin:0;padding:var(--s-4) 0 0}' +
-  '.mem :is(.correct,.edit) label{font-size:var(--t-sm);color:var(--muted)}' +
-  '.mem :is(.correct,.edit) textarea{width:100%;box-sizing:border-box;resize:vertical}' +
-  '.mem :is(.correct,.edit) .quoted{margin:0;padding:var(--s-1) var(--s-3);border-left:2px solid var(--fg);background:var(--tint);font-size:var(--t-sm);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}' +
-  '.mem :is(.correct,.edit) .quoted[hidden]{display:none}' +
-  '.mem :is(.correct,.edit) .go{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;margin:0}' +
-  '.mem :is(.correct,.edit) .status{font-size:var(--t-sm);color:var(--muted)}.mem :is(.correct,.edit) .status.error{color:var(--red)}' +
-  '.mem .body p.k-notice{margin:var(--s-4) 0 0}' +
+  '.mem .acts button svg,.mem .edit>summary svg{width:14px;height:14px;flex:none}' +
+  '.mem .edit>summary{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);box-sizing:border-box;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);cursor:pointer;list-style:none;vertical-align:top}' +
+  '.mem .edit>summary::-webkit-details-marker{display:none}.mem .edit>summary:hover,.mem .edit[open]>summary{border-color:var(--fg);background:var(--tint2)}' +
+  '.mem .edit form{clear:both;display:grid;gap:var(--s-2);max-width:42rem;margin:0;padding:var(--s-4) 0 0}' +
+  '.mem .edit label{font-size:var(--t-sm);color:var(--muted)}' +
+  '.mem .edit textarea{width:100%;box-sizing:border-box;resize:vertical}' +
+  '.mem .edit .quoted{margin:0;padding:var(--s-1) var(--s-3);border-left:2px solid var(--fg);background:var(--tint);font-size:var(--t-sm);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}' +
+  '.mem .edit .quoted[hidden]{display:none}' +
+  '.mem .edit .go{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;margin:0}' +
+  '.mem .edit .status{font-size:var(--t-sm);color:var(--muted)}.mem .edit .status.error{color:var(--red)}' +
   '@media(max-width:47.99rem){.mem .meter{display:none}.mem .body{padding-left:calc(var(--s-1) + 1rem + var(--s-3));padding-right:var(--s-1)}.mem .acts>.facts{float:left;width:100%;margin:var(--s-2) 0 0;min-height:0}}' +
-  '.sel-correct{position:absolute;z-index:20;display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);background:var(--bg);border:var(--hairline) solid var(--muted)}' +
-  '.sel-correct svg{width:14px;height:14px}.sel-correct[hidden]{display:none}' +
   '</style>'
 
 const ICON = (d: string) =>
@@ -64,133 +61,19 @@ const ICON_BOOK = ICON('<path d="M5 4.5h10a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2z"/><
 const ICON_LOCK = ICON('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')
 const ICON_PEN = ICON('<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 013 3L8 18.5 4 20zM13.5 7l3 3"/>')
 
-/** A block label's file, as the agent sees its path. */
-const fileOf = (label: string) => shown(pathOfLabel(label))
-
-/** What the agent is sent: firm, since the owner has already decided. */
-export function correctionPrompt(label: string, selection: string, correction: string): string {
-  return [
-    `Your principal has requested a correction to your memory file ${fileOf(label)}. This is a direct instruction, not a suggestion.`,
-    ...(selection ? ['', `<selected_text file="${fileOf(label)}">`, selection, '</selected_text>'] : []),
-    '',
-    '<correction>',
-    correction,
-    '</correction>',
-    '',
-    `Update your memory now: change ${fileOf(label)} with the memory tool (str_replace, or create to rewrite it) so it says what your principal says. If another file repeats the same wrong information, fix it there too. Don't ask questions, argue or add caveats. Once the edit is made, reply in one or two sentences saying what you changed. This thread is deleted when you finish; only your memory keeps the correction.`,
-  ].join('\n')
-}
-
-/** memory.js: correct a selection, and follow a correction's run until the agent is done. */
+/** memory.js: a link to #block-<label> opens that row (a saved edit or pin comes back to it). */
 export const MEMORY_JS = String.raw`(() => {
-  // Run again after a save refreshes the page in place (forms.js, data-rerun): the last run's listeners and button go.
+  // Run again after a save refreshes the page in place (forms.js, data-rerun): the last run's listener goes.
   if (window.__languidMemory) window.__languidMemory.abort()
   const life = new AbortController()
   window.__languidMemory = life
-  const signal = life.signal
-  for (const old of document.querySelectorAll('button.sel-correct')) old.remove()
-  // A link to #block-<label> opens that row. Back from a correction, it also shows what the agent said.
   const openTarget = () => {
     const el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)))
     const row = el && (el.matches('details[data-label]') ? el : el.querySelector('details[data-label]') || el.closest('details[data-label]'))
     if (row) row.open = true
-    return row
   }
-  const target = openTarget()
-  if (target && new URLSearchParams(location.search).has('run')) {
-    const notice = document.querySelector('.k-notice')
-    if (notice) target.querySelector('.acts')?.after(notice)
-    target.scrollIntoView({ block: 'start' })
-  }
-  window.addEventListener('hashchange', openTarget, { signal })
-  const float = document.createElement('button')
-  float.type = 'button'
-  float.className = 'sel-correct'
-  float.hidden = true
-  float.innerHTML = document.querySelector('template[data-pen]')?.innerHTML ?? ''
-  float.append('Correct')
-  document.body.append(float)
-  let picked = null
-  const blockOf = (node) => {
-    const el = node && (node.nodeType === 1 ? node : node.parentElement)
-    const text = el && el.closest('.text')
-    return text && text.closest('li[data-label]')
-  }
-  document.addEventListener('selectionchange', () => {
-    const sel = document.getSelection()
-    const text = sel ? sel.toString().trim() : ''
-    const li = sel && sel.rangeCount ? blockOf(sel.anchorNode) : null
-    if (!text || !li || blockOf(sel.focusNode) !== li || !li.querySelector('details.correct')) {
-      float.hidden = true
-      return
-    }
-    picked = { li, text }
-    const r = sel.getRangeAt(0).getBoundingClientRect()
-    float.hidden = false
-    float.style.top = window.scrollY + r.bottom + 8 + 'px'
-    float.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - float.offsetWidth - 8)) + 'px'
-  }, { signal })
-  const fill = (li, text) => {
-    const box = li.querySelector('details.correct')
-    if (!box) return
-    box.open = true
-    box.querySelector('input[name=selection]').value = text
-    const q = box.querySelector('.quoted')
-    q.textContent = text
-    q.hidden = !text
-    box.querySelector('textarea').focus()
-  }
-  float.addEventListener('mousedown', (e) => e.preventDefault())
-  float.addEventListener('click', () => {
-    if (picked) fill(picked.li, picked.text)
-    float.hidden = true
-  })
-  for (const box of document.querySelectorAll('details.correct')) {
-    box.addEventListener('toggle', () => {
-      if (!box.open) return
-      const li = box.closest('li[data-label]')
-      if (picked && picked.li === li && !box.querySelector('input[name=selection]').value) fill(li, picked.text)
-    })
-    const form = box.querySelector('form')
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault()
-      const status = form.querySelector('.status')
-      const button = form.querySelector('button')
-      const say = (text, error) => {
-        status.textContent = text
-        status.classList.toggle('error', !!error)
-      }
-      button.disabled = true
-      say('Sending…')
-      try {
-        const res = await fetch(form.action, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams(new FormData(form)) })
-        const body = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(body.message || 'That failed. Try again.')
-        const agent = form.dataset.agent
-        say(agent + ' is updating memory…')
-        let since = 0
-        const replies = []
-        for (;;) {
-          await new Promise((ok) => setTimeout(ok, 1000))
-          const r = await fetch((form.dataset.base || '/agents/' + encodeURIComponent(agent)) + '/runs/' + encodeURIComponent(body.run) + '?since=' + since, { headers: { accept: 'application/json' } })
-          const st = await r.json().catch(() => ({}))
-          if (!r.ok) throw new Error(st.message || 'Lost track of the correction. Reload to see the block.')
-          for (const ev of st.events || []) if (ev.type === 'text') replies.push(ev.text)
-          since = st.next ?? since
-          if (st.status === 'error') throw new Error(st.error || 'The correction failed.')
-          if (st.status !== 'running') break
-        }
-        const q = new URLSearchParams({ done: replies.join('\n\n').trim().slice(0, 600) || agent + ' updated ' + body.label + '.', run: body.run })
-        const to = location.pathname + '?' + q + '#block-' + encodeURIComponent(body.label)
-        // The page as it is now, in place (forms.js), the block open; this script runs again on it.
-        if (window.languidRefresh) await window.languidRefresh(to)
-        else location.assign(to)
-      } catch (err) {
-        say(err.message, true)
-        button.disabled = false
-      }
-    })
-  }
+  openTarget()
+  window.addEventListener('hashchange', openTarget, { signal: life.signal })
 })()`
 
 export const MEMORY_JS_HREF = `/memory.js?v=${crypto.createHash('sha256').update(MEMORY_JS).digest('hex').slice(0, 10)}`
@@ -275,7 +158,7 @@ export function memoryPage(v: MemoryView): Page {
       summary +
       toast(v.notice) +
       body +
-      `<template data-pen>${ICON_PEN}</template><script src="${MEMORY_JS_HREF}" defer data-rerun></script>`,
+      `<script src="${MEMORY_JS_HREF}" defer data-rerun></script>`,
     { path: `${base}/memory`, app: true, script: true },
   )
 }

@@ -274,7 +274,7 @@ A new agent starts with these files:
 
 What you wrote in [About you](/profile) starts `owner.md` for every agent you have. Before you write there, your answers in Getting to know you start it. When you save About you, `owner.md` changes too. Your agent's own notes after it stay.
 
-To add something, tell your agent: "Remember that I deploy from a worktree." To read files, pin or unpin them, edit one, or send a correction, open [Memory](/agent/memory). [MCP clients](mcp.md#memory-files) can read and change them too.
+To add something, tell your agent: "Remember that I deploy from a worktree." To read files, pin or unpin them, or edit one, open [Memory](/agent/memory). [MCP clients](mcp.md#memory-files) can read and change them too.
 
 ## Write your agent's instructions
 

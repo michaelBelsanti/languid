@@ -16348,8 +16348,6 @@ export function createService(opts: ServeOptions) {
     ownerModels,
     keepRunnable,
     ownerFunded,
-    startRun,
-    runs,
     machinesOf,
     createMachine,
     updateMachine,

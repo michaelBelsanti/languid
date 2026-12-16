@@ -77,9 +77,8 @@ test('memory page: empty states and the notice', () => {
   assert.match(all, /2 files/)
 })
 
-test('memory.js opens the row a link points at, and finds the selected block by its li', () => {
+test('memory.js opens the row a link points at, and has no correction left', () => {
   assert.match(MEMORY_JS, /details\[data-label\]/)
   assert.match(MEMORY_JS, /hashchange/)
-  assert.match(MEMORY_JS, /closest\('li\[data-label\]'\)/)
-  assert.match(MEMORY_JS, /querySelector\('\.acts'\)\?\.after\(notice\)/)
+  assert.doesNotMatch(MEMORY_JS, /correct/)
 })

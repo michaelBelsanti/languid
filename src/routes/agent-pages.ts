@@ -6,7 +6,7 @@ import type { Actor } from '../atproto/space.ts'
 import { sourceName } from '../import/types.ts'
 import { NSID, type ApprovalRequest, type Machine } from '../records.ts'
 import { displayNameOf, } from '../state.ts'
-import { correctionPrompt, memoryPage } from '../memory-page.ts'
+import { memoryPage } from '../memory-page.ts'
 import { UNITS, validZone, zonedToIso } from '../schedules-page.ts'
 import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun, type MachineRun } from '../machines-page.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from '../activity-page.ts'
@@ -28,7 +28,6 @@ import { isSpaceUri } from '../space-uri.ts'
 
 import type { Api, Model, Models } from '@earendil-works/pi-ai'
 import type { Harness } from '../harness.ts'
-import type { Run } from '../server.ts'
 import { dropped } from '../dropped.ts'
 
 export interface AgentMachineView extends SpaceRecord<Machine> {
@@ -60,8 +59,6 @@ export interface AgentPagesDeps {
   ownerModels: (did: string) => Promise<Models>
   keepRunnable: (h: Harness, did: string) => Promise<readonly Model<Api>[]>
   ownerFunded: (did: string, model: { provider: string }) => boolean
-  startRun: (caller: { did: string; handle?: string; via: 'session' }, input: { agent: string; prompt: string; thread: string; via: 'memory' }, approval: 'deny') => Promise<{ run: string }>
-  runs: { get(id: string): Run | undefined }
   machinesOf: (h: Harness) => Promise<AgentMachineView[]>
   createMachine: (h: Harness, input: Record<string, unknown>, owner: string) => Promise<{ machine: SpaceRecord<Machine> | null }>
   updateMachine: (h: Harness, rkey: unknown, input: Record<string, unknown>, owner: string) => Promise<{ machine: SpaceRecord<Machine> }>
@@ -94,9 +91,9 @@ const asErr = (e: unknown) => (e && typeof e === 'object' ? (e as { message?: st
 const errMsg = (e: unknown, fallback = 'That failed. Try again.') => asErr(e)?.message ?? fallback
 
 export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
-  const { reads, log, logins, signedInPage, limit, tooMany, readText, maxBody, writePage, seeOther, issueNotice, takeNotice, seeOtherWithNotice } = ctx
+  const { reads, log, logins, signedInPage, readText, maxBody, writePage, seeOther, issueNotice, takeNotice, seeOtherWithNotice } = ctx
   const {
-    isHttps, store, withLock, ownerActor, ownerModels, keepRunnable, ownerFunded, startRun, runs,
+    isHttps, store, withLock, ownerActor, ownerModels, keepRunnable, ownerFunded,
     machinesOf, createMachine, updateMachine, deleteMachine, syncHook, hookUrlOf,
     pendingRequests, invalidateWatch, gradingView, migrateGraders, regradeLatest, titlesMade, graderEditor, graderSignInUrl, setGrading, startDurableEval,
     askedSleep, sleepFailures, sleepRunning, sleepFailedFor, jobFailed,
@@ -382,23 +379,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
     return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), creating }))
   }
 
-  /** Resolves with the run once it has ended (or is gone), checking once a second. */
-  const runEnded = (id: string) =>
-    new Promise<Run | undefined>((resolve) => {
-      const check = () => {
-        const r = runs.get(id)
-        if (!r || r.status !== 'running') return resolve(r)
-        setTimeout(check, 1000)
-      }
-      check()
-    })
-  const runReply = (r: Run | undefined) =>
-    (r?.events ?? [])
-      .flatMap((e) => (e.type === 'text' ? [e.text] : []))
-      .join('\n\n')
-      .trim()
-
-  /** `/agents/<name>/memory`: the agent's blocks, to read, to pin or unpin, and to correct. */
+  /** `/agents/<name>/memory`: the agent's blocks, to read, to pin or unpin, and to edit. */
   async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
@@ -433,54 +414,6 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           if (text !== (rec.value.text ?? '')) await withLock(h.entry.name, () => h.exclusive(() => h.rewriteBlock(label, text, { by: who.did, via: 'web' })))
           log(`${who.handle} edited ${name}'s file ${rec.value.path}`)
           return back({ text: `Saved ${rec.value.path}.` }, label)
-        }
-        if (action === 'correct') {
-          // The owner's correction goes to the agent in a thread of its own that is never listed and
-          // is deleted once the run ends. The page (memory.js) follows the run; without scripts, this
-          // waits for it a while and then shows the block.
-          const json = /application\/json/.test(req.headers.accept ?? '')
-          const label = form.get('label') ?? ''
-          const correction = (form.get('correction') ?? '').trim()
-          const selection = (form.get('selection') ?? '').trim()
-          const block = h.blocks.get(label)?.value
-          const refuse = (text: string) => {
-            if (!json) return back({ text, error: true }, label)
-            res.writeHead(400, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
-            res.end(JSON.stringify({ error: 'InvalidRequest', message: text }))
-          }
-          if (!block) return refuse(`There's no block named ${label}.`)
-          if (block.readOnly) return refuse(`${name} can't change ${label}: it's read-only.`)
-          if (!correction) return refuse('Say what should change.')
-          if (correction.length > 4000 || selection.length > 8000) return refuse('That correction is too long.')
-          const retry = limit('model', who.did)
-          if (retry) return tooMany(res, retry)
-          const th = await withLock(h.entry.name, () => h.newThread(`Memory correction: ${label}`, { ephemeral: true }))
-          const drop = () =>
-            withLock(h.entry.name, () => h.deleteThread(th.rkey)).catch((e: unknown) => log(`deleting ${name}'s correction thread ${th.rkey} failed: ${errMsg(e, String(e))}`))
-          let started
-          try {
-            started = await startRun(
-              { did: who.did, handle: who.handle, via: 'session' },
-              { agent: name, prompt: correctionPrompt(label, selection, correction), thread: th.rkey, via: 'memory' },
-              'deny',
-            )
-          } catch (e) {
-            await drop()
-            throw e
-          }
-          log(`${who.handle} sent ${name} a correction to ${label} (run ${started.run})`)
-          const ended = runEnded(started.run).then(async (r) => {
-            await drop()
-            return r
-          })
-          if (json) {
-            res.writeHead(200, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
-            return res.end(JSON.stringify({ run: started.run, label }))
-          }
-          const r = await Promise.race([ended, new Promise<'waiting'>((ok) => setTimeout(() => ok('waiting'), 45_000))])
-          if (r === 'waiting') return back({ text: `${name} is still working on it. Reload in a minute to see ${label}.` }, label)
-          if (r?.status === 'error') return back({ text: sentence(r.error ?? 'The correction failed.'), error: true }, label)
-          return back({ text: runReply(r).slice(0, 600) || `${name} updated ${label}.` }, label)
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: unknown) {
