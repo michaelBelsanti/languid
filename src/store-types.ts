@@ -175,6 +175,10 @@ export interface Sender {
   place?: string
   /** Someone other than the owner, with no account here, whose chat app message the owner's bot passed on (Discord or Telegram "anyone"): who, in words. The turn is then not the owner's. */
   guest?: string
+  /** An inbox message (src/inbox.ts): the original record's URI, in the agent's inbox, in the sender's repo. */
+  source?: string
+  /** An inbox message: the rule on the owner's inbox list that let it wake the agent (listed, domain, follows, mutuals, reply). */
+  admitted?: string
 }
 
 /** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
@@ -207,14 +211,16 @@ export const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot
  */
 export type Relation = 'self' | 'owner' | 'member' | 'other'
 
-export function renderEnvelope(text: string, e: { did: string; handle?: string; relation: Relation; via?: string; place?: string; guest?: string; at: string; uri: string; cid: string }): string {
+export function renderEnvelope(text: string, e: { did: string; handle?: string; relation: Relation; via?: string; place?: string; guest?: string; record?: string; admitted?: string; at: string; uri: string; cid: string }): string {
   const body = text.replace(/<(\/?)(message|context_update)(?=[\s>/]|$)/gi, '&lt;$1$2')
   // A guest's turn came through the owner's bot: never "owner", and not under the owner's handle.
   const relation: Relation = e.guest ? 'other' : e.relation
   const from = e.guest ? ` guest="${attr(e.guest)}"` : e.handle ? ` from="${attr(e.handle)}"` : ''
   // place: where in Discord or Telegram it was written, so the agent knows where an answer without `to` lands.
   const place = e.place ? ` place="${attr(e.place)}"` : ''
-  return `<message${from} did="${attr(e.did)}" relation="${relation}" via="${attr(e.via ?? 'unknown')}"${place} at="${attr(e.at)}" uri="${attr(e.uri)}" cid="${attr(e.cid)}">\n${body}\n</message>`
+  // An inbox message (src/inbox.ts): where the original record is, and which rule on the owner's list let it in.
+  const inbox = `${e.record ? ` record="${attr(e.record)}"` : ''}${e.admitted ? ` admitted="${attr(e.admitted)}"` : ''}`
+  return `<message${from} did="${attr(e.did)}" relation="${relation}" via="${attr(e.via ?? 'unknown')}"${place}${inbox} at="${attr(e.at)}" uri="${attr(e.uri)}" cid="${attr(e.cid)}">\n${body}\n</message>`
 }
 
 export interface ToolOutcome {

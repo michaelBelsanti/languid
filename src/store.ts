@@ -2900,6 +2900,8 @@ export class AgentStore {
       via: from.via,
       ...(from.place ? { place: from.place.slice(0, 300) } : {}),
       ...(from.guest ? { guest: from.guest.slice(0, 200) } : {}),
+      ...(from.source ? { source: from.source.slice(0, 512) } : {}),
+      ...(from.admitted ? { admitted: from.admitted.slice(0, 40) } : {}),
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(extra.task ? { task: extra.task } : {}),
       parts: [{ type: 'text', text }, ...images],

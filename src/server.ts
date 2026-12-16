@@ -34,7 +34,7 @@ import { getEnv, processEnv } from './config.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
-const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'tangled', 'group', 'message', 'atproto'])
+const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'tangled', 'group', 'message', 'inbox', 'atproto'])
 import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -744,9 +744,9 @@ export function createService(opts: ServeOptions) {
     },
     relationship: (actor, other) => bskyRelationship(actor, other),
     verifiedHandle: (did) => verifiedHandle(did, reads.view().pds),
-    deliver: async (agentDid, sender, text, clientMessageId) => {
+    deliver: async (agentDid, sender, text, clientMessageId, meta) => {
       try {
-        const out = await deliverMessage({ did: sender, via: 'message' }, { agent: agentDid, text, clientMessageId }, true)
+        const out = await deliverMessage({ did: sender, via: 'inbox', source: meta.source, admitted: meta.admitted }, { agent: agentDid, text, clientMessageId }, true)
         return { ...(out.status === 'sent' ? { thread: out.thread } : {}) }
       } catch (e) {
         // Refused for good (the owner's own account, too long): not tried again. A 5xx is, from where it stopped.
@@ -757,10 +757,10 @@ export function createService(opts: ServeOptions) {
         throw e
       }
     },
-    wake: async (agent, thread, sender, text, clientMessageId) => {
+    wake: async (agent, thread, sender, text, clientMessageId, meta) => {
       const h = await store(agent, null)
       const owner = h.entry.owner ?? reads.installOwner() ?? ''
-      await startRun({ did: owner, via: 'token' }, { agent, prompt: text, thread, via: 'message', from: { did: sender, via: 'message' }, clientMessageId: boundedId(`${sender}:${clientMessageId}`, { max: 128, rkey: false }), queue: true }, h.config.approval ?? 'ask')
+      await startRun({ did: owner, via: 'token' }, { agent, prompt: text, thread, via: 'message', from: { did: sender, via: 'inbox', source: meta.source, admitted: meta.admitted }, clientMessageId: boundedId(`${sender}:${clientMessageId}`, { max: 128, rkey: false }), queue: true }, h.config.approval ?? 'ask')
     },
     threadVisitor: async (agent, thread) => (await store(agent, null)).threads.find((t) => t.rkey === thread)?.value.visitor?.did,
     lastReply: async (agent, thread) => {
@@ -15285,7 +15285,7 @@ export function createService(opts: ServeOptions) {
    * the owner's Inbox, or turned away. Let in, it goes into the sender's own thread with the agent, a visitor's thread,
    * and the owner pays for the reply as for any turn. `admitted`: the owner already said yes to this one (the Inbox).
    */
-  async function deliverMessage(sender: { did: string; via: string }, input: { agent: unknown; text: unknown; clientMessageId?: unknown }, admitted = false) {
+  async function deliverMessage(sender: { did: string; via: string; source?: string; admitted?: string }, input: { agent: unknown; text: unknown; clientMessageId?: unknown }, admitted = false) {
     const entry = agentByRef(input.agent)
     const owner = entry.owner ?? reads.installOwner()
     if (!owner) throw new XrpcHttpError(404, 'AgentNotFound', 'that agent has no owner')
@@ -15328,7 +15328,7 @@ export function createService(opts: ServeOptions) {
     // A did:web can be long: bound the key, so startRun's 128-character limit never refuses the message.
     const sent = await startRun(
       { did: owner, via: 'token' },
-      { agent: entry.name, prompt: text, thread, via: 'message', from: { did: sender.did, via: 'message' }, ...(clientMessageId ? { clientMessageId: boundedId(`${sender.did}:${clientMessageId}`, { max: 128, rkey: false }) } : {}), queue: true },
+      { agent: entry.name, prompt: text, thread, via: 'message', from: { did: sender.did, via: sender.via === 'inbox' ? 'inbox' : 'message', ...(sender.source ? { source: sender.source } : {}), ...(sender.admitted ? { admitted: sender.admitted } : {}) }, ...(clientMessageId ? { clientMessageId: boundedId(`${sender.did}:${clientMessageId}`, { max: 128, rkey: false }) } : {}), queue: true },
       'ask',
     )
     log(`${entry.name}: message from ${shownSender} in ${thread} (${sent.accepted})`)

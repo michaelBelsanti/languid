@@ -251,9 +251,9 @@ export interface InboxDeps {
   relationship: (actor: string, other: string) => Promise<Relationship>
   verifiedHandle: (did: string) => Promise<string | undefined>
   /** A message let in: into the sender's own thread with the agent (server.ts deliverMessage, already admitted). */
-  deliver: (agentDid: string, sender: string, text: string, clientMessageId: string) => Promise<{ thread?: string }>
+  deliver: (agentDid: string, sender: string, text: string, clientMessageId: string, meta: { source: string; admitted: string }) => Promise<{ thread?: string }>
   /** A reply to the agent's message: into the thread that sent it, as a message from `sender`. */
-  wake: (agent: string, thread: string, sender: string, text: string, clientMessageId: string) => Promise<void>
+  wake: (agent: string, thread: string, sender: string, text: string, clientMessageId: string, meta: { source: string; admitted: string }) => Promise<void>
   /** The thread's visitor (a visitor thread's sender), and its last reply. */
   threadVisitor: (agent: string, thread: string) => Promise<string | undefined>
   lastReply: (agent: string, thread: string) => Promise<string>
@@ -372,14 +372,14 @@ export function createInbox(deps: InboxDeps) {
       // A reply in a conversation the sender started (their visitor thread): handed on as their next message, and answered again.
       if (isReply && (await deps.threadVisitor(agent, seen!.thread!)) === writer) {
         if (limit.take(agent, writer)) {
-          await deps.deliver(me, writer, text, id)
+          await deps.deliver(me, writer, text, id, { source: r.uri, admitted: 'reply' })
           await putSeen(agent, writer, { lastRkey: r.rkey, awaiting: r.uri })
         } else await putSeen(agent, writer, { lastRkey: r.rkey })
         continue
       }
       if (isReply && seen?.thread) {
         if (limit.take(agent, writer)) {
-          await deps.wake(agent, seen.thread, writer, text, id)
+          await deps.wake(agent, seen.thread, writer, text, id, { source: r.uri, admitted: 'reply' })
           log(`inbox: ${agent} got a reply from ${handle ?? writer} in ${seen.thread}`)
         } else log(`inbox: ${agent}: ${handle ?? writer} is over the hourly limit; their reply stays in the inbox`)
         await putSeen(agent, writer, { lastRkey: r.rkey })
@@ -396,7 +396,7 @@ export function createInbox(deps: InboxDeps) {
         await putSeen(agent, writer, { lastRkey: r.rkey })
         continue
       }
-      await deps.deliver(me, writer, text, id)
+      await deps.deliver(me, writer, text, id, { source: r.uri, admitted: admitted.why })
       await putSeen(agent, writer, { lastRkey: r.rkey, awaiting: r.uri })
       log(`inbox: ${agent} got a message from ${handle ?? writer} (${admitted.why})`)
     }

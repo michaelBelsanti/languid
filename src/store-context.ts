@@ -20,7 +20,7 @@ import type { RunnerPool } from './hub.ts'
 import { IMAGE_TYPES, loadImage, MAX_IMAGE_BYTES } from './images.ts'
 import { machineInput, machinePolicy, machinesContext, machineToolNames } from './machines.ts'
 import type { McpProvider } from './mcp-host.ts'
-import { visitorNote } from './messaging.ts'
+import { inboxSpace, visitorNote } from './messaging.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import type { Policy } from './policy.ts'
 import { CONTEXT_UPDATE_NOTE, PromptContexts, renderSections, type PromptRequest, type PromptSection, type PromptUpdate, type ToolDef } from './prompt-context.ts'
@@ -43,7 +43,7 @@ import {
 import { skillsContext } from './skills.ts'
 import type { AgentEntry, State } from './state.ts'
 import { DESKTOP_INTRO, piTools } from './tools.ts'
-import { cacheImageData, cachedImageData, FILES_HINT, jobLine, MESSAGES_NOTE, renderEnvelope, renderNotices, tagSafe, transcriptKey, type FeedbackSink, type Rec, type Relation, type SessionOptions } from './store-types.ts'
+import { cacheImageData, cachedImageData, FILES_HINT, jobLine, MESSAGES_NOTE, renderEnvelope, renderNotices, tagSafe, transcriptKey, type AgentLink, type FeedbackSink, type Rec, type Relation, type SessionOptions } from './store-types.ts'
 
 export interface ContextHost {
   /** A rubric-aware agent's graders block (src/graders.ts rubricBlock), shown while `config.evals.rubricAware` is on. */
@@ -65,6 +65,8 @@ export interface ContextHost {
   readonly promptContexts: PromptContexts
   readonly feedback?: FeedbackSink
   readonly mcp?: McpProvider
+  /** The service's links (tasks, messaging, the inbox). Absent outside the service. */
+  readonly agents?: AgentLink
   readonly stubbed: Set<string>
   readonly cutAt: Map<string, string>
   pinnedRoom(thread?: string): number
@@ -133,7 +135,7 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
   if (left.size) out.push({ key: 'files:over-room', group: 'files', text: `Pinned, but too big to show in full with your model's context window: ${[...left].map(shown).join(', ')}. View them when you need them; shorten or unpin files so the rest fit.` })
   if (session.machine) {
     out.push({ key: 'environment', text: `<environment>\nyou: ${host.entry.name} (${host.entry.agent.handle}, ${host.entry.agent.did})\nyour principal: ${host.handles.get(host.entry.owner) ?? host.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
-    if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner) })
+    if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner, inboxVisitor(host, thread)) })
     return out
   }
   const computers = ['<computers>']
@@ -172,10 +174,33 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
     text:
       `<environment>\nyou: ${host.entry.self ? `${host.entry.agent.handle} (${host.entry.agent.did})` : `${host.entry.name} (${host.entry.agent.handle}, ${host.entry.agent.did})`}${account}\n` +
       `your principal: ${host.handles.has(host.entry.owner) ? `${host.handles.get(host.entry.owner)} (${host.entry.owner})` : host.entry.owner}\n` +
-      `your PDS: ${host.entry.pds ?? host.state.pds}\nyour model: ${host.config.provider}/${host.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
+      `your PDS: ${host.entry.pds ?? host.state.pds}\n${whereThingsLive(host)}your model: ${host.config.provider}/${host.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
   })
-  if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner) })
+  if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, host.handles?.get(host.entry.owner) ?? host.entry.owner, inboxVisitor(host, thread)) })
   return out
+}
+
+/**
+ * Where the agent's records are (Cameron, 2026-12-16: "we want to make sure that agents like know which records are where
+ * so that they can write whatever they need to"): its private space, its public repo, and its inbox when it has one.
+ */
+function whereThingsLive(host: Pick<ContextHost, 'entry' | 'agents'>): string {
+  const did = host.entry.agent.did
+  const lines: string[] = []
+  if (host.entry.space) lines.push(`your private space: ${host.entry.space} (memory files, threads, messages, tool calls, settings; only you and your principal read it)`)
+  lines.push(
+    host.entry.self
+      ? `your public repo: at://${did} (your principal's own account: what's there is public and theirs)`
+      : `your public repo: at://${did} (only the public links between you and your principal; never write private things here)`,
+  )
+  if (host.agents?.inbox && !host.entry.self) lines.push(`your inbox: ${inboxSpace(did)} (anyone writes, only you read; inbox_read shows it)`)
+  return lines.map((l) => `${l}\n`).join('')
+}
+
+/** A visitor thread with a message through the agent's inbox: the inbox note's values. */
+function inboxVisitor(host: Pick<ContextHost, 'entry' | 'messages'>, thread: string | undefined): { agent: string } | undefined {
+  if (!thread) return undefined
+  return host.messages.some((m) => m.value.thread === thread && m.value.role === 'user' && m.value.via === 'inbox') ? { agent: host.entry.agent.did } : undefined
 }
 
 export function renderStoreSystemPrompt(host: ContextHost, session: SessionOptions = {}, thread?: string): string {
@@ -341,6 +366,8 @@ export function compileStoreRecord(host: Pick<ContextHost, 'repo' | 'handles' | 
       via: m.value.via,
       ...(m.value.place ? { place: m.value.place } : {}),
       ...(m.value.guest ? { guest: m.value.guest } : {}),
+      ...(m.value.source ? { record: m.value.source } : {}),
+      ...(m.value.admitted ? { admitted: m.value.admitted } : {}),
       at: m.value.createdAt,
       uri: m.uri,
       cid: m.cid,

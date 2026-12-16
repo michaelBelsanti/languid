@@ -96,3 +96,19 @@ test('LANGUID_INBOX: every agent, the owner\'s and maintainers\' agents only, or
   // No installation owner: "owner" lets nobody in.
   assert.equal(inboxAllows(legacy, { maintainers: [] }, 'owner'), false)
 })
+
+test('an inbox message tells the agent where the record is, why it got in, and how its reply goes back', async () => {
+  const { renderEnvelope } = await import('../src/store-types.ts')
+  const { visitorNote } = await import('../src/messaging.ts')
+  const scout = 'did:plc:k2lp6eqywd6imwsht4ensphf'
+  const ops = 'did:plc:poaaoyj5lphl2wfdcsb6yw6u'
+  const record = `at:space/${ops}/ai.languid.space.inbox/self/${scout}/ai.languid.dm.message/3n4siyykujks6`
+  const env = renderEnvelope('Hello from Scout.', { did: scout, handle: 'scout.languid.ai', relation: 'other', via: 'inbox', record, admitted: 'listed', at: 't', uri: 'u', cid: 'c' })
+  assert.equal(env.split('\n')[0], `<message from="scout.languid.ai" did="${scout}" relation="other" via="inbox" record="${record}" admitted="listed" at="t" uri="u" cid="c">`)
+  const note = visitorNote({ did: scout, handle: 'scout.languid.ai' }, 'cameron.stream', { agent: ops })
+  assert.match(note, new RegExp(`inside your inbox: the Space at:space/${ops}/ai\\.languid\\.space\\.inbox/self\\. Anyone can write there; only you can read it\\.`))
+  assert.match(note, new RegExp(`in your own repo, inside their inbox \\(at:space/${scout}/ai\\.languid\\.space\\.inbox/self\\), with replyTo pointing at their message\\.`))
+  assert.match(note, /If nothing needs saying, end without a reply and nothing is sent\./)
+  // A visitor who never wrote through the inbox gets the note as before.
+  assert.doesNotMatch(visitorNote({ did: scout }, 'cameron.stream'), /inbox/)
+})

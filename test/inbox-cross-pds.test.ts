@@ -109,7 +109,8 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
       policy: async (agent) => ({ policy: policyOf(agent === 'ib' ? { allow: [alice.did], mutuals: false } : { mutuals: false }), deny: [] }),
       relationship: async () => ({ following: true, followedBy: true }),
       verifiedHandle: async () => undefined,
-      deliver: async (to, from, text, id) => {
+      deliver: async (to, from, text, id, meta) => {
+        assert.match(meta.source, new RegExp(`^at:space/${to}/${DM.space}/self/${from}/${DM.message}/`))
         delivered.push({ to, from, text, id })
         return { thread: 't-visitor' }
       },

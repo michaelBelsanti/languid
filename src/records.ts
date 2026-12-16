@@ -808,6 +808,10 @@ export interface Message {
   place?: string
   /** User turns a chat app's bot passed on from someone other than the owner, who has no account here: who, in words ("Wolf (@wolf) on Discord"). The turn is not the owner's, though `author` is (their bot relayed it). */
   guest?: string
+  /** User turns from an inbox (src/inbox.ts): the original ai.languid.dm.message's URI, in the agent's inbox, in the sender's repo. */
+  source?: string
+  /** User turns from an inbox: the rule on the owner's inbox list that let it wake the agent. */
+  admitted?: string
   /**
    * User turns: the client's own key for this message, so sending it again (a retry, a redelivered
    * event) returns this record instead of starting another turn. Unique per author within an agent.

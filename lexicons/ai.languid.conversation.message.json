@@ -57,6 +57,23 @@
             "maxLength": 200,
             "description": "User turns a chat app's bot passed on from someone other than the owner, who has no account here: who wrote it, in words, such as \"Wolf (@wolf) on Discord\". The turn is not the owner's, though author is: the owner's bot relayed it."
           },
+          "source": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "User turns from an inbox: the original ai.languid.dm.message's at:space URI, in the agent's inbox, in the sender's repo."
+          },
+          "admitted": {
+            "type": "string",
+            "maxLength": 40,
+            "knownValues": [
+              "listed",
+              "domain",
+              "follows",
+              "mutuals",
+              "reply"
+            ],
+            "description": "User turns from an inbox: the rule on the owner's inbox list that let the message wake the agent."
+          },
           "clientMessageId": {
             "type": "string",
             "description": "User turns: the app's own key for this message, so sending it twice doesn't start two turns."
