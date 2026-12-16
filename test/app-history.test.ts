@@ -10,7 +10,7 @@ const failed: AppMessage = { kind: 'assistant', text: '', at: at(4), calls: [], 
 const limit: AppRunEnd = { status: 'error', error: 'model error: Reached the 40-step limit', startedAt: at(2), finishedAt: at(5) }
 const answer: AppMessage = { kind: 'assistant', text: 'One page.', at: at(9), calls: [], stopReason: 'stop' }
 const done: AppRunEnd = { status: 'done', startedAt: at(8), finishedAt: at(10) }
-const tail = { kind: 'reply', text: '', at: at(3), steps: 1, calls: [step] }
+const tail = { kind: 'reply', text: '', at: at(3), steps: 1, calls: [step], stepsTitle: 'Read notes', stepsLabel: '1 step' }
 
 test('an end on a tool keeps its steps and the matching failure, with or without a failed message', () => {
   const log = [you(1), progress]
