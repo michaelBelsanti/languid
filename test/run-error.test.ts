@@ -76,6 +76,17 @@ test('chat shows only the final failure of a turn, not an attempt it retried', (
   const failed = log({ ...view, items: [...view.items, { ...retry, text: '', error: describeRunError('stopped') }] })
   assert.match(failed, /Stopped/)
   assert.doesNotMatch(failed, /Connection dropped/)
+  // A drop mid-turn (after some words and a call) that the retry got past: the turn completed, nothing failed.
+  const call = { id: 'c1', tool: 'bash', arguments: '{"command":"ls"}', output: 'a', isError: false }
+  const midTurn = log({ ...view, items: [
+    view.items[0],
+    { role: 'assistant', text: 'Looking.', at, calls: [call] },
+    { role: 'assistant', text: 'Half an answ', at, calls: [], error: describeRunError('UND_ERR_SOCKET error') },
+    { role: 'assistant', text: '', at, calls: [{ ...call, id: 'c2' }] },
+    { ...retry, rkey: 'r1' },
+  ] } as ChatView)
+  assert.match(midTurn, /Done\./)
+  assert.doesNotMatch(midTurn, /Connection dropped|UND_ERR_SOCKET/)
 })
 
 test('an old stored error shows as a quiet row, never the raw code', () => {
