@@ -140,7 +140,7 @@ export interface McpServerView {
   signedIn?: 'oauth' | 'key'
   /** Signs in as the agent's own account (Connect knotless), not the owner's. */
   account?: 'agent'
-  status: 'ok' | 'auth' | 'error' | 'offline'
+  status: 'ok' | 'auth' | 'error' | 'offline' | 'checking'
   message?: string
   tools: McpToolView[]
 }
@@ -759,11 +759,13 @@ export function agentSettingsPage(v: SettingsView): Page {
     const readOnly = s.tools.filter((t) => t.readOnly && t.mode !== 'always').length
     const status =
       s.status === 'offline' ? tag('Offline')
-      : s.status === 'auth' ? tag('Needs sign-in', 'bad')
+      : s.status === 'checking' ? tag('Checking')
+      : s.status === 'auth' ? tag('Needs sign-in')
       : s.status === 'error' ? tag('Unreachable', 'bad')
       : ''
     const where = s.url ? esc(new URL(s.url).host) : `${esc(s.server ?? '')} on ${esc(s.computer ?? '')}`
-    const needs = s.status === 'auth' || s.status === 'error' || s.tools.some((t) => t.changed)
+    const offerSignIn = s.status === 'auth' || (s.url && (s.status === 'error' || (s.status === 'checking' && !s.signedIn)))
+    const needs = offerSignIn || s.status === 'error' || s.tools.some((t) => t.changed)
     const count = s.tools.length ? `${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : ''
     const always = s.tools.filter((t) => t.mode === 'always').length
     const off = s.tools.filter((t) => t.mode === 'never').length
@@ -773,7 +775,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       `<span class="k-main"><span class="k-title">${esc(s.slug)}</span><span class="k-sub">${where}${count ? ` · ${count}` : ''}${always ? ` · ${always} without asking` : ''}${off ? ` · ${off} off` : ''}${signed && s.status === 'ok' ? ` · ${signed}` : ''}</span></span>` +
       `${status}${CHEVRON}</summary><div class="mcp-body">` +
       (s.message && s.status !== 'ok' && s.status !== 'auth' ? `<p class="k-tip">${esc(s.message)}</p>` : '') +
-      (s.status === 'auth' || (s.url && s.status === 'error') ? (s.account === 'agent' ? `<div class="k-next">${form('mcp-connect', hidden('slug', s.slug) + `<button class="small fill">Connect ${esc(v.handle)}</button>`)}</div>` : signInBox(s, where)) : '') +
+      (offerSignIn ? (s.account === 'agent' ? `<div class="k-next">${form('mcp-connect', hidden('slug', s.slug) + `<button class="small fill">Connect ${esc(v.handle)}</button>`)}</div>` : signInBox(s, where)) : '') +
       (s.tools.length
         ? form(
             'mcp-tools',

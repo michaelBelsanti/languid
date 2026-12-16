@@ -132,14 +132,16 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     const views = await Promise.all(
       servers.map(async (s) => {
         let tools: RemoteTool[] = []
-        let status: 'ok' | 'auth' | 'error' | 'offline' = 'ok'
+        let status: 'ok' | 'auth' | 'error' | 'offline' | 'checking' = 'ok'
         let message: string | undefined
         const who = m.principal(s)
         if (s.url) {
           const cached = mcpHost().cached(who, s.url)
           const probe = () => mcpHost().probe(who, s.url!, AbortSignal.timeout(10_000))
-          if (!cached && o.cachedOnly) void probe().catch((e: unknown) => log(`${s.url} tools check for settings failed: ${e instanceof Error ? e.message : e}`))
-          const p = cached ? { status: 'ok' as const, tools: cached } : o.cachedOnly ? { status: 'error' as const, message: 'Checking. Reload to see its tools.' } : await probe()
+          const failure = o.cachedOnly ? mcpHost().cachedFailure(who, s.url) : undefined
+          if ((!cached || failure) && o.cachedOnly) void probe().catch((e: unknown) => log(`${s.url} tools check for settings failed: ${e instanceof Error ? e.message : e}`))
+          const p = failure ?? (cached ? { status: 'ok' as const, tools: cached }
+            : o.cachedOnly ? { status: 'checking' as const, message: 'Reload to see its tools.' } : await probe())
           if (p.status === 'ok') tools = p.tools
           else {
             status = p.status

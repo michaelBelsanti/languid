@@ -389,6 +389,14 @@ export class McpHost {
     await this.withAuth(owner, url, (c) => c.updateTask(taskId, inputResponses, signal))
   }
 
+  /** Last failed listing for settings, until a successful lookup or credential change. */
+  cachedFailure(owner: string, url: string): Exclude<Probe, { status: 'ok' }> | undefined {
+    const f = this.failed.get(this.key(owner, url))
+    if (!f || f.cred !== this.credentialMark(owner, url)) return undefined
+    return this.needsSignIn(owner, url) ? { status: 'auth', message: 'Sign in to see its tools.' }
+      : { status: 'error', message: 'Could not load tools. Reload to retry.' }
+  }
+
   /** Try a server: its tools, or that it needs a sign-in, or what went wrong. */
   async probe(owner: string, url: string, signal?: AbortSignal): Promise<Probe> {
     try {

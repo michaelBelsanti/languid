@@ -67,7 +67,10 @@ test('MCP Connections not added yet are one click each under Settings → Tools'
   const html = String(
     agentSettingsPage({
       agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', did: 'did:plc:void', model: { provider: 'faux', id: 'x' }, models: [], systemPrompt: '', compaction: {}, wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '[]', writeRules: [],
-      mcp: { servers: [], local: [] },
+      mcp: { servers: [
+        { slug: 'pending', url: 'https://pending.example/mcp', status: 'checking', tools: [] },
+        { slug: 'fastmail', url: 'https://api.fastmail.com/mcp', status: 'auth', tools: [] },
+      ], local: [] },
       mcpConnections: [
         { id: 'github', name: 'GitHub', what: 'Repositories', auth: 'Token' },
         { id: 'context7', name: 'Context7', what: 'Current library docs', auth: 'No sign-in' },
@@ -75,6 +78,10 @@ test('MCP Connections not added yet are one click each under Settings → Tools'
       sub: 'tools',
     }).body,
   )
+  assert.match(html, /Checking/)
+  assert.match(html, /Needs sign-in/)
+  assert.match(html, /Sign in to api\.fastmail\.com/)
+  assert.doesNotMatch(html, /Unreachable/)
   assert.match(html, /GitHub<\/span><span class="k-sub">Repositories · Token/)
   assert.match(html, /name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><button class="small">Connect<\/button>/)
 })
