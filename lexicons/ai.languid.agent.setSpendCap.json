@@ -1,0 +1,51 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.setSpendCap",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Set or remove an agent's daily credit cap: dollars a UTC day it may spend on any key, on Languid's credit or the owner's own (priced at the model's list price). Once it reaches the cap, its runs wait until 00:00 UTC and the owner's Inbox says so. Owner only; the agent never sees its cap or spend.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "dailyUsd"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name or handle."
+            },
+            "dailyUsd": {
+              "type": "unknown",
+              "description": "Dollars a day, over 0 and up to 10000 (a number or a string like \"5\"), or null for no cap."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "dailyUsd": {
+              "type": "unknown",
+              "description": "The cap now, in dollars a day; absent when there is none."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: the caller has no agent of that name."
+        }
+      ]
+    }
+  }
+}

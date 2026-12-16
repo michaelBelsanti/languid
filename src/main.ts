@@ -2130,6 +2130,52 @@ async function main() {
         if (!values.delete && spaces.some((s) => s.status === 'empty')) console.log(c.dim('delete the empty ones with: languid agent stray-spaces <name>… --delete'))
         return
       }
+      if (rest[0] === 'create-many') {
+        // A fleet file: the service makes or updates each agent (ai.languid.agent.apply); this only reads the file.
+        const file = rest[1]
+        if (!file) throw new UsageError('use agent create-many <file.json|file.toml|file.csv> [--dry-run]', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent create-many needs a running languid service; sign in with languid login --url <your service>', 'agent')
+        const { parseFleet } = await import('./fleet-file.ts')
+        let specs
+        try {
+          specs = parseFleet(fs.readFileSync(file, 'utf8'), file)
+        } catch (e) {
+          throw new UsageError(`${file}: ${e instanceof Error ? e.message : e}`, 'agent')
+        }
+        const client = clientFromState(state, '')
+        const dryRun = values['dry-run'] === true
+        let failed = 0
+        for (const spec of specs) {
+          try {
+            const r = await client.applyAgent(spec, dryRun)
+            const what = r.created ? c.green(dryRun ? 'would create' : 'created') : r.changes.length ? c.yellow(dryRun ? 'would update' : 'updated') : c.dim('unchanged')
+            const detail = r.created ? r.changes.slice(1) : r.changes
+            console.log(`${r.name.padEnd(24)} ${what}${detail.length ? `  ${c.dim(detail.join('; '))}` : ''}`)
+            for (const [routine, url] of Object.entries(r.webhooks ?? {})) console.log(c.dim(`${''.padEnd(24)} ${routine}: POST ${url}`))
+          } catch (e) {
+            failed++
+            console.log(`${spec.name.padEnd(24)} ${c.red('failed')}  ${e instanceof Error ? e.message : e}`)
+          }
+        }
+        if (dryRun) console.log(c.dim('nothing changed: this was a dry run'))
+        if (failed) throw new Error(`${failed} of ${specs.length} agent${specs.length === 1 ? '' : 's'} failed; fix them and run it again (the rest are unchanged)`)
+        return
+      }
+      if (rest[0] === 'cap') {
+        // An agent's daily credit cap (src/spend-caps.ts): only the owner sees it.
+        const [, name, amount] = rest
+        if (!name) throw new UsageError('use agent cap <handle> [usd|off]', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent cap needs a running languid service', 'agent')
+        const client = clientFromState(state, name)
+        if (amount === undefined) {
+          const agents = (await client.usageByAgent(1)).agents
+          const a = agents.find((x) => x.agent === name || x.handle === name.replace(/^@/, ''))
+          if (!a) throw new Error(`no agent named ${name}`)
+          return console.log(a.dailyCapUsd === undefined ? `${a.agent} has no daily credit cap; today it spent $${a.todayUsd.toFixed(2)}` : `${a.agent}: $${a.todayUsd.toFixed(2)} of a $${a.dailyCapUsd.toFixed(2)} daily cap spent today${a.paused ? ' (paused until 00:00 UTC)' : ''}`)
+        }
+        const r = await client.setSpendCap(/^(off|none)$/i.test(amount) ? null : amount)
+        return console.log(r.dailyUsd === undefined ? `${name} has no daily credit cap now.` : `${name} may spend $${r.dailyUsd.toFixed(2)} a day (UTC). Past it, ${name}'s runs wait until 00:00 UTC. ${name} doesn't see this.`)
+      }
       if (rest[0] === 'create') {
         const name = rest[1]
         if (!name) throw new UsageError('missing <name> argument', 'agent')
@@ -2562,6 +2608,27 @@ async function main() {
     case 'report':
       return reportCommand(state, rest, values)
 
+    case 'usage': {
+      // What each agent spent (ai.languid.usage.byAgent): the service adds it up, this prints it.
+      if (values.by !== undefined && values.by !== 'agent') throw new UsageError('--by takes agent; /usage shows spend by model and why', 'usage')
+      if (!(await serviceUp(state))) throw new UsageError('usage needs a running languid service', 'usage')
+      const days = values.days ? Number(values.days) : 1
+      const r = await clientFromState(state, '').usageByAgent(days)
+      if (values.json) return console.log(JSON.stringify(r, null, 2))
+      if (!r.agents.length) return console.log(c.dim('no agents yet'))
+      const money = (n: number) => `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2)}`
+      const width = Math.max(5, ...r.agents.map((a) => a.agent.length))
+      console.log(c.dim(`${'agent'.padEnd(width)}  ${(days === 1 ? 'today' : `${days} days`).padStart(10)}  ${'cap/day'.padStart(9)}  ${'calls'.padStart(7)}  model`))
+      let total = 0
+      for (const a of r.agents) {
+        total += a.spentUsd
+        const cap = a.dailyCapUsd === undefined ? '-' : money(a.dailyCapUsd)
+        const model = a.model ?? a.models[0]?.model ?? ''
+        console.log(`${a.agent.padEnd(width)}  ${money(a.spentUsd).padStart(10)}  ${cap.padStart(9)}  ${String(a.calls).padStart(7)}  ${model}${a.paused ? `  ${c.yellow('paused until 00:00 UTC')}` : ''}`)
+      }
+      console.log(c.dim(`${'total'.padEnd(width)}  ${money(total).padStart(10)}`))
+      return
+    }
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()
       const all = (await (await import('./models.ts')).createModels()).getModels().map((m) => `${m.provider}/${m.id}`)

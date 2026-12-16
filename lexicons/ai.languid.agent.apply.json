@@ -1,0 +1,82 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.apply",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Make an agent, or bring one in line with a spec: its model, instructions, daily credit cap and routines (matched by name). Rerunning the same spec changes nothing; what the spec leaves out is left alone. `languid agent create-many` calls it once per agent of a fleet file. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "spec"
+          ],
+          "properties": {
+            "spec": {
+              "type": "unknown",
+              "description": "{ name, model?: \"provider/id\", instructions?, dailyCapUsd?: number | null, routines?: [{ name, prompt, every? | watch? (with from?, mentions?) | webhook? | trigger?, dailyRuns?, enabled?, model?, permissions? }] }"
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "Only say what it would change."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "created",
+            "changes"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "did": {
+              "type": "string"
+            },
+            "created": {
+              "type": "boolean",
+              "description": "The agent was made (or, with dryRun, would be)."
+            },
+            "changes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What changed, in words; empty when nothing did."
+            },
+            "webhooks": {
+              "type": "unknown",
+              "description": "Routine name \u2192 its secret link, for routines that run when their link is called."
+            },
+            "dryRun": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: the caller has no agent of that name."
+        },
+        {
+          "name": "AgentNameTaken",
+          "description": "409: another owner has an agent of that name on this service."
+        }
+      ]
+    }
+  }
+}

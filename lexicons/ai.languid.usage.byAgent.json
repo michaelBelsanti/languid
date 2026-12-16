@@ -1,0 +1,50 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.usage.byAgent",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "What each of the caller's agents spent over the last `days` UTC days (today included), on any key: what Languid charged on its credit, or the model's list price on the owner's own key. With today's spend, each agent's daily cap, and its models. Owner only.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "default": 1,
+            "description": "How many UTC days, today included."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "days",
+            "agents"
+          ],
+          "properties": {
+            "days": {
+              "type": "integer"
+            },
+            "agents": {
+              "type": "array",
+              "description": "Costliest first; agents with no calls are listed too.",
+              "items": {
+                "type": "unknown",
+                "description": "{ agent, handle?, model?, calls, input, output, spentUsd, chargedUsd, todayUsd, dailyCapUsd?, paused?, models: [{ model, calls, spentUsd }] }"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        }
+      ]
+    }
+  }
+}

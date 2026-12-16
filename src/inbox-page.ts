@@ -12,6 +12,7 @@ import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_INBOX, lowerFirst, mcpSub, page, scopeQuestionHtml, toast, xrpcQuestionHtml, type Page } from './web.ts'
 import { REQUEST_SCOPES } from './scope-change.ts'
 import type { RoutinePauseCard } from './routine-pause.ts'
+import { type SpendCapCard, usd } from './spend-caps.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
 import { MESSAGE_METHOD } from './messaging.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
@@ -338,6 +339,23 @@ function pauseCards(list: RoutinePauseCard[]): string {
   )
 }
 
+/** A card per agent paused for today by its daily credit cap: what it spent, its cap, and Usage. It runs again at 00:00 UTC. */
+function capCardsHtml(list: SpendCapCard[]): string {
+  if (!list.length) return ''
+  return (
+    `<ul class="inbox">` +
+    list
+      .map(
+        (c) =>
+          `<li><div class="approval paused"><p class="need">${ICON_INBOX}Credit cap</p>` +
+          `<p class="q">${esc(c.agentName)} is paused until 00:00 UTC · spent ${esc(usd(c.spentUsd))} of a ${esc(usd(c.dailyUsd))} daily cap</p>` +
+          `<div class="buttons"><a class="yes k-btn" href="/usage?days=1">See usage</a></div></div></li>`,
+      )
+      .join('') +
+    `</ul>`
+  )
+}
+
 /** A card per agent with replies to review in Training: how many, and Review. */
 function reviewCards(list: { agent: string; label: string; count: number }[]): string {
   if (!list.length) return ''
@@ -348,10 +366,11 @@ function reviewCards(list: { agent: string; label: string; count: number }[]): s
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; paused?: RoutinePauseCard[]; capped?: SpendCapCard[]; mcp?: McpSignInCardView[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
   const paused = v.paused ?? []
+  const capped = v.capped ?? []
   const mcp = v.mcp ?? []
   const pairs = v.pairings ?? []
   const reviews = v.reviews ?? []
@@ -367,10 +386,11 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
       pauseCards(paused) +
+      capCardsHtml(capped) +
       mcpCards(mcp) +
       pairingCards(pairs) +
       reviewCards(reviews) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || paused.length || mcp.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || paused.length || capped.length || mcp.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )

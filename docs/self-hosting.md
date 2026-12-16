@@ -220,6 +220,8 @@ curl -fsSL https://agents.example.com/install | sh
 
 If you installed the CLI from languid.ai, sign in to your install once with `languid login --url https://agents.example.com`; later commands use that address. `LANGUID_SERVER=https://agents.example.com` in your shell does the same for every command.
 
+To make many agents at once, each on its own model and with a daily credit cap, see [Run 50 agents on 50 models](site/fleet.md).
+
 To join another computer so your agents can run tools on it, install the CLI there and use a code from `/computers` ([Computers](site/computers.md)).
 
 ## Keep it running

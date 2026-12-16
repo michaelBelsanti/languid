@@ -952,6 +952,21 @@ export class LanguidClient {
     return this.get<SleepResult & { running?: boolean; error?: string; passes?: SleepResult[] }>('ai.languid.eval.getSleep', pass ? { pass } : {})
   }
 
+  /** Set (dollars a day) or remove (null) this agent's daily credit cap. */
+  setSpendCap(dailyUsd: number | string | null) {
+    return this.post<{ dailyUsd?: number }>('ai.languid.agent.setSpendCap', { dailyUsd })
+  }
+
+  /** Make an agent or bring it in line with a fleet spec (ai.languid.agent.apply). */
+  applyAgent(spec: Record<string, unknown>, dryRun = false) {
+    return xrpc<{ name: string; handle?: string; did?: string; created: boolean; changes: string[]; webhooks?: Record<string, string>; dryRun?: boolean }>(this.url, 'ai.languid.agent.apply', { body: { spec, ...(dryRun ? { dryRun: true } : {}) }, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** What each of the owner's agents spent over the last `days` days (src/spend-caps.ts agentSpend). */
+  usageByAgent(days = 1) {
+    return xrpc<{ days: number; agents: import('./spend-caps.ts').AgentSpend[] }>(this.url, 'ai.languid.usage.byAgent', { params: { days }, headers: this.headers, ledger: this.ledger })
+  }
+
   /** The agent's instructions: read them, set them, append lines, or undo the last change. */
   async instructions(input: { set?: string; append?: string; undo?: boolean } = {}) {
     return this.post<{ instructions: string; version?: string; undone?: string }>('ai.languid.agent.instructions', input)

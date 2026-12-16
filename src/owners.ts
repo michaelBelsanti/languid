@@ -19,6 +19,7 @@ import { canonicalModelId, canonicalModelRef } from './model-aliases.ts'
 import type { OwnerEntry, State } from './state.ts'
 import type { Completion } from './sail.ts'
 import { recordUsage, usageBook, usageTag } from './usage.ts'
+import { overCap, SpendCapError } from './spend-caps.ts'
 import { FairUseError, fairUseLimit, fairUseRefusal, meterCall, meterStep, STEP_OPTION } from './meter.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
@@ -290,6 +291,11 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
       // The installation owner (no owner entry) has no step limit, as with credit.
       const tooMany = limit && view?.owners?.[did] ? fairUseRefusal(view, did, agent, limit) : undefined
       if (tooMany) throw new FairUseError(tooMany)
+    }
+    // The agent's daily credit cap (src/spend-caps.ts), on any key: checked before every call, so a run stops mid-way.
+    if (agent) {
+      const view = peek()
+      if (view.spendCaps?.[agent] && overCap(view, did, agent)) throw new SpendCapError()
     }
     const ownKey = ownerFunded(model)
     // Our own GPUs (models.ts selfHostedInkling): already paid for, so free and never refused for budget.

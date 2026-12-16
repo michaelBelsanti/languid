@@ -47,6 +47,7 @@ import { flexLane, flexPrice, flexWaiting } from './flex-lane.ts'
 import { SAIL_PROVIDER } from './sail-models.ts'
 import { speedOf, WAITING_SHOWN, type Speed } from './speed.ts'
 import { describeRunError, type RunErrorView } from './run-error.ts'
+import { agentSpend, CAPPED_FOR_AGENT, capCards, capRefusal, overCap, MAX_DAILY_CAP, parseCap, setSpendCap, SpendCapError, spendCapOf } from './spend-caps.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, pauseReason, type RoutinePauses, tracked } from './routine-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
@@ -1671,7 +1672,8 @@ export function createService(opts: ServeOptions) {
             } catch (e) {
               const failures = backOffWakeups(name)
               log(`wakeup for ${name} remains pending: ${e instanceof Error ? e.message : String(e)}`)
-              if (failures === 1) reportError(name, 'wakeup', e)
+              // Paused by its daily credit cap: not a failure; it waits for 00:00 UTC (the Inbox says so).
+              if (failures === 1 && !(e instanceof SpendCapError) && !overCap(reads.view(), h.entry.owner, name)) reportError(name, 'wakeup', e)
               // No sign-in for its model (the owner disconnected it): counts toward turning the routine off.
               const rkey = w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1)
               let provider: string | undefined
@@ -1832,7 +1834,7 @@ export function createService(opts: ServeOptions) {
         idleRetry.delete(name)
         log(r.compacted ? `idle compaction of ${name}'s thread ${thread}: ${r.tokensBefore} -> ${r.tokensAfter} tokens (${r.via})` : `idle compaction of ${name}'s thread ${thread} skipped: ${r.reason}`)
       } catch (e: unknown) {
-        if (e instanceof BudgetError || wakeupAbort.signal.aborted) return
+        if (e instanceof BudgetError || e instanceof SpendCapError || wakeupAbort.signal.aborted) return
         const failures = (idleRetry.get(name)?.failures ?? 0) + 1
         idleRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
         log(`idle compaction of ${name}'s thread ${thread} failed: ${errMsg(e)}`)
@@ -3036,7 +3038,7 @@ export function createService(opts: ServeOptions) {
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const paused = pausedRefusal(h.entry)
-    if (paused) throw new XrpcHttpError(402, 'FamiliarPaused', paused)
+    if (paused) throw pausedCode(h.entry) === 'FamiliarPaused' ? new XrpcHttpError(402, 'FamiliarPaused', paused) : new XrpcHttpError(402, 'SpendCapReached', paused)
     // The PDS is refusing writes: say so now, rather than queue behind the agent's writes already waiting it out.
     const limited = pdsRateLimited(h)
     if (limited) throw limited
@@ -4562,7 +4564,7 @@ export function createService(opts: ServeOptions) {
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const paused = pausedRefusal(h.entry)
-    if (paused) throw new XrpcHttpError(402, 'FamiliarPaused', paused)
+    if (paused) throw pausedCode(h.entry) === 'FamiliarPaused' ? new XrpcHttpError(402, 'FamiliarPaused', paused) : new XrpcHttpError(402, 'SpendCapReached', paused)
     const end = limiter ? limiter.startStream(caller.did) : () => { /* unlimited */ }
     if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
     return { model, auth, end }
@@ -8608,6 +8610,167 @@ export function createService(opts: ServeOptions) {
     log(`${caller.handle ?? caller.did} turned ${input.on ? 'on' : 'off'} grading for ${h.entry.name}`)
     return { on: input.on }
   }
+  // ---- Fleets (docs/site/fleet.md): many agents from one file, each on its own model, with a daily credit cap ----
+
+  // An agent's daily credit cap (src/spend-caps.ts), or none (dailyUsd null). Owner only; agents never see it.
+  procedures['ai.languid.agent.setSpendCap'] = async (input, caller) => {
+    const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
+    const h = await store(name, caller.did)
+    const cap = parseCap(input?.dailyUsd)
+    if (cap === undefined) throw invalid(`dailyUsd is dollars a day, over 0 and up to ${MAX_DAILY_CAP}, or null for no cap`)
+    editState((s) => setSpendCap(s, h.entry.name, cap))
+    log(`${caller.handle ?? caller.did} ${cap === null ? 'removed' : `set $${cap}/day as`} ${h.entry.name}'s credit cap`)
+    return cap === null ? {} : { dailyUsd: cap }
+  }
+
+  // What each of the caller's agents spent over the last `days` days, today, its cap, and its models. Owner only.
+  queries['ai.languid.usage.byAgent'] = async (input, caller) => {
+    const days = input?.days === undefined ? 1 : Number(input.days)
+    if (!Number.isSafeInteger(days) || days < 1 || days > USAGE_DAYS) throw invalid(`days is 1 to ${USAGE_DAYS}`)
+    const modelOf = (agent: string) => {
+      const h = loadedStores.get(agent)
+      return h ? agentModelOf(h) : undefined
+    }
+    return { days, agents: agentSpend(reads.view(), caller.did, days, new Date(), modelOf) }
+  }
+
+  /** A routine in a fleet file, as the service saves it: `prompt` (or `goal`), and `every`, `watch`, `webhook` or a whole `trigger`. */
+  const fleetRoutine = (r: unknown, old?: Machine): Record<string, unknown> => {
+    if (!r || typeof r !== 'object') throw invalid('each routine is an object with a name and a prompt')
+    const i = r as Record<string, unknown>
+    const goal = i.goal ?? i.prompt
+    const out: Record<string, unknown> = { name: typeof i.name === 'string' ? i.name.trim() : i.name, goal: typeof goal === 'string' ? goal.trim() : goal }
+    const set = ['every', 'watch', 'webhook', 'trigger'].filter((k) => i[k] !== undefined && i[k] !== false)
+    if (set.length !== 1) throw invalid(`routine ${scrub(String(i.name ?? ''), 80)}: give one of every, watch, webhook or trigger`)
+    if (i.every !== undefined) {
+      const every = typeof i.every === 'number' ? i.every : parseEvery(String(i.every))
+      if (!every) throw invalid(`routine ${scrub(String(i.name), 80)}: every is seconds, or like 30m, 6h or 1d`)
+      // Rerunning keeps when it started, so its times don't move.
+      const startsAt = old?.trigger?.type === 'schedule' && old.trigger.intervalSeconds === every ? old.trigger.startsAt : new Date(Date.now() + 60_000).toISOString()
+      out.trigger = { type: 'schedule', startsAt, intervalSeconds: every }
+    } else if (i.watch !== undefined) {
+      out.trigger = { type: 'networkRecord', collection: i.watch, ...(Array.isArray(i.from) ? { from: i.from } : {}), ...(i.mentions === true ? { mentions: true } : {}) }
+    } else if (i.webhook !== undefined) {
+      out.trigger = { type: 'webhook' }
+    } else out.trigger = i.trigger
+    for (const k of ['dailyRuns', 'enabled', 'permissions'] as const) if (i[k] !== undefined) out[k] = i[k]
+    if (typeof i.model === 'string') out.model = modelRef(i.model)
+    return out
+  }
+  /** "provider/id" as { provider, id }. */
+  const modelRef = (m: string) => {
+    const slash = m.indexOf('/')
+    if (slash < 1 || slash === m.length - 1) throw invalid(`model ${scrub(m, 80)} is provider/id, like openrouter/qwen/qwen3-235b-a22b`)
+    return { provider: m.slice(0, slash), id: m.slice(slash + 1) }
+  }
+  /** "90s", "30m", "6h", "1d" or plain seconds, in seconds. */
+  const parseEvery = (v: string): number | undefined => {
+    const m = /^(\d+)\s*([smhd]?)$/.exec(v.trim())
+    if (!m) return undefined
+    const n = Number(m[1]) * ({ '': 1, s: 1, m: 60, h: 3600, d: 86400 } as Record<string, number>)[m[2]!]!
+    return n > 0 ? n : undefined
+  }
+  /** Whether saving `next` over `old` changes anything, as the record would be saved (validateMachine normalizes it). */
+  const routineDiffers = (old: Machine, next: Record<string, unknown>, owner: string) => {
+    let after: Machine
+    try {
+      after = validateMachine(next, owner, old)
+    } catch (e: unknown) {
+      throw invalid(`routine ${scrub(old.name, 80)}: ${errMsg(e)}`)
+    }
+    return (['name', 'goal', 'trigger', 'model', 'permissions', 'dailyRuns', 'enabled'] as const).some((k) => JSON.stringify(after[k]) !== JSON.stringify(old[k]))
+  }
+  /**
+   * One agent of a fleet file (`languid agent create-many`): made when the caller has no agent of that name, else
+   * brought in line with the spec. Rerunning the same spec changes nothing. Only what the spec names is touched; its
+   * routines are matched by name, and routines it doesn't name are left alone. `dryRun` says what it would do.
+   */
+  procedures['ai.languid.agent.apply'] = async (input, caller) => {
+    const spec = input?.spec as Record<string, unknown> | undefined
+    if (!spec || typeof spec !== 'object') throw invalid('spec is the agent: { name, model?, instructions?, dailyCapUsd?, routines? }')
+    const name = typeof spec.name === 'string' ? spec.name.trim().toLowerCase() : ''
+    if (!name) throw invalid('each agent needs a name')
+    const dryRun = input?.dryRun === true
+    const model = typeof spec.model === 'string' && spec.model ? modelRef(spec.model) : undefined
+    if (spec.model !== undefined && !model) throw invalid(`${name}: model is provider/id`)
+    if (spec.instructions !== undefined && typeof spec.instructions !== 'string') throw invalid(`${name}: instructions is text`)
+    const cap = Object.hasOwn(spec, 'dailyCapUsd') ? parseCap(spec.dailyCapUsd) : undefined
+    if (Object.hasOwn(spec, 'dailyCapUsd') && cap === undefined) throw invalid(`${name}: dailyCapUsd is dollars a day, over 0 and up to ${MAX_DAILY_CAP}, or null for no cap`)
+    if (spec.routines !== undefined && !Array.isArray(spec.routines)) throw invalid(`${name}: routines is a list`)
+    const routines = (spec.routines ?? []) as unknown[]
+    if (routines.length > 50) throw invalid(`${name}: at most 50 routines`)
+    if (model) {
+      const available = await (await ownerModels(caller.did)).getAvailable()
+      const to = canonicalModelRef(model.provider, model.id)
+      if (!available.some((m) => m.provider === to.provider && m.id === to.id)) throw invalid(`${name}: this service can't call ${model.provider}/${model.id}; connect its provider first (languid connect)`)
+    }
+    const changes: string[] = []
+    const view = reads.view()
+    const known = Object.hasOwn(view.agents, name) ? view.agents[name] : undefined
+    if (known && known.owner !== caller.did) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
+    let created = false
+    if (!known) {
+      changes.push(`create${model ? ` on ${model.provider}/${model.id}` : ''}`)
+      if (dryRun) {
+        if (spec.instructions !== undefined) changes.push('set instructions')
+        if (cap !== undefined && cap !== null) changes.push(`cap $${cap}/day`)
+        for (const r of routines) changes.push(`add routine ${String((r as { name?: unknown })?.name ?? '')}`)
+        return { name, created: true, changes, dryRun: true }
+      }
+      // The installation's owner makes as many as they like at once; anyone else at the usual pace.
+      const made = await makeAgent(caller, name, model ? { provider: model.provider, model: model.id } : undefined, { skipRateLimit: caller.did === installOwner(reads.view()), noOnboarding: true })
+      if (made.name !== name) throw invalid(`${name} was made as ${made.name}: use that name in the file`)
+      created = true
+    }
+    const h = await store(name, caller.did)
+    if (model && !created) {
+      const now = canonicalModelRef(h.config.provider, h.config.model)
+      const to = canonicalModelRef(model.provider, model.id)
+      if (now.provider !== to.provider || now.id !== to.id) {
+        changes.push(`model ${now.provider}/${now.id} → ${to.provider}/${to.id}`)
+        if (!dryRun) await procedures['ai.languid.agent.setModel']!({ agent: name, provider: to.provider, model: to.id }, caller)
+      }
+    }
+    if (typeof spec.instructions === 'string' && spec.instructions.replace(/\r\n/g, '\n').trim() !== (h.config.systemPrompt ?? '').trim()) {
+      changes.push('set instructions')
+      if (!dryRun) await procedures['ai.languid.agent.instructions']!({ agent: name, set: spec.instructions }, caller)
+    }
+    if (cap !== undefined && (spendCapOf(reads.view(), name)?.dailyUsd ?? null) !== cap) {
+      changes.push(cap === null ? 'remove cap' : `cap $${cap}/day`)
+      if (!dryRun) editState((s) => setSpendCap(s, name, cap))
+    }
+    const hooks: Record<string, string> = {}
+    if (routines.length) {
+      const had = await withLock(name, () => migrated(h))
+      const seen = new Set<string>()
+      for (const r of routines) {
+        const rname = typeof (r as { name?: unknown })?.name === 'string' ? (r as { name: string }).name.trim() : ''
+        if (!rname) throw invalid(`${name}: each routine needs a name`)
+        if (seen.has(rname)) throw invalid(`${name}: two routines are named ${scrub(rname, 80)}`)
+        seen.add(rname)
+        const old = had.find((m) => m.value.name === rname && h.controlTrusted(m))
+        const next = (await networkDids(fleetRoutine(r, old?.value))) as Record<string, unknown>
+        if (!old) {
+          changes.push(`add routine ${rname}`)
+          if (!dryRun) {
+            const { machine } = await createMachine(h, next.permissions === undefined ? { ...next, permissions: AGENT_OWN } : next, caller.did)
+            const url = machine && hookUrlOf(name, machine.rkey)
+            if (url) hooks[rname] = url
+          }
+        } else {
+          if (routineDiffers(old.value, next, caller.did)) {
+            changes.push(`update routine ${rname}`)
+            if (!dryRun) await updateMachine(h, old.rkey, next, caller.did)
+          }
+          const url = hookUrlOf(name, old.rkey)
+          if (url) hooks[rname] = url
+        }
+      }
+    }
+    if (!dryRun && changes.length) log(`${caller.handle ?? caller.did} applied a fleet spec to ${name}: ${changes.join('; ')}`)
+    const entry = reads.view().agents[name]
+    return { name, handle: entry?.agent.handle, did: entry?.agent.did, created, changes, ...(Object.keys(hooks).length ? { webhooks: hooks } : {}), ...(dryRun ? { dryRun: true } : {}) }
+  }
   // What an evaluation would cost, before it runs: the current model's estimate, and whether its scores can be reused.
   // A run and its scores, for a trainer or a script (languid train show): `run` is a run key, or `agent` alone means the
   // agent's newest run. Each checkpoint's newest complete scores, an attempt after them if any (training.ts
@@ -11551,13 +11714,19 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Why this agent can't run now: a Familiar whose plan ended. Checked wherever a run starts. */
-  function pausedRefusal(entry: { name: string; owner: string }): string | undefined {
-    if (!pausedOf(entry.owner).includes(entry.name)) return undefined
-    return `${entry.name} is paused because the plan for its account ended. Start the plan again on Billing to wake it.`
+  function pausedRefusal(entry: { name: string; owner: string; displayName?: string }, o: { forAgent?: boolean } = {}): string | undefined {
+    if (pausedOf(entry.owner).includes(entry.name)) return `${entry.name} is paused because the plan for its account ended. Start the plan again on Billing to wake it.`
+    // Its daily credit cap (src/spend-caps.ts). Where the agent reads the answer, it learns nothing about its spend.
+    const view = reads.view()
+    if (!view.spendCaps?.[entry.name]) return undefined
+    const capped = capRefusal(view, entry)
+    return capped && o.forAgent ? `${displayNameOf(entry)} is ${CAPPED_FOR_AGENT}` : capped
   }
+  /** The error code a refusal from pausedRefusal answers with. */
+  const pausedCode = (entry: { name: string; owner: string }) => (pausedOf(entry.owner).includes(entry.name) ? 'FamiliarPaused' : 'SpendCapReached')
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
-  function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }, makeOpts?: { skipRateLimit?: boolean }) {
+  function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }, makeOpts?: { skipRateLimit?: boolean; noOnboarding?: boolean }) {
     if (!makeOpts?.skipRateLimit) {
       const retry = limit('createAgent', caller.did)
       if (retry) {
@@ -11594,7 +11763,8 @@ export function createService(opts: ServeOptions) {
         // Every new agent walks their owner through setup (onboardingMemory), then unpins the block;
         // an owner's later agents check whether setup is done first.
         const first = agentsOf(state, caller.did).length === 0
-        const onboarding = !own && 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
+        // A fleet's agents (ai.languid.agent.apply) wake on routines with no one to walk through setup.
+        const onboarding = !own && !makeOpts?.noOnboarding && 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
         entry = await createAgent(state, name, {
           model: model ?? (await defaultModelFor(caller.did, state)),
           owner,
@@ -14401,7 +14571,7 @@ export function createService(opts: ServeOptions) {
           return undefined
         })
         if (!auth) throw new Error(`no credentials for ${model.provider} on the service host`)
-        const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model)) ?? pausedRefusal(h.entry)
+        const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model)) ?? pausedRefusal(h.entry, { forAgent: true })
         if (refusal) throw new Error(refusal)
       } catch (e: unknown) {
         void deliverTask(agent, child, `it couldn't start: ${errMsg(e)}`)
@@ -15195,6 +15365,7 @@ export function createService(opts: ServeOptions) {
       signInAfter,
       pendingSignIns,
       routinePauses: (did) => pauseCards(reads.view(), did),
+      spendCaps: (did) => capCards(reads.view(), did),
       // Resume on a paused-routines card: turn them back on and let the agent's wakeups go at once.
       resumeRoutines: async (agent, provider) => {
         const n = pausedRoutines(reads.view(), agent, provider).length

@@ -75,6 +75,8 @@ export interface UsageView {
   zone?: string
   /** The cloud sandbox, when the owner has one, and whether it keeps files on a volume (included with it). */
   sandbox?: { active: boolean; usd: number; hours: number; included: number; volume?: boolean }
+  /** Agent name → its daily credit cap and what it spent today (src/spend-caps.ts), for agents with a cap. */
+  caps?: Record<string, { dailyUsd: number; todayUsd: number; paused?: boolean }>
 }
 
 const CSS =
@@ -214,6 +216,9 @@ function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): 
     '</tbody></table>'
   )
 }
+
+/** An agent's cap under its name: today's spend of the cap, and paused once it's reached. */
+const capHint = (c: { dailyUsd: number; todayUsd: number; paused?: boolean }) => `${usd(c.todayUsd)} of ${usd(c.dailyUsd)} cap today${c.paused ? ' · paused until 00:00 UTC' : ''}`
 
 /** A row's money: what they paid, "Your key" when it ran on theirs, or the cost when nothing was paid at all. */
 const spentText = (t: UsageTotals, paid: boolean) => (paid && !t.charged && t.cost ? '<span class="muted">Your key</span>' : usd(paid ? t.charged : t.cost))
@@ -379,7 +384,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
     ? alone(v) +
       (v.range > 1 ? chart(v) : '') +
       bySource(v) +
-      breakdown('By agent', s.byAgent.map((a) => ({ name: a.name, label: v.agentNames[a.name] ?? a.name, cls: 'agent', totals: a.totals })), s.total) +
+      breakdown('By agent', s.byAgent.map((a) => ({ name: a.name, label: v.agentNames[a.name] ?? a.name, cls: 'agent', totals: a.totals, ...(v.caps?.[a.name] ? { hint: capHint(v.caps[a.name]!) } : {}) })), s.total) +
       breakdown('By model', s.byModel.map((m) => ({ name: m.name, label: shortModel(m.name), cls: '', totals: m.totals })), s.total) +
       costliest(v) +
       recent(s.recent.slice(0, 20), v.agentNames, now)

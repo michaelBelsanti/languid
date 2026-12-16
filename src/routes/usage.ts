@@ -5,6 +5,7 @@ import { MANAGED_MARKUP, ownerSpent } from '../owners.ts'
 import { displayNameOf } from '../state.ts'
 import { USAGE_RANGES, usagePage, type UsageView } from '../usage-page.ts'
 import { summarizeUsage, type AgentRun } from '../usage.ts'
+import { agentSpend } from '../spend-caps.ts'
 import type { RunRecord } from '../runs.ts'
 import { simplePage } from '../web.ts'
 import type { StateView } from '../state-access.ts'
@@ -49,7 +50,10 @@ export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
     }
     const credit = o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - ownerSpent(state, who.did)), budget: o.budgetUsd }
     const sandbox = deps.sandbox?.(state, who.did)
-    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100), machineNames, zone: zoneOf(req), ...(sandbox ? { sandbox } : {}) }))
+    // Daily credit caps (src/spend-caps.ts): only on this page and the CLI, never anywhere the agent reads.
+    const caps: NonNullable<UsageView['caps']> = {}
+    for (const a of agentSpend(state, who.did, 1)) if (a.dailyCapUsd !== undefined) caps[a.agent] = { dailyUsd: a.dailyCapUsd, todayUsd: a.todayUsd, ...(a.paused ? { paused: true } : {}) }
+    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100), machineNames, zone: zoneOf(req), ...(sandbox ? { sandbox } : {}), ...(Object.keys(caps).length ? { caps } : {}) }))
   }
 
   return [

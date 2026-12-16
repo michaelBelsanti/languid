@@ -76,6 +76,9 @@ export const COMMANDS: Record<string, string[]> = {
   agent: [
     'languid agent list [--json]  your agents',
     'languid agent create <name> [--model provider/id]  make an agent',
+    'languid agent create-many <file> [--dry-run]  make or update many agents from a JSON, TOML or CSV file: each agent\'s model, instructions, daily credit cap and routines',
+    '    rerunning the same file changes nothing; routines are matched by name; guide: https://languid.ai/docs/fleet',
+    'languid agent cap <handle> [usd|off]  show, set or remove an agent\'s daily credit cap: past it, the agent waits until 00:00 UTC and never sees the cap',
     'languid agent stray-spaces <name>… [--delete]  agent spaces a failed create left behind; --delete removes the empty ones',
     'languid agent model <name> [provider/id]  show or change the model',
     'languid agent instructions <name> [--set "…" | --append "…" | --undo]  show or change the instructions; --undo restores the text before the last change',
@@ -106,6 +109,9 @@ export const COMMANDS: Record<string, string[]> = {
     'languid import sync [on <tool> <handle> | off [tool] [handle]]  list, turn on or off syncs: a tool\'s new conversations come in as they finish (needs the runner)',
   ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
+  usage: [
+    'languid usage [--by agent] [--days 1] [--json]  what each agent spent, on Languid\'s credit or your own keys (at the model\'s list price): today by default, with each agent\'s cap',
+  ],
   routines: [
     'languid routines add <handle> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
     'languid routines watch <handle> <collection> [--from <handles>] [--mentions] <message…>  run when a new record of that collection is published (by those accounts, or naming the agent)',
@@ -263,7 +269,7 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'acp', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'connect', 'groups', 'colibri', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'import', 'models', 'usage', 'connect', 'groups', 'colibri', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback', 'stats']],
   ['Run your own Languid', ['init', 'serve']],
