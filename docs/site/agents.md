@@ -8,7 +8,7 @@ You can talk to the same agent in the browser, a [terminal](terminal.md), [Disco
 
 For example, to change the model for new threads, open [Settings → Model](/agent/settings#g-general) and pick one. Changes save as you make them.
 
-[Settings](/agent/settings) is the last tab on your agent's page. You can also open it from the agent switcher at the top of the page, or from **Agent settings** in a thread's menu. Its parts are listed at the left, or in a menu on a phone:
+[Settings](/agent/settings) is the last tab on your agent's page. You can also open it from **Agent settings** at the top of the agent switcher, from your agent's name under **Agents** in [Settings](/settings), from the gear beside your agent in Messenger layout, or from **Agent settings** in a thread's menu. Its parts are listed at the left, or in a menu on a phone:
 
 | part | what you change |
 |---|---|

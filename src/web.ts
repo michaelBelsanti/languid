@@ -287,7 +287,8 @@ export function messengerOrder(rows: MessengerRow[]): MessengerRow[] {
  * beside the rail, every agent of the owner's, newest activity first, each with its picture over its initial (Cameron, 2026-12-16:
  * "can you add profile pics there please"; this list only), its name, a short time and its
  * last message on one line. Running: an arc in place of the time; waiting on the owner: the Inbox mark, and the line in ink.
- * A search field filters by name (NAV_JS). Hidden on a phone, where the drawer stays.
+ * A search field filters by name (NAV_JS). Each row has a gear to the agent's Settings, shown on hover or focus and always on the open
+ * agent's row (Cameron, 2026-12-16: he and a tester hunted for agent settings). Hidden on a phone, where the drawer stays.
  */
 export function messengerColumn(rows: MessengerRow[], o: { current?: string; now?: number } = {}): string {
   const row = (r: MessengerRow) => {
@@ -295,8 +296,10 @@ export function messengerColumn(rows: MessengerRow[], o: { current?: string; now
     const line = r.text ? `${r.you ? 'You: ' : ''}${r.text}` : r.handle
     const cls = ['m-row', r.state === 'waiting' ? 'wait' : ''].filter(Boolean).join(' ')
     return (
-      `<a class="${cls}" href="${esc(agentBase(r.name))}" data-name="${esc(r.label.toLowerCase())} ${esc(r.handle.toLowerCase())}" data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
-      `<span class="m-av" aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}${r.avatar ? `<img src="${esc(r.avatar)}" alt="" width="36" height="36" decoding="async" loading="lazy">` : ''}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>`
+      `<div class="m-item" data-name="${esc(r.label.toLowerCase())} ${esc(r.handle.toLowerCase())}">` +
+      `<a class="${cls}" href="${esc(agentBase(r.name))}" data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
+      `<span class="m-av" aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}${r.avatar ? `<img src="${esc(r.avatar)}" alt="" width="36" height="36" decoding="async" loading="lazy">` : ''}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>` +
+      `<a class="m-set" href="${esc(agentBase(r.name))}/settings" title="Settings" aria-label="Settings for ${esc(r.label)}" data-nav="messenger-settings">${NAV_GEAR}</a></div>`
     )
   }
   return (
@@ -312,7 +315,8 @@ const currentOf = (v: RailView) => v.agents.find((a) => v.path === agentBase(a.n
 /**
  * The agent switcher, in an agent page's header (Cameron, 2026-12-08: "let's put the switcher in the header, but let's drop the
  * like FV like little avatar image"): the agent's name and a caret, then a slash before the page's own name. It opens the
- * owner's agents, Waiting for approval on one that waits, then New agent. No script: a details element (NAV_JS closes it on a click elsewhere).
+ * owner's agents, Waiting for approval on one that waits, then New agent. Agent settings comes first, apart from the list (Cameron,
+ * 2026-12-16: he and a tester hunted for it at the bottom). No script: a details element (NAV_JS closes it on a click elsewhere).
  */
 export function agentSwitch(v: RailView): string {
   const cur = currentOf(v)
@@ -321,20 +325,26 @@ export function agentSwitch(v: RailView): string {
   return (
     `<details class="switch agent-switch" id="agent-switch"><summary title="Switch agent" data-nav="switch-agent"><span class="name">${esc(shown(cur))}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</summary>` +
     `<div class="menu">` +
+    `<a class="act" href="${agentBase(cur.name)}/settings" data-nav="agent-settings">${NAV_GEAR}Agent settings</a><hr>` +
     v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Waiting for approval</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
-    `<hr><a class="act" href="${agentBase(cur.name)}/settings" data-nav="agent-settings">${NAV_GEAR}Settings</a><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
+    `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
     `<span class="crumb-sep" aria-hidden="true">/</span>`
   )
 }
 
 /** A Settings page in the nav: its address, its label, what follows the label (What's new's dot), and whether it opens in a new tab (Docs). */
-type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean }
+type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean; agent?: boolean }
 
-/** The account Settings pages, in groups. Admin only for admins; What's new with its dot. */
-function settingsGroups(o: { admin?: boolean; news?: boolean }): [string, SettingsLink[]][] {
+/** What the account Settings nav shows beyond its fixed pages: the owner's agents (each to its own Settings), Admin, What's new's dot. */
+type SettingsNavOptions = { admin?: boolean; news?: boolean; agents?: { name: string; label: string }[] }
+
+/** The account Settings pages, in groups. Agents, each to its own Settings (Cameron, 2026-12-16: agent settings were hard to find
+ * from here); Admin only for admins; What's new with its dot. */
+function settingsGroups(o: SettingsNavOptions): [string, SettingsLink[]][] {
   const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
   return [
     ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications'), l('/settings/layout', 'Layout')]],
+    ...(o.agents?.length ? [['Agents', o.agents.map((a) => l(`${agentBase(a.name)}/settings`, a.label, { agent: true }))] as [string, SettingsLink[]]] : []),
     ['Connections', [...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : []), l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/settings/apps', 'Apps'), l('/settings/api-keys', 'API keys'), l('/analytics', 'Languid Analytics')]],
     ['Money', [l('/usage', 'Usage'), l('/billing', 'Billing')]],
     ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), l('/docs', 'Docs', { ext: true }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
@@ -342,17 +352,20 @@ function settingsGroups(o: { admin?: boolean; news?: boolean }): [string, Settin
 }
 
 /** The Settings groups as links, the page this is marked; cls is each link's class. */
-function settingsLinks(path: string, o: { admin?: boolean; news?: boolean }, cls = ''): string {
-  const c = cls ? ` class="${cls}"` : ''
+function settingsLinks(path: string, o: SettingsNavOptions, cls = ''): string {
+  const cl = (k: SettingsLink) => {
+    const names = [cls, k.agent ? 'agent' : ''].filter(Boolean).join(' ')
+    return names ? ` class="${names}"` : ''
+  }
   const link = (k: SettingsLink) =>
     k.ext
-      ? `<a${c} href="${k.href}"${NEW_TAB}>${k.label}${ICON_EXTERNAL}</a>`
-      : `<a${c} href="${k.href}"${path === k.href || path.startsWith(k.href + '/') ? ' aria-current="page"' : ''}>${k.label}${k.extra ?? ''}</a>`
+      ? `<a${cl(k)} href="${k.href}"${NEW_TAB}>${k.label}${ICON_EXTERNAL}</a>`
+      : `<a${cl(k)} href="${esc(k.href)}"${path === k.href || path.startsWith(k.href + '/') ? ' aria-current="page"' : ''}>${esc(k.label)}${k.extra ?? ''}</a>`
   return settingsGroups(o).map(([g, links]) => `<h2>${g}</h2>${links.map(link).join('')}`).join('')
 }
 
 /** The account Settings sub-nav, in groups; the page this is marked. The next setup step, named, while setup isn't done. A column left of the page on a computer, a row over it on a phone. */
-export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: SetupStep } = {}): string {
+export function settingsNav(path: string, o: SettingsNavOptions & { setup?: SetupStep } = {}): string {
   return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<h2>Setup</h2><a class="finish" href="/?setup=show">${SETUP_STEP_LABEL[o.setup]}</a>` : ''}${settingsLinks(path, o)}</nav>`
 }
 

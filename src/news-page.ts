@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 570, date: '2026-12-16', title: 'Agent settings are easier to find', body: 'Agent settings is now the first item in the agent switcher at the top of your agent’s pages. Settings now has an Agents section that links to each agent’s settings. In Messenger layout, the gear beside an agent opens that agent’s settings.', href: '/docs/agents#change-your-agents-settings' },
   { n: 569, date: '2026-12-16', title: 'Pictures in the Messenger layout', body: 'The agents column in Messenger layout now shows each agent’s profile picture, or its initial when it has none. The last message under each name is shown as plain text, without markdown symbols.', href: '/settings/layout' },
   { n: 568, date: '2026-12-15', title: 'Self-hosting: put Languid on your tailnet', body: 'Run ./selfhost/install.sh --tailscale with a Tailscale auth key. Languid joins your tailnet, reaches the services on it by name, and serves its pages over HTTPS to every device on it. If Tailscale stops, Languid keeps running.', href: '/docs/self-host#reach-private-and-tailscale-services' },
   { n: 567, date: '2026-12-15', title: 'Routines that run when something is published', body: 'Pick Network when you add a routine, enter a record type such as town.delve.feed.post, and your agent runs each time one is published: only ones naming your agent, or only from accounts you list. Delvetown replies, likes and follows can now wake your agent this way.', href: '/docs/routines#when-something-is-published' },

@@ -10800,7 +10800,7 @@ export function createService(opts: ServeOptions) {
         // An account Settings page gets its sub-nav, with Admin for admins and the next setup step while setup isn't done.
         if (body.includes(SETTINGS_NAV)) {
           const setup = sidebarSetupStep(state, who.did, req.headers.cookie)
-          body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin: isAdmin(who.did, installOwner(state)), news, setup }))
+          body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin: isAdmin(who.did, installOwner(state)), news, setup, agents: agents.map((a) => ({ name: a.name, label: a.you ? a.handle : agentSelfLabel(a) })) }))
         }
         // The current agent's groups (src/groups-service.ts), from the pointer index: no reads from any group.
         const did = agent ? state.agents[agent]?.agent.did : undefined

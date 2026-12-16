@@ -154,6 +154,8 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary title="Switch agent" data-nav="switch-agent"><span class="name">scout<\/span><svg class="caret"/)
   assert.match(agentSwitch({ handle: 'me.test', agents, path: '/' }), /<a class="acct agent waiting" href="\/agents\/other" title="other\.test"><span class="name">other<\/span><span class="state">Waiting for approval<\/span><\/a>/)
   assert.equal(agentSwitch({ handle: 'me.test', agents: [], path: '/' }), '')
+  // Agent settings first in the menu, for the agent the page is about, apart from the list (Cameron, 2026-12-16: hard to find).
+  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/other/memory' }), /<div class="menu"><a class="act" href="\/agents\/other\/settings" data-nav="agent-settings"><svg[^]*?<\/svg>Agent settings<\/a><hr><a class="acct agent idle" href="\/agents\/scout"/)
   // With no agent, the circle is New agent, and there are no agent pages to go to.
   const none = appRail({ handle: 'me.test', agents: [], path: '/' })
   assert.match(none, /<a class="rail-av new" href="\/agents\/new" title="New agent">/)
@@ -325,6 +327,9 @@ test('Settings has one sub-nav in groups, the next setup step by name while setu
   assert.doesNotMatch(nav, /\/admin/)
   assert.match(settingsNav('/admin', { admin: true }), /<a href="\/admin" aria-current="page">Admin<\/a>/)
   assert.doesNotMatch(settingsNav('/usage'), /class="finish"/)
+  // The owner's agents, each to its own Settings, after Account (Cameron, 2026-12-16: agent settings were hard to find).
+  assert.match(settingsNav('/usage', { agents: [{ name: 'scout', label: 'Scout' }, { name: 'x', label: '<b>' }] }), /<a href="\/settings\/layout">Layout<\/a><h2>Agents<\/h2><a class="agent" href="\/agents\/scout\/settings">Scout<\/a><a class="agent" href="\/agents\/x\/settings">&#60;b&#62;<\/a><h2>Connections/)
+  assert.doesNotMatch(settingsNav('/usage', { agents: [] }), /<h2>Agents/)
 })
 
 test('on a computer, a header with nothing to say is not drawn: the page starts at the top', () => {

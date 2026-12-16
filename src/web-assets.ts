@@ -680,7 +680,8 @@ const SYSTEM = [
   // One title per page: on a computer the heading, with the top bar's name hidden; on a phone the top bar's name, with the heading kept for screen readers.
   '@media(min-width:48rem){.app-top.titled .app-crumb{visibility:hidden}.app-top.titled .crumb-sep{display:none}}',
   '@media(max-width:47.99rem){.app-body>main h1.dup{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.app-body>main h1.dup+:is(p,.lede){margin-top:0}}',
-  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
+  // On a phone the groups' names are hidden, so agents' names would read as Settings pages: their Settings are in the header's switcher there.
+  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.agent{display:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
   // An agent's page: its name and handle, then the tab rail over its six pages (Foot and shell tabs: Comfortaa over a hairline, the current one underlined in ink).
   '.agent-head{margin:0 0 var(--s-3)}.app-body>main .agent-head h1{margin:0;font-size:var(--d-md);line-height:1.2}',
   '.agent-head .meta{margin:var(--s-1) 0 0;font-size:var(--t-xs);color:var(--muted)}',
@@ -1593,7 +1594,14 @@ const STYLE = [
     '.msgr .m-find input::-webkit-search-cancel-button{display:none}' +
     '.msgr .m-rows{flex:1;overflow-y:auto;padding:0 var(--s-2) var(--s-2);scrollbar-width:thin}' +
     '.msgr .m-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px var(--s-2);border-radius:14px;color:var(--fg);text-decoration:none;transition:background var(--fast)}' +
-    '.msgr .m-row:hover{background:var(--tint)}.msgr .m-row[aria-current]{background:var(--tint2)}.msgr .m-row[hidden]{display:none}' +
+    '.msgr .m-item:hover .m-row{background:var(--tint)}.msgr .m-row[aria-current]{background:var(--tint2)}.msgr .m-item[hidden]{display:none}' +
+    // Each row's gear to the agent's Settings: on hover or focus, in place of the time, over the row's end on a solid pill; always on the open agent's row,
+    // which keeps room for it so its time and marks stay in view (a hover never resizes anything).
+    '.msgr .m-item{position:relative}.msgr .m-item:has(.m-row[aria-current]) .m-row{padding-right:48px}' +
+    '.msgr .m-set{position:absolute;right:var(--s-2);top:50%;transform:translateY(-50%);width:32px;height:32px;box-sizing:border-box;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg);color:var(--fg);visibility:hidden}' +
+    '.msgr .m-set svg{width:16px;height:16px}.msgr .m-set:hover{background:linear-gradient(var(--tint2),var(--tint2)) var(--bg)}.msgr .m-set:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}' +
+    '.msgr .m-item:is(:hover,:focus-within,:has(.m-row[aria-current])) .m-set{visibility:visible}' +
+    '.msgr .m-item:is(:hover,:focus-within):not(:has(.m-row[aria-current])) .m-t{visibility:hidden}' +
     `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;border:1.5px solid var(--fg);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1;position:relative}` +
     // The picture covers the ring and the initial; with none (a transparent image) or a failed load, they show through.
     '.msgr .m-av img{position:absolute;inset:-1.5px;width:calc(100% + 3px);height:calc(100% + 3px);max-width:none;border-radius:var(--r-pill);object-fit:cover}' +

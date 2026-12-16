@@ -46,6 +46,9 @@ test('the column lists agents newest first, unloaded ones last, with initial, ti
   assert.match(html, /<span class="m-av" aria-hidden="true">V<img src="\/avatar\/did:plc:void\?v=bafy" alt="" width="36" height="36" decoding="async" loading="lazy"><\/span>/)
   assert.equal(html.match(/<img /g)?.length, 1)
   assert.match(messengerColumn([{ name: 'x', label: '<b>', handle: 'x.test', text: '<i>' }]), /&#60;b&#62;[^]*&#60;i&#62;/)
+  // Each row has a gear to that agent's Settings, beside the row's link, named for screen readers (Cameron, 2026-12-16).
+  assert.equal(html.match(/class="m-set"/g)?.length, 5)
+  assert.match(html, /<div class="m-item" data-name="void void\.test"><a class="m-row" href="\/agents\/void"[^]*?<\/a><a class="m-set" href="\/agents\/void\/settings" title="Settings" aria-label="Settings for Void" data-nav="messenger-settings"><svg[^]*?<\/svg><\/a><\/div>/)
 })
 
 test('latestMessage is the newest thread\'s last words, the owner\'s marked, kept with recentThreads', () => {
@@ -152,6 +155,23 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       assert.equal(Math.round(m.acts.top), Math.round(m.crumb.top + (m.crumb.height - m.acts.height) / 2), `buttons beside the title (${where})`)
       assert.ok(m.acts.right <= size.width, `buttons on screen (${where})`)
       assert.ok(m.scroll <= 0, `no sideways scroll (${where})`)
+      // The gear: always on the open agent's row, clear of its time; on another row only on hover, the row's size unchanged.
+      const gear = await page.evaluate(() => {
+        const cur = document.querySelector('.m-item:has([aria-current])')!
+        const r = (e: Element) => e.getBoundingClientRect()
+        return { set: r(cur.querySelector('.m-set')!), t: r(cur.querySelector('.m-t')!), shown: getComputedStyle(cur.querySelector('.m-set')!).visibility, other: getComputedStyle(document.querySelector('.m-item:not(:has([aria-current])) .m-set')!).visibility }
+      })
+      assert.equal(gear.shown, 'visible', `gear on the open row (${where})`)
+      assert.ok(gear.t.right <= gear.set.left, `its time clear of the gear (${where})`)
+      assert.equal(gear.other, 'hidden', `no gear on other rows (${where})`)
+      const larry = page.locator('.m-item', { has: page.locator('.m-nm', { hasText: 'Larry' }) })
+      const before = await larry.boundingBox()
+      await larry.hover()
+      assert.equal(await larry.locator('.m-set').isVisible(), true, `gear on hover (${where})`)
+      assert.deepEqual(await larry.boundingBox(), before, `hover keeps the row's size (${where})`)
+      // The gear is what's under the pointer there, not the row's own link.
+      const hit = await larry.locator('.m-set').evaluate((el) => { const b = el.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('a')?.getAttribute('href') })
+      assert.equal(hit, '/agents/larry/settings', `the gear goes to its Settings (${where})`)
       // A picture that fails to load (404 here) goes, and the initial shows.
       await page.waitForFunction(() => !document.querySelector('.msgr .m-av img'))
       await page.fill('.m-find input', 'sco')
