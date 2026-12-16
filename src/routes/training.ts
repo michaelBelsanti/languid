@@ -1,4 +1,6 @@
 // /training: the owner's training runs (src/training.ts). Gated to LANGUID_TRAINING_HANDLES.
+import { cookie } from '../oauth.ts'
+import { AGENT_COOKIE } from '../web-assets.ts'
 import type http from 'node:http'
 import { failuresPage, newRunPage, runPage, stepPage, trainingPage } from '../training-page.ts'
 import { runFromForm, Training, TRAINING_PATH, type GateState, type RunView } from '../training.ts'
@@ -117,7 +119,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
           return writePage(req, res, newRunPage({ agents, checkpoints: await checkpoints(), notice: { text, error: true }, form }))
         }
       }
-      return writePage(req, res, newRunPage({ agents, agent: url.searchParams.get('agent') ?? undefined, checkpoints: await checkpoints(), notice: noticeFor(path) }))
+      return writePage(req, res, newRunPage({ agents, agent: url.searchParams.get('agent') ?? (() => { const c = cookie(req.headers.cookie, AGENT_COOKIE); return c ? decodeURIComponent(c) : undefined })(), checkpoints: await checkpoints(), notice: noticeFor(path) }))
     }
 
     // An agent's labels: /training/<agent>/labels, one task at /training/<agent>/labels/<task>, either as JSON with .json.

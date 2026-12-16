@@ -114,7 +114,8 @@ export function notifyPage(v: NotifyView): Page {
       )
 
   // Colibri: where each agent in a Colibri Space posts, on its own settings page.
-  const colibri = v.colibri?.length ? row(v.colibri.map((c) => `<a class="k-btn" href="${esc(c.href)}">${esc(c.name)}</a>`).join('')) : note('Not in a Space')
+  // One agent's link, or a count: never a button for every agent (each agent's Apps → Colibri has its channels).
+  const colibri = !v.colibri?.length ? note('Not in a Space') : v.colibri.length === 1 ? row(`<a class="k-btn" href="${esc(v.colibri[0].href)}">${esc(v.colibri[0].name)}</a>`) : note(`${v.colibri.length} agents in a Space`)
 
   const p = v.push
   let browser: string

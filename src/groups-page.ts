@@ -75,7 +75,7 @@ export function spaceChips(spaces: GroupSpace[]): string {
 const managePath = (agent: string, group: string) => `/settings/groups/${encodeURIComponent(agent)}/${encodeURIComponent(group)}`
 
 /** Settings → Groups. */
-export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: string; notice?: Notice }): Page {
+export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: string; notice?: Notice; /** The owner's current agent: who Ask to join is for (never a list of every agent). */ current?: string }): Page {
   const several = v.agents.length > 1
   const member = v.rows.filter((r) => r.group.status === 'member')
   const pending = v.rows.filter((r) => r.group.status === 'pending')
@@ -84,7 +84,10 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
     : !v.agents.length
       ? `<p class="k-empty">No agents yet. <a href="/agents/new">New agent</a></p>`
       : `<form class="g-join" method="post" action="/settings/groups">${hidden('action', 'join')}` +
-        (several ? `<select name="agent" aria-label="Agent">${v.agents.map((a) => `<option value="${esc(a.name)}">${esc(agentLabel(a))}</option>`).join('')}</select>` : hidden('agent', v.agents[0].name)) +
+        (() => {
+          const a = v.agents.find((x) => x.name === v.current) ?? v.agents[0]
+          return hidden('agent', a.name) + (several ? `<span class="g-for">For <b>${esc(agentLabel(a))}</b></span>` : '')
+        })() +
         `<input name="group" placeholder="Group handle, like rustmeetup.nyc" aria-label="Group handle" autocomplete="off" spellcheck="false" required>` +
         `<button class="k-primary">Ask to join</button></form>`
   const row = (r: GroupRow) =>

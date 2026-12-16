@@ -7,8 +7,8 @@ import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
 import { esc, toast, page, type Page } from './web.ts'
 
 export interface ChatAppsView {
-  /** The owner's agents: each has its own ACP line. */
-  agents: { label: string; handle: string }[]
+  /** The owner's current agent (the last one opened): the ACP line names it. Never every agent. */
+  agent?: { label: string; handle: string }
   mcpUrl: string
   /** The owner's Discord and Telegram bots by name. */
   chat: { discord: string[]; telegram: string[] }
@@ -30,7 +30,8 @@ const plainRow = (letter: string, title: string, line: string, right: string) =>
 const copy = (text: string, label = 'Copy') => `<button type="button" class="k-quiet" data-copy-text="${esc(text)}">${esc(label)}</button>`
 
 export function chatAppsPage(v: ChatAppsView): Page {
-  const acp = (a: { label: string; handle: string }) => plainRow('π', v.agents.length > 1 ? `ACP · ${a.label}` : 'pi, Zed and other ACP apps', `<code>${esc(`languid acp ${a.handle}`)}</code>`, copy(`languid acp ${a.handle}`))
+  const a = v.agent
+  const acp = a ? plainRow('π', 'pi, Zed and other ACP apps', `<code>${esc(`languid acp ${a.handle}`)}</code>`, copy(`languid acp ${a.handle}`)) : ''
   const from = section(
     'Talk to your agents from',
     `<ul class="k-list">` +
@@ -38,7 +39,7 @@ export function chatAppsPage(v: ChatAppsView): Page {
       linkRow('/settings/apps/telegram', 'T', 'Telegram', v.chat.telegram.length ? esc(v.chat.telegram.join(', ')) : 'Link Telegram') +
       plainRow('C', 'Claude and ChatGPT', `Custom connector · <code>${esc(v.mcpUrl)}</code>`, copy(v.mcpUrl, 'Copy address')) +
       plainRow('›', 'Claude Code', `<code>${esc(`claude mcp add --transport http languid ${v.mcpUrl}`)}</code>`, copy(`claude mcp add --transport http languid ${v.mcpUrl}`)) +
-      v.agents.map(acp).join('') +
+      acp +
       `</ul>`,
     `<a href="/docs/mcp" target="_blank" rel="noopener">How it works</a>`,
   )

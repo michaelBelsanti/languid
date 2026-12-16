@@ -299,9 +299,11 @@ test('the Discord page: setup steps when empty, a fold when not, the current age
   const empty = discordPage({ bots: [], agents, current: 'blip' }).body
   assert.match(empty, /<ol class="dc-steps">/)
   assert.doesNotMatch(empty, /<details/)
-  assert.match(empty, /<option value="blip" selected>Blip<\/option>/)
+  // The Add form is for the current agent: no list of every agent.
+  assert.match(empty, /<input type="hidden" name="agent" value="blip"><b class="one-agent" id="agent">Blip<\/b>/)
+  assert.doesNotMatch(empty, /<option value="scout"/)
   assert.match(empty, /name="token" class="dc-token" type="password" autocomplete="off"/)
-  assert.match(discordPage({ bots: [], agents, current: 'gone' }).body, /<option value="scout" selected>/)
+  assert.match(discordPage({ bots: [], agents, current: 'gone' }).body, /name="agent" value="scout"/)
   const row = { appId: '1234567890123', name: 'blipbot', agent: 'blip', online: true, routes: 0, listen: false, threads: true, anyone: false, approvals: true, servers: 0, addedAt: new Date().toISOString(), invite: 'x' }
   const listed = discordPage({ bots: [row, { ...row, appId: '1234567890124', name: 'pic', avatar: '/discord/1234567890124/avatar?v=abc' }], agents, current: 'blip' }).body
   assert.match(listed, /<details class="dc-more"><summary>Add another bot<\/summary>/)

@@ -344,13 +344,17 @@ type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean
 /** What the account Settings nav shows beyond its fixed pages: the owner's agents (each to its own Settings), Admin, What's new's dot. */
 type SettingsNavOptions = { admin?: boolean; news?: boolean; agents?: { name: string; label: string }[] }
 
+/** How many agents the Settings nav lists before All agents. */
+export const AGENTS_IN_NAV = 8
+
 /** The account Settings pages, in groups (2026-12-16: account Settings holds only what belongs to the owner). Agents, each to its
  * own Settings, and New agent; Admin only for admins; What's new with its dot. Docs is in the account menu. */
 function settingsGroups(o: SettingsNavOptions): [string, SettingsLink[]][] {
   const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
   return [
     ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications'), l('/settings/layout', 'Layout')]],
-    ['Agents', [...(o.agents ?? []).map((a) => l(`${agentBase(a.name)}/settings`, a.label, { agent: true })), l('/agents/new', 'New agent')]],
+    // A few agents, then All agents once there are more (2026-12-16: a list of every agent doesn't scale to hundreds).
+    ['Agents', [...(o.agents ?? []).slice(0, AGENTS_IN_NAV).map((a) => l(`${agentBase(a.name)}/settings`, a.label, { agent: true })), ...((o.agents?.length ?? 0) > AGENTS_IN_NAV ? [l('/settings/agents', 'All agents')] : []), l('/agents/new', 'New agent')]],
     ['Connections', [l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/settings/apps', 'Chat apps'), l('/settings/api-keys', 'API keys'), ...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : [])]],
     ['Money', [l('/billing', 'Billing', { also: ['/plans'] }), l('/usage', 'Usage')]],
     ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],

@@ -22,6 +22,8 @@ type Notice = { text: string; error?: boolean }
 export interface TelegramView {
   rows: TelegramRow[]
   agents: Agent[]
+  /** The owner's current agent (the last one opened): what Languid's bot links. */
+  current?: string
   /** Languid's own bot, when this service has one. */
   shared?: { username: string }
   notice?: Notice
@@ -30,6 +32,8 @@ export interface TelegramView {
 export interface TelegramBotView {
   bot: TelegramRow
   agents: Agent[]
+  /** The owner's current agent: the bot can switch to it. */
+  current?: string
   places: PlaceRow[]
   activity: Activity[]
   /** Who may DM an own bot, requests waiting, and paired senders (src/inbound/pairing.ts). */
@@ -48,8 +52,21 @@ const hidden = (name: string, value: string) => `<input type="hidden" name="${es
 /** An agent by what its owner calls it, else its handle: never the slug, which means nothing for an own-account agent. */
 const shownName = (a: Agent) => a.displayName ?? a.handle
 
-const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
-  `<select name="agent" id="${esc(id)}" aria-label="Agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(shownName(a))}</option>`).join('')}</select>`
+/**
+ * The agent a form is for: one agent, never a list of every agent (Cameron, 2026-12-16: menus that list every agent don't
+ * scale to hundreds). The chosen one, else the current agent (the last one opened), else the first; switch agents with
+ * the header's switcher.
+ */
+const oneAgent = (agents: Agent[], chosen?: string, id = 'agent') => {
+  const a = agents.find((x) => x.name === chosen) ?? agents[0]
+  return a ? `${hidden('agent', a.name)}<b class="one-agent" id="${esc(id)}">${esc(shownName(a))}</b>` : ''
+}
+
+/** A bot's agent: its name, and Switch to the current agent when that's another one. */
+const botAgent = (agents: Agent[], action: string, agent: string, current?: string, note = '') => {
+  const to = current && current !== agent ? agents.find((x) => x.name === current) : undefined
+  return `<span>${esc(nameOf(agents, agent))}</span>` + (to ? `<form method="post" action="${action}">${hidden('action', 'agent')}${hidden('agent', to.name)}<button class="small">Switch to ${esc(shownName(to))}</button></form>${note}` : '')
+}
 
 const nameOf = (agents: Agent[], name: string) => {
   const a = agents.find((x) => x.name === name)
@@ -113,7 +130,7 @@ export function telegramPage(v: TelegramView): Page {
     ? section(
         'Languid’s bot',
         v.agents.length
-          ? `<form method="get" action="/telegram/link" target="_blank" class="k-inline">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary" data-reload-on-return>Open Telegram</button></form>`
+          ? `<form method="get" action="/telegram/link" target="_blank" class="k-inline"><span>For ${oneAgent(v.agents, v.current, 'link-agent')}</span><button class="k-primary" data-reload-on-return>Open Telegram</button></form>`
           : `<p class="k-empty">Make an agent first.</p>`,
       )
     : ''
@@ -146,7 +163,7 @@ export function telegramNewPage(v: TelegramNewView): Page {
     ? setupSteps(0) +
       `<form method="post" action="/telegram/new" class="k-form tg-add">` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" placeholder="123456:ABC…" required autofocus>` +
-      `<label for="agent">Agent</label>${agentSelect(v.agents, v.agent)}` +
+      `<p class="tg-for">For ${oneAgent(v.agents, v.agent)}</p>` +
       `<button class="k-primary">Add bot</button></form>`
     : `<p class="k-empty">Make an agent first.</p>`
   return page(
@@ -201,7 +218,7 @@ export function telegramBotPage(v: TelegramBotView): Page {
     `<span class="k-note">${b.approvals ? 'In your direct messages, never in groups.' : 'In your <a href="/inbox">Inbox</a> only.'}</span>`
 
   const about = kv([
-    ['Agent', `<form method="post" action="${action}">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>`],
+    ['Agent', botAgent(v.agents, action, b.agent, v.current)],
     ['Your Telegram', account],
     ['Messages', delivery],
     ['Threads as topics', topics],

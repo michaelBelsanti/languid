@@ -1,6 +1,8 @@
 // /computers and /computers/<name>: the signed-in owner's computers, which agents each works for,
 // join codes, and the cloud sandbox. The forms post to /computers (with back=computer from one
 // computer's page).
+import { cookie } from '../oauth.ts'
+import { AGENT_COOKIE } from '../web-assets.ts'
 import type http from 'node:http'
 import { isActive, PLANS, type BillingEntry } from '../billing.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite, reusableCodePage } from '../computers.ts'
@@ -171,7 +173,7 @@ export function computersRoutes(ctx: PageCtx, deps: ComputersDeps): Route[] {
       const computer = rows.get(detail)
       if (!computer) return writePage(req, res, notFoundPage(url.pathname))
       const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-      return writePage(req, res, computerPage({ computer, agents, handles, names, viewer: who.did, zone: zoneOf(req), ...notice }))
+      return writePage(req, res, computerPage({ computer, agents, current: (() => { const c = cookie(req.headers.cookie, AGENT_COOKIE); return c ? decodeURIComponent(c) : undefined })(), handles, names, viewer: who.did, zone: zoneOf(req), ...notice }))
     }
     const p = computersPage({
       computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),

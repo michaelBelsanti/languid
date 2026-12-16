@@ -144,7 +144,7 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
     if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), current: currentAgent(reads.agentNamesOf(who.did), req.headers.cookie), ...notice }))
     const d = await discord.detail(who.did, app)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
-    return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), zone: zoneOf(req), ...notice }))
+    return writePage(req, res, discordBotPage({ ...d, agents: agents(), current: currentAgent(reads.agentNamesOf(who.did), req.headers.cookie), computers: await agentComputers(who.did, d.bot.agent), zone: zoneOf(req), ...notice }))
   }
 
   return [{ match: (url) => url.pathname === '/discord' || url.pathname.startsWith('/discord/'), handle: discordRequest }]

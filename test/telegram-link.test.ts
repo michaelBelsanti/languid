@@ -75,7 +75,7 @@ test('Link Telegram is a link that redirects to t.me with a fresh code, for the 
   assert.equal(add.status, 200)
   const addHtml = await add.text()
   assert.match(addHtml, /<form method="post" action="\/telegram\/new"/)
-  assert.match(addHtml, /<option value="first" selected>/)
+  assert.match(addHtml, /<input type="hidden" name="agent" value="first">/)
   const bad = await fetch(`${url}/telegram/new`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${aliceToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'agent=nobody&token=x' })
   assert.equal(bad.status, 303)
   assert.match(bad.headers.get('location')!, /^\/telegram\/new/)

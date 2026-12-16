@@ -8,7 +8,7 @@ import { keyFromPath, telegramBotPage, telegramNewPage, telegramPage } from '../
 import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route, WebSession } from './ctx.ts'
 
-export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
+export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots, currentAgent?: (names: string[], cookies: string | undefined) => string | undefined): Route[] {
   const { reads, log, signedInPage, issueNotice, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, handleOf, limit, tooMany } = ctx
   const MAX_BODY = ctx.maxBody
   /** An agent for the pages: its handle, and its display name when it has one. */
@@ -64,7 +64,7 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const agents = mine.map(agentView)
     const want = url.searchParams.get('agent') ?? undefined
-    return writePage(req, res, telegramNewPage({ agents, ...(want && mine.includes(want) ? { agent: want } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }))
+    return writePage(req, res, telegramNewPage({ agents, ...(want && mine.includes(want) ? { agent: want } : currentAgent?.(mine, req.headers.cookie) ? { agent: currentAgent(mine, req.headers.cookie) } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }))
   }
 
   async function telegramRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -181,10 +181,10 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
     const shared = telegram.sharedBot()
-    if (!key) return writePage(req, res, telegramPage({ rows: telegram.list(who.did), agents: agents(), ...(shared ? { shared } : {}), ...notice }))
+    if (!key) return writePage(req, res, telegramPage({ rows: telegram.list(who.did), agents: agents(), current: currentAgent?.(reads.agentNamesOf(who.did), req.headers.cookie), ...(shared ? { shared } : {}), ...notice }))
     const d = telegram.detail(who.did, key)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
-    return writePage(req, res, telegramBotPage({ ...d, agents: agents(), zone: zoneOf(req), ...notice }))
+    return writePage(req, res, telegramBotPage({ ...d, agents: agents(), current: currentAgent?.(reads.agentNamesOf(who.did), req.headers.cookie), zone: zoneOf(req), ...notice }))
   }
 
 

@@ -126,6 +126,7 @@ import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.
 import { cardsFor as mcpCardsFor, clearCard as clearMcpCard, serverName, setCard as setMcpCard } from './mcp-signin-cards.ts'
 import { guardedMcpFetch } from './mcp-net.ts'
 import { chatAppsPage } from './apps-page.ts'
+import { agentsListPage } from './agents-list-page.ts'
 import type { AppsHub } from './account-apps-page.ts'
 import { CONNECT_APPS, PendingConnects, } from './mcp-connect.ts'
 import { authWords, connection, CONNECTIONS, DELVE_APPVIEW } from './connections.ts'
@@ -14463,16 +14464,15 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Settings → Chat apps: where the owner talks to their agents from (Discord, Telegram, the MCP connector, Claude Code, ACP). */
-  function chatAppsView(owner: string, url: URL, mcpUrl: string) {
-    const agents = reads.agentNamesOf(owner).map((n) => {
-      const e = reads.agent(n)
-      return { label: e ? displayNameOf(e) : n, handle: e?.agent.handle ?? n }
-    })
+  function chatAppsView(owner: string, url: URL, mcpUrl: string, cookies: string | undefined) {
+    const current = currentAgent(reads.agentNamesOf(owner), cookies)
+    const e = current ? reads.agent(current) : undefined
+    const agent = current ? { label: e ? displayNameOf(e) : current, handle: e?.agent.handle ?? current } : undefined
     const done = takeNotice(owner, '/settings/apps', 'done', url.searchParams.get('done')?.slice(0, 300))
     const failed = takeNotice(owner, '/settings/apps', 'error', url.searchParams.get('error')?.slice(0, 300))
     const shown = failed ? { text: failed, error: true } : done ? { text: done } : undefined
     return chatAppsPage({
-      agents,
+      ...(agent ? { agent } : {}),
       mcpUrl,
       chat: {
         discord: discord.list(owner).map((b) => b.name),
@@ -15878,7 +15878,7 @@ export function createService(opts: ServeOptions) {
       },
     }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
-    ...telegramRoutes(pageCtx, telegram),
+    ...telegramRoutes(pageCtx, telegram, currentAgent),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
     ...passwordResetRoutes(pageCtx, {
@@ -16406,7 +16406,19 @@ export function createService(opts: ServeOptions) {
       const who = signedInPage(req, res, ip)
       if (!who) return
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-      return writePage(req, res, chatAppsView(who.did, url, `${origin}/mcp`))
+      return writePage(req, res, chatAppsView(who.did, url, `${origin}/mcp`, req.headers.cookie))
+    }
+    if (url.pathname === '/settings/agents' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const who = signedInPage(req, res, ip)
+      if (!who) return
+      // Most recently active first, as the switcher and Home pick the current one.
+      const names = reads.agentNamesOf(who.did)
+      const latest = new Map(names.map((n) => [n, loadedStores.get(n)?.threadList()[0]?.updatedAt ?? '']))
+      const agents = [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!)).map((n) => {
+        const e = reads.agent(n)
+        return { name: n, label: e ? displayNameOf(e) : n, handle: e?.agent.handle ?? n }
+      })
+      return writePage(req, res, agentsListPage({ agents }))
     }
     if (url.pathname === '/settings/models' || url.pathname.startsWith('/settings/models/')) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === NEWS_PATH) {

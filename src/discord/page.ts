@@ -30,6 +30,8 @@ export interface DiscordView {
 export interface BotView {
   bot: BotRow
   agents: Agent[]
+  /** The owner's current agent: the bot can switch to it. */
+  current?: string
   servers: { id: string; name: string }[]
   routes: RouteRow[]
   activity: Activity[]
@@ -77,8 +79,21 @@ const hidden = (name: string, value: string) => `<input type="hidden" name="${es
 
 const shownName = (a: Agent) => a.displayName ?? a.name
 
-const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
-  `<select name="agent" id="${esc(id)}" class="dc-agent" aria-label="Agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(shownName(a))}</option>`).join('')}</select>`
+/**
+ * The agent a form is for: one agent, never a list of every agent (Cameron, 2026-12-16: menus that list every agent don't
+ * scale to hundreds). The chosen one, else the current agent (the last one opened), else the first; switch agents with
+ * the header's switcher.
+ */
+const oneAgent = (agents: Agent[], chosen?: string, id = 'agent') => {
+  const a = agents.find((x) => x.name === chosen) ?? agents[0]
+  return a ? `${hidden('agent', a.name)}<b class="one-agent" id="${esc(id)}">${esc(shownName(a))}</b>` : ''
+}
+
+/** A bot's agent: its name, and Switch to the current agent when that's another one. */
+const botAgent = (agents: Agent[], action: string, agent: string, current?: string, note = '') => {
+  const to = current && current !== agent ? agents.find((x) => x.name === current) : undefined
+  return `<span>${esc(nameOf(agents, agent))}</span>` + (to ? `<form method="post" action="${action}">${hidden('action', 'agent')}${hidden('agent', to.name)}<button class="small">Switch to ${esc(shownName(to))}</button></form>${note}` : '')
+}
 
 const nameOf = (agents: Agent[], name: string) => {
   const a = agents.find((x) => x.name === name)
@@ -122,7 +137,7 @@ export function discordPage(v: DiscordView): Page {
     `<li><b>Copy the token</b><span>On the Bot tab, press Reset Token and copy it.</span><span>Turn on Message Content Intent there too, so your agent can read the channel.</span></li>` +
     `<li><b>Connect</b><form method="post" action="/discord" class="dc-connect">${hidden('action', 'add')}<div class="dc-fields">` +
     `<label for="token">Bot token<input id="token" name="token" class="dc-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste bot token" required></label>` +
-    `<label for="agent">Agent${agentSelect(v.agents, chosen)}</label></div>` +
+    `<p class="dc-for">For ${oneAgent(v.agents, chosen)}</p></div>` +
     `<button class="k-primary">Add bot</button></form></li>` +
     `</ol>`
   const add = !v.agents.length
@@ -169,7 +184,7 @@ export function discordBotPage(v: BotView): Page {
     (['listen', 'threads', 'anyone', 'approvals'] as const).map((f) => hidden(f, f === field ? (on ? 'off' : 'on') : b[f] ? 'on' : 'off')).join('') +
     `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
   const about = kv([
-    ['Agent', `<form method="post" action="${action}">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form><span class="k-note">Switching starts new threads.</span>`],
+    ['Agent', botAgent(v.agents, action, b.agent, v.current, '<span class="k-note">Switching starts new threads.</span>')],
     ['Servers', v.servers.length ? `<span>${v.servers.map((s) => esc(s.name)).join(', ')}</span>${invite('Add to another', 'k-note')}` : `<span class="k-note">None yet</span>`],
     ['Reads messages', b.noContent ? `<span class="k-note">Only DMs and mentions</span>` : `<span>${b.online ? 'Yes' : '—'}</span>`],
     ['Added', `<span>${esc(since(b.addedAt))}</span>`],

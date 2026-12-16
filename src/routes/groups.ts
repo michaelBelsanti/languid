@@ -1,6 +1,8 @@
 // Groups (src/groups-service.ts): the owner's ai.languid.group.* methods, the two methods group hosts
 // call (notifySpaceUpdate, confirmRegistration), and the pages: Settings → Groups, one group's Manage
 // page, and the agent's group thread list.
+import { cookie } from '../oauth.ts'
+import { AGENT_COOKIE } from '../web-assets.ts'
 import type http from 'node:http'
 import type { Groups, GroupSettings } from '../groups-service.ts'
 import { GroupError, groupsEnabled, type GroupPointer } from '../groups.ts'
@@ -250,7 +252,7 @@ export function groupRoutes(ctx: PageCtx, d: GroupPagesDeps): Route[] {
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/settings/groups', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/settings/groups', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, groupsPage({ agents, rows: await rowsFor(who.did), enabled: enabled.on ? undefined : enabled.reason, notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+    return writePage(req, res, groupsPage({ agents, current: (() => { const c = cookie(req.headers.cookie, AGENT_COOKIE); return c ? decodeURIComponent(c) : undefined })(), rows: await rowsFor(who.did), enabled: enabled.on ? undefined : enabled.reason, notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
   }
 
   async function manageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {

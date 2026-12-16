@@ -66,6 +66,8 @@ export interface ComputerView {
   computer: ComputerRow
   viewer?: string
   agents: string[]
+  /** The owner's current agent (the last one opened): the one switch on this page. */
+  current?: string
   handles?: Record<string, string>
   names?: Record<string, string>
   zone?: string
@@ -305,16 +307,15 @@ export function computerPage(v: ComputerView): Page {
   if (c.registeredAt) rows.push(['Joined', `<span>${esc(shortWhen(c.registeredAt, zone))}</span>`])
   if (c.labels && Object.keys(c.labels).length) rows.push(['Labels', `<span>${esc(labelText(c.labels))}</span>`])
 
-  const agents = v.agents.length
-    ? `<form method="post" action="/computers">${hidden('action', 'assign')}${hidden('name', c.name)}${hidden('back', 'computer')}<ul class="k-list">` +
-      v.agents
-        .map(
-          (a) =>
-            `<li><label class="k-row"><input type="checkbox" name="agent" value="${esc(a)}"${c.agents.includes(a) ? ' checked' : ''}>` +
-            `<span class="k-main"><span class="k-title">${esc(names[a] ?? a)}</span>${v.handles?.[a] ? `<span class="k-sub">${esc(v.handles[a])}</span>` : ''}</span></label></li>`,
-        )
-        .join('') +
-      `</ul><p class="cm-save"><button class="small">Save</button></p></form>`
+  // How many agents it works for, and one switch for the current agent: never a box for every agent (2026-12-16). Each
+  // agent picks its computers in its own Settings → Computers.
+  const cur = v.current && v.agents.includes(v.current) ? v.current : v.agents[0]
+  const on = !!cur && c.agents.includes(cur)
+  const others = c.agents.filter((a) => a !== cur)
+  const agents = cur
+    ? `<ul class="k-list"><li><div class="k-row"><span class="k-main"><span class="k-title">${esc(names[cur] ?? cur)}</span>${others.length ? `<span class="k-sub">And ${others.length} other agent${others.length === 1 ? '' : 's'}</span>` : ''}</span>` +
+      `<span class="k-do"><form method="post" action="/computers">${hidden('action', 'assign')}${hidden('name', c.name)}${hidden('back', 'computer')}${others.map((a) => hidden('agent', a)).join('')}${on ? '' : hidden('agent', cur)}` +
+      `<button type="submit" class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(`${names[cur] ?? cur} works on ${c.name}`)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form></span></div></li></ul>`
     : `<p class="k-empty">No agents yet.</p>`
 
   return page(

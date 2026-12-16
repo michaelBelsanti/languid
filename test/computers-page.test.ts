@@ -102,7 +102,8 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   assert.match(html, /<span class="k-tag on"><i aria-hidden="true"><\/i>Online<\/span>/)
   assert.doesNotMatch(html, /Offline/)
   const page = async () => (await fetch(`${url}/computers/box`, { headers: { cookie, accept: 'text/html' } })).text()
-  assert.match(await page(), new RegExp(`name="agent" value="${entry.name}" checked`))
+  // One switch, for the current agent: on, and pressing it sends the set without it (never a box per agent).
+  assert.match(await page(), /role="switch" aria-checked="true" aria-label="[^"]+ works on box"/)
   assert.equal((await fetch(`${url}/computers/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
 
   // Unticking takes it away from the agent; ticking gives it back.
@@ -110,7 +111,7 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   assert.equal(r.status, 303)
   assert.match(r.headers.get('location')!, /done=/)
   assert.deepEqual(await agentMachines(), [])
-  assert.doesNotMatch(await page(), /<input[^>]+name="agent"[^>]+checked/)
+  assert.match(await page(), new RegExp(`name="agent" value="${entry.name}"><button type="submit" class="k-sw" role="switch" aria-checked="false"`))
   r = await post({ action: 'assign', name: 'box', agent: entry.name, back: 'computer' })
   assert.equal(r.status, 303)
   assert.match(r.headers.get('location')!, /^\/computers\/box\?done=/, 'back to the computer page')

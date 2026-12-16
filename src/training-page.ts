@@ -273,7 +273,9 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
   const agent = f?.get('agent') ?? v.agent ?? v.agents[0]?.name
   const base = f?.get('base') ?? BASES[0].id
   const opt = (value: string, label: string, on: boolean) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(label)}</option>`
-  const agents = `<select name="agent" id="tr-agent">${v.agents.map((a) => opt(a.name, a.handle ?? a.name, a.name === agent)).join('')}</select>`
+  // One agent, never a list of every agent: the one named (?agent=), else the first; open Training from an agent to pick it.
+  const one = v.agents.find((a) => a.name === agent)
+  const agents = one ? `<input type="hidden" name="agent" value="${esc(one.name)}"><b id="tr-agent">${esc(one.handle ?? one.name)}</b>` : ''
   const bases =
     `<select name="base" id="tr-base">` +
     BASES.map((b) => opt(b.id, b.free ? `${b.name} · free` : b.text ? `${b.name} · text only` : b.name, b.id === base)).join('') +
