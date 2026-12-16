@@ -136,3 +136,21 @@ test('the run page shows a batch-summed loss as the mean per example', async () 
   assert.match(html, /<h2>Mean loss per example<\/h2>/)
   assert.match(html, /aria-label="Mean loss per example from 3\.00 at step 1 to 0\.200 at step 2"/)
 })
+
+test('what the judge reads: the full context by default, the turn, the message and reply, or the last characters', async () => {
+  const { judgeText, judgeContextOf, contextLabel, DEFAULT_JUDGE_CONTEXT, MAX_JUDGE_CHARS } = await import('../src/grading.ts')
+  const turn = { text: '[where]: the owner’s chat\n[message]: and yeast?\n[reply]: 7 g.\n[sends]: none: nothing was posted or sent', final: '7 g.' }
+  const full = () => ({ system: 'You are Basil.', summary: 'They bake bread.', before: [{ role: 'user', text: 'salt for 500 g?' }, { role: 'assistant', text: '10 g.', calls: ['web_search({}) -> ok'] }] })
+  assert.deepEqual(DEFAULT_JUDGE_CONTEXT, { mode: 'full' })
+  assert.equal(judgeText({ mode: 'full' }, turn, full, 'and yeast?'), "[agent's system prompt]:\nYou are Basil.\n\n[summary of earlier in the thread]: They bake bread.\n[message]: salt for 500 g?\n[agent]: 10 g.\n[call] web_search({}) -> ok\n--- the turn being graded ---\n" + turn.text)
+  assert.equal(judgeText({ mode: 'turn' }, turn, full, 'and yeast?'), turn.text)
+  assert.equal(judgeText({ mode: 'recent' }, turn, full, 'and yeast?'), '[message]: and yeast?\n[reply]: 7 g.')
+  assert.equal(judgeText({ mode: 'chars', chars: 1000 }, turn, full, 'x').length <= 1000 + 20, true)
+  // Too long: the system prompt's head and the newest part, the cut marked.
+  const long = () => ({ system: 'S'.repeat(60_000), before: Array.from({ length: 400 }, (_, i) => ({ role: 'user', text: `message ${i} `.repeat(80) })) })
+  const t = judgeText({ mode: 'full' }, turn, long, 'x')
+  assert.ok(t.length <= MAX_JUDGE_CHARS)
+  assert.match(t, /^\[agent's system prompt\]:\nS{39975}…\n\n\(earlier cut\)…/)
+  assert.ok(t.endsWith(turn.text), 'the turn graded is always there')
+  assert.deepEqual([judgeContextOf({ mode: 'chars', chars: 5 }), judgeContextOf({ mode: 'nope' }), contextLabel({ mode: 'chars', chars: 2000 })], [{ mode: 'chars', chars: 1000 }, undefined, 'chars:2000'])
+})

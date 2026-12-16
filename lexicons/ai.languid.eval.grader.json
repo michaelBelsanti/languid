@@ -125,6 +125,11 @@
             "maxLength": 400,
             "maxGraphemes": 40,
             "description": "A shorthand of two to five words for lists and the chat margin (\"Bluesky post length\"); the whole line is `name`. Written by the owner or the agent, or made by Languid for graders without one."
+          },
+          "context": {
+            "type": "ref",
+            "ref": "ai.languid.eval.defs#judgeContext",
+            "description": "What the judge reads for this grader, in place of the agent's setting."
           }
         }
       }

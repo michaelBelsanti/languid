@@ -181,6 +181,7 @@
         "grade": { "type": "boolean", "description": "Grade each finished reply against the agent's evals. Off by default." },
         "gradeDailyCents": { "type": "integer", "minimum": 0, "description": "What grading may spend in a UTC day, in US cents." },
         "gradeAsked": { "type": "boolean", "description": "The owner answered whether to grade the agent, so Languid doesn't ask again." },
+        "judgeContext": { "type": "ref", "ref": "ai.languid.eval.defs#judgeContext", "description": "What the judge reads when it grades a reply. Unset: full." },
         "rubricAware": { "type": "boolean", "description": "The agent's enabled graders (not the held-out ones) go in its prompt as one <graders> block, which training data leaves out. Off by default." },
         "goodEra": {
           "type": "ref",

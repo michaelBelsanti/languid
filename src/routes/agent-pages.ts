@@ -709,6 +709,15 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           log(`${who.handle} turned ${on ? 'on' : 'off'} grading for ${name}${action === 'grade-ask' ? ' (asked)' : ''}`)
           return back({ text: on ? `Grading ${displayNameOf(h.entry)}’s replies from now on.` : action === 'grade-ask' ? 'Not grading.' : 'Stopped grading.' })
         }
+        if (action === 'judge-context') {
+          const { judgeContextOf } = await import('../grading.ts')
+          const next = judgeContextOf({ mode: form.get('mode'), chars: form.get('chars') })
+          if (!next) return back({ text: 'Pick what the judge reads.', error: true })
+          const { judgeContext: _c, ...rest } = h.config.evals ?? {}
+          await withLock(h.entry.name, () => h.updateConfig({ evals: next.mode === 'full' ? rest : { ...rest, judgeContext: next } }))
+          log(`${who.handle} set what ${name}'s judge reads: ${next.mode}${next.chars ? ` ${next.chars}` : ''}`)
+          return back({ text: 'Saved.' })
+        }
         if (action === 'learn-nightly') {
           const on = form.get('value') === 'on'
           const { sleep: _s, ...rest } = h.config.evals ?? {}

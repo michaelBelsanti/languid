@@ -3392,6 +3392,7 @@ export function createService(opts: ServeOptions) {
       ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.graderQuestions(live).questions.filter((q) => !q.live), cap) } } : {}),
       ...(grades.length ? { summary: g.summarize(grades, Date.now(), o) } : {}),
       ...(grades.some((x) => x.rubricShown) ? { rubric: o } : {}),
+      context: g.judgeContextOf(h.config.evals?.judgeContext) ?? g.DEFAULT_JUDGE_CONTEXT,
       threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
     }
   }
@@ -3504,15 +3505,55 @@ export function createService(opts: ServeOptions) {
     const turn = g.turnText(h, job.thread, job)
     if (!turn.reply) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no reply in the run`)
     const asked = questions.filter((q) => !q.live)
+    // What the judge reads (src/grading.ts judgeText): the agent's setting, else the full context; a grader may say
+    // otherwise. One request per kind of context, the context sent once with all its questions.
+    const agentCtx = g.judgeContextOf(h.config.evals?.judgeContext) ?? g.DEFAULT_JUDGE_CONTEXT
+    const graderCtx = new Map((gradeQuestionsCache.get(job.name)?.graders ?? []).flatMap((x) => (x.value.context ? [[x.uri, g.judgeContextOf(x.value.context)] as const] : [])))
+    const ctxOf = (q: (typeof questions)[number]) => (q.grader && graderCtx.get(q.grader)) || agentCtx
+    const text = (m: import('./records.ts').Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
+    const askedMsg = [...h.messages].filter((m) => m.value.thread === job.thread && m.value.role === 'user' && m.value.createdAt <= job.startedAt).sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)
+    let full: ReturnType<Parameters<typeof g.judgeText>[2]> | undefined
+    const fullOf = () =>
+      (full ??= {
+        system: h.renderSystemPrompt({}, job.thread),
+        ...(h.latestSummary(job.thread)?.value.summary ? { summary: h.latestSummary(job.thread)!.value.summary } : {}),
+        before: h
+          .liveMessages(job.thread)
+          .filter((m) => m.value.createdAt < job.startedAt)
+          .map((m) => ({
+            role: m.value.role,
+            text: text(m.value).slice(0, 4000),
+            calls: h.calls
+              .filter((c) => c.value.message === m.rkey)
+              .map((c) => {
+                const r = h.results.find((x) => x.value.call === c.rkey)
+                return `${c.value.tool}(${c.value.argumentsJson.slice(0, 300)})${r ? ` -> ${String(r.value.output).slice(0, 300)}` : ''}`
+              }),
+          })),
+      })
+    const groups = new Map<string, { ctx: import('./grading.ts').JudgeContext; qs: typeof asked; step: string }>()
+    for (const q of asked) {
+      const c = ctxOf(q)
+      const k = g.contextLabel(c)
+      const had = groups.get(k)
+      if (had) had.qs.push(q)
+      else groups.set(k, { ctx: c, qs: [q], step: g.judgeText(c, turn, fullOf, askedMsg ? text(askedMsg.value) : '') })
+    }
     const day = new Date().toISOString().slice(0, 10)
     const spent = gradeSpent.get(job.name)?.day === day ? gradeSpent.get(job.name)!.usd : 0
-    const cost = asked.length ? g.gradeCost(turn.text, asked) : 0
+    const cost = [...groups.values()].reduce((n, x) => n + g.gradeCost(x.step, x.qs), 0)
     const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
     if (spent + cost > cap) return skip('Daily grading limit reached', `grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
     gradeSpent.set(job.name, { day, usd: spent + cost })
     // One pick per judge question: pass, fail, or not something this turn is about (left out of the score).
     if (asked.length && !judge.grade) return skip('No judge', `grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
-    const picks = asked.length && judge.grade ? await judge.grade(asked.map((q) => q.question), turn.text) : []
+    const picked = new Map<(typeof asked)[number], import('./decision-judge.ts').GradeAnswer>()
+    for (const x of groups.values()) {
+      const got = judge.grade ? await judge.grade(x.qs.map((q) => q.question), x.step, { maxChars: g.MAX_JUDGE_CHARS }) : []
+      x.qs.forEach((q, i) => picked.set(q, got[i]))
+    }
+    const picks = asked.map((q) => picked.get(q))
+    const contexts = [...groups.keys()]
     // Code graders are decided by code on the turn's calls and reply, never asked.
     const answers = questions.map((q) => (q.live ? g.liveCode(q.live, turn.final, turn.calls, { events: turn.events, ...(job.via ? { via: job.via } : {}) }) : picks[asked.indexOf(q)]))
     const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), ...(q.grader ? { grader: q.grader } : {}), ...(q.version ? { version: q.version } : {}) })
@@ -3530,6 +3571,7 @@ export function createService(opts: ServeOptions) {
       passed: results.length - failed,
       failed,
       judge: AUTO_MODEL,
+      ...(contexts.length ? { context: contexts.join(',') } : {}),
       // Whether the reply's prompt held the <graders> block (its context records each section it had, graders=<hash>).
       ...(turn.reply.value.context?.prompt?.sections?.some((x) => x.startsWith('graders=')) ? { rubricShown: true, ...(h.rubric ? { rubric: h.rubric.version } : {}) } : { rubricShown: false }),
       ...(failed ? { source: 'graded-reply' as const } : {}),

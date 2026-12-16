@@ -38,6 +38,8 @@ export interface Grader {
   style?: { mode?: string; threshold?: string }
   /** The situation it is about; outside it, the judge answers not applicable. */
   when?: string
+  /** What the judge reads for it, in place of the agent's setting (src/grading.ts judgeText). */
+  context?: import('./grading.ts').JudgeContext
   /** Written together (an eval of several items): the group's name. */
   group?: string
   /** Graded on live replies when the agent's grading is on. */

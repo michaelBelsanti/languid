@@ -117,6 +117,8 @@ export interface GradingView {
   ask?: { costPerDay: number }
   /** What grading may spend a day, in dollars. */
   capPerDay: number
+  /** What the judge reads (src/grading.ts JudgeContext). */
+  context?: { mode: 'full' | 'turn' | 'recent' | 'chars'; chars?: number }
   summary?: import('./grading.ts').GradingSummary
   /** Some replies were graded with the rubric in the agent's prompt (rubric-aware): the filter, and which is picked. */
   rubric?: { shown?: boolean }
@@ -222,6 +224,7 @@ const GRADE_CSS =
 const SP_CSS =
   '<style>' +
   '.sp-tabs{margin:0 0 var(--s-6)}.sp-shown{margin:var(--s-4) 0 0}' +
+  '.sp-ctx-form{display:flex;align-items:center;gap:var(--s-2);margin:0}.app-body>main .sp-ctx-form input.sp-chars{width:7rem}.sp-ctx-form:has(select option[value=chars]:not(:checked)) .sp-chars{display:none}' +
   '.sp-group{margin:var(--s-5) 0 var(--s-1);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.k-row.sp-gr{min-height:3.5rem}.sp-gr .k-title a{color:inherit;text-decoration:none}.sp-gr .k-title a:hover{text-decoration:underline;text-underline-offset:.2em}' +
   '.sp-gr.off .k-title{color:var(--muted)}' +
@@ -484,6 +487,19 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
     `${hidden('value', g.on ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${g.on}" aria-label="Grade ${esc(who)}’s replies against its evals"><span class="lbl">${g.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
   )
   const head = `<li><div class="k-row"><span class="k-main"><span class="k-title">Grade every reply</span><span class="k-sub">Up to $${g.capPerDay.toFixed(2)} of credit a day</span></span><span class="k-do">${sw}</span></div></li>`
+  // What the judge reads (Cameron, 2026-12-16: "a dropdown for most recent, turn only, N characters, and full context window").
+  const ctx = g.context ?? { mode: 'full' as const }
+  const opt = (v: string, l: string) => `<option value="${v}"${ctx.mode === v ? ' selected' : ''}>${l}</option>`
+  const ctxRow =
+    `<li><div class="k-row"><span class="k-main"><label class="k-title" for="sp-ctx">Judge reads</label></span><span class="k-do">` +
+    form(
+      'judge-context',
+      `<select id="sp-ctx" name="mode">${opt('full', 'Full context window')}${opt('turn', 'The turn')}${opt('recent', 'Message and reply')}${opt('chars', 'Last characters')}</select>` +
+        `<input type="number" name="chars" min="1000" max="240000" step="1000" value="${ctx.chars ?? 20000}" aria-label="Characters" class="sp-chars">` +
+        `<button class="small">Save</button>`,
+      ' class="sp-ctx-form"',
+    ) +
+    `</span></div></li>`
   const s = g.summary
   const share = (t: [number, number]) => (t[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : '<span class="muted">–</span>')
   const table = s?.evals.length
@@ -504,7 +520,7 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
       ([['', 'All'], ['yes', 'Shown'], ['no', 'Not shown']] as const).map(([v, l]) => `<a href="?${v ? `shown=${v}` : ''}"${(pick.shown === undefined ? '' : pick.shown ? 'yes' : 'no') === v ? ' aria-current="page"' : ''}>${l}</a>`).join('') +
       `</nav>`
     : ''
-  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
+  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}${ctxRow}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
 }
 
 function learnSection(l: LearnView, form: (act: string, body: string, attrs?: string) => string, who: string): string {

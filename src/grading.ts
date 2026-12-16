@@ -42,6 +42,8 @@ export interface Grade {
   failed: number
   /** The decision model, provider/model. */
   judge: string
+  /** What the judge read: full, turn, recent or chars:<n>, comma-joined when graders differ (judgeText). */
+  context?: string
   /** The reply's prompt held the agent's <graders> block (rubric-aware), and that block's version. */
   rubricShown?: boolean
   rubric?: string
@@ -158,6 +160,57 @@ export function turnText(
   // The grade hangs on the last message with words, else the turn's last message.
   const on = reply ?? (calls.length ? during.at(-1) : undefined)
   return { ...(on ? { reply: on } : {}), text: lines.join('\n'), final: reply ? text(reply.value) : '', calls, events }
+}
+
+/**
+ * What the judge reads when it grades a reply (Cameron, 2026-12-16: "we should be giving Jev the whole context window,
+ * or it should be configurable"): `full`, everything the agent saw for the reply since the thread's last compaction;
+ * `turn`, the message, the turn's calls and the reply (turnText, as before); `recent`, the message and the reply;
+ * `chars`, the end of the full context.
+ */
+export type JudgeContext = { mode: 'full' | 'turn' | 'recent' | 'chars'; chars?: number }
+export const DEFAULT_JUDGE_CONTEXT: JudgeContext = { mode: 'full' }
+/** The most the judge is sent (Jev 1.13 on the Decisions API took 240,000 characters, 43.5k tokens, 2026-12-16). */
+export const MAX_JUDGE_CHARS = 240_000
+/** Of a full context that is longer, the system prompt keeps at most this much at the head. */
+const HEAD_CHARS = 40_000
+
+/** A context setting as given, made valid; undefined when it isn't one. */
+export function judgeContextOf(v: unknown): JudgeContext | undefined {
+  const o = v as { mode?: unknown; chars?: unknown } | undefined
+  if (!o || (o.mode !== 'full' && o.mode !== 'turn' && o.mode !== 'recent' && o.mode !== 'chars')) return undefined
+  if (o.mode !== 'chars') return { mode: o.mode }
+  const n = Math.round(Number(o.chars))
+  return { mode: 'chars', chars: Number.isFinite(n) ? Math.min(MAX_JUDGE_CHARS, Math.max(1000, n)) : 20_000 }
+}
+
+/** A context setting as a grade records it: full, turn, recent or chars:<n>. */
+export const contextLabel = (c: JudgeContext) => (c.mode === 'chars' ? `chars:${c.chars}` : c.mode)
+
+/**
+ * The text the judge reads for a reply under `ctx`. `full` and `chars` lay out what the agent had: its system prompt
+ * (as it is now), the thread's summary, the thread since it, then the turn as turnText renders it; longer than
+ * MAX_JUDGE_CHARS, the system prompt's head and the newest part are kept, the cut marked.
+ */
+export function judgeText(
+  ctx: JudgeContext,
+  turn: { text: string; final: string },
+  full: () => { system: string; summary?: string; before: { role: string; text: string; calls?: string[] }[] },
+  asked: string,
+): string {
+  if (ctx.mode === 'turn') return turn.text
+  if (ctx.mode === 'recent') return [`[message]: ${asked.slice(0, 2500)}`, `[reply]: ${turn.final ? turn.final.slice(0, 2500) : '(none)'}`].join('\n')
+  const f = full()
+  const thread = f.before.flatMap((m) => [`[${m.role === 'user' ? 'message' : 'agent'}]: ${m.text}`, ...(m.calls ?? []).map((c) => `[call] ${c}`)])
+  const body = [...(f.summary ? [`[summary of earlier in the thread]: ${f.summary}`] : []), ...thread, '--- the turn being graded ---', turn.text].join('\n')
+  const system = `[agent's system prompt]:\n${f.system}`
+  const cap = ctx.mode === 'chars' ? (ctx.chars ?? 20_000) : MAX_JUDGE_CHARS
+  const whole = `${system}\n\n${body}`
+  if (whole.length <= cap) return whole
+  if (ctx.mode === 'chars') return `(earlier cut)…${whole.slice(-cap)}`
+  const head = system.length > HEAD_CHARS ? `${system.slice(0, HEAD_CHARS)}…` : system
+  const room = cap - head.length - 20
+  return `${head}\n\n(earlier cut)…${body.slice(-room)}`
 }
 
 /** What one grade costs at the judge's price: the turn and the questions, as input tokens. */

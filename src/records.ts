@@ -514,6 +514,8 @@ export interface AgentConfig {
     gradeAsked?: boolean
     /** Rubric-aware: the agent's graders go in its prompt as one <graders> block (src/graders.ts rubricBlock), left out of training data. Off by default. */
     rubricAware?: boolean
+    /** What the judge reads when it grades a reply (src/grading.ts judgeText). Unset: the full context. */
+    judgeContext?: import('./grading.ts').JudgeContext
     /**
      * When the agent's replies to others were good (src/episode-checks.ts goodEra): validation's known-good moments
      * are its replies inside these dates (YYYY-MM-DD; `until` not included), with the owner's 👍 anywhere. Unset: all.

@@ -145,6 +145,11 @@
             "type": "string",
             "maxLength": 64,
             "description": "That block's version."
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "What the judge read: full, turn, recent or chars:<n> (ai.languid.eval.defs#judgeContext). Absent on grades before 2026-12-16: turn."
           }
         }
       }

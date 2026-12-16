@@ -858,6 +858,29 @@
           "description": "The step it applies to; the last step that runs something when absent."
         }
       }
+    },
+    "judgeContext": {
+      "type": "object",
+      "description": "What a judge reads when it grades a reply. `full`: everything the agent saw for the reply since the thread's last compaction (its system prompt, the summary, the thread, the turn's calls and results). `turn`: the message, the turn's calls and results and the reply. `recent`: the message and the reply. `chars`: the end of the full context, `chars` characters.",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "knownValues": [
+            "full",
+            "turn",
+            "recent",
+            "chars"
+          ]
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 240000
+        }
+      }
     }
   }
 }
