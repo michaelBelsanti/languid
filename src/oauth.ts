@@ -56,6 +56,7 @@ import { guardXrpc } from './eval-guard.ts'
 import { guardReplyTargets } from './reply-guard.ts'
 import { spaceArgsInForm } from './space-uri.ts'
 import { retryRead } from './atproto/read-retry.ts'
+import { metadataFallback } from './oauth-metadata.ts'
 import { agentAccountPage, esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
 import { writeFileAtomic, writeFileAtomicQuiet } from './durable.ts'
 
@@ -481,7 +482,8 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     onSessionUpdated: (sub: string) => lapsedLogged.delete(sub),
     // The DID document of whoever signs in names their PDS, and the PDS names its authorization server: every
     // request there is checked as it connects (src/net-guard.ts), on every redirect hop.
-    ...(opts.allowHttp ? {} : { fetch: oauthFetch([opts.resolver, opts.plc ?? 'https://plc.directory']) }),
+    // An OAuth server's metadata survives it being briefly unreachable: tried twice, then its last copy (src/oauth-metadata.ts).
+    fetch: metadataFallback(opts.allowHttp ? (input, init) => globalThis.fetch(input, init) : oauthFetch([opts.resolver, opts.plc ?? 'https://plc.directory'])),
     clientMetadata: metadata as any,
     ...(keys.length ? { keyset: keys.map((k) => new JoseKey({ ...k, alg: 'ES256', key_ops: ['sign'] } as never)) } : {}),
     stateStore: fileStore<NodeSavedState>(path.join(opts.dir, 'state.json'), LOGIN_TTL_MS),
