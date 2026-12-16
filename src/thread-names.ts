@@ -28,7 +28,12 @@ export function hasTempPath(text: string): boolean {
  * reads (src/channel-post.ts), never the markup, URIs or DIDs. Text without a wrapper comes back as it was.
  */
 export function readableTurn(text: string): string {
-  if (!text.includes('<channel_message ')) return text
+  // Notes Languid adds for the agent (what changed in its prompt, how to answer) are never what was said.
+  if (text.includes('<context_update>') || text.includes('<instructions>')) text = text.replace(/<(context_update|instructions)>[^]*?<\/\1>/g, ' ').trim()
+  if (!text.includes('<channel_message ')) {
+    // Any other wrapper an incoming turn comes in (a Tangled ticket, a group's conversation, a visitor note): its words only.
+    return /^\s*<[a-z_]+(?:\s[^>]*)?>/.test(text) ? text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : text
+  }
   const app = /<channel_message [^>]*\bapp="([a-z]+)"/.exec(text)?.[1]
   const post = channelPost(text, app ?? 'bluesky')
   if (!post) return text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -37,4 +42,4 @@ export function readableTurn(text: string): string {
   return who ? (words ? `${who}: ${words}` : `${who} on ${APP_NAMES[post.app] ?? post.app}`) : words
 }
 
-const APP_NAMES: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri' }
+const APP_NAMES: Record<string, string> = { bluesky: 'Bluesky', delve: 'Delvetown', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', tangled: 'Tangled' }

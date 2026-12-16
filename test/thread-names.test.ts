@@ -75,3 +75,26 @@ test('a chat-app turn is named by who wrote it and what they said, never its mar
   assert.equal(t.name, 'Wolf: do you <remember> me?')
   assert.equal(store.lastText('a'), 'Wolf: do you <remember> me?')
 })
+
+test('previews read every wrapped turn as words: Delvetown, Tangled, notes for the agent; the Messenger column too', () => {
+  // 2026-12-16: spelunker's row in the Messenger column showed `<channel_message app="delv…`.
+  const author = { did: 'did:plc:gfrmhdmjvxn2sjedzboeudef', handle: 'cameron.stream' }
+  const delve = bskyTurn(
+    { uri: 'at://did:plc:gfrmhdmjvxn2sjedzboeudef/town.delve.feed.post/3n4skimbivc2h', cid: 'c', at: Date.parse('2026-12-16T18:05:02Z'), author, text: 'Testing @spelunker.languid.ai', reason: 'mention' } as unknown as Parameters<typeof bskyTurn>[0],
+    { self: 'did:plc:rwxcjli3y2irycawamyon7jq', owner: 'did:plc:owner', parents: [], app: 'delve' },
+  )
+  assert.equal(readableTurn(delve), 'cameron.stream: Testing @spelunker.languid.ai')
+  // Another wrapper: its words, no tags.
+  assert.equal(readableTurn('<ticket repo="widget" no="7"><title>Crash on start</title><body>It fails at boot.</body></ticket>'), 'Crash on start It fails at boot.')
+  // Notes Languid adds for the agent are left out; what's left reads as it was.
+  assert.equal(readableTurn('<context_update>\nparts of your prompt changed\n</context_update>\nhello'), 'hello')
+  assert.equal(readableTurn('<context_update>only a note</context_update>'), '')
+  assert.equal(readableTurn('a < b and c > d'), 'a < b and c > d')
+
+  const store = Object.create(AgentStore.prototype) as Pick<AgentStore, 'latestMessage'> & Record<string, unknown>
+  const rec = <T,>(collection: string, rkey: string, value: T) => ({ collection, rkey, uri: `at://x/${collection}/${rkey}`, cid: 'c', value })
+  store.threads = [rec(NSID.thread, 'a', { title: 'Delvetown: @cameron.stream', createdAt: '2026-12-16T18:25:00Z' })]
+  store.messages = [rec(NSID.message, '1', { thread: 'a', role: 'user', parts: [{ type: 'text', text: delve }], createdAt: '2026-12-16T18:25:53Z' })]
+  store.otherRecords = new Map()
+  assert.equal(store.latestMessage()?.text, 'cameron.stream: Testing @spelunker.languid.ai')
+})

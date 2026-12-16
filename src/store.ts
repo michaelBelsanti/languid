@@ -1852,7 +1852,8 @@ export class AgentStore {
       const { value: m, rkey } = this.messages[i]
       if ((latest && latest.at >= m.createdAt) || !listed.has(m.thread) || m.task) continue
       const raw = m.parts.flatMap((p) => p.type === 'text' ? [p.text] : []).join('\n').trim()
-      const text = plainText(raw.slice(0, 4000)) || (m.parts.some((p) => p.type === 'image') ? 'Image' : '')
+      // What was said, never the wrapper a chat app's or Delvetown's turn comes in (thread-names.ts readableTurn).
+      const text = plainText(readableTurn(raw.slice(0, 4000))) || (m.parts.some((p) => p.type === 'image') ? 'Image' : '')
       if (!text) continue
       latest = { thread: m.thread, message: rkey, at: m.createdAt, text: text.slice(0, 160), you: m.role === 'user' && !m.guest && m.author === this.entry?.owner }
     }
