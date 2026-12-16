@@ -11650,8 +11650,22 @@ export function createService(opts: ServeOptions) {
   const NOTICE_TTL_MS = 60_000
   const MAX_NOTICES = 2_000
   const issuedNotices = new Map<string, number>()
+  // An agent's page is one page by handle or by name: a notice issued for /agents/<handle>/evals is read after the router
+  // has rewritten the address to /agents/<name>/evals.
+  const noticePath = (path: string) => {
+    const m = /^\/agents\/([^/?#]+)(.*)$/.exec(path)
+    if (!m) return path
+    let seg = m[1]
+    try {
+      seg = decodeURIComponent(seg)
+    } catch (e) {
+      dropped('a notice path segment that is not URL encoding: kept as it is', e)
+    }
+    const name = agentNameOf(reads.view(), seg)
+    return name ? `/agents/${name}${m[2]}` : path
+  }
   const noticeKey = (did: string, path: string, kind: 'done' | 'error' | 'deleted', text: string) =>
-    `${did}\0${path}\0${kind}\0${text}`
+    `${did}\0${noticePath(path)}\0${kind}\0${text}`
   function issueNotice(did: string, path: string, kind: 'done' | 'error' | 'deleted', text: string) {
     const now = Date.now()
     if (issuedNotices.size >= MAX_NOTICES) {

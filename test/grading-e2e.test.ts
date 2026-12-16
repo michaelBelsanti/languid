@@ -267,6 +267,12 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const on = await fetch(`${url}/agents/${handle}/evals`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${web}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: form })
   assert.equal(on.status, 303)
   assert.match(on.headers.get('location') ?? '', new RegExp(`^/agents/${handle.replace(/\./g, '\\.')}\\?thread=${sent.thread}&done=Grading`))
+  // The notice shows where it went back to, though the router reads the handle's address by the agent's name.
+  const nightly = await fetch(`${url}/agents/${handle}/evals`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${web}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'learn-nightly', value: 'on' }) })
+  assert.equal(nightly.status, 303)
+  const evalsShown = await (await fetch(`${url}${nightly.headers.get('location')}`, { headers: { cookie: `languid_session=${web}` } })).text()
+  assert.match(evalsShown, /data-toast>[^<]*every night\./)
+  assert.match(evalsShown, /value="learn-nightly"><input type="hidden" name="value" value="off"><button type="submit" class="k-sw" role="switch" aria-checked="true"/)
   const stored = await new SpaceRepo(owner, entry.space).list<{ enabled?: boolean }>(NSID.evalGrader)
   assert.deepEqual(stored.map((r) => r.value.enabled), [true, true, true])
   assert.doesNotMatch((await grades()).marks.map((m) => m.html).join(''), /Turn on/, 'on now: nothing left to offer')
