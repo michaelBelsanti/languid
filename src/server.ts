@@ -6580,7 +6580,7 @@ export function createService(opts: ServeOptions) {
     // An agent's graders, for the installation owner from the host (src/graders.ts): split its cases now (`migrate`),
     // add graders as its owner's (`add`, one line each, optionally grouped and switched on), and say where they stand.
     // Never changes the agent's grading switch.
-    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, retire, titles, convert, migrated: listMigrated }, caller) => {
+    'ai.languid.admin.graders': async ({ agent, migrate, add, enabled, list, resplit, backup, dedupe, retire, titles, convert, capCents, migrated: listMigrated }, caller) => {
       requireInstallOwner(caller)
       // Every agent a migration has run for, and under which rule.
       if (listMigrated === true) return { migrated: hostStore()?.allKv('graderMigration') ?? {} }
@@ -6621,6 +6621,15 @@ export function createService(opts: ServeOptions) {
         invalidateWatch(name, NSID.evalGrader)
         log(`${caller.handle ?? caller.did} made ${done.length} of ${name}'s graders built-in checks`)
         return { agent: name, converted: done }
+      }
+      // What grading may spend a day for this agent, in cents (default 10).
+      if (capCents !== undefined) {
+        const cents = Number(capCents)
+        if (!Number.isInteger(cents) || cents < 1 || cents > 1000) throw invalid('capCents is a whole number of cents from 1 to 1000')
+        const { gradeDailyCents: _g, ...rest } = h.config.evals ?? {}
+        await withLock(name, () => h.updateConfig({ evals: { ...rest, gradeDailyCents: cents } }))
+        log(`${caller.handle ?? caller.did} set ${name}'s grading limit to ${cents} cents a day`)
+        return { agent: name, gradeDailyCents: h.config.evals?.gradeDailyCents }
       }
       // Shorthand titles for graders without one, now.
       if (titles === true) return { agent: name, titled: await titlesMade(h) }

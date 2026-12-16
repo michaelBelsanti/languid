@@ -58,7 +58,10 @@ test('the Graders tab: tabs, each grader with its switch, grouped, proposed ones
   assert.match(html, /<h2>Graders<\/h2><span>2 of 3 grade live replies<\/span>/)
   assert.match(html, /<span class="k-title" title="Gives every amount in grams\."><a href="\/agents\/scout\/evals\/graders\/g1">Answers in grams<\/a><\/span><span class="k-sub">One case<\/span>/)
   assert.match(html, /value="grader-enable"><input type="hidden" name="grader" value="g1"><input type="hidden" name="by" value="owner"><input type="hidden" name="value" value="off"><button type="submit" class="k-sw" role="switch" aria-checked="true"/)
-  assert.match(html, /<p class="sp-group">Voice<\/p><ul class="k-list"><li><div class="k-row sp-gr">[^]*?Plain words/)
+  // A group header turns every grader in it on or off at once (Cameron, 2026-12-16: "Group needs an on switch").
+  assert.match(html, /<div class="sp-group"><span>Voice<\/span><form method="post" action="\/agents\/scout\/evals"><input type="hidden" name="action" value="grader-group"><input type="hidden" name="group" value="Voice"><input type="hidden" name="value" value="off"><button type="submit" class="k-sw" role="switch" aria-checked="true"[^>]*><span class="lbl">On<\/span>[^]*?<\/form><\/div><ul class="k-list"><li><div class="k-row sp-gr">[^]*?Plain words/)
+  const mixed = String(evalsPage({ ...base, graders: [{ rkey: 'a', name: 'A', text: 'A', kind: 'judge', group: 'G', enabled: true, author: 'owner', cases: 0 }, { rkey: 'b', name: 'B', text: 'B', kind: 'judge', group: 'G', enabled: false, author: 'agent', by: 'agent', cases: 0 }] }).body)
+  assert.match(mixed, /name="value" value="on"><button type="submit" class="k-sw mixed" role="switch" aria-checked="mixed"[^>]*><span class="lbl">1 of 2<\/span>/)
   assert.match(html, /<div class="k-row sp-gr off">[^]*?At most one question<\/a><\/span><span class="k-sub">Proposed from your ratings · 20 cases<\/span>/)
   assert.match(html, /<details class="cc-more sp-past"><summary>Retired 1<\/summary>[^]*?Route through Antigravity[^]*?value="grader-retire"[^]*?<button class="small">Restore<\/button>/)
   assert.match(html, /<a class="k-btn" href="\/agents\/scout\/evals\/new">New grader<\/a>/)

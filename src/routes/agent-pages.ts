@@ -709,6 +709,15 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           log(`${who.handle} turned ${on ? 'on' : 'off'} grading for ${name}${action === 'grade-ask' ? ' (asked)' : ''}`)
           return back({ text: on ? `Grading ${displayNameOf(h.entry)}’s replies from now on.` : action === 'grade-ask' ? 'Not grading.' : 'Stopped grading.' })
         }
+        if (action === 'grade-cap') {
+          const usd = Number(form.get('usd'))
+          if (!Number.isFinite(usd) || usd < 0.01 || usd > 10) return back({ text: 'Set a daily limit from $0.01 to $10.', error: true })
+          const cents = Math.round(usd * 100)
+          const { gradeDailyCents: _g, ...rest } = h.config.evals ?? {}
+          await withLock(h.entry.name, () => h.updateConfig({ evals: cents === 10 ? rest : { ...rest, gradeDailyCents: cents } }))
+          log(`${who.handle} set ${name}'s grading limit to $${(cents / 100).toFixed(2)} a day`)
+          return back({ text: 'Saved.' })
+        }
         if (action === 'judge-context') {
           const { judgeContextOf } = await import('../grading.ts')
           const next = judgeContextOf({ mode: form.get('mode'), chars: form.get('chars') })
@@ -741,6 +750,24 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
             .finally(() => sleepRunning.delete(name))
           log(`${who.handle} started a sleep-time pass for ${name} (${pass})`)
           return back({ text: `Looking over the last ${LEARN_NOW_DAYS} days. Reload in a few minutes.` })
+        }
+        if (action === 'grader-group') {
+          const group = (form.get('group') ?? '').trim()
+          const on = form.get('value') === 'on'
+          if (!group) return back({ text: 'Pick a group.', error: true })
+          await migrateGraders(h)
+          const gr = await import('../graders.ts')
+          const { graders: all } = await evals.agentEvals(readers, h.entry, { holdout: true })
+          const now = new Date().toISOString()
+          let n = 0
+          for (const g of all.filter((x) => x.value.group === group && !x.value.retired && !x.virtual && x.value.kind !== 'style' && x.value.enabled !== on)) {
+            const repo = g.author === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : g.author === 'agent' ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
+            await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...gr.editedGrader(g.value, { enabled: on }, now) } as unknown as Record<string, unknown>)
+            n++
+          }
+          invalidateWatch(name, NSID.evalGrader)
+          log(`${who.handle} turned ${on ? 'on' : 'off'} ${n} of ${name}'s graders in ${group}`)
+          return back({ text: on ? `Grading live replies on ${group}.` : `Not grading live replies on ${group}.` })
         }
         if (action === 'grader-enable' || action === 'grader-retire') {
           const key = form.get('grader') ?? ''
@@ -795,7 +822,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
         return back({ text: 'Unknown action.', error: true })
       } catch (e: unknown) {
         if (!(e instanceof XrpcHttpError)) log(`evals ${action} for ${name} failed: ${asErr(e)?.stack ?? e}`)
-        if (action.startsWith('grader-') && /ScopeMissing|missing required scope/i.test(errMsg(e))) return back({ text: 'Sign in again to save graders.', error: true })
+        if (action.startsWith('grader') && /ScopeMissing|missing required scope/i.test(errMsg(e))) return back({ text: 'Sign in again to save graders.', error: true })
         return back({ text: sentence(errMsg(e)), error: true })
       }
     }

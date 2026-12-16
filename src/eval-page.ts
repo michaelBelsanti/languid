@@ -224,8 +224,9 @@ const GRADE_CSS =
 const SP_CSS =
   '<style>' +
   '.sp-tabs{margin:0 0 var(--s-6)}.sp-shown{margin:var(--s-4) 0 0}' +
-  '.sp-ctx-form{display:flex;align-items:center;gap:var(--s-2);margin:0}.app-body>main .sp-ctx-form input.sp-chars{width:7rem}.sp-ctx-form:has(select option[value=chars]:not(:checked)) .sp-chars{display:none}' +
-  '.sp-group{margin:var(--s-5) 0 var(--s-1);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.sp-ctx-form{display:flex;align-items:center;gap:var(--s-2);margin:0}.sp-usd{color:var(--muted);font-size:var(--t-sm)}.app-body>main .sp-ctx-form input.sp-chars{width:7rem}.sp-ctx-form:has(select option[value=chars]:not(:checked)) .sp-chars{display:none}' +
+  '.sp-group{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);margin:var(--s-5) 0 var(--s-1);padding:0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.sp-group form{margin:0}.sp-group .k-sw{text-transform:none;letter-spacing:0}' +
+  '.k-sw.mixed .track::after{left:50%;margin-left:-.4rem}' +
   '.k-row.sp-gr{min-height:3.5rem}.sp-gr .k-title a{color:inherit;text-decoration:none}.sp-gr .k-title a:hover{text-decoration:underline;text-underline-offset:.2em}' +
   '.sp-gr.off .k-title{color:var(--muted)}' +
   '.sp-uses{display:block;font-size:var(--t-sm);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
@@ -461,7 +462,20 @@ function gradersSection(v: EvalsView, form: (act: string, body: string, attrs?: 
   // Grouped as written (an eval of several items), the ungrouped first.
   const groups = new Map<string, GraderRow[]>()
   for (const g of [...live].sort((a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.name.localeCompare(b.name))) groups.set(g.group ?? '', [...(groups.get(g.group ?? '') ?? []), g])
-  const list = [...groups].map(([group, gs]) => (group ? `<p class="sp-group">${esc(group)}</p>` : '') + `<ul class="k-list">${gs.map(row).join('')}</ul>`).join('')
+  // A group turns on or off at once (Cameron, 2026-12-16: "Group needs an on switch"): on when all are, mixed when some.
+  const groupSw = (group: string, gs: GraderRow[]) => {
+    const can = gs.filter((g) => g.kind !== 'style')
+    const on = can.filter((g) => g.enabled).length
+    const state = on === can.length ? 'true' : on ? 'mixed' : 'false'
+    return can.length
+      ? form(
+          'grader-group',
+          hidden('group', group) + hidden('value', state === 'true' ? 'off' : 'on') +
+            `<button type="submit" class="k-sw${state === 'mixed' ? ' mixed' : ''}" role="switch" aria-checked="${state}" aria-label="Grade live replies on every grader in ${esc(group)}"><span class="lbl">${state === 'true' ? 'On' : state === 'mixed' ? `${on} of ${can.length}` : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
+        )
+      : ''
+  }
+  const list = [...groups].map(([group, gs]) => (group ? `<div class="sp-group"><span>${esc(group)}</span>${groupSw(group, gs)}</div>` : '') + `<ul class="k-list">${gs.map(row).join('')}</ul>`).join('')
   const on = live.filter((g) => g.enabled).length
   const newGrader = `<p class="sp-new"><a class="k-btn" href="${action}/new">New grader</a></p>`
   const restore = (g: GraderRow) =>
@@ -490,6 +504,11 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
   // What the judge reads (Cameron, 2026-12-16: "a dropdown for most recent, turn only, N characters, and full context window").
   const ctx = g.context ?? { mode: 'full' as const }
   const opt = (v: string, l: string) => `<option value="${v}"${ctx.mode === v ? ' selected' : ''}>${l}</option>`
+  // What grading may spend a day (Cameron, 2026-12-16: Void's raised to $1).
+  const capRow =
+    `<li><div class="k-row"><span class="k-main"><label class="k-title" for="sp-cap">Daily limit</label></span><span class="k-do">` +
+    form('grade-cap', `<span class="sp-usd">$</span><input type="number" id="sp-cap" name="usd" min="0.01" max="10" step="0.01" value="${g.capPerDay.toFixed(2)}" class="sp-chars"><button class="small">Save</button>`, ' class="sp-ctx-form"') +
+    `</span></div></li>`
   const ctxRow =
     `<li><div class="k-row"><span class="k-main"><label class="k-title" for="sp-ctx">Judge reads</label></span><span class="k-do">` +
     form(
@@ -520,7 +539,7 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
       ([['', 'All'], ['yes', 'Shown'], ['no', 'Not shown']] as const).map(([v, l]) => `<a href="?${v ? `shown=${v}` : ''}"${(pick.shown === undefined ? '' : pick.shown ? 'yes' : 'no') === v ? ' aria-current="page"' : ''}>${l}</a>`).join('') +
       `</nav>`
     : ''
-  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}${ctxRow}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
+  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}${capRow}${ctxRow}</ul>${filter}${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
 }
 
 function learnSection(l: LearnView, form: (act: string, body: string, attrs?: string) => string, who: string): string {

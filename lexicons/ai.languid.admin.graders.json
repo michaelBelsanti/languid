@@ -105,6 +105,12 @@
                 }
               },
               "description": "Judged graders, by their line, made a built-in check: the same record, a new version."
+            },
+            "capCents": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "What grading may spend a UTC day for this agent, in US cents."
             }
           }
         }

@@ -102,7 +102,7 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   // The Graders tab: the two from the cases (read as new, or migrated) and the new one, each with its page and switch.
   const href = listed.match(/href="(\/agents\/[^"]+\/evals\/graders\/([^/"?]+))">Gives temperatures in Celsius/)
   assert.ok(href, 'listed, opening its page')
-  assert.match(listed, /<p class="sp-group">Weather<\/p>/)
+  assert.match(listed, /<div class="sp-group"><span>Weather<\/span>/)
   assert.match(listed, /Answers in grams[^]*?One word|One word[^]*?Answers in grams/)
   assert.match(await (await evalsAt(`/graders/${href[2]}`)).text(), /value="Gives temperatures in Celsius when asked about the weather\."/)
   // The old hand-written eval address goes to the list.
@@ -176,4 +176,16 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   await waitFor(async () => !((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length < 3), { label: '!((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length < 3)', timeoutMs: 30_000 })
   assert.equal((await new SpaceRepo(owner, entry.space).list(NSID.evalGrader)).length, 3, 'migrated')
   await clickThrough('migrated')
+  // A group's switch turns its graders off and on, kept across a reload; the daily limit and what the judge reads save.
+  const groupState = async () => (await (await evalsAt('')).text()).match(/name="group" value="Weather"><input type="hidden" name="value" value="(on|off)">/)?.[1]
+  assert.equal(await groupState(), 'off', 'on now, so the switch offers off')
+  assert.equal((await evalsAt('', { action: 'grader-group', group: 'Weather', value: 'off' })).status, 303)
+  assert.equal(await groupState(), 'on', 'off after the switch')
+  assert.equal((await evalsAt('', { action: 'grader-group', group: 'Weather', value: 'on' })).status, 303)
+  assert.equal(await groupState(), 'off')
+  await evalsAt('', { action: 'grade-cap', usd: '1' })
+  await evalsAt('', { action: 'judge-context', mode: 'chars', chars: '30000' })
+  const settings = await (await evalsAt('')).text()
+  assert.match(settings, /id="sp-cap" name="usd"[^>]*value="1\.00"/)
+  assert.match(settings, /<option value="chars" selected>/)
 })

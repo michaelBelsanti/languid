@@ -117,6 +117,8 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.run]: 'your runs: what started each, model, duration, tokens, cost, approvals and how it ended; `thread` is the thread rkey',
   [NSID.approvalRequest]: 'calls that asked your principal first; `call` is the tool.call',
   [NSID.toolApproval]: "your principal's answers to them, under the request's rkey: in your principal's own repo of this space, not yours, so you can't list or write them",
+  [NSID.evalGrade]: 'grades of your replies, in your own repo, newest last: `message` the reply, `results[]` each grader passed or not by its `title`, `notApplicable[]` those the turn wasn\'t about; written after each run while your principal has grading on',
+  [NSID.evalGrader]: 'graders you wrote yourself; your principal\'s are in their repo: ai.languid.eval.listGraders lists them all',
 }
 
 const LIST_LIMIT = 20
