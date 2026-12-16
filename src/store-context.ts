@@ -350,6 +350,8 @@ export function compileStoreRecord(host: Pick<ContextHost, 'repo' | 'handles' | 
     const blocks: UserMessage['content'] = [{ type: 'text', text: content }]
     for (const i of images) {
       const data = cachedStoreImage(host.repo.space, i)
+      // Its CID, so the agent can read it (com.atproto.sync.getBlob) and reuse it, say as its avatar.
+      if (data && i.image) blocks.push({ type: 'text', text: `[image blob ${i.image.ref.$link}, ${i.mimeType}, ${i.size} bytes]` })
       blocks.push(data ? { type: 'image', data, mimeType: i.mimeType } : { type: 'text', text: '[an image sent with this message is no longer available]' })
     }
     return [{ role: 'user', content: blocks, timestamp: ts }]

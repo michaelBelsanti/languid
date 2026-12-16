@@ -38,6 +38,8 @@ import type { AgentStore } from './store.ts'
 import { FILE_ROOT, limitOf as fileLimit, normalizePath, shown } from './files.ts'
 import { whereParam } from './xrpc-params.ts'
 import { dropped } from './dropped.ts'
+import { readCapped, safeFetch, TooBig } from './net-guard.ts'
+import { MAX_IMAGE_BYTES } from './images.ts'
 
 type Schema = Record<string, unknown>
 
@@ -776,6 +778,65 @@ const uploadBlob: Method = {
   async run(args, ctx) {
     const { bytes, mimeType } = blobOf(args)
     return ctx.store.session.upload<{ blob: unknown }>(uploadBlob.nsid, bytes, mimeType)
+  },
+}
+
+/** Largest blob a script may read, decoded: a chat image's limit (src/images.ts). */
+export const MAX_BLOB_READ_BYTES = MAX_IMAGE_BYTES
+const CID_RE = /^[a-z2-7]{50,100}$|^Qm[1-9A-HJ-NP-Za-km-z]{44}$/
+
+/** An own-account repo name: omitted, "self", or the agent's own DID or handle. */
+const isOwnRepo = (repo: unknown, ctx: MethodContext) => isSelf(repo) || repo === ctx.store.entry.agent.did || (typeof repo === 'string' && repo.toLowerCase() === ctx.store.entry.agent.handle.toLowerCase())
+
+/** A blob's bytes as the script gets them: base64, with its type and size. */
+function blobOut(cid: string, data: Uint8Array, contentType: string | null | undefined) {
+  if (data.length > MAX_BLOB_READ_BYTES) throw new Error(`blob ${cid} is ${data.length} bytes; at most ${MAX_BLOB_READ_BYTES}`)
+  const mimeType = (contentType ?? '').split(';')[0].trim().toLowerCase() || 'application/octet-stream'
+  return { cid, mimeType, size: data.length, data: Buffer.from(data).toString('base64') }
+}
+
+const getBlob: Method = {
+  nsid: 'com.atproto.sync.getBlob',
+  kind: 'query',
+  description:
+    'Read a blob (an image or file) by its CID, as base64. Your own: images your principal sent you in chat (their CID is shown with each image) and blobs your records reference. ' +
+    "Anyone's public blob: pass their handle or DID as repo, with a CID from one of their records (like the avatar of their app.bsky.actor.profile). " +
+    'To reuse it, pass data and mimeType to com.atproto.repo.uploadBlob and put the blob it returns in a record (e.g. avatar in app.bsky.actor.profile/self). ' +
+    `At most ${MAX_BLOB_READ_BYTES / 1024 / 1024} MB.`,
+  input: obj({ repo: str('Handle or DID whose blob it is. Omit, or "self", for your own.'), cid: str('The blob CID (ref.$link in a blob ref)') }, ['cid']),
+  output: obj({ cid: str('The CID'), mimeType: str('Content type'), size: { type: 'number', description: 'Bytes' }, data: str('The bytes, base64') }, ['cid', 'mimeType', 'size', 'data']),
+  target: (args) => ({ repo: selfOrNetwork(args?.repo), write: false }),
+  shape: { collection: false, repos: ['self', 'network'] },
+  async run(args, ctx) {
+    const cid = need(args, 'cid').trim()
+    if (!CID_RE.test(cid)) throw new Error(`cid must be a blob CID, like bafkrei… (got ${JSON.stringify(cid)})`)
+    if (isOwnRepo(args?.repo, ctx)) {
+      const { session, repo } = ctx.store
+      // Private first (chat images are blobs only the agent's space references), then its public repo.
+      for (const [nsid, params] of [
+        ['com.atproto.space.getBlob', { space: repo.space, repo: repo.repo, cid }],
+        ['com.atproto.sync.getBlob', { did: ctx.store.entry.agent.did, cid }],
+      ] as const) {
+        try {
+          const { data, contentType } = await session.download(nsid, params)
+          return blobOut(cid, data, contentType)
+        } catch (e) {
+          if (!(e instanceof XrpcError && (e.status === 404 || e.status === 400 || e.error === 'BlobNotFound' || e.error === 'RecordNotFound' || e.error === 'NotFound'))) throw e
+        }
+      }
+      throw new Error(`BlobNotFound: no blob ${cid} in your space or your public repo`)
+    }
+    const pds = ctx.store.state.pds
+    const { did, pds: origin } = await resolveRepo(need(args, 'repo'), pds, ctx.signal)
+    const trusted = [new URL(pds).origin, new URL(PLC_URL()).origin]
+    const res = await safeFetch(xrpcUrl(origin, getBlob.nsid, { did, cid }), { trusted, signal: ctx.signal, redirect: 'follow', maxRedirects: 3 })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}) as { error?: string; message?: string })
+      throw new Error(`${err.error ?? `HTTP ${res.status}`}: ${err.message ?? `no blob ${cid} in ${did}'s public repo`}`)
+    }
+    return blobOut(cid, await readCapped(res, MAX_BLOB_READ_BYTES).catch((e: unknown) => {
+      throw e instanceof TooBig ? new Error(`blob ${cid} is over ${MAX_BLOB_READ_BYTES} bytes`) : e
+    }), res.headers.get('content-type'))
   },
 }
 
@@ -2327,5 +2388,5 @@ const requestColibriSettingMethod: Method = {
 
 export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod, requestColibriSettingMethod]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...FILE_METHODS, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...ACCOUNT_METHODS]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, getBlob, searchRecords, ...FILE_METHODS, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...ACCOUNT_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

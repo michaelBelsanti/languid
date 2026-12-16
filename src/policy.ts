@@ -84,6 +84,8 @@ export const XRPC_CALL_METHOD = 'ai.languid.xrpc.call'
 export const BUILTIN_RULES: PolicyRule[] = [
   { method: 'ai.languid.web.*', effect: 'allow' },
   { method: 'ai.languid.notify.send', effect: 'allow' },
+  // Reading a blob by CID (methods.ts getBlob): its own (chat images, its records' blobs) or anyone's public one. A read, like getRecord.
+  { method: 'com.atproto.sync.getBlob', effect: 'allow' },
   { method: XRPC_CALL_METHOD, effect: 'approve' },
   // The account's own Bluesky notifications (methods.ts notificationsMethod): reading them, and marking them read.
   { method: 'ai.languid.bsky.notifications', effect: 'allow' },

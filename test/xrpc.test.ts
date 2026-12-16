@@ -198,8 +198,8 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   // The policy hides methods and refuses calls, also for collections a call returns.
   fresh.config = { ...fresh.config, policy: { rules: [{ method: 'com.atproto.repo.*', collection: 'ai.languid.conversation.*', effect: 'allow' }] } }
   const narrow = await run(`return ALL_TOOLS.map((t) => t.name)`)
-  // Web search, notify, authenticated XRPC and reading the account are built into every policy that has no rule of its own for them (policy.ts withBuiltins).
-  assert.deepEqual(narrow.value, ['com_atproto_repo_listRecords', 'com_atproto_repo_getRecord', 'ai_languid_web_search', 'ai_languid_web_fetch', 'ai_languid_notify_send', 'ai_languid_xrpc_call', 'ai_languid_bsky_notifications', 'ai_languid_auth_requestScopes', 'ai_languid_colibri_requestSetting', 'ai_languid_account_listApps', 'ai_languid_account_listRecords', 'ai_languid_account_getRecord', 'ai_languid_account_applyWrites', 'ai_languid_account_listChanges', 'ai_languid_account_undo', 'ai_languid_account_publishTile'])
+  // Web search, notify, authenticated XRPC and reading the account and blobs are built into every policy that has no rule of its own for them (policy.ts withBuiltins).
+  assert.deepEqual(narrow.value, ['com_atproto_repo_listRecords', 'com_atproto_repo_getRecord', 'com_atproto_sync_getBlob', 'ai_languid_web_search', 'ai_languid_web_fetch', 'ai_languid_notify_send', 'ai_languid_xrpc_call', 'ai_languid_bsky_notifications', 'ai_languid_auth_requestScopes', 'ai_languid_colibri_requestSetting', 'ai_languid_account_listApps', 'ai_languid_account_listRecords', 'ai_languid_account_getRecord', 'ai_languid_account_applyWrites', 'ai_languid_account_listChanges', 'ai_languid_account_undo', 'ai_languid_account_publishTile'])
   const denied = await runScript(fresh, `return await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'persona' })`)
   assert.equal(denied.isError, true)
   assert.match(denied.text, /denied: .*no policy rule allows it/)
@@ -272,6 +272,32 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.equal(up.value.blob.mimeType, 'image/png')
   assert.equal(up.value.blob.size, png.length)
   assert.equal(up.value.back.ref.$link, up.value.blob.ref.$link)
+  // (This policy's `*` rule decides every method, so the built-in getBlob read is named here.)
+  fresh.config = { ...fresh.config, policy: { rules: [...fresh.config.policy!.rules, { method: 'com.atproto.sync.getBlob', effect: 'allow' }, { method: 'com.atproto.repo.*Record', collection: 'app.bsky.actor.profile', effect: 'allow' }] } }
+  // An image the principal sent in chat becomes its avatar: its CID is in the message, getBlob reads it, uploadBlob and putRecord publish it.
+  const picThread = await fresh.newThread('avatar')
+  await fresh.persistUser(picThread.rkey, { role: 'user', content: [{ type: 'text', text: 'use this as your profile picture' }, { type: 'image', data: png.toString('base64'), mimeType: 'image/png' }], timestamp: Date.now() })
+  const sent = fresh.messages.findLast((m) => m.value.thread === picThread.rkey)!.value.parts.find((p) => p.type === 'image')!
+  const picCid = (sent as { image: { ref: { $link: string } } }).image.ref.$link
+  const compiled = JSON.stringify(fresh.compileMessages(picThread.rkey).at(-1))
+  assert.ok(compiled.includes(`[image blob ${picCid}, image/png, ${png.length} bytes]`), compiled.slice(0, 500))
+  const avatar = await run(`
+    const got = await tools.com_atproto_sync_getBlob({ cid: '${picCid}' })
+    const { blob } = await tools.com_atproto_repo_uploadBlob({ data: got.data, mimeType: got.mimeType })
+    await tools.com_atproto_repo_putRecord({ repo: '${entry.agent.did}', collection: 'app.bsky.actor.profile', rkey: 'self', record: { $type: 'app.bsky.actor.profile', displayName: 'x', avatar: blob } })
+    const back = await tools.com_atproto_repo_getRecord({ repo: '${entry.agent.did}', collection: 'app.bsky.actor.profile', rkey: 'self' })
+    const pub = await tools.com_atproto_sync_getBlob({ repo: '${entry.agent.did}', cid: back.value.avatar.ref.$link })
+    return { got: { ...got, data: got.data.length }, avatar: back.value.avatar, pub: pub.data === got.data }`)
+  assert.equal(avatar.isError, false, avatar.text)
+  assert.deepEqual(avatar.value.got, { cid: picCid, mimeType: 'image/png', size: png.length, data: Math.ceil(png.length / 3) * 4 })
+  assert.equal(avatar.value.avatar.ref.$link, picCid)
+  assert.equal(avatar.value.pub, true)
+  // Anyone's public blob, by repo; a missing one says so.
+  const theirs = await run(`return await tools.com_atproto_sync_getBlob({ repo: '${entry.agent.handle}', cid: '${picCid}' })`)
+  assert.equal(theirs.isError, false, theirs.text)
+  assert.match((await run(`return await tools.com_atproto_sync_getBlob({ repo: '${state.owner!.did}', cid: '${picCid}' })`)).text, /BlobNotFound|no blob|not found/i)
+  assert.match((await run(`return await tools.com_atproto_sync_getBlob({ cid: 'nope' })`)).text, /cid must be a blob CID/)
+  await run(`await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: 'app.bsky.actor.profile', rkey: 'self' })`)
   assert.match((await run(`return await tools.com_atproto_repo_uploadBlob({ data: 'aGk=', mimeType: 'image/*' })`)).text, /mimeType must be one type/)
   assert.match((await run(`return await tools.com_atproto_repo_uploadBlob({ data: '${'A'.repeat(1_500_000)}', mimeType: 'image/png' })`)).text, /at most 1048576/)
 

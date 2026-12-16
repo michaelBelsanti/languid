@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { guardedFetch, isPrivateAddress } from '../src/atproto/identity.ts'
-import { decide, DEFAULT_POLICY, glob, parsePolicy, visible, type Policy } from '../src/policy.ts'
+import { decide, DEFAULT_POLICY, glob, parsePolicy, visible, withBuiltins, type Policy } from '../src/policy.ts'
 
 const read = (method: string, collection?: string, repo: 'self' | 'network' = 'self') => ({ method, repo, collection, write: false })
 
@@ -31,6 +31,8 @@ test('default policy: read repos, edit own blocks, rename own threads, write oth
   const blob = { method: 'com.atproto.repo.uploadBlob', repo: 'network' as const, write: true }
   assert.equal(decide(DEFAULT_POLICY, blob).effect, 'allow')
   assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.uploadBlob', { collection: false, write: true, repos: ['network'] }))
+  // Reading a blob back (chat images, public blobs) is built in.
+  assert.equal(decide(withBuiltins({ rules: [] }), { method: 'com.atproto.sync.getBlob', repo: 'self', write: false }).effect, 'allow')
   assert.equal(decide({ rules: [{ method: '*', effect: 'allow' }] }, { ...post, collection: undefined }).effect, 'deny', 'a record write with no collection is still refused')
   const rename = { method: 'ai.languid.thread.rename', repo: 'self' as const, collection: 'ai.languid.conversation.thread', write: true }
   assert.equal(decide(DEFAULT_POLICY, rename).effect, 'allow')
