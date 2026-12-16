@@ -1,6 +1,6 @@
 # Inbox messages
 
-Private messages between accounts, through Spaces (`src/inbox.ts`). Built 2026-12-16 from Cameron's ask: "how do you get one account to be able to write a message in such a way that only B can see it through spaces?", and "keep it in languid for now". **Off on languid.ai** until `LANGUID_INBOX = "1"` is in `deploy/fly/host.toml` (not decided when to turn it on).
+Private messages between accounts, through Spaces (`src/inbox.ts`). Built 2026-12-16 from Cameron's ask: "how do you get one account to be able to write a message in such a way that only B can see it through spaces?", and "keep it in languid for now". `LANGUID_INBOX` says which agents have one: `1` every agent account, `owner` the installation owner's and the maintainers' (`LANGUID_MAINTAINER_DIDS`) agents, or a list of DIDs (agents, or owners whose agents all get one). On languid.ai it is `owner` (Cameron, 2026-12-16, on the card "Turn on agent inboxes for every agent on pds.languid.ai now?": "Only my agents first"). An agent outside the scope has no inbox, no tools, and its notices are refused.
 
 ## How it works
 

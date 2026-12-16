@@ -164,7 +164,7 @@ import { MAX_AUTO_RESUMES, nextResumes, OPEN_RUNS_NS, pickUpDecision, type OpenR
 import { WakeupBackoff } from './wakeup-backoff.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
-import { createInbox, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parsePolicy as parseInboxPolicy, policyOf } from './inbox.ts'
+import { createInbox, inboxAllows, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parsePolicy as parseInboxPolicy, policyOf } from './inbox.ts'
 import { GroupError, GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, agentCollectionScope, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
@@ -721,6 +721,9 @@ export function createService(opts: ServeOptions) {
     startTask: (agent, from, args) => startTask(agent, from, args),
     ownerOf: (agent) => reads.agent(agent)?.owner ?? reads.installOwner() ?? '',
   })
+  /** Whether an agent has an inbox: LANGUID_INBOX's scope (src/inbox.ts inboxAllows). */
+  const hasInbox = (a: { agent: { did: string }; owner?: string; self?: boolean } | undefined): boolean =>
+    !!a && inboxEnabled().on && inboxAllows({ did: a.agent.did, owner: a.owner, self: a.self }, { installOwner: reads.installOwner(), maintainers: maintainerAccountDids() })
   /** Inbox messages (src/inbox.ts): each agent's inbox Space, its notices, and who wakes it. */
   const dmInbox = createInbox({
     index: new InboxIndex(),
@@ -730,7 +733,8 @@ export function createService(opts: ServeOptions) {
     log: (line) => log(line),
     agentByDid: (did) => {
       const a = Object.values(reads.view().agents).find((x) => x.agent.did === did)
-      return a ? { name: a.name, did: a.agent.did, handle: a.agent.handle, ...(a.self ? { self: true } : {}) } : undefined
+      // An agent outside LANGUID_INBOX's scope has no inbox here: its notices are refused, its renewals skipped.
+      return a && hasInbox(a) ? { name: a.name, did: a.agent.did, handle: a.agent.handle, ...(a.self ? { self: true } : {}) } : undefined
     },
     session: (agent) => pollSession(agent),
     privateSpace: (agent) => reads.requireAgent(agent).space,
@@ -2286,7 +2290,7 @@ export function createService(opts: ServeOptions) {
             ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, issues: async (input: Record<string, unknown>) => issueAction(await opsSpace.open(), entry.agent.did, input), triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
           }
         }
-        st.agents = agentLink()
+        st.agents = agentLink(entry)
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(peekState()))
         // The agent's own evals: trials run on scratch copies the owner makes, in the background.
         const evalOwner = () => reads.agent(agent)?.owner ?? entry.owner ?? reads.installOwner()
@@ -4501,7 +4505,7 @@ export function createService(opts: ServeOptions) {
           // A task's run ended: its result wakes the thread that started it (deliverTask).
           if (taskEntry(name, th)) void deliverTask(name, th)
           // A visitor thread answered an inbox message: the reply goes back to the sender's inbox (src/inbox.ts).
-          if (outcome === 'done' && inboxEnabled().on && h.threads.find((t) => t.rkey === th)?.value.visitor) void dmInbox.runEnded(name, th).catch((e: unknown) => log(`inbox: ${name}'s reply in ${th} not sent: ${errMsg(e)}`))
+          if (outcome === 'done' && hasInbox(h.entry) && h.threads.find((t) => t.rkey === th)?.value.visitor) void dmInbox.runEnded(name, th).catch((e: unknown) => log(`inbox: ${name}'s reply in ${th} not sent: ${errMsg(e)}`))
         }
       }
     })(), o.machine ? { machine: o.machine.key, source: 'machine' } : { source: runSource(chatKind(via), via) })
@@ -16014,11 +16018,11 @@ export function createService(opts: ServeOptions) {
     return out
   }
 
-  const agentLink = (): AgentLink => ({
+  const agentLink = (entry?: { agent: { did: string }; owner?: string; self?: boolean }): AgentLink => ({
     task: startTask,
     running: runningWork,
     message: messageFromAgent,
-    ...(inboxEnabled().on
+    ...(hasInbox(entry)
       ? {
           inbox: {
             read: (agent: string, params: Record<string, unknown>) => dmInbox.read(agent, params),
@@ -17361,7 +17365,7 @@ export function createService(opts: ServeOptions) {
       resumeTasks()
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
       // Inbox messages on: every agent account gets its inbox, registered for notices, and catches up on what came meanwhile.
-      if (inboxEnabled().on && !opts.state) void dmInbox.start(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
+      if (inboxEnabled().on && !opts.state) void dmInbox.start(Object.values(reads.view().agents).filter((a) => hasInbox(a)).map((a) => ({ name: a.name, did: a.agent.did })))
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
       // Familiars became paid: once, every owner keeps the ones they have free (src/agent-tier.ts).
       if (stripeConfig() && !reads.view().familiarsFrom) changeBilling((s) => { if (grandfatherFamiliars(s)) log(`familiars: kept existing ones free for ${Object.values(s.owners ?? {}).filter((o) => o.freeFamiliars).length} owners`) })

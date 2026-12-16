@@ -43,11 +43,37 @@ export const DM = {
 
 export const MESSAGE_KINDS = ['chat', 'feedback', 'support'] as const
 
-/** Whether the inbox runs on this service: the flag, and a Spaces beta PDS. */
-export function inboxEnabled(): { on: true } | { on: false; reason: string } {
-  if (getEnv('LANGUID_INBOX') !== '1') return { on: false, reason: 'Inbox messages are off on this service.' }
+/**
+ * Which agents have an inbox (LANGUID_INBOX): `1` every agent account; `owner` the installation owner's and the
+ * maintainers' (LANGUID_MAINTAINER_DIDS) agents, to try it out first (Cameron, 2026-12-16: "Only my agents first");
+ * or a list of DIDs, each an agent or an owner whose agents all get one. Unset or 0: none.
+ */
+export type InboxScope = { kind: 'all' } | { kind: 'owner' } | { kind: 'list'; dids: string[] }
+
+export function inboxScope(raw: string | undefined = getEnv('LANGUID_INBOX')): InboxScope | undefined {
+  const v = (raw ?? '').trim()
+  if (!v || /^(0|false|off|no)$/i.test(v)) return undefined
+  if (/^(1|true|on|yes|all)$/i.test(v)) return { kind: 'all' }
+  if (/^owners?$/i.test(v)) return { kind: 'owner' }
+  const dids = v.split(/[\s,]+/).filter((d) => d.startsWith('did:'))
+  return dids.length ? { kind: 'list', dids } : undefined
+}
+
+/** Whether the inbox runs on this service at all: LANGUID_INBOX, and a Spaces beta PDS. */
+export function inboxEnabled(raw?: string): { on: true } | { on: false; reason: string } {
+  if (!inboxScope(raw ?? getEnv('LANGUID_INBOX'))) return { on: false, reason: 'Inbox messages are off on this service.' }
   if (spaceUriForm() !== 'new') return { on: false, reason: 'Inbox messages need the Spaces beta.' }
   return { on: true }
+}
+
+/** Whether one agent has an inbox, by LANGUID_INBOX's scope. Agents on their owner's own account never do (v1). */
+export function inboxAllows(agent: { did: string; owner?: string; self?: boolean }, ctx: { installOwner?: string; maintainers: readonly string[] }, raw?: string): boolean {
+  const scope = inboxScope(raw ?? getEnv('LANGUID_INBOX'))
+  if (!scope || agent.self) return false
+  if (scope.kind === 'all') return true
+  const owner = agent.owner ?? ctx.installOwner
+  if (scope.kind === 'owner') return !!owner && (owner === ctx.installOwner || ctx.maintainers.includes(owner))
+  return scope.dids.includes(agent.did) || (!!owner && scope.dids.includes(owner))
 }
 
 /** The inbox of `did`. */

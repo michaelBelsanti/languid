@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { admits, convoOf, DEFAULT_POLICY, handleMatches, inboxOf, isInboxNotice, parsePolicy, policyOf, SenderLimit } from '../src/inbox.ts'
+import { admits, convoOf, DEFAULT_POLICY, handleMatches, inboxAllows, inboxEnabled, inboxOf, inboxScope, isInboxNotice, parsePolicy, policyOf, SenderLimit } from '../src/inbox.ts'
 
 const none = async () => ({ following: false, followedBy: false })
 
@@ -69,4 +69,30 @@ test('a conversation id is the same from both sides; an inbox notice is told apa
   assert.ok(isInboxNotice({ space: inboxOf('did:plc:a') }))
   assert.ok(!isInboxNotice({ space: 'at:space/did:plc:a/org.atgrp.inbox/self' }))
   assert.ok(!isInboxNotice({}))
+})
+
+test('LANGUID_INBOX: every agent, the owner\'s and maintainers\' agents only, or a list of DIDs', () => {
+  for (const off of [undefined, '', '0', 'off', 'false', 'nonsense']) {
+    assert.equal(inboxScope(off), undefined, String(off))
+    assert.equal(inboxEnabled(off ?? '').on, false)
+  }
+  assert.deepEqual(inboxScope('1'), { kind: 'all' })
+  assert.deepEqual(inboxScope('owner'), { kind: 'owner' })
+  assert.deepEqual(inboxScope('did:plc:a, did:plc:b'), { kind: 'list', dids: ['did:plc:a', 'did:plc:b'] })
+  assert.equal(inboxEnabled('owner').on, true)
+
+  const ctx = { installOwner: 'did:plc:cameron', maintainers: ['did:plc:other-me'] }
+  const mine = { did: 'did:plc:scout', owner: 'did:plc:cameron' }
+  const maint = { did: 'did:plc:ops', owner: 'did:plc:other-me' }
+  const theirs = { did: 'did:plc:stranger-agent', owner: 'did:plc:someone' }
+  // An agent with no owner of its own belongs to the installation owner.
+  const legacy = { did: 'did:plc:old' }
+  assert.deepEqual([mine, maint, theirs, legacy].map((a) => inboxAllows(a, ctx, 'owner')), [true, true, false, true])
+  assert.deepEqual([mine, maint, theirs, legacy].map((a) => inboxAllows(a, ctx, '1')), [true, true, true, true])
+  assert.deepEqual([mine, maint, theirs].map((a) => inboxAllows(a, ctx, 'did:plc:scout,did:plc:someone')), [true, false, true])
+  assert.equal(inboxAllows(mine, ctx, '0'), false)
+  // Never an agent on its owner's own account, whatever the scope.
+  assert.equal(inboxAllows({ ...mine, self: true }, ctx, '1'), false)
+  // No installation owner: "owner" lets nobody in.
+  assert.equal(inboxAllows(legacy, { maintainers: [] }, 'owner'), false)
 })
