@@ -91,6 +91,9 @@ export function bashCommand(argumentsJson: string): string | undefined {
   }
 }
 
+/** `.` sourcing a file, where a command starts: `jq .` or `ls .` is an argument (feedback 2026-12-16). */
+const SOURCE_DOT = /(?:^|[;&|(){}!\n`]|\b(?:then|else|do)\s)\s*\.\s/
+
 /**
  * The command without heredoc bodies and single-quoted strings, which the shell passes on as data, or the whole command
  * when a shell, eval or source could run that data as code (`bash -c '...'`, `cat <<EOF | sh`).
@@ -104,7 +107,7 @@ function shellVisible(command: string): string {
   // with a space go, single- or double-quoted: a one-word one ("app-password") may be the subcommand itself, and a
   // variable's value (A="agent app-") is code the shell expands later.
   const inert = stripped.replace(/(?<!=)"[^"$`\\]*\s[^"$`\\]*"/g, '""')
-  return /(?:^|[\s;|&(`/])(?:ba|z|da|k|fi|c|tc)?sh(?=$|[\s;|&)`])|\beval\b|\bsource\b|(?:^|[\s;|&(])\.\s/.test(inert) ? command : inert
+  return /(?:^|[\s;|&(`/])(?:ba|z|da|k|fi|c|tc)?sh(?=$|[\s;|&)`])|\beval\b|\bsource\b/.test(inert) || SOURCE_DOT.test(inert) ? command : inert
 }
 
 /** A pre-approval guard for a literal sensitive CLI invocation, not a shell sandbox. */
@@ -116,19 +119,28 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
   // Any whitespace between the words (a newline too); and a command that names app passwords while it builds a word
   // from a variable, a substitution, eval or ANSI-C quoting, which the words alone can't show isn't `create`.
   const create = /(?:^|[\s;|&(`])agent\s+app-password\s+create(?=$|[\s;|&)(`<>])/.test(literal)
-  const isDynamic = (c: string) => /[$`]|\beval\b|\bprintf\b|\bsource\b|(?:^|\s)\.\s/.test(c)
+  const isDynamic = (c: string) => /[$`]|\beval\b|\bprintf\b|\bsource\b/.test(c) || SOURCE_DOT.test(c)
   // The looser checks below read only what the shell runs: a heredoc's body and a single-quoted argument are data for
   // the program they go to (a prompt for another CLI, a page written to a file), unless a shell runs them.
   const code = shellVisible(command)
   const codeLiteral = dequote(code)
+  // And they match whole shell words (a variable's value counts: `A=agent`), never part of a path or a name: `ls
+  // ~/.pi/agent`, `pi-coding-agent`, `@scope/*`, `createAppPassword` or a lexicon id are not the subcommand (feedback
+  // 2026-12-16: read-only introspection of pi and rex was refused).
+  const words = codeLiteral.split(/[\s;|&()<>`]+|\$\(/).map((w) => w.replace(/^[A-Za-z_]\w*=/, ''))
+  const has = (re: RegExp) => words.some((w) => re.test(w))
+  const agent = has(/^agent$/)
+  const appPass = has(/^app-?pass/i)
+  // A glob or brace word in the working directory (`cr*`, `cr{e,}ate`) may expand to `create`; one with a path in it can't.
+  const createWord = has(/^create$/) || words.some((w) => !w.includes('/') && /[*?[{]/.test(w))
   // Each needs a word of the subcommand itself (agent, app-password, create) besides the dynamic part: a read-only
   // command that starts with a variable (`"$REL"/bin/x`) and greps for `(tests|pass|fail)` in a languid checkout was
   // refused (feedback 2026-12-11), as was `grep app-password $DIR`.
   const built =
-    (/app-?pass/i.test(codeLiteral) && (/\bcreate\b/.test(codeLiteral) || (isDynamic(code) && /\bagent\b/.test(codeLiteral)))) ||
-    (/\bagent\b/.test(codeLiteral) && /\bcreate\b/.test(codeLiteral) && isDynamic(code)) ||
+    (appPass && (createWord || (isDynamic(code) && agent))) ||
+    (agent && createWord && isDynamic(code)) ||
     // A program named by a variable (`$A $B create`) while the command spells out a word of `agent app-password create`.
-    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && /\bagent\b|app-?pass|password|\bcreate\b/i.test(codeLiteral))
+    (/(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*["']?\$/.test(code) && (agent || appPass || has(/^create$|^password/i)))
   if (create || built) {
     return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your principal can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
   }
