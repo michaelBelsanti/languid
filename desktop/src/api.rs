@@ -2,7 +2,7 @@
 //! (`/oauth/login/start` and `/oauth/login/poll`, as `languid login` uses them).
 //! Blocking calls: the app runs them on GPUI's background executor.
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -10,7 +10,6 @@ use std::time::Duration;
 pub const DEFAULT_SERVICE: &str = "https://languid.ai";
 /// How long a send keeps trying the same message again before it shows a failure.
 const SEND_PATIENCE: Duration = Duration::from_secs(45);
-const KEYRING_SERVICE: &str = "ai.languid.desktop";
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
@@ -67,7 +66,7 @@ fn describe(e: ureq::Error) -> anyhow::Error {
             }
             let mut e = anyhow!(Refused { status: code, error: err, message: msg, retry_after });
             if code == 401 {
-                e = e.context(Unauthorized);
+                e = e.context(Unauthorized(None));
             }
             e
         }
@@ -144,7 +143,7 @@ impl std::fmt::Display for RunNotFound {
 
 /// The sign-in ran out or was ended (401): sign in again.
 #[derive(Debug)]
-pub struct Unauthorized;
+pub struct Unauthorized(Option<uuid::Uuid>);
 impl std::fmt::Display for Unauthorized {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("your sign-in has run out or was ended")
@@ -168,41 +167,18 @@ pub fn is_unauthorized(e: &anyhow::Error) -> bool {
     e.downcast_ref::<Unauthorized>().is_some()
 }
 
-#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, Deserialize, serde::Serialize)]
 pub struct Login {
     pub url: String,
+    #[serde(default)] // Desktop up through 0.0.13 saved a handle only.
+    pub did: String,
     pub token: String,
     pub handle: String,
     #[serde(default, rename = "expiresAt")]
     pub expires_at: String,
 }
 
-impl Login {
-    /// The saved sign-in from the system keychain (Keychain on macOS, Secret Service on Linux,
-    /// Credential Manager on Windows). `LANGUID_URL` and `LANGUID_API_KEY` win when both are set,
-    /// so a developer API key works without a browser sign-in.
-    pub fn saved() -> Option<Login> {
-        if let (Ok(url), Ok(token)) = (std::env::var("LANGUID_URL"), std::env::var("LANGUID_API_KEY")) {
-            return Some(Login { url, token, handle: String::new(), expires_at: String::new() });
-        }
-        let entry = keyring::Entry::new(KEYRING_SERVICE, "login").ok()?;
-        serde_json::from_str(&entry.get_password().ok()?).ok()
-    }
-
-    /// Keep the sign-in in the system keychain. Without one it lasts until the app quits.
-    pub fn save(&self) -> Result<()> {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, "login")?;
-        entry.set_password(&serde_json::to_string(self)?).context("no system keychain to keep the sign-in in")
-    }
-
-    pub fn forget() {
-        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, "login") {
-            let _ = entry.delete_credential();
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct LoginStart {
     pub login: String,
     pub secret: String,
@@ -242,7 +218,8 @@ pub fn login_poll(service: &str, started: &LoginStart) -> Result<LoginPoll> {
             Ok(match v["status"].as_str() {
                 Some("done") => LoginPoll::Done(Login {
                     url: service.to_string(),
-                    token: v["token"].as_str().unwrap_or_default().to_string(),
+                    did: v["did"].as_str().unwrap_or_default().to_string(),
+                    token: v["token"].as_str().filter(|v| !v.is_empty()).ok_or_else(|| anyhow!("Sign in again."))?.to_string(),
                     handle: v["handle"].as_str().unwrap_or_default().to_string(),
                     expires_at: v["expiresAt"].as_str().unwrap_or_default().to_string(),
                 }),
@@ -260,6 +237,7 @@ pub fn login_poll(service: &str, started: &LoginStart) -> Result<LoginPoll> {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Session {
+    pub did: String,
     #[serde(default)]
     pub handle: String,
     #[serde(default)]
@@ -588,12 +566,24 @@ pub struct RunStatus {
 pub struct Client {
     // Clones share this session's pool, including the two panes and the run poller.
     http: ureq::Agent,
+    instance: uuid::Uuid,
     pub login: Login,
 }
 
 impl Client {
     pub fn new(login: Login) -> Self {
-        Self { login, http: agent() }
+        Self { login, http: agent(), instance: uuid::Uuid::new_v4() }
+    }
+
+    // A previous sign-in can return a late 401 after the same account reconnects.
+    fn error(&self, raw: ureq::Error) -> anyhow::Error {
+        let mut e = describe(raw);
+        if let Some(auth) = e.downcast_mut::<Unauthorized>() { auth.0 = Some(self.instance); }
+        e
+    }
+
+    pub fn expired(&self, e: &anyhow::Error) -> bool {
+        e.downcast_ref::<Unauthorized>().is_some_and(|auth| auth.0 == Some(self.instance))
     }
 
     fn get(&self, method: &str, query: &[(&str, &str)]) -> Result<Value> {
@@ -607,7 +597,7 @@ impl Client {
             // A host rollout can briefly return a gateway error even when the
             // network works. Reads may resume; never replay a write here.
             let retryable = matches!(&e, ureq::Error::Status(502..=504, _));
-            let error = describe(e);
+            let error = self.error(e);
             if retryable { error.context(Offline) } else { error }
         })?;
         Ok(response.into_json()?)
@@ -618,7 +608,7 @@ impl Client {
             .post(&format!("{}/xrpc/{method}", self.login.url))
             .set("Authorization", &format!("Bearer {}", self.login.token))
             .send_json(body)
-            .map_err(describe)?
+            .map_err(|e| self.error(e))?
             .into_json()?)
     }
 
@@ -637,7 +627,10 @@ impl Client {
     }
 
     pub fn session(&self) -> Result<Session> {
-        Ok(serde_json::from_value(self.get("ai.languid.session.get", &[])?)?)
+        let session: Session = serde_json::from_value(self.get("ai.languid.session.get", &[])?)?;
+        anyhow::ensure!(!session.did.is_empty() && (self.login.did.is_empty() || self.login.did == session.did),
+            "The account didn’t match. Sign in again.");
+        Ok(session)
     }
 
     /// The agent's threads, most recently active first.
@@ -815,6 +808,17 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_request_only_ends_its_own_login() {
+        let login = Login { url: DEFAULT_SERVICE.into(), token: "mock".into(), did: "did:plc:a".into(),
+            handle: "example.test".into(), expires_at: String::new() };
+        let old = Client::new(login.clone());
+        let response = ureq::Response::new(401, "Unauthorized", "{}").unwrap();
+        let error = old.error(ureq::Error::Status(401, response));
+        assert!(is_unauthorized(&error) && old.clone().expired(&error));
+        assert!(!Client::new(login).expired(&error));
+    }
 
     #[test]
     fn only_a_missing_run_signals_reconnection() {

@@ -10,11 +10,27 @@ pub fn check_environment() {
     assert_eq!(std::env::var("LANGUID_AGENT").as_deref(), Ok("scout"));
 }
 
-fn draw(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
+#[derive(Clone, Copy)]
+struct Pane(WindowHandle<Desktop>);
+
+impl From<Pane> for gpui::AnyWindowHandle {
+    fn from(p: Pane) -> Self { p.0.into() }
+}
+
+impl Pane {
+    fn update<R>(self, cx: &mut AsyncApp, f: impl FnOnce(&mut Languid, &mut Window, &mut Context<Languid>) -> R) -> gpui::Result<R> {
+        cx.update_window(self.into(), |root, window, cx| {
+            let pane = root.downcast::<Desktop>().unwrap().read(cx).active.clone();
+            pane.update(cx, |v, cx| f(v, window, cx))
+        })
+    }
+}
+
+fn draw(handle: Pane, cx: &mut AsyncApp) {
     cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
 }
 
-async fn until(handle: WindowHandle<Languid>, cx: &mut AsyncApp, label: &str, ready: impl Fn(&Languid) -> bool) {
+async fn until(handle: Pane, cx: &mut AsyncApp, label: &str, ready: impl Fn(&Languid) -> bool) {
     for _ in 0..150 {
         cx.background_executor().timer(Duration::from_millis(50)).await;
         if handle.update(cx, |view, _, _| ready(view)).unwrap() {
@@ -26,7 +42,8 @@ async fn until(handle: WindowHandle<Languid>, cx: &mut AsyncApp, label: &str, re
     panic!("timed out: {label}");
 }
 
-pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
+pub async fn run(window: WindowHandle<Desktop>, cx: &mut AsyncApp) {
+    let handle = Pane(window);
     until(handle, cx, "recovering from startup 503", |v| v.offline && v.loading && v.agent.is_none()).await;
     until(handle, cx, "signed in", |v| !v.offline && !v.loading && v.thread.is_some()).await;
     until(handle, cx, "mock approval", |v| v.approvals.iter().any(|a| a.uri.ends_with("/3maaa"))).await;
@@ -370,7 +387,75 @@ pub async fn run(handle: WindowHandle<Languid>, cx: &mut AsyncApp) {
     until(handle, cx, "a like, then the page again", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.posts.len() == 1 && f.posts[0].liked.is_some())).await;
     handle.update(cx, |view, _, cx| view.bluesky_open(bluesky::Tab::Notifications, cx)).unwrap();
     until(handle, cx, "Bluesky's Notifications", |v| v.bluesky.feed.as_ref().is_some_and(|f| f.notices.len() == 2)).await;
+    // No browser, keychain or real identities. Both accounts have an agent called scout
+    // and identical server thread keys. Only the bearer token tells them apart.
+    window.update(cx, |desktop, _, _| desktop.accounts.mock_browser()).unwrap();
+    let first = handle.update(cx, |v, w, cx| {
+        v.new_thread(&NewThread, w, cx);
+        v.composer.update(cx, |input, cx| input.set_text("private draft", w, cx));
+        v.account_open = true;
+        cx.entity()
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |_, _, cx| cx.emit(AccountAction::Add)).unwrap();
+    until(handle, cx, "add without signing out", |v| v.sign_in.started.is_some()).await;
+    cx.update_window(handle.into(), |_, w, cx| w.dispatch_action(Box::new(Escape), cx)).unwrap();
+    until(handle, cx, "escape returned to original account", |v| v.verified && v.handle == "cameron.example").await;
+    handle.update(cx, |v, _, cx| {
+        assert_eq!(v.composer.read(cx).text(), "private draft");
+        cx.emit(AccountAction::Add);
+    }).unwrap();
+    until(handle, cx, "second browser account", |v| v.verified && v.handle == "rowan.example" && v.thread.is_some()).await;
+    handle.update(cx, |v, w, cx| {
+        assert!(v.side.is_none() && v.approvals.is_empty() && v.bluesky.feed.is_none());
+        assert!(v.workspace.drafts.is_empty() && v.composer.read(cx).text().is_empty());
+        assert!(first.read(cx).parked && first.read(cx).approvals_poll.is_none());
+        assert_eq!(v.account_rows(theme(cx), cx).len(), 2);
+        v.new_thread(&NewThread, w, cx);
+        for text in ["rowan first", "rowan second"] {
+            v.composer.update(cx, |input, cx| input.set_text(text, w, cx));
+            v.send(w, cx);
+        }
+        v.composer.update(cx, |input, cx| input.set_text("second draft", w, cx));
+        v.account_open = true;
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |_, _, cx| cx.emit(AccountAction::Switch("did:plc:mock".into()))).unwrap();
+    until(handle, cx, "switched during queued delivery", |v| v.handle == "cameron.example").await;
+    handle.update(cx, |v, _, cx| {
+        assert!(cx.entity() == first && v.side.is_some() && v.bluesky.feed.is_some());
+        assert_eq!(v.composer.read(cx).text(), "private draft");
+        assert!(v.workspace.outbox.is_empty());
+        v.account_open = true;
+    }).unwrap();
+    draw(handle, cx);
+    cx.background_executor().timer(Duration::from_millis(650)).await;
+    handle.update(cx, |_, _, cx| cx.emit(AccountAction::Switch("did:plc:rowan".into()))).unwrap();
+    until(handle, cx, "original credentials delivered both messages", |v| v.handle == "rowan.example" && v.workspace.outbox.is_empty()).await;
+    handle.update(cx, |v, _, cx| {
+        assert_eq!(v.composer.read(cx).text(), "second draft");
+        v.sign_out(cx);
+    }).unwrap();
+    draw(handle, cx);
+    handle.update(cx, |v, _, cx| {
+        assert!(v.client.is_none() && v.account_rows(theme(cx), cx).len() == 1);
+        cx.emit(AccountAction::Switch("did:plc:mock".into()));
+    }).unwrap();
+    until(handle, cx, "sign-out kept the other account", |v| v.handle == "cameron.example").await;
+    window.update(cx, |d, _, _| {
+        let expired = api::Login { url: d.service.clone(), did: "did:plc:expired".into(), handle: "gone.example".into(),
+            token: "mock-expired".into(), expires_at: String::new() };
+        d.accounts.select(&expired);
+    }).unwrap();
+    handle.update(cx, |_, _, cx| cx.emit(AccountAction::Switch("did:plc:expired".into()))).unwrap();
+    until(handle, cx, "expired saved login removed", |v| v.sign_in.error.is_some() && v.client.is_none()).await;
+    handle.update(cx, |v, _, cx| {
+        assert_eq!(v.account_rows(theme(cx), cx).len(), 1);
+        cx.emit(AccountAction::Switch("did:plc:mock".into()));
+    }).unwrap();
+    until(handle, cx, "returned after 401", |v| v.verified && v.handle == "cameron.example").await;
     handle.update(cx, |view, _, cx| {
+        assert_eq!(view.composer.read(cx).text(), "private draft");
         view.show(View::Memory, cx);
         view.refresh_approvals(cx);
         view.sign_out(cx);

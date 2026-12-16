@@ -166,6 +166,12 @@ fn cdn_agent() -> ureq::Agent {
     ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(8)).max_idle_connections_per_host(SLOTS).build()
 }
 
+pub(crate) fn account_picture(url: &str) -> Option<Picture> {
+    let response = cdn_agent().get(url).call().ok()?;
+    if response.status() != 200 { return None; }
+    decode(&bounded(response.into_reader(), MAX_BYTES)?, true)
+}
+
 fn download(http: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
     if !url.starts_with(CDN) { return None; }
     let response = http.get(url).call().ok()?;

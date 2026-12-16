@@ -49,6 +49,8 @@ impl Languid {
             self.side = Some(cx.new(|cx| {
                 let mut pane = Self::blank(window, cx);
                 pane.owner = Some(parent);
+                pane.desktop = self.desktop.clone();
+                pane.verified = self.verified;
                 pane.client = self.client.clone();
                 pane.service = self.service.clone();
                 pane.session_epoch = self.session_epoch;

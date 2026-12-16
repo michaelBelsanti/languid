@@ -10,6 +10,7 @@ use gpui::{Context, Entity, Focusable as _, FontWeight, SharedString, div, prelu
 use serde::Deserialize;
 mod pictures;
 use pictures::Pictures;
+pub(crate) use pictures::account_picture;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation as _;
 

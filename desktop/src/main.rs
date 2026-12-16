@@ -7,6 +7,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
+mod accounts;
+mod desktop;
+use desktop::{AccountAction, Desktop};
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod releases;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -58,13 +61,13 @@ enum PaletteItem {
     Thread(String, String),
 }
 
-struct ComposerTip(&'static str);
+struct ComposerTip(SharedString);
 
 impl Render for ComposerTip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx);
         div().px(px(S3)).py(px(S1)).rounded(px(R_BLOCK)).border_1().border_color(t.line)
-            .bg(t.bg).text_color(t.fg).font_family(SANS).text_size(px(T_XS)).child(self.0)
+            .bg(t.bg).text_color(t.fg).font_family(SANS).text_size(px(T_XS)).child(self.0.clone())
     }
 }
 
@@ -117,6 +120,7 @@ impl AssetSource for Assets {
 /// The browser sign-in in progress.
 #[derive(Default)]
 struct SignIn {
+    busy: bool,
     started: Option<LoginStart>,
     error: Option<String>,
 }
@@ -145,6 +149,9 @@ struct Live {
 enum AgentMenu { Agents, Plus, Model, Permissions }
 
 struct Languid {
+    desktop: Option<gpui::WeakEntity<Desktop>>,
+    verified: bool,
+    parked: bool,
     owner: Option<gpui::WeakEntity<Self>>,
     side: Option<Entity<Self>>,
     split_open: bool,
@@ -178,6 +185,7 @@ struct Languid {
     /// Approvals already announced with a system notification (None until the first load, which
     /// announces nothing: those were waiting before the app opened).
     announced: Option<std::collections::HashSet<String>>,
+    notification_scope: String,
     palette_ix: usize,
     palette_scroll: ScrollHandle,
     search: Option<Task<()>>,
@@ -195,8 +203,6 @@ struct Languid {
     /// The Threads list shows every thread, not only the first nine.
     threads_all: bool,
     account_open: bool,
-    /// A newer build of the app, when the service has one for this platform.
-    app_update: Option<api::Update>,
     agent_handles: std::collections::HashMap<String, String>,
     agent_labels: std::collections::HashMap<String, String>,
     threads: Vec<ThreadInfo>,
@@ -246,6 +252,9 @@ impl Languid {
         cx.subscribe(&composer, |_, _, _: &input::Changed, cx| cx.notify()).detach();
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         Self {
+            desktop: None,
+            verified: false,
+            parked: false,
             owner: None,
             side: None,
             split_open: false,
@@ -270,6 +279,7 @@ impl Languid {
             fresh_from: 0,
             fresh_gen: 0,
             announced: None,
+            notification_scope: format!("{}:", uuid::Uuid::new_v4()),
             palette_ix: 0,
             palette_scroll: ScrollHandle::new(),
             search: None,
@@ -284,7 +294,6 @@ impl Languid {
             rail_labels: false,
             threads_all: false,
             account_open: false,
-            app_update: None,
             agent_handles: Default::default(),
             agent_labels: Default::default(),
             threads: vec![],
@@ -317,25 +326,13 @@ impl Languid {
         }
     }
 
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::blank(window, cx);
-        this.rail_labels = preferences::get("railLabels").and_then(|v| v.as_bool()).unwrap_or(false);
-        if let Some(login) = api::Login::saved() {
-            this.service = login.url.clone();
-            this.client = Some(Client::new(login));
-            this.load_session(cx);
-        }
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        updater::start(&this, cx);
-        this
-    }
-
     /// A failed call: a 401 sends the owner back to sign in; anything else shows under the header.
     fn fail(&mut self, e: anyhow::Error, cx: &mut Context<Self>) {
         if api::is_offline(&e) {
             // Not an error to read: the header says Offline, and the next poll tries again.
             self.offline = true;
-        } else if api::is_unauthorized(&e) && std::env::var("LANGUID_API_KEY").is_err() {
+        } else if api::is_unauthorized(&e) && !self.desktop(cx).accounts.developer() {
+            if self.client.as_ref().is_none_or(|client| !client.expired(&e)) { return; }
             self.sign_out(cx);
             self.sign_in = SignIn { error: Some("Your sign-in ran out. Sign in again.".into()), ..Default::default() };
         } else {
@@ -345,8 +342,9 @@ impl Languid {
     }
 
     fn start_sign_in(&mut self, cx: &mut Context<Self>) {
+        if self.sign_in.busy || self.client.is_some() { return; }
         let service = self.service.clone();
-        self.sign_in = SignIn::default();
+        self.sign_in = SignIn { busy: true, ..Default::default() };
         cx.notify();
         let started = cx.background_executor().spawn({
             let service = service.clone();
@@ -357,12 +355,13 @@ impl Languid {
                 Ok(s) => s,
                 Err(e) => {
                     let _ = this.update(cx, |this, cx| {
-                        this.sign_in.error = Some(format!("{e:#}"));
+                        this.sign_in = SignIn { error: Some(format!("{e:#}")), ..Default::default() };
                         cx.notify();
                     });
                     return;
                 }
             };
+            #[cfg(not(feature = "mock-smoke"))]
             let _ = open::that_detached(&started.url);
             let _ = this.update(cx, |this, cx| {
                 this.sign_in.started = Some(started.clone());
@@ -385,8 +384,6 @@ impl Languid {
                 };
                 let _ = this.update(cx, |this, cx| match done {
                     Ok(login) => {
-                        // Without a keychain the sign-in lasts until the app quits.
-                        this.error = login.save().err().map(|e| format!("{e:#}. You'll sign in again next time."));
                         this.sign_in = SignIn::default();
                         this.client = Some(Client::new(login));
                         this.load_session(cx);
@@ -413,6 +410,8 @@ impl Languid {
             cx.defer(move |cx| { let _ = owner.update(cx, |this, cx| this.sign_out(cx)); });
             return;
         }
+        if let Some(client) = &self.client { cx.emit(AccountAction::Ended(client.login.clone())); }
+        self.verified = false;
         self.side = None;
         self.split_open = false;
         self.session_epoch += 1;
@@ -446,10 +445,9 @@ impl Languid {
         self.error = None;
         self.answering.clear();
         self.answer_errors.clear();
-        for uri in self.announced.take().unwrap_or_default() { cx.dismiss_system_notification(&uri).detach(); }
-        cx.global_mut::<markdown::Selection>().clear();
+        self.dismiss_approvals(cx);
+        if !self.parked { cx.global_mut::<markdown::Selection>().clear(); }
         self.view = View::Chat;
-        if std::env::var("LANGUID_API_KEY").is_err() { api::Login::forget(); }
         self.client = None;
         self.live = None;
         self.reconnecting = false;
@@ -485,23 +483,7 @@ impl Languid {
                 let active = this.update(cx, |this, cx| {
                     if this.session_epoch != epoch { return false; }
                     match result {
-                        Ok(s) => {
-                            this.offline = false;
-                            if !s.handle.is_empty() {
-                                this.handle = s.handle;
-                            }
-                            let wanted = std::env::var("LANGUID_AGENT").ok();
-                            this.agent = wanted.filter(|a| s.agents.contains(a)).or_else(|| s.agents.first().cloned());
-                            this.agents = s.agents;
-                            this.agent_handles = s.agent_handles;
-                            this.agent_labels = s.agent_labels;
-                            this.watch_approvals(cx);
-                            this.check_update(cx);
-                            this.load_modes(cx);
-                            this.load_picker(cx);
-                            this.loading = false;
-                            this.load_threads(true, cx);
-                        }
+                        Ok(s) => cx.emit(AccountAction::Verified(s)),
                         Err(e) => {
                             this.loading = retry;
                             this.fail(e, cx);
@@ -724,6 +706,7 @@ impl Languid {
     }
 
     fn refresh_approvals(&mut self, cx: &mut Context<Self>) {
+        if self.parked { return; }
         let epoch = self.session_epoch;
         if let Some(owner) = self.owner.clone() {
             cx.defer(move |cx| { let _ = owner.update(cx, |this, cx| this.refresh_approvals(cx)); });
@@ -763,6 +746,13 @@ impl Languid {
         .detach();
     }
 
+    fn dismiss_approvals(&mut self, cx: &mut Context<Self>) {
+        for uri in self.announced.take().unwrap_or_default() {
+            cx.dismiss_system_notification(&format!("{}{uri}", self.notification_scope)).detach();
+        }
+        self.notification_scope = format!("{}:", uuid::Uuid::new_v4());
+    }
+
     /// A system notification for each approval that's new since the last look, with Allow and
     /// Deny on it; answered ones are taken down.
     fn announce(&mut self, all: &[Approval], cx: &mut Context<Self>) {
@@ -770,7 +760,7 @@ impl Languid {
         if let Some(seen) = &self.announced {
             for a in all.iter().filter(|a| !seen.contains(&a.uri)) {
                 cx.show_system_notification(gpui::SystemNotification {
-                    tag: a.uri.clone().into(),
+                    tag: format!("{}{}", self.notification_scope, a.uri).into(),
                     title: a.question.clone().into(),
                     body: a.sub.clone().into(),
                     actions: {
@@ -786,7 +776,7 @@ impl Languid {
                 });
             }
             for gone in seen.difference(&now) {
-                cx.dismiss_system_notification(gone).detach();
+                cx.dismiss_system_notification(&format!("{}{gone}", self.notification_scope)).detach();
             }
         }
         self.announced = Some(now);
@@ -794,7 +784,8 @@ impl Languid {
 
     /// A press on an approval's notification: Allow, Deny, or (its body) open its thread.
     fn notification_response(&mut self, r: gpui::SystemNotificationResponse, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(a) = self.approvals.iter().find(|a| a.uri.as_str() == r.tag.as_ref()).cloned() else { return };
+        let Some(uri) = r.tag.strip_prefix(self.notification_scope.as_str()) else { return };
+        let Some(a) = self.approvals.iter().find(|a| a.uri == uri).cloned() else { return };
         match r.action_id.as_deref() {
             Some("allow") => self.answer(a, true, false, cx),
             Some("deny") => self.answer(a, false, false, cx),
@@ -1531,14 +1522,7 @@ impl Languid {
             .gap(px(S5))
             .max_w(px(420.))
             .child(svg().path("snail.svg").size(px(48.)).text_color(t.fg))
-            .child(display("Languid", 36.).text_color(t.fg))
-            .child(
-                div()
-                    .text_size(px(T_MD))
-                    .text_color(t.ink2)
-                    .text_center()
-                    .child("Sign in through your browser, as you do in the terminal."),
-            );
+            .child(display("Languid", 36.).text_color(t.fg));
         if let Some(started) = &self.sign_in.started {
             body = body
                 .child(
@@ -1566,20 +1550,34 @@ impl Languid {
                         let _ = open::that_detached(&url);
                     }
                 }));
+        } else if self.sign_in.busy {
+            body = body.child(running(t));
         } else {
-            body = body.child(primary("sign-in", "Sign in", t).on_click(cx.listener(|this, _, _, cx| this.start_sign_in(cx))));
+            let rows = self.account_rows(t, cx);
+            let adding = !rows.is_empty();
+            if adding {
+                body = body.child(div().id("saved-accounts").w(px(288.)).max_h(px(168.)).overflow_y_scroll().children(rows));
+            }
+            body = body.child(primary("sign-in", if adding { "Add an account" } else { "Sign in" }, t)
+                .on_click(cx.listener(|this, _, _, cx| this.start_sign_in(cx))));
+        }
+        if self.sign_in.busy || self.can_return(cx) {
+            body = body.child(quiet_id("cancel-login".into(), "Cancel", t)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountAction::Cancel))));
         }
         if let Some(e) = &self.sign_in.error {
             body = body.child(div().text_size(px(T_SM)).text_color(t.red).text_center().child(e.clone()));
         }
         body = body.child(div().text_size(px(T_XS)).text_color(t.muted).child(self.service.clone()));
-        div().size_full().flex().items_center().justify_center().child(body)
+        div().id("login-scroll").size_full().overflow_y_scroll().child(
+            div().min_h_full().flex().items_center().justify_center().py(px(S5)).child(body))
     }
 
-    /// Ask the service whether a newer build of the app is out (the main pane only). Quiet on failure:
-    /// it is asked again at the next sign-in or start.
+}
+
+impl Desktop {
+    /// Update checks belong to the window and survive account changes.
     fn check_update(&mut self, cx: &mut Context<Self>) {
-        if self.owner.is_some() { return; }
         // The signed release channel replaces the service's download hint on installed Macs.
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         if updater::enabled(cx).is_some() { return; }
@@ -1589,12 +1587,16 @@ impl Languid {
             if let Ok(update) = found {
                 let _ = this.update(cx, |this, cx| {
                     this.app_update = update;
+                    this.active.update(cx, |_, cx| cx.notify());
                     cx.notify();
                 });
             }
         }).detach();
     }
 
+}
+
+impl Languid {
     /// Open one of Languid's web pages (the rail's buttons for what the app doesn't draw yet).
     fn open_web(&self, path: &str) {
         let _ = open::that_detached(format!("{}{}", self.service, path));
@@ -1621,7 +1623,11 @@ impl Languid {
         let width = if labels { LABELLED_RAIL_W } else { RAIL_W };
         let row_width = 40. + width - RAIL_W;
         let short = size.height < px(520.);
+        let desktop = self.desktop(cx);
+        let multiple = desktop.accounts.here().nth(1).is_some();
         let button = |id: &'static str, icon: &'static str, label: &'static str, on: bool| {
+            let identity = multiple && id == "account" && !self.handle.is_empty();
+            let name: SharedString = if identity { self.handle.clone().into() } else { label.into() };
             div()
                 .id(id)
                 .w(px(row_width)).h(px(40.))
@@ -1636,16 +1642,19 @@ impl Languid {
                 .when(!on, |d| d.hover(move |s| s.bg(t.tint).text_color(t.fg)))
                 .cursor_pointer()
                 .occlude()
-                .child(svg().path(icon).size(px(20.)).flex_none().text_color(if on { t.fg } else { t.muted }))
-                .when(labels, |d| d.child(div().text_size(px(T_SM)).whitespace_nowrap().child(label)))
-                .when(!labels, |d| d.tooltip(move |_, cx| cx.new(|_| ComposerTip(label)).into()))
+                .when(identity, |d| d.child(desktop.face(&self.client.as_ref().unwrap().login, 20., t)))
+                .when(!identity, |d| d.child(svg().path(icon).size(px(20.)).flex_none().text_color(if on { t.fg } else { t.muted })))
+                .when(labels, |d| d.child(div().min_w_0().truncate().text_size(px(T_SM)).child(name.clone())))
+                .when(!labels || identity, |d| d.tooltip(move |_, cx| cx.new(|_| ComposerTip(name.clone())).into()))
         };
         let web = |path: &'static str| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| this.open_web(path));
         let waiting = self.approvals.len();
+        let update = desktop.app_update.clone();
+        let developer = desktop.accounts.developer();
         let mut account = div().relative().flex_none().child(
             button("account", "account.svg", "Account", self.account_open)
                 // A newer build waits: a dot on the account, and the first row of its menu.
-                .when(self.app_update.is_some(), |d| {
+                .when(update.is_some(), |d| {
                     d.relative().child(div().absolute().top(px(if labels { 16. } else { 6. })).right(px(if labels { 12. } else { 6. })).size(px(8.)).rounded_full().bg(t.fg))
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1669,7 +1678,7 @@ impl Languid {
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let automatic = updater::enabled(cx).map(|on| {
                 row("automatic-updates", if on { "Turn off automatic updates" } else { "Turn on automatic updates" })
-                    .on_click(cx.listener(|this, _, _, cx| updater::toggle(this, cx)))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountAction::Updates)))
             });
             #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
             let automatic: Option<gpui::AnyElement> = None;
@@ -1679,16 +1688,19 @@ impl Languid {
                         .id("account-menu")
                         .occlude()
                         .ml(px(row_width + S3))
-                        .w(px(256.))
+                        .w(px(280.))
+                        .max_h(size.height - px(S5))
+                        .overflow_y_scroll()
                         .p(px(6.))
                         .bg(t.bg)
                         .border_1()
                         .border_color(t.line)
                         .rounded(px(R_PANEL))
-                        .flex()
-                        .flex_col()
-                        .child(div().px(px(S3)).py(px(S2)).text_size(px(T_XS)).text_color(t.muted).child(self.handle.clone()))
-                        .when_some(self.app_update.clone(), |d, u| {
+                        .children(self.account_rows(t, cx))
+                        .when(!developer, |d| d.child(row("add-account", "Add an account")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountAction::Add)))))
+                        .child(div().my(px(S1)).h(px(1.)).bg(t.hair))
+                        .when_some(update, |d, u| {
                             let url = u.url.clone();
                             d.child(
                                 div()
@@ -2620,7 +2632,7 @@ impl Languid {
         let ready = self.agent.is_some();
         let symbol = |id: &'static str, icon: &'static str, tip: &'static str| {
             div().id(id).size(px(CONTROL)).flex_none().flex().items_center().justify_center()
-                .tooltip(move |_, cx| cx.new(|_| ComposerTip(tip)).into())
+                .tooltip(move |_, cx| cx.new(|_| ComposerTip(tip.into())).into())
                 .rounded_full().cursor_pointer().hover(move |s| s.bg(t.tint2))
                 .child(svg().path(icon).size(px(20.)).text_color(t.ink2))
         };
@@ -2879,6 +2891,28 @@ impl Render for Languid {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(zoom::rem());
         let t = theme(cx);
+        if self.owner.is_none() && !self.verified {
+            let root = div().size_full().track_focus(&self.focus).bg(t.bg).text_color(t.fg).font_family(SANS)
+                .on_action(cx.listener(|this, _: &Escape, _, cx| {
+                    if this.sign_in.busy || this.can_return(cx) { cx.emit(AccountAction::Cancel); }
+                }));
+            if self.client.is_none() { return root.child(self.render_sign_in(t, cx)).into_any_element(); }
+            let mut status = div().flex().flex_col().items_center().gap(px(S3));
+            if self.loading {
+                status = status.child(running(t)).child(if self.offline { "Can’t reach Languid. Trying again…" } else { "Connecting to Languid…" });
+            } else {
+                status = status.child(self.error.clone().unwrap_or_default())
+                    .child(outline("session-retry", "Try again", t).on_click(cx.listener(|this, _, _, cx| this.load_session(cx))));
+            }
+            if self.can_return(cx) {
+                status = status.child(quiet_id("cancel-connect".into(), "Cancel", t)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountAction::Cancel))));
+            } else if self.offline || self.error.is_some() {
+                status = status.child(div().id("other-accounts").w(px(288.)).max_h(px(128.)).overflow_y_scroll().children(self.account_rows(t, cx)));
+            }
+            return root.flex().items_center().justify_center().child(status.child(quiet_id("session-out".into(), "Sign out", t)
+                .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))).into_any_element();
+        }
         let root = div()
             .key_context("Languid")
             .track_focus(&self.focus)
@@ -2937,20 +2971,6 @@ impl Render for Languid {
             .font_family(SANS)
             .text_size(px(T_MD));
         self.bind_draft(window, cx);
-        if self.client.is_none() {
-            return root.child(self.render_sign_in(t, cx)).into_any_element();
-        }
-        if self.agent.is_none() && (self.loading || self.error.is_some()) {
-            let mut status = div().size_full().flex().flex_col().items_center().justify_center().gap(px(S3));
-            if self.loading {
-                status = status.child(running(t)).child(if self.offline { "Can’t reach Languid. Trying again…" } else { "Connecting to Languid…" });
-            } else {
-                status = status.child(self.error.clone().unwrap_or_default())
-                    .child(outline("session-retry", "Try again", t).on_click(cx.listener(|this, _, _, cx| this.load_session(cx))));
-            }
-            return root.child(status.child(quiet_id("session-out".into(), "Sign out", t)
-                .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))).into_any_element();
-        }
         let split = self.split_open && self.view == View::Chat;
         let width = workspace_width(window.viewport_size().width, self.rail_labels);
         let stacked = split && width < px(920.);
@@ -3047,12 +3067,15 @@ fn main() {
                     ..Default::default()
                 },
                 move |window, cx| {
-                    let view = cx.new(|cx| Languid::new(window, cx));
+                    let view = cx.new(|cx| Desktop::new(window, cx));
                     let handle = window.window_handle();
                     cx.on_system_notification_response({
                         let view = view.clone();
                         move |r, cx| {
-                            let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.notification_response(r, window, cx)));
+                            let _ = handle.update(cx, |_, window, cx| {
+                                let active = view.read(cx).active.clone();
+                                active.update(cx, |this, cx| this.notification_response(r, window, cx));
+                            });
                         }
                     });
                     window
@@ -3061,8 +3084,6 @@ fn main() {
                             window.refresh();
                         })
                         .detach();
-                    let focus = view.read(cx).composer.focus_handle(cx);
-                    window.focus(&focus, cx);
                     view
                 },
             );
@@ -3078,7 +3099,7 @@ fn main() {
                     cx.background_executor().timer(Duration::from_millis(80)).await;
                     while let Ok(e) = rx.try_recv() {
                         if e.state == global_hotkey::HotKeyState::Pressed {
-                            let _ = window.update(cx, |view, window, cx| view.quick_ask(window, cx));
+                            let _ = window.update(cx, |view, window, cx| view.active.update(cx, |v, cx| v.quick_ask(window, cx)));
                         }
                     }
                     let _ = &hotkeys;

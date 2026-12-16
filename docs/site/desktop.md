@@ -24,6 +24,16 @@ If a link answers "not found", that system's build isn't out yet.
 
 Then choose **Sign in**. Your browser opens with a code. Approve it there.
 
+## Switch accounts
+
+1. Open **Account** at the bottom of the sidebar and choose **Add an account**.
+2. If your browser shows the wrong handle, choose **Use another account**.
+3. Check that the codes match, then approve the sign-in.
+
+Open **Account** and choose a handle to switch back. A check marks the current account. Your browser keeps its own sign-in.
+
+Desktop keeps each account’s open chats and drafts separate until you quit or sign out. **Sign out** removes only the current account from Desktop. With a system keychain, Desktop opens the last account you used next time.
+
 ## Send a follow-up
 
 Press Enter again while your first message says **Sending…**. Your follow-up appears in the chat as **Queued**. Choose **Cancel** before Languid starts sending it.

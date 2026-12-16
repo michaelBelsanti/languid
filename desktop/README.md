@@ -5,6 +5,7 @@ A native desktop client for Languid, built on [GPUI](https://github.com/zed-indu
 What works so far:
 
 - **Sign in** through your browser, the same way `languid login` does: the app shows a code, opens the sign-in page, and waits for you to approve. The sign-in is kept in the system keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows). Without a keychain it lasts until you quit.
+- **Switch accounts** at the bottom of the sidebar. Choose **Add an account**, approve in your browser, then choose a handle to switch back. **Sign out** removes only the current account. The browser keeps its own sign-in. Desktop keeps both panes, drafts and pending messages separate for each account until you sign out or quit. Only the current account sends system notifications.
 - **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory, Routines and Bluesky, then Settings and your account at the foot. Settings opens on the web; the rest are in the app. Choose the panel icon above Settings to show labels. Desktop remembers the choice on this computer and temporarily hides labels if you zoom in too far to fit them.
 - **Inbox**: what waits on you from every agent, with a count on the rail. Allow or deny each action there, or in the chat under the thread it came from.
 - **Home**: what waits on you, and each agent's latest threads.
@@ -111,7 +112,7 @@ LANGUID_THEME=light python3 -B dev/smoke.py
 LANGUID_THEME=dark python3 -B dev/smoke.py
 ```
 
-The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It uses synthetic audio instead of a microphone. It checks dictation, cancellation, recovery from a 503 at startup, Unicode editing and undo, finding a reply, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
+The smoke test needs a graphical session. It draws hidden native windows against a temporary loopback service. It adds a second account with the same agent names, cancels sign-in, switches during queued sends and checks each account’s drafts and credentials. It uses synthetic audio instead of a microphone. It checks dictation, cancellation, recovery from a 503 at startup, Unicode editing and undo, finding a reply, scroll restoration, two simultaneous replies, Quick Ask, sign-out and a retry after the mock accepts a message but drops the receipt. For a manual test, start the mock with `--fail-first-send --send-delay 1 --items-delay .4`.
 
 ## How it talks to Languid
 

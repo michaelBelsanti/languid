@@ -218,7 +218,7 @@ impl Languid {
     }
 
     fn follow(&mut self, run: String, mut since: u64, cx: &mut Context<Self>) {
-        if self.live.as_ref().is_some_and(|l| l.run == run) { return; }
+        if self.parked || self.live.as_ref().is_some_and(|l| l.run == run) { return; }
         let Some(client) = self.client.clone() else { return };
         self.reconnecting = false;
         self.live = Some(Live { run: run.clone(), since, partial: String::new(), calls: Vec::new() });

@@ -169,9 +169,9 @@ impl Languid {
                 d.tooltip(move |_, cx| {
                     cx.new(|_| {
                         ComposerTip(if active > 0 {
-                            "Running jobs in this thread"
+                            "Running jobs in this thread".into()
                         } else {
-                            "Jobs in this thread"
+                            "Jobs in this thread".into()
                         })
                     })
                     .into()

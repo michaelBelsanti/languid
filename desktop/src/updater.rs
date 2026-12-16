@@ -1,7 +1,7 @@
 //! The updater has no account credentials. Only the user's own installed bundle can be
 //! exchanged, on normal quit. The signed archive stays in memory until then, never as a
 //! writable staged executable to be trusted on the next launch.
-use super::{Languid, api, releases};
+use super::{Desktop, api, releases};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, Context, Global};
 use std::ffi::CString;
@@ -49,20 +49,21 @@ fn save(home: &Path, enabled: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn toggle(view: &mut Languid, cx: &mut Context<Languid>) {
+pub fn toggle(view: &mut Desktop, cx: &mut Context<Desktop>) {
     let state = cx.global_mut::<Updates>();
     if save(&state.home, !state.enabled).is_err() {
-        view.error = Some("Couldn’t save your update preference.".into());
+        view.notice = Some("Couldn’t save your update preference.");
     } else {
         state.enabled = !state.enabled;
         state.pending = None;
         view.app_update = None;
         check(cx);
     }
+    view.active.update(cx, |_, cx| cx.notify());
     cx.notify();
 }
 
-pub fn start(view: &Languid, cx: &mut Context<Languid>) {
+pub fn start(view: &Desktop, cx: &mut Context<Desktop>) {
     if cfg!(feature = "mock-smoke") || view.service != api::DEFAULT_SERVICE || enabled(cx).is_some() { return; }
     let Some(home) = std::env::home_dir() else { return };
     let Ok(app) = Installed::here(&home) else { return };
@@ -85,7 +86,7 @@ pub fn start(view: &Languid, cx: &mut Context<Languid>) {
     }).detach();
 }
 
-fn check(cx: &mut Context<Languid>) {
+fn check(cx: &mut Context<Desktop>) {
     let state = cx.global_mut::<Updates>();
     state.generation += 1;
     let generation = state.generation;
@@ -113,6 +114,7 @@ fn check(cx: &mut Context<Languid>) {
                 Ok(None) => None,
                 Err(e) => { eprintln!("Desktop update unavailable: {e}"); None }
             };
+            view.active.update(cx, |_, cx| cx.notify());
             cx.notify();
         });
     }).detach();

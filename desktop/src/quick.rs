@@ -23,6 +23,7 @@ gpui::actions!(quick_ask, [Dismiss]);
 
 pub(super) fn open(owner: Entity<Languid>, cx: &mut App) {
     let workspace = owner.read(cx);
+    if workspace.parked { return; }
     let (Some(_), Some(agent)) = (&workspace.client, &workspace.agent) else {
         cx.activate(true);
         return;
@@ -98,7 +99,7 @@ impl QuickAsk {
             let workspace = owner.read(cx);
             if workspace.session_epoch != this.target.epoch || workspace.client.is_none() {
                 this.discard(cx);
-            } else if workspace.agent.as_ref() != Some(&this.target.agent) {
+            } else if workspace.parked || workspace.agent.as_ref() != Some(&this.target.agent) {
                 this.dismiss(cx);
             }
         }).detach();
@@ -174,7 +175,7 @@ impl QuickAsk {
     fn send(&mut self, cx: &mut Context<Self>) {
         let Some(owner) = self.target.owner.upgrade() else { return };
         let workspace = owner.read(cx);
-        if workspace.session_epoch != self.target.epoch || workspace.agent.as_ref() != Some(&self.target.agent) {
+        if workspace.parked || workspace.session_epoch != self.target.epoch || workspace.agent.as_ref() != Some(&self.target.agent) {
             return;
         }
         let Some(client) = workspace.client.clone() else { return };

@@ -4,7 +4,26 @@ from pathlib import Path
 import subprocess
 import threading
 
-from mock_languid import Failure, Server, Service
+from mock_languid import Failure, Handler, Server, Service
+
+
+class TwoAccounts(Handler):
+    """The mock browser approves a second login. Shared names, distinct credentials."""
+    def dispatch(self, path, data):
+        if self.headers.get('authorization') == 'Bearer mock-rowan':
+            method = path.removeprefix('/xrpc/ai.languid.')
+            if method == 'approval.list':
+                return {'approvals': []}
+            if method == 'agent.run':
+                self.server.rowan_sends.append(data['prompt'])
+            result = self.server.rowan.call(method, data)
+            if method == 'session.get':
+                result.update(did='did:plc:rowan', handle='rowan.example')
+            return result
+        result = super().dispatch(path, data)
+        if path == '/oauth/login/poll' and result['status'] == 'done':
+            result.update(did='did:plc:rowan', handle='rowan.example', token='mock-rowan')
+        return result
 
 
 class RestartingService(Service):
@@ -78,6 +97,9 @@ class RestartingService(Service):
 def main():
     desktop = Path(__file__).resolve().parents[1]
     with Server(0, RestartingService(reply_seconds=12), send_delay=.2, items_delay=.05, fail_first_send=True) as server:
+        server.RequestHandlerClass = TwoAccounts
+        server.rowan = Service()
+        server.rowan_sends = []
         server.delays["/xrpc/ai.languid.voice.transcribe"] = .25
         server.delays["/xrpc/ai.languid.thread.openRex"] = .25
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -99,6 +121,8 @@ def main():
                 raise SystemExit("A saved receipt should have released the queued follow-up")
             if server.service.recordings != 2:
                 raise SystemExit("Expected exactly two completed recordings and no upload on cancel")
+            if server.rowan_sends != ['rowan first', 'rowan second']:
+                raise SystemExit('Both queued messages must stay on the second account')
             if server.service.attempts != 2:
                 raise SystemExit("Unexpected number of session requests")
             if "ok: simultaneous runs, deduplication, sign-out" not in result.stderr:

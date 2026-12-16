@@ -2,6 +2,14 @@
 
 [Download Languid Desktop](https://languid.ai/docs/desktop#download) · [How to update](https://languid.ai/docs/desktop#updates) · [Source tags](https://tangled.org/cameron.stream/languid/tags)
 
+## 0.0.14
+
+December 16, 2026
+
+- **Switch accounts.** Open **Account** at the bottom of the sidebar and choose **Add an account**. Pick a handle to return to your chats and drafts. **Sign out** removes only the current account.
+- **Show sidebar labels.** Choose the panel icon above **Settings**, or press Cmd+B on Mac or Ctrl+B on Linux and Windows. Desktop remembers your choice.
+- **Step counts** now show just the number of steps. Open them to see what happened.
+
 ## 0.0.13
 
 December 15, 2026
