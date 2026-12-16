@@ -18,13 +18,19 @@ To update, download and install the file again. Your sign-in stays.
 
 ## Threads and approvals
 
+**Threads** has three tabs: **Active** (running, waiting on you or failed), **All** and **Archived**, grouped by day. The search looks through every thread's messages, archived ones too.
+
 An open thread keeps itself current: messages and replies from your other devices and routines show up on their own. While the agent works, its steps stay open under what it has said so far. Messages you send meanwhile show as **Queued** until the agent reads them.
+
+Under the last reply of a turn: thumbs up and down (each asks what was good, or what the agent should have done instead, and saves it for the agent to work on overnight), **Copy**, and **Correct**, which opens the reply on the web to write what it should have said. Code blocks have **Copy** and **Wrap**.
+
+The **⋯** menu in a thread has **Rename**, **Archive** (with **Undo**), **Mark as good**, **Agent settings** on the web, and **Stop** while the agent works.
 
 When your agent's replies are graded against its evals, a reply's grade shows beside **Copy**: the share of graders it passed. Tap it to see each grader, passed or not.
 
 Under a reply, **N steps** opens the agent's work: each step's whole title, with the tool and computer under it. Tap a step to see what it ran and what came back.
 
-An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.
+In the Inbox, each approval request says when it was asked; tap it to open its thread, and **Details** to see what the call would run. An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.
 
 ## Your agent's settings
 
@@ -49,7 +55,7 @@ To turn either kind off, tap the account icon at the top right to open **Setting
 
 ## Pictures and voice
 
-In the message box, **+** takes a photo or adds up to four from your phone. The same menu picks which computer the thread works on. The microphone turns what you say into text in the box. Android asks for the camera or microphone the first time you use them.
+In the message box, **+** takes a photo or adds up to four from your phone. The same menu has the agent's **Model** and **Permissions**, and picks which computer the thread works on. The microphone turns what you say into text in the box. Android asks for the camera or microphone the first time you use them.
 
 ## Share to Languid
 

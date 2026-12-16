@@ -1,0 +1,69 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.thread.archive",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Archive a thread of one of the caller's agents, or bring it back. Lists leave an archived thread out (thread.list archived lists them) until something is said in it. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "thread",
+            "archived"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "thread": {
+              "type": "string",
+              "description": "The thread's record key."
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "True to archive, false to bring it back."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "thread",
+            "archived"
+          ],
+          "properties": {
+            "thread": {
+              "type": "string",
+              "description": "The thread's record key."
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "Whether it is archived now."
+            },
+            "done": {
+              "type": "string",
+              "description": "What to show once it is archived, beside Undo."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: the thread isn't one of the agent's, or an input is missing or wrong."
+        }
+      ]
+    }
+  }
+}

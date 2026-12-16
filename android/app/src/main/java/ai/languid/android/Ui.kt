@@ -106,6 +106,7 @@ fun App(m: AppModel = viewModel()) {
             AttachSheet(m)
         }
         m.error?.let { Box(Modifier.systemBarsPadding()) { ErrorLine(it) { m.error = null } } }
+        m.notice?.let { Box(Modifier.systemBarsPadding()) { Toast(it, m.undo) { m.dismissNotice() } } }
     }
 }
 
@@ -163,6 +164,26 @@ fun ErrorLine(text: String, onDismiss: () -> Unit) {
         ) {
             Text(text, T.sm.copy(color = c.red), Modifier.weight(1f, fill = false), maxLines = 3)
             Glyph(Icons.x, c.muted, 16.dp)
+        }
+    }
+}
+
+/**
+ * What an action just did, in the service's words: the check in front, at the bottom, gone after 6 seconds or a tap.
+ * One with Undo stays until it's used or closed (docs/design-system.md, toast).
+ */
+@Composable
+fun Toast(text: String, undo: (() -> Unit)? = null, onDismiss: () -> Unit) {
+    val c = T.c
+    if (undo == null) LaunchedEffect(text) { kotlinx.coroutines.delay(6000); onDismiss() }
+    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 84.dp), contentAlignment = Alignment.BottomCenter) {
+        Row(
+            Modifier.clip(Panel).background(c.bg).border(1.dp, c.line, Panel).clickable(onClick = onDismiss).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Glyph(Icons.done, c.fg, 16.dp)
+            Text(text, T.sm.copy(color = c.fg), Modifier.weight(1f, fill = false), maxLines = 3)
+            if (undo != null) Btn("Undo", quiet = true, onClick = undo)
         }
     }
 }
@@ -232,6 +253,7 @@ fun Main(m: AppModel) {
             m.threadMenu -> m.threadMenu = false
             m.screen == Screen.Chat -> m.go(m.back)
             m.screen == Screen.MemoryFile -> m.go(Screen.Memory)
+            m.screen == Screen.Model || m.screen == Screen.Permissions -> m.leaveAgentPage()
             m.screen in AGENT_PAGES -> m.go(Screen.Settings)
             else -> m.go(Screen.Threads)
         }
@@ -242,7 +264,7 @@ fun Main(m: AppModel) {
                 Screen.Inbox -> InboxScreen(m)
                 Screen.Threads -> ThreadsScreen(m)
                 Screen.New -> NewScreen(m)
-                Screen.Chat -> ChatScreen(m, onMenu = { m.threadMenu = true })
+                Screen.Chat -> ChatScreen(m, onMenu = { m.openThreadMenu() })
                 Screen.Settings -> SettingsScreen(m)
                 Screen.Memory -> MemoryScreen(m)
                 Screen.MemoryFile -> MemoryFileScreen(m)
@@ -381,11 +403,19 @@ fun InboxScreen(m: AppModel) {
 @Composable
 fun ApprovalRow(m: AppModel, a: Approval, full: Boolean) {
     val c = T.c
+    var details by remember(a.uri) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.padding(top = 2.dp)) { Glyph(Icons.inbox, c.fg, 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(Modifier.clickable { m.openApprovalThread(a) }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // The card as the web's Inbox has it: Approval request and when, who asks and what; tap it for the thread.
+                Column(Modifier.let { if (a.thread != null) it.clickable { m.openApprovalThread(a) } else it }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (full) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Approval request", T.label.copy(color = c.muted))
+                        Text(age(a.createdAt), T.xs.copy(color = c.faint))
+                        Spacer(Modifier.weight(1f))
+                        if (a.thread != null) Glyph(Icons.forward, c.muted, 14.dp)
+                    }
                     if (full) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(m.label(a.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), Modifier.weight(1f, fill = false), maxLines = 1)
                         a.allowedTag?.let { Tag(it) }
@@ -393,7 +423,14 @@ fun ApprovalRow(m: AppModel, a: Approval, full: Boolean) {
                     Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp))
                     if (full && a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
                 }
-                if (full && a.details.isNotBlank()) Code(a.details)
+                // Details fold, as on the web: the call's arguments under a toggle.
+                if (full && a.details.isNotBlank()) {
+                    Row(Modifier.clip(Pill).clickable { details = !details }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Details", T.xs.copy(color = c.muted))
+                        Glyph(Icons.down, c.muted, 12.dp, Modifier.graphicsLayer { rotationZ = if (details) 180f else 0f })
+                    }
+                    if (details) Code(a.details)
+                }
                 ApprovalButtons(m, a, always = full, modifier = Modifier.padding(top = 4.dp))
             }
         }
@@ -465,28 +502,31 @@ fun ThreadsScreen(m: AppModel) {
     Column(Modifier.fillMaxSize()) {
         Header(m, "Threads")
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Segments(listOf("Active", "All"), if (m.threadsAll) 1 else 0, { m.threadsAll = it == 1 })
+            Segments(listOf("Active", "All", "Archived"), m.threadsTab, m::pickTab)
             Spacer(Modifier.weight(1f))
-            Round(36.dp, onClick = { m.search = if (m.search == null) "" else null }) { Glyph(if (m.search == null) Icons.search else Icons.x, it, 18.dp) }
+            Round(36.dp, onClick = { m.searchFor(if (m.search == null) "" else null) }) { Glyph(if (m.search == null) Icons.search else Icons.x, it, 18.dp) }
         }
         m.search?.let { q ->
             Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(44.dp).clip(Pill).border(1.dp, c.line, Pill).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                 if (q.isEmpty()) Text("Search threads", T.md.copy(color = c.muted, fontSize = 15.sp))
-                BasicTextField(q, { m.search = it }, singleLine = true, textStyle = T.md.copy(color = c.fg, fontSize = 15.sp), cursorBrush = SolidColor(c.fg), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                BasicTextField(q, { m.searchFor(it) }, singleLine = true, textStyle = T.md.copy(color = c.fg, fontSize = 15.sp), cursorBrush = SolidColor(c.fg), modifier = Modifier.fillMaxWidth().focusRequester(focus))
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
+        // A search is the service's (names and messages, archived ones too); the tabs filter what it listed.
         val q = m.search.orEmpty().trim()
-        val shown = m.threads.filter { t ->
-            (m.threadsAll || t.active) && (q.isEmpty() || t.name.contains(q, ignoreCase = true))
-        }
+        val shown = if (q.isNotEmpty() || m.threadsTab != 0) m.threads.toList() else m.threads.filter { it.active }
         Refreshable(m) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 if (shown.isEmpty()) item {
                     if (m.threads.isEmpty() && m.threadsEmpty.isNotBlank()) Text(m.threadsEmpty, T.sm.copy(color = c.muted), Modifier.padding(vertical = 16.dp))
                     else Empty(Icons.threads)
                 }
-                items(shown, key = { it.rkey }) { ThreadRow(m, it) }
+                // Date groups (Today, Yesterday, This week, Earlier) as the service sorts them into the phone's time zone.
+                shown.forEachIndexed { i, t ->
+                    if (q.isEmpty() && t.group.isNotBlank() && (i == 0 || shown[i - 1].group != t.group)) item(key = "g:${t.group}:$i") { Label(t.group, Modifier.padding(top = if (i == 0) 6.dp else 18.dp, bottom = 2.dp)) }
+                    item(key = t.rkey) { ThreadRow(m, t) }
+                }
             }
         }
     }
@@ -497,7 +537,9 @@ fun ThreadRow(m: AppModel, t: ThreadInfo) {
     val c = T.c
     val state = t.state
     val word = t.stateLabel
-    val preview = t.preview.lineSequence().firstOrNull().orEmpty()
+    // Under the title: a search's excerpt, else the first message, unless it is the title already.
+    val first = t.preview.lineSequence().firstOrNull().orEmpty().trim()
+    val preview = t.excerpt.ifBlank { if (first == t.name.trim() || t.name.trim().startsWith(first.removeSuffix("…"))) "" else first }
     val second = buildAnnotatedString {
         if (word != null) withStyle(SpanStyle(color = c.fg, fontWeight = FontWeight.Medium)) { append(word) }
         if (word != null && preview.isNotBlank()) append(" · ")
@@ -581,6 +623,7 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
             Modifier.weight(1f).padding(horizontal = 18.dp), state = list,
             verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
         ) {
+            if (m.hiddenLabel.isNotBlank()) item { Text(m.hiddenLabel, T.xs.copy(color = c.muted), Modifier.fillMaxWidth().padding(vertical = 4.dp), maxLines = 2) }
             items(m.turns.size) { i ->
                 val going = live != null && i > lastYou
                 // Reply actions go under the turn's last reply only, never under in-between lines.
@@ -594,7 +637,7 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
                         Text("Task · ${t.title} · ${t.outcome}", T.sm.copy(color = c.muted))
                         if (t.reply.isNotBlank()) Markdown(t.reply)
                     }
-                    is Turn.Agent -> AgentTurn(t, going, final)
+                    is Turn.Agent -> AgentTurn(t, going, final, m)
                 }
             }
             if (live != null || asking != null) item {
@@ -652,7 +695,7 @@ fun InlineApproval(m: AppModel, a: Approval) {
  * While its run goes (`going`) the steps are open and the running one is marked; Copy goes under the turn's last reply only.
  */
 @Composable
-fun AgentTurn(t: Turn.Agent, going: Boolean = false, final: Boolean = true) {
+fun AgentTurn(t: Turn.Agent, going: Boolean = false, final: Boolean = true, m: AppModel? = null) {
     val c = T.c
     // null until you open or close it: open while the run goes, folded after.
     var chosen by remember { mutableStateOf<Boolean?>(null) }
@@ -682,15 +725,61 @@ fun AgentTurn(t: Turn.Agent, going: Boolean = false, final: Boolean = true) {
             val grade = t.grade
             if (final || grade != null) {
                 var showGrade by remember { mutableStateOf(false) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // 👍 or 👎 opens its question under the reply; null when closed.
+                var verdict by remember { mutableStateOf<Boolean?>(null) }
+                val words = m?.feedbackWords
+                val ctx = LocalContext.current
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (final && t.message != null && words != null) {
+                        Thumb(Icons.thumbUp, "Good reply", verdict == true) { verdict = if (verdict == true) null else true }
+                        Thumb(Icons.thumbDown, "Bad reply", verdict == false) { verdict = if (verdict == false) null else false }
+                    }
                     if (final) CopyButton(t.text)
+                    if (final && t.message != null && m != null) Thumb(Icons.rename, "Correct", false) {
+                        open(ctx, m.web("/correct?agent=${Uri.encode(m.agent.orEmpty())}&thread=${Uri.encode(m.thread.orEmpty())}&message=${Uri.encode(t.message)}"))
+                    }
+                    Spacer(Modifier.width(4.dp))
                     grade?.let { GradeTag(it, showGrade) { showGrade = !showGrade } }
+                }
+                val v = verdict
+                if (v != null && words != null && m != null && t.message != null) FeedbackForm(if (v) words.good else words.bad, words.send, onCancel = { verdict = null }) { note ->
+                    m.sendFeedback(t.message, v, note)
+                    verdict = null
                 }
                 if (grade != null) AnimatedVisibility(showGrade, enter = fadeIn(quick()) + expandVertically(quick()), exit = fadeOut(quick()) + shrinkVertically(quick())) { GradeList(grade) }
             }
         }
         t.error?.let { Text(it, T.sm.copy(color = if (t.errorTone == "action") c.fg else c.muted)) }
     }
+}
+
+/** A round 28dp action under a reply: thumbs and Correct, ink when on. */
+@Composable
+fun Thumb(icon: String, label: String, on: Boolean, onClick: () -> Unit) {
+    val c = T.c
+    Box(
+        Modifier.size(32.dp).clip(CircleShape).background(if (on) c.tint2 else Color.Transparent).clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(icon, if (on) c.fg else c.muted, 16.dp, Modifier.semantics { contentDescription = label }) }
+}
+
+/** 👍/👎's question and a note, as the chat asks it: Send feedback, or Cancel. */
+@Composable
+fun FeedbackForm(question: String, send: String, onCancel: () -> Unit, onSend: (String) -> Unit) {
+    val c = T.c
+    var note by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    Column(Modifier.fillMaxWidth().clip(Panel).border(1.dp, c.line, Panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(question, T.sm.copy(color = c.fg))
+        Box(Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(Block).border(1.dp, c.line, Block).padding(horizontal = 12.dp, vertical = 10.dp)) {
+            BasicTextField(note, { if (it.length <= 2000) note = it }, textStyle = T.md.copy(color = c.fg, fontSize = 15.sp), cursorBrush = SolidColor(c.fg), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn(send, primary = true) { onSend(note) }
+            Btn("Cancel", quiet = true, onClick = onCancel)
+        }
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 /** A reply's grade as a tag beside Copy, as the web's phone layout has it: the check or X and the share passed; the arc while grading. */
@@ -788,10 +877,14 @@ fun ThreadMenu(m: AppModel, close: () -> Unit) {
         val r = renaming
         if (r == null) {
             Column(
-                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 58.dp).width(200.dp)
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 58.dp).width(232.dp)
                     .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(6.dp),
             ) {
+                val ctx = LocalContext.current
                 MenuRow(Icons.rename, "Rename") { renaming = m.threadName }
+                MenuRow(Icons.archive, "Archive") { m.archive() }
+                m.mark?.let { mk -> MenuRow(if (mk.marked) Icons.done else Icons.thumbUp, mk.label) { m.toggleMark() } }
+                m.agent?.let { a -> MenuRow(Icons.settings, "Agent settings") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")); close() } }
                 if (m.live != null) MenuRow(null, "Stop") { m.stop(); close() }
             }
         } else {
@@ -928,6 +1021,12 @@ fun AttachSheet(m: AppModel) {
                         photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                 }
+                // The agent's model and permissions, as the web's + menu has them; each opens its page.
+                Column(Modifier.fillMaxWidth().clip(Panel).border(1.dp, c.line, Panel)) {
+                    SheetRow(Icons.model, "Model", m.picker?.current?.name.orEmpty()) { m.openAgentPage(Screen.Model) }
+                    Hairline()
+                    SheetRow(Icons.shield, "Permissions", m.modes.firstOrNull { it.value == m.mode }?.label.orEmpty()) { m.openAgentPage(Screen.Permissions) }
+                }
                 if (m.computers.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().clip(Panel).border(1.dp, c.line, Panel)) {
                         Row(
@@ -956,6 +1055,20 @@ fun AttachSheet(m: AppModel) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SheetRow(icon: String, label: String, value: String, onClick: () -> Unit) {
+    val c = T.c
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Glyph(icon, c.fg, 20.dp)
+        Text(label, T.sm.copy(color = c.fg, fontSize = 15.sp))
+        Text(value, T.sm.copy(color = c.muted, textAlign = TextAlign.End), Modifier.weight(1f), maxLines = 1)
+        Glyph(Icons.forward, c.muted, 14.dp)
     }
 }
 
@@ -1155,7 +1268,7 @@ fun ModelScreen(m: AppModel) {
     val a = m.agent ?: return
     val p = m.picker
     Column(Modifier.fillMaxSize()) {
-        SubHeader("Model", m.label(a)) { m.go(Screen.Settings) }
+        SubHeader("Model", m.label(a)) { m.leaveAgentPage() }
         if (p == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (p.current.levels.isNotEmpty()) {
                 item { Label("Reasoning", Modifier.padding(top = 4.dp, bottom = 8.dp)) }
@@ -1207,7 +1320,7 @@ private fun Choice(name: String, sub: String, on: Boolean, onClick: () -> Unit) 
 fun PermissionsScreen(m: AppModel) {
     val a = m.agent ?: return
     Column(Modifier.fillMaxSize()) {
-        SubHeader("Permissions", m.label(a)) { m.go(Screen.Settings) }
+        SubHeader("Permissions", m.label(a)) { m.leaveAgentPage() }
         if (m.mode == null) Loading() else Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             m.modes.forEach { md -> Choice(md.label, md.note, m.mode == md.value) { m.pickMode(md.value) } }
         }

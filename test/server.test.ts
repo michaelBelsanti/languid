@@ -272,6 +272,21 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   // Apps read the thread as items: the two tool calls fold into a count on the reply after them (src/app-view.ts).
   const items = (await client.threadItems(thread)).items
   assert.deepEqual(items.slice(-2).map((i) => (i.kind === 'reply' ? [i.kind, i.text, i.steps] : [i.kind])), [['reply', 'Checking.', 0], ['reply', 'There is one file.', 2]])
+  assert.equal((items.at(-1) as { stepsLabel?: string }).stepsLabel, '2 steps · 1 failed', 'the fold line as the web says it')
+  // Apps archive a thread and list it under Archived; Mark as good says what choosing it again does.
+  const xrpc = async (nsid: string, body: Record<string, unknown>) => {
+    const r = await fetch(`${url}/xrpc/${nsid}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agent: client.agent, ...body }) })
+    assert.equal(r.status, 200, await r.clone().text())
+    return (await r.json()) as Record<string, unknown>
+  }
+  const inList = async (archived: boolean) => {
+    const r = await fetch(`${url}/xrpc/ai.languid.thread.list?agent=${client.agent}${archived ? '&archived=true' : ''}`, { headers: { authorization: `Bearer ${token}` } })
+    return ((await r.json()) as { threads: { rkey: string }[] }).threads.map((t) => t.rkey)
+  }
+  assert.match(String((await xrpc('ai.languid.thread.archive', { thread, archived: true })).done), /^Archived “/)
+  assert.ok((await inList(true)).includes(thread) && !(await inList(false)).includes(thread), 'under Archived only')
+  await xrpc('ai.languid.thread.archive', { thread, archived: false })
+  assert.ok((await inList(false)).includes(thread), 'back in the list')
   const last = items.at(-1)
   assert.ok(last?.kind === 'reply' && last.calls.map((c) => [c.what, c.status].join(' ')).join(', ') === 'Test the tool done, Test the tool failed', 'each step in words, with how it went')
   assert.deepEqual(st.events.flatMap((e) => e.type === 'tool_call' ? [e.step] : []),
@@ -461,7 +476,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   const imagePath = path.join(dir, 'clipboard.png')
   fs.writeFileSync(imagePath, Buffer.from(png, 'base64'))
   await client.recordMessage(imageThread, { role: 'user', content: 'inspect the clipboard image', timestamp: Date.now() })
-  assert.deepEqual(await client.threadMark(imageThread), { thread: imageThread, marked: false })
+  assert.deepEqual(await client.threadMark(imageThread), { thread: imageThread, marked: false, label: 'Mark as good' })
   await assert.rejects(client.threadMark(imageThread, { good: true, message: 'missing' }), /no completed reply/)
   const imageArgs = { call_intention: 'Read the clipboard image', path: imagePath }
   await client.recordMessage(imageThread, assistant([{ type: 'toolCall', id: 'pi-image', name: 'read', arguments: imageArgs }]), { computer: 'box' })
@@ -493,7 +508,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.equal(clientTraj.extra?.trace_mark, undefined)
   await assert.rejects(client.threadMark(imageThread, { good: true, message: 'wrong' }), /thread changed/i)
   const savedMark = await client.threadMark(imageThread, { good: true, message: firstKey, note: 'nice sk-123456789abcdef' })
-  assert.deepEqual(savedMark, { thread: imageThread, marked: true, through: firstKey, message: firstKey })
+  assert.deepEqual(savedMark, { thread: imageThread, marked: true, through: firstKey, message: firstKey, label: 'Remove good mark' })
   // A reply the service didn't make (no held call with its timestamp) gets no context.
   await client.recordMessage(imageThread, { role: 'user', content: 'and again', timestamp: Date.now() })
   await client.recordMessage(imageThread, assistant([{ type: 'text', text: 'made elsewhere' }], 'stop'))

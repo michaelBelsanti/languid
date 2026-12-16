@@ -1,6 +1,13 @@
 package ai.languid.android
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -226,6 +233,31 @@ private fun link(url: String, c: Tokens) =
 
 private val Block = RoundedCornerShape(12.dp)
 
+/**
+ * Fenced code: the one filled surface, scrolling sideways unless wrapped, with Copy (the copy icon and the word, then
+ * the check and Copied) and Wrap under it, as the web's code blocks have them.
+ */
+@Composable
+fun CodeBlock(text: String) {
+    val c = T.c
+    var wrap by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth().clip(Block).background(c.code).let { if (wrap) it else it.horizontalScroll(rememberScrollState()) }.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            BasicText(text, style = T.code.copy(color = c.fg), softWrap = wrap)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            CopyButton(text)
+            Row(
+                Modifier.height(28.dp).clip(RoundedCornerShape(999.dp)).clickable { wrap = !wrap }.padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Glyph(Icons.wrap, if (wrap) c.fg else c.muted, 15.dp)
+                BasicText("Wrap", style = T.xs.copy(color = if (wrap) c.fg else c.muted))
+            }
+        }
+    }
+}
+
 /** A reply in Markdown, selectable; links open in the browser. Fenced code is the one filled surface. */
 @Composable
 fun Markdown(text: String) {
@@ -251,7 +283,7 @@ private fun Blocks(blocks: List<Md>, color: Color) {
                     ),
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                is Md.Code -> BasicText(b.text, Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 9.dp), T.code.copy(color = c.fg))
+                is Md.Code -> CodeBlock(b.text)
                 is Md.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                     Box(Modifier.width(2.dp).fillMaxHeight().background(c.line))
                     Box(Modifier.padding(start = 12.dp)) { Blocks(b.blocks, c.muted) }

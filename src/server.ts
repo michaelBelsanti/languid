@@ -5813,6 +5813,44 @@ export function createService(opts: ServeOptions) {
   setTimeout(() => imports.resume(), 20_000).unref()
 
   const missingMarkScope = (e: unknown) => e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message))
+  /**
+   * 👍/👎 under a reply (the chat's, and apps' thread.feedback): that moment, saved as a case in the owner's repo in the
+   * agent's space, or the holdout space, which the agent can't read. A 👎 to the holdout becomes a training case.
+   */
+  async function saveReplyFeedback(name: string, caller: { did: string; handle?: string }, input: { thread: unknown; message: unknown; verdict: unknown; note: unknown; holdout: unknown }) {
+    const { thread, message, verdict, note, holdout } = input
+    if (verdict !== 'good' && verdict !== 'bad') throw invalid('verdict must be "good" or "bad"')
+    if (note !== undefined && (typeof note !== 'string' || note.length > 2000)) throw invalid('the note is at most 2,000 characters')
+    if (typeof message !== 'string') throw invalid('a message is required')
+    const h = await store(name, caller.did)
+    const th = requireThread(h, thread)
+    await h.hydrate(th)
+    const evals = await import('./evals.ts')
+    const { SpaceRepo } = await import('./atproto/space.ts')
+    const threadRec = h.threads.find((t) => t.rkey === th)!
+    const blocks = new Map([...h.blocks.values()].map((b) => [b.rkey, b.cid]))
+    let saved
+    try {
+      saved = evals.caseFromThread(threadRec, h.messages, blocks, { at: message, verdict, note: typeof note === 'string' && note ? note : undefined, by: caller.did })
+    } catch (e: unknown) {
+      throw invalid(errMsg(e))
+    }
+    const owner = await ownerActor(caller.did)
+    const space = holdout === true ? await evals.openHoldout(owner, h.entry) : h.entry.space
+    await new SpaceRepo(owner, space).put(NSID.evalCase, saved.rkey, saved.value)
+    if (holdout !== true) invalidateWatch(name, NSID.evalCase)
+    log(`chat: ${caller.handle ?? caller.did} saved ${name}'s message ${message} as ${holdout === true ? 'a held-out ' : 'a '}case (${verdict})`)
+    // A 👎 becomes a training case soon after, in the background (src/feedback-cases.ts): for owners who train.
+    if (verdict === 'bad' && holdout === true && canTrain(caller.did, caller.handle ?? '')) {
+      try {
+        startFeedbackCase(h.entry.name, { did: caller.did, via: 'session' }, saved.rkey)
+      } catch (e) {
+        log(`training: no case started from ${name}'s 👎 on ${message}: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    return { case: saved.rkey, holdout: holdout === true, changedBlocks: saved.changedBlocks }
+  }
+
   const markThread: Handler = async (input, caller) => {
     const h = await store(input.agent, caller.did)
     const th = requireThread(h, input.thread)
@@ -5986,20 +6024,28 @@ export function createService(opts: ServeOptions) {
           return mark ? { ...it, grade: appGrade(mark) } : it
         })
       }
-      return { ...view, ...(gr?.pending ? { gradesPending: true } : {}), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(activity ? { activity } : {}), placeholder, ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
+      // 👍/👎's form in the service's words, as the chat asks them.
+      const named = whoFor(h, caller.did)
+      const feedback = { good: 'What was good?', bad: `What should ${named} have done instead?`, send: 'Send feedback' }
+      // Older entries left out, said as the chat says it.
+      const hiddenLabel = view.hidden ? `${view.hidden} earlier messages aren't shown.` : undefined
+      return { ...view, ...(hiddenLabel ? { hiddenLabel } : {}), feedback, ...(gr?.pending ? { gradesPending: true } : {}), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(activity ? { activity } : {}), placeholder, ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
-    'ai.languid.thread.list': async ({ agent, q, zone }, caller) => {
+    'ai.languid.thread.list': async ({ agent, q, zone, archived }, caller) => {
       const h = await store(agent, caller.did)
       // With the app's time zone, each thread also says which date group it goes under (`when`), so apps only lay it out.
       const tz = typeof zone === 'string' && zone && zone.length <= 64 ? zone : undefined
       const now = Date.now()
       if (q !== undefined && (typeof q !== 'string' || Array.from(q).length > 512)) throw invalid('q must be a string of at most 512 characters')
       const term = typeof q === 'string' ? q.trim() : ''
+      // `archived`: only the archived ones (the Archived tab), else the rest.
       const threads = term
         ? await h.searchAllThreads(term, 30, true)
-        : h.threadList({ runs: true })
+        : archived === true || archived === 'true'
+          ? h.threadList({ runs: true, archived: true }).filter((t) => t.archived)
+          : h.threadList({ runs: true })
       // Each thread's state in words (`stateLabel`) and whether it shows under Active, so apps decide nothing.
       return {
         threads: threads.map((t) => {
@@ -7282,7 +7328,27 @@ export function createService(opts: ServeOptions) {
         return { thread: t.rkey }
       })
     },
-    'ai.languid.thread.mark': markThread,
+    // Mark as good, with the menu's words for what choosing it again does.
+    'ai.languid.thread.mark': async (input, caller) => {
+      const r = (await markThread(input, caller)) as { marked: boolean }
+      return { ...r, label: r.marked ? 'Remove good mark' : 'Mark as good' }
+    },
+    // Archive a thread, or bring it back, as the chat's menu does: lists leave it out until something is said in it.
+    'ai.languid.thread.archive': async ({ agent, thread, archived }, caller) => {
+      if (typeof archived !== 'boolean') throw invalid('archived must be true or false')
+      const h = await store(agent, caller.did)
+      const th = requireThread(h, thread)
+      await withLock(h.entry.name, () => h.setThreadArchived(th, archived))
+      // What the chat's status line says, with Undo beside it.
+      const name = h.threadList({ archived: true }).find((t) => t.rkey === th)?.name ?? ''
+      return { thread: th, archived, ...(archived ? { done: `Archived “${name}”` } : {}) }
+    },
+    // 👍/👎 under a reply from an app: saved to the owner's holdout, as the chat saves it (saveReplyFeedback).
+    'ai.languid.thread.feedback': async ({ agent, thread, message, verdict, note }, caller) => {
+      const h = await store(agent, caller.did)
+      const r = await saveReplyFeedback(h.entry.name, { did: caller.did, handle: caller.handle }, { thread, message, verdict, note, holdout: true })
+      return { case: r.case, saved: `Thanks. ${whoFor(h, caller.did)} will work on this overnight.` }
+    },
     // An app's push endpoint (Android over UnifiedPush) for the owner's notices: the same ones the web's browser push
     // gets, with the same caps. Turns the owner's push channel on, as allowing it in a browser does.
     'ai.languid.notify.registerDevice': async ({ endpoint, keys, label }, caller) => {
@@ -13526,40 +13592,9 @@ export function createService(opts: ServeOptions) {
         return send(200, { thread: th, deleted: true })
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'evals' && rest[1] === 'save') {
-        // 👍/👎 under a reply: that moment, saved as a case in the owner's repo in the agent's space
-        // (or the holdout space, which the agent can't read).
         own()
         const { thread, message, verdict, note, holdout } = await readJson(req, MAX_BODY.register * 4)
-        if (verdict !== 'good' && verdict !== 'bad') throw invalid('verdict must be "good" or "bad"')
-        if (note !== undefined && (typeof note !== 'string' || note.length > 2000)) throw invalid('the note is at most 2,000 characters')
-        if (typeof message !== 'string') throw invalid('a message is required')
-        const h = await store(name, caller.did)
-        const th = requireThread(h, thread)
-        await h.hydrate(th)
-        const evals = await import('./evals.ts')
-        const { SpaceRepo } = await import('./atproto/space.ts')
-        const threadRec = h.threads.find((t) => t.rkey === th)!
-        const blocks = new Map([...h.blocks.values()].map((b) => [b.rkey, b.cid]))
-        let saved
-        try {
-          saved = evals.caseFromThread(threadRec, h.messages, blocks, { at: message, verdict, note: note || undefined, by: caller.did })
-        } catch (e: unknown) {
-          throw invalid(errMsg(e))
-        }
-        const owner = await ownerActor(caller.did)
-        const space = holdout === true ? await evals.openHoldout(owner, h.entry) : h.entry.space
-        await new SpaceRepo(owner, space).put(NSID.evalCase, saved.rkey, saved.value)
-        if (holdout !== true) invalidateWatch(name, NSID.evalCase)
-        log(`chat: ${who.handle} saved ${name}'s message ${message} as ${holdout === true ? 'a held-out ' : 'a '}case (${verdict})`)
-        // A 👎 becomes a training case soon after, in the background (src/feedback-cases.ts): for owners who train.
-        if (verdict === 'bad' && holdout === true && canTrain(caller.did, who.handle)) {
-          try {
-            startFeedbackCase(h.entry.name, caller, saved.rkey)
-          } catch (e) {
-            log(`training: no case started from ${name}'s 👎 on ${message}: ${e instanceof Error ? e.message : e}`)
-          }
-        }
-        return send(200, { case: saved.rkey, holdout: holdout === true, changedBlocks: saved.changedBlocks })
+        return send(200, await saveReplyFeedback(name, { did: caller.did, handle: who.handle }, { thread, message, verdict, note, holdout }))
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'evals' && rest[1] === 'delete') {
         // Undo under a reply: delete the case the owner just saved from it (only a saved one, by its key).

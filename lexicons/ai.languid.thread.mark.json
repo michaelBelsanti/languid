@@ -9,14 +9,36 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["agent", "thread"],
+          "required": [
+            "agent",
+            "thread"
+          ],
           "properties": {
-            "agent": { "type": "string", "description": "The agent's name." },
-            "thread": { "type": "string", "description": "Thread record key." },
-            "good": { "type": "boolean", "description": "True to save, false to remove. Omit to read." },
-            "message": { "type": "string", "description": "Required for true. The message key returned by the status request." },
-            "through": { "type": "string", "description": "Required for false. The saved cutoff key returned by the status request." },
-            "note": { "type": "string", "maxLength": 500, "description": "Optional owner note when saving." }
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "thread": {
+              "type": "string",
+              "description": "Thread record key."
+            },
+            "good": {
+              "type": "boolean",
+              "description": "True to save, false to remove. Omit to read."
+            },
+            "message": {
+              "type": "string",
+              "description": "Required for true. The message key returned by the status request."
+            },
+            "through": {
+              "type": "string",
+              "description": "Required for false. The saved cutoff key returned by the status request."
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Optional owner note when saving."
+            }
           }
         }
       },
@@ -24,16 +46,40 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["thread", "marked"],
+          "required": [
+            "thread",
+            "marked"
+          ],
           "properties": {
-            "thread": { "type": "string" },
-            "marked": { "type": "boolean" },
-            "message": { "type": "string", "description": "Latest completed reply key, if any." },
-            "through": { "type": "string", "description": "Last reply covered by the mark, if any." }
+            "thread": {
+              "type": "string"
+            },
+            "marked": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string",
+              "description": "Latest completed reply key, if any."
+            },
+            "through": {
+              "type": "string",
+              "description": "Last reply covered by the mark, if any."
+            },
+            "label": {
+              "type": "string",
+              "description": "What the menu item says now: Mark as good, or Remove good mark."
+            }
           }
         }
       },
-      "errors": [{ "name": "ThreadChanged" }, { "name": "SignInNeeded" }]
+      "errors": [
+        {
+          "name": "ThreadChanged"
+        },
+        {
+          "name": "SignInNeeded"
+        }
+      ]
     }
   }
 }

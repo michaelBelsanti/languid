@@ -79,9 +79,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var offline by mutableStateOf(false); private set
     var draft by mutableStateOf("")
     var refreshing by mutableStateOf(false); private set
-    var threadsAll by mutableStateOf(false)
+    /** Threads' tab: 0 Active, 1 All, 2 Archived. */
+    var threadsTab by mutableStateOf(0); private set
     var inboxDone by mutableStateOf(false)
-    var search by mutableStateOf<String?>(null)
+    var search by mutableStateOf<String?>(null); private set
+    /** What an action just did, in the service's words (a toast), and Undo when it can be taken back. */
+    var notice by mutableStateOf<String?>(null)
+    var undo by mutableStateOf<(() -> Unit)?>(null); private set
+
+    fun dismissNotice() { notice = null; undo = null }
+    /** The open thread's good mark, read when its menu opens. */
+    var mark by mutableStateOf<Mark?>(null); private set
+    /** 👍/👎's form in the service's words, for the open thread. */
+    var feedbackWords by mutableStateOf<FeedbackWords?>(null); private set
+    var hiddenLabel by mutableStateOf(""); private set
+    /** Where Model and Permissions go back to: Settings, or the thread or page whose + opened them. */
+    var agentBack by mutableStateOf(Screen.Settings); private set
     val pictures = mutableStateListOf<Attached>()
     val computers = mutableStateListOf<Computer>()
     var computer by mutableStateOf<String?>(null)
@@ -101,6 +114,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private var runJob: Job? = null
     private var watchJob: Job? = null
+    private var searchJob: Job? = null
     private var signInJob: Job? = null
     private var recorder: MediaRecorder? = null
     private var recordFile: File? = null
@@ -220,9 +234,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun loadThreads(): Job? {
         val a = agent ?: return null
+        val q = search?.trim().orEmpty()
+        val archived = threadsTab == 2 && q.isEmpty()
         return call {
-            val list = io { client!!.threads(a) }
-            if (agent == a) { threads.clear(); threads.addAll(list.threads); threadsEmpty = list.empty }
+            val list = io { client!!.threads(a, TimeZone.getDefault().id, q, archived) }
+            // Only if nothing changed meanwhile: another tab or search asked since.
+            if (agent == a && q == search?.trim().orEmpty() && archived == (threadsTab == 2 && q.isEmpty())) {
+                threads.clear(); threads.addAll(list.threads); threadsEmpty = list.empty
+            }
+        }
+    }
+
+    fun pickTab(i: Int) {
+        val wasArchived = threadsTab == 2
+        threadsTab = i
+        if (wasArchived != (i == 2)) loadThreads()
+    }
+
+    /** Search threads on the service (names and messages), a moment after typing stops; null closes the search. */
+    fun searchFor(q: String?) {
+        val was = search?.trim().orEmpty()
+        search = q
+        searchJob?.cancel()
+        if (q?.trim().orEmpty() == was) return
+        searchJob = viewModelScope.launch {
+            delay(300)
+            loadThreads()
         }
     }
 
@@ -277,7 +314,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun go(s: Screen) {
         attachSheet = false
         threadMenu = false
-        search = null
+        // Leaving a search lists the tab's threads again.
+        if (search != null) { search = null; searchJob?.cancel(); if (s != Screen.Threads) loadThreads() }
         when (s) {
             Screen.Inbox -> refreshInbox()
             Screen.Threads -> { loadThreads(); loadHome() }
@@ -287,6 +325,63 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             else -> {}
         }
         screen = s
+    }
+
+    /** Model or Permissions from the message box's +: back returns to the page it was opened on. */
+    fun openAgentPage(s: Screen) {
+        agentBack = screen
+        attachSheet = false
+        loadAgentSettings()
+        screen = s
+    }
+
+    /** Back from Model or Permissions. */
+    fun leaveAgentPage() {
+        val to = agentBack
+        agentBack = Screen.Settings
+        if (to == Screen.Settings) go(Screen.Settings) else screen = to
+    }
+
+    // ---------- Thread menu ----------
+
+    fun openThreadMenu() {
+        threadMenu = true
+        mark = null
+        val a = agent ?: return
+        val t = thread ?: return
+        call { val mk = io { client!!.mark(a, t) }; if (thread == t) mark = mk }
+    }
+
+    /** Mark as good through the latest reply, or take the mark off. */
+    fun toggleMark() {
+        val a = agent ?: return
+        val t = thread ?: return
+        val now = mark ?: return
+        threadMenu = false
+        call {
+            val next = io { if (now.marked) client!!.mark(a, t, good = false, through = now.through) else client!!.mark(a, t, good = true, message = now.message) }
+            if (thread == t) mark = next
+        }
+    }
+
+    fun archive() {
+        val a = agent ?: return
+        val t = thread ?: return
+        threadMenu = false
+        // As the chat: the page stays on the thread, with Undo beside what happened.
+        call {
+            val done = io { client!!.archive(a, t, true) }
+            undo = { undo = null; notice = null; call { io { client!!.archive(a, t, false) }; loadThreads() } }
+            notice = done.ifBlank { null }
+            loadThreads()
+        }
+    }
+
+    /** 👍 or 👎 on a reply with a note; the service's words once it's saved. */
+    fun sendFeedback(message: String, good: Boolean, note: String) {
+        val a = agent ?: return
+        val t = thread ?: return
+        call { val saved = io { client!!.feedback(a, t, message, good, note.trim()) }; undo = null; notice = saved }
     }
 
     /** The current agent's model and permissions mode, for Settings. */
@@ -364,6 +459,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (changed) { turns.clear(); turns.addAll(got.turns); hidden = got.hidden }
         activity = got.activity
         placeholder = got.placeholder
+        feedbackWords = got.feedback
+        hiddenLabel = got.hiddenLabel
         val run = got.run
         if (run != null && live?.run != run) {
             runJob?.cancel()
@@ -554,6 +651,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun openAttach() {
         attachSheet = true
+        loadAgentSettings()
         call {
             val list = io { client!!.computers() }
             computers.clear(); computers.addAll(list)

@@ -25,6 +25,10 @@
             "type": "string",
             "maxLength": 64,
             "description": "The app's IANA time zone. With it, each thread says which date group it goes under (when)."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Only the archived threads."
           }
         }
       },

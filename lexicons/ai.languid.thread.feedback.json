@@ -1,0 +1,79 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.thread.feedback",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Thumbs up or down on one reply, with an optional note: saved as a case in the owner's holdout space, which the agent never reads, as the chat's buttons save it. A thumbs down becomes a training case for owners who train. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "thread",
+            "message",
+            "verdict"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "thread": {
+              "type": "string",
+              "description": "The thread's record key."
+            },
+            "message": {
+              "type": "string",
+              "description": "The reply's message key (thread.getItems reply message)."
+            },
+            "verdict": {
+              "type": "string",
+              "description": "good or bad.",
+              "knownValues": [
+                "good",
+                "bad"
+              ]
+            },
+            "note": {
+              "type": "string",
+              "description": "What was good, or what the agent should have done instead.",
+              "maxLength": 2000
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "case",
+            "saved"
+          ],
+          "properties": {
+            "case": {
+              "type": "string",
+              "description": "The saved case's key."
+            },
+            "saved": {
+              "type": "string",
+              "description": "What to show once it is saved."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: the thread isn't one of the agent's, or an input is missing or wrong."
+        }
+      ]
+    }
+  }
+}

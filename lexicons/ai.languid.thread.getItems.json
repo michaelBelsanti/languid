@@ -84,6 +84,25 @@
             "gradesPending": {
               "type": "boolean",
               "description": "A reply is being graded: ask again for its grade."
+            },
+            "feedback": {
+              "type": "object",
+              "description": "Thumbs up and down's form in words: the question for each, and the button.",
+              "properties": {
+                "good": {
+                  "type": "string"
+                },
+                "bad": {
+                  "type": "string"
+                },
+                "send": {
+                  "type": "string"
+                }
+              }
+            },
+            "hiddenLabel": {
+              "type": "string",
+              "description": "The older entries left out, in words, when there are any."
             }
           }
         }

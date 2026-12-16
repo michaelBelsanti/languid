@@ -55,6 +55,10 @@ object Icons {
     const val copy = "M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" // ICON_COPY
     const val forward = "M10 7l5 5-5 5" // ICON_CHEVRON
     const val theme = "M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z" // no web icon: a crescent, for Theme
+    const val wrap = "M4.5 6.5h15M4.5 12h12.5a2.5 2.5 0 0 1 0 5H12M14 15l-2 2 2 2M4.5 17.5h4" // no web icon: Wrap on a code block
+    const val thumbUp = "M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 20H7" // THUMB_UP
+    const val thumbDown = "M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-1.3-6A2 2 0 0 0 17.7 4H7" // THUMB_DOWN
+    const val archive = "M5 5h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4" // ICON_ARCHIVE
     const val key = "M4.5 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0M10.5 13l8.5-8.5M15.5 8l2.5 2.5M17.5 6l2 2" // no web icon: Models and keys
     const val external = "M13.5 5.5h5v5M18.5 5.5 11 13M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5" // ICON_EXTERNAL
 }

@@ -59,7 +59,17 @@ data class ThreadInfo(
     val preview: String = "",
     val stateLabel: String? = null,
     val active: Boolean = false,
+    /** Which date group it goes under in the phone's time zone (Today, Yesterday, This week, Earlier). */
+    val group: String = "",
+    /** Around the first match, when the list is a search's. */
+    val excerpt: String = "",
 )
+
+/** A thread's good mark: whether it's marked, the reply to mark through, the mark to clear, and the menu's words. */
+data class Mark(val marked: Boolean, val message: String?, val through: String?, val label: String)
+
+/** 👍/👎's form in the service's words. */
+data class FeedbackWords(val good: String, val bad: String, val send: String)
 
 /** The threads, and what to show when there are none. */
 data class ThreadList(val threads: List<ThreadInfo>, val empty: String)
@@ -93,6 +103,8 @@ sealed interface Turn {
         val stepsTitle: String = "", val stepsLabel: String = "",
         /** Its grade against the agent's evals, as the web's margin draws it. */
         val grade: Grade? = null,
+        /** Its message key, for 👍/👎 and Correct. */
+        val message: String? = null,
     ) : Turn
 }
 
@@ -127,6 +139,8 @@ data class Approval(
     val allowedTag: String? = null,
     /** A page to open before answering, such as a site draft's Preview: its label and HTTPS address. */
     val link: Pair<String, String>? = null,
+    /** When it was asked. */
+    val createdAt: String = "",
 )
 
 /** A memory file as ai.languid.file.list gives it: its path, its name as shown, what it's for, how long, and whether it's pinned or read-only. */
@@ -174,7 +188,10 @@ data class RunStatus(
  * A thread as getItems lays it out: its entries, the run answering in it now and what the thread says about it
  * (Working, Waiting for approval), how many older entries were left out, and the message box's placeholder.
  */
-data class Items(val turns: List<Turn>, val run: String?, val hidden: Int, val activity: String? = null, val placeholder: String = "", val gradesPending: Boolean = false)
+data class Items(
+    val turns: List<Turn>, val run: String?, val hidden: Int, val activity: String? = null, val placeholder: String = "", val gradesPending: Boolean = false,
+    val feedback: FeedbackWords? = null, val hiddenLabel: String = "",
+)
 
 private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key, "")
 private fun JSONObject.strOrNull(key: String): String? = if (has(key) && !isNull(key)) optString(key) else null
@@ -355,14 +372,35 @@ class Client(val login: Login) {
     fun transcribe(agent: String, audio: String, mimeType: String, seconds: Double): String =
         post("ai.languid.voice.transcribe", JSONObject().put("agent", agent).put("audio", audio).put("mimeType", mimeType).put("seconds", seconds)).str("text")
 
-    /** The agent's threads, most recently active first. */
-    fun threads(agent: String): ThreadList {
-        val v = get("ai.languid.thread.list", "agent" to agent)
+    /** The agent's threads, most recently active first: matching `q` (by name and messages), or only the archived ones. */
+    fun threads(agent: String, zone: String, q: String = "", archived: Boolean = false): ThreadList {
+        val query = mutableListOf("agent" to agent, "zone" to zone)
+        if (q.isNotBlank()) query += "q" to q
+        if (archived) query += "archived" to "true"
+        val v = get("ai.languid.thread.list", *query.toTypedArray())
         val a = v.optJSONArray("threads") ?: JSONArray()
         return ThreadList(List(a.length()) { a.getJSONObject(it) }.map {
-            ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt"), it.strOrNull("state"), it.str("preview"), it.strOrNull("stateLabel"), it.optBoolean("active"))
+            ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt"), it.strOrNull("state"), it.str("preview"), it.strOrNull("stateLabel"), it.optBoolean("active"), it.str("when"), it.str("excerpt"))
         }, v.str("empty"))
     }
+
+    /** Archive a thread or bring it back: what to show once it's archived. */
+    fun archive(agent: String, thread: String, archived: Boolean): String =
+        post("ai.languid.thread.archive", JSONObject().put("agent", agent).put("thread", thread).put("archived", archived)).str("done")
+
+    /** Mark as good: read the mark (good null), save it through `message`, or clear it through `through`. */
+    fun mark(agent: String, thread: String, good: Boolean? = null, message: String? = null, through: String? = null): Mark {
+        val body = JSONObject().put("agent", agent).put("thread", thread)
+        if (good != null) body.put("good", good)
+        message?.let { body.put("message", it) }
+        through?.let { body.put("through", it) }
+        val v = post("ai.languid.thread.mark", body)
+        return Mark(v.optBoolean("marked"), v.strOrNull("message"), v.strOrNull("through"), v.str("label"))
+    }
+
+    /** 👍 or 👎 on a reply, with a note: what to show once it's saved. */
+    fun feedback(agent: String, thread: String, message: String, good: Boolean, note: String): String =
+        post("ai.languid.thread.feedback", JSONObject().put("agent", agent).put("thread", thread).put("message", message).put("verdict", if (good) "good" else "bad").put("note", note)).str("saved")
 
     /** A thread as the service lays it out for apps; nothing is worked out here. */
     fun items(agent: String, thread: String): Items {
@@ -370,6 +408,7 @@ class Client(val login: Login) {
         return Items(
             turnsOf(v.optJSONArray("items") ?: JSONArray()), v.str("run").ifEmpty { null }, v.optInt("hidden", 0),
             v.optJSONObject("activity")?.str("label")?.ifBlank { null }, v.str("placeholder"), v.optBoolean("gradesPending", false),
+            v.optJSONObject("feedback")?.let { FeedbackWords(it.str("good"), it.str("bad"), it.str("send")) }, v.str("hiddenLabel"),
         )
     }
 
@@ -387,6 +426,7 @@ class Client(val login: Login) {
                         it.strOrNull("error"), it.strOrNull("errorTone"),
                         it.str("stepsTitle"), it.str("stepsLabel"),
                         it.optJSONObject("grade")?.let(::gradeOf),
+                        it.strOrNull("message"),
                     )
                 }
                 else -> null
@@ -450,6 +490,7 @@ class Client(val login: Login) {
                 details = it.str("details"),
                 alwaysLabel = it.strOrNull("alwaysLabel"),
                 allowedTag = it.strOrNull("allowedTag"),
+                createdAt = it.str("createdAt"),
                 link = it.optJSONObject("link")?.let { l -> l.str("label").takeIf(String::isNotBlank)?.let { label -> l.str("url").takeIf { u -> u.startsWith("https://") }?.let { label to it } } },
             )
         }
