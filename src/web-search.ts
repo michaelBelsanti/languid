@@ -332,6 +332,31 @@ export const FETCH_MAX_CHARS = 40_000
 
 export class FetchError extends Error {}
 
+/** What a fetch that ran out of time says: which URL, and how long it had. */
+export const fetchTimedOut = (url: string, ms = FETCH_TIMEOUT_MS) => `fetching ${url.slice(0, 500)} timed out after ${ms % 1000 ? (ms / 1000).toFixed(1) : ms / 1000}s`
+
+/**
+ * `run`, given at most `ms` (FETCH_TIMEOUT_MS): its signal aborts then, and the answer is an error naming the URL even
+ * if `run` ignores the signal. Two web fetches in one xrpc script (60s) ran past the script's limit with no result
+ * (2026-12-15): the download itself stops at FETCH_TIMEOUT_MS, but a fetch sent to a job worker waits for its answer
+ * up to the job's lease (src/remote-jobs.ts) and then fetches here again. Each one now ends in time for the script
+ * to see why.
+ */
+export function withFetchDeadline<T>(url: string, run: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, ms = FETCH_TIMEOUT_MS): Promise<T> {
+  const timeout = AbortSignal.timeout(ms)
+  const s = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(fetchTimedOut(url, ms))), ms)
+  })
+  const ran = run(s).catch((e: unknown) => {
+    // Stopped by this deadline, not by the caller: say so, whatever the layer below called it.
+    if (timeout.aborted && !signal?.aborted) throw new Error(fetchTimedOut(url, ms))
+    throw e
+  })
+  return Promise.race([ran, late]).finally(() => clearTimeout(timer))
+}
+
 /** A lookup that refuses names resolving to addresses an agent must not reach, checked as the socket connects (src/net-guard.ts). */
 const lookup = guardedLookup((m) => new FetchError(m))
 
@@ -419,7 +444,8 @@ export async function guardedWebGet(url: string, signal?: AbortSignal): Promise<
   for (let hop = 0; ; hop++) {
     const r = await getOnce(u, s).catch((e: any) => {
       if (e instanceof FetchError) throw e
-      if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw new FetchError(`${u.host} took too long`)
+      if (timeout.aborted) throw new FetchError(fetchTimedOut(u.toString()))
+      if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw new FetchError(`fetching ${u.toString().slice(0, 500)} was stopped`)
       throw new FetchError(`couldn't reach ${u.host}: ${e?.code ?? e?.message ?? e}`)
     })
     if (r.status >= 300 && r.status < 400) {

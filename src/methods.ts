@@ -32,7 +32,7 @@ import { draftId, previewUrl, siteDrafts } from './site-drafts.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import { XRPC_CALL_METHOD, type MethodShape, type PolicyRequest } from './policy.ts'
 import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
-import { sameUrlKey, urlsIn } from './web-search.ts'
+import { sameUrlKey, urlsIn, withFetchDeadline } from './web-search.ts'
 import { hostAllowed, hostOf, normalizeDomain } from './fetch-domains.ts'
 import type { AgentStore } from './store.ts'
 import { FILE_ROOT, limitOf as fileLimit, normalizePath, shown } from './files.ts'
@@ -1692,7 +1692,9 @@ const webFetchMethod: Method = {
   approval: (args) => ({ intention: `read ${String(args?.url ?? '').slice(0, 300)}`, args: { url: String(args?.url ?? '').slice(0, 2000) } }),
   ask: (args, store, callId) => (typeof args?.url === 'string' && urlFromThread(store, args.url, callId) ? undefined : 'the URL has a query string (or is not a plain public page) and is not from a search, your principal, or a site your principal allowed'),
   async run(args, ctx) {
-    return webHost(ctx).fetch(ctx.store.entry.name, need(args, 'url'), Number(args?.maxChars) || 20000, ctx.signal)
+    const url = need(args, 'url')
+    // Each fetch ends in FETCH_TIMEOUT_MS with an error naming its URL, well inside an xrpc script's limit.
+    return withFetchDeadline(url, (signal) => webHost(ctx).fetch(ctx.store.entry.name, url, Number(args?.maxChars) || 20000, signal), ctx.signal)
   },
 }
 
