@@ -481,7 +481,7 @@ const CHAT = [
   '#log details.work>summary>.dot{position:static;flex:none;display:inline-grid;place-items:center;width:16px;height:16px;background:none!important;box-shadow:none!important;border-radius:0;color:var(--muted)}',
   '#log details.work>summary>.dot::before,#log details.work>summary>.dot::after{content:none!important}',
   '#log details.work>summary>.dot svg,#log>.msg.working>svg{width:16px;height:16px;grid-area:1/1}',
-  '#log details.work>summary .spin,#log>.msg.working .spin{color:var(--fg);animation:rtspin 1s linear infinite}',
+  '#log details.work>summary .spin,#log>.msg.working .spin{color:var(--fg);animation:rtbreathe 4s ease-in-out infinite}',
   '#log details.work:not(.live)>summary .spin,#log details.work.live>summary .wrench{display:none}',
   // A failed reply's row (runEndHtml): the work row's size, icon and left edge, muted, no box. Red only when the owner acts.
   '#log>.run-end{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s-2);min-height:32px;margin:0;padding:0;font-size:13.5px;line-height:inherit;color:var(--muted)}',
@@ -494,7 +494,7 @@ const CHAT = [
   '#log details.work>summary .chev{flex:none;width:12px;height:12px;color:var(--muted);transition:transform var(--fast) ease-out}',
   '#log details.work[open]>summary .chev{transform:rotate(90deg)}',
   '#log>.msg.working{cursor:default}#log>.msg.working .shell{display:none}',
-  '@keyframes rtspin{to{transform:rotate(360deg)}}',
+  '@keyframes rtbreathe{0%,100%{opacity:.55}50%{opacity:.95}}',
   '#log details.work>.trail{display:flex;flex-direction:column;gap:2px;margin:var(--s-2) 0 0;padding:0;border:0}',
   '#log details.work .msg.assistant.note{margin:var(--s-1) 0 var(--s-1) 18px;font-size:13.5px;line-height:1.55;color:var(--ink2)}',
   // A step: a 4px faint dot (a 7px hollow ring when it failed) beside its words, which wrap; under them, the tool and computer in faint small text.
@@ -1466,8 +1466,6 @@ const STYLE = [
   'body.rt #log .grade-panel .grades.gp-list{display:block;position:static;width:auto;font-size:var(--t-sm);color:var(--muted)}body.rt #log .grade-panel .grades.gp-list li.fail{color:var(--fg)}',
   // On a phone, a sheet from the bottom of the screen; no scrim, a tap outside closes it.
   '@media(max-width:47.99rem){body.rt #log .grade-panel{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;max-height:70vh;padding:var(--s-4) var(--s-4) calc(var(--s-5) + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--r-panel) var(--r-panel) 0 0}}',
-  'body.rt #log :is(.grades,.grade-tag) .spin{animation:rtspin 1s linear infinite}',
-  '@media(prefers-reduced-motion:reduce){body.rt #log :is(.grades,.grade-tag) .spin{animation:none}}',
   // Room for the margin: 680px of reading, 13rem and a gap each side, the rail; not with the details panel open.
   ...[':not([data-rail-labels])', '[data-rail-labels]'].map((rail, i) => {
     const log = `body.rt${rail}:not(:has(#details:not([hidden]))) #log`
@@ -1610,10 +1608,10 @@ const STYLE = [
     '.msgr .m-av img{position:absolute;inset:0;width:100%;height:100%;max-width:none;border-radius:var(--r-pill);object-fit:cover}' +
     '.msgr .m-nm{font-size:.9375rem;font-weight:var(--w-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.msgr .m-t{min-width:24px;justify-content:flex-end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px}' +
-    '.msgr .m-spin{position:absolute;inset:-4px;width:44px;height:44px;animation:rtspin 1s linear infinite}' +
+    '.msgr .m-ring{position:absolute;inset:-4px;width:44px;height:44px;opacity:.7}' +
     '.msgr .m-pv{grid-column:2/4;font-size:.8125rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msgr .m-row.wait .m-pv{color:var(--fg)}' +
     '}',
-  '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin,.msgr .m-spin{animation:none}}',
+  '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin{animation:none}}',
 ].join('')
 
 /**
@@ -1675,8 +1673,8 @@ export const APP_RAIL = '<!--languid:app-rail-->'
 /** Where the server puts the Messenger column (see messengerColumn) beside the rail, for an owner who turned it on; else nothing. */
 export const APP_LIST = '<!--languid:app-list-->'
 
-/** A plain arc that turns: a running agent in the Messenger column. */
-export const MSGR_ARC = '<svg class="m-spin" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="Running"><path d="M22 2a20 20 0 0 1 20 20"/></svg>'
+/** A steady ring: a running agent in the Messenger column. */
+export const MSGR_RING = '<svg class="m-ring" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="Running"><circle cx="22" cy="22" r="20"/></svg>'
 
 /** Where the server puts the agent switcher (see agentSwitch) in an agent page's header, or nothing on other pages. */
 export const APP_AGENT = '<!--languid:app-agent-->'
@@ -1722,7 +1720,7 @@ export const RAIL_BLUESKY = ICON_NAV(
 export const RAIL_TRAINING = ICON_NAV('<path d="M4 5c1.5 7 3.5 10 7 10.5S17 14 20 14"/><path d="M4 19.5h16"/>')
 /** Tool calls: a wrench. While they run, a quarter arc turning on a faint ring takes its place. */
 export const ICON_WRENCH = ICON_NAV('<path d="M14.5 6.5a3.5 3.5 0 0 0 4.6 4.6l-7.6 7.6a1.8 1.8 0 0 1-2.6-2.6l7.6-7.6"/><path d="M14.5 6.5l2-2a3.5 3.5 0 0 1 2.6 6.6"/>').replace('<svg ', '<svg class="wrench" ')
-export const ICON_SPIN = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-opacity=".2"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>'
+export const ICON_SPIN = '<svg class="spin" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>'
 /** The thread details toggle: a window with a column at its right. */
 export const ICON_PANEL = ICON_NAV('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>')
 export const ICON_CARET = ICON_NAV('<path d="M7 10l5 5 5-5"/>')
@@ -1915,7 +1913,7 @@ export const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" 
 /** A reply's grade against an eval (chat-page.ts gradeHtml): passed, failed, and the arc while it's graded. */
 export const GRADE_PASS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 export const GRADE_FAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>'
-export const GRADE_ARC = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4a8 8 0 1 1-8 8"/></svg>'
+export const GRADE_ARC = ICON_SPIN
 export const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 export const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
 export const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>')

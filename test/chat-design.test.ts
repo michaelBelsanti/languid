@@ -395,8 +395,10 @@ test('the composer is an outlined field with nothing behind it, and a folded cal
   assert.match(html, /border:1px solid var\(--muted\);box-shadow:var\(--shadow\);transition:border-color \.12s ease-out\}/)
   assert.match(html, /form\.composer \.card:focus-within\{border-color:var\(--fg\)\}/)
   assert.match(html, /#log>:is\(details\.tool,details\.calls\)\{padding:0;border-radius:0;background:none;/)
-  // Nothing pulses or fades in the chat; the running shell is the only loop.
-  assert.doesNotMatch(html, /breathe|@keyframes fresh/)
+  // Only the working dot changes opacity. No rotating indicators or message fades.
+  assert.doesNotMatch(html, /rtspin|@keyframes fresh/)
+  assert.match(html, /\.msg\.working \.spin\{[^}]*animation:rtbreathe 4s ease-in-out infinite/)
+  assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{[^@]*\.msg\.working \.spin\{animation:none\}/)
   assert.match(html, /body:is\(\.rt,\.app\) :is\(\.rail-who,\.agent-switch\)>\.menu\{[^}]*border-radius:var\(--r-panel\)/)
   assert.match(html, /details\.tool \.io\{[^}]*border-radius:var\(--r-block\)/)
 })

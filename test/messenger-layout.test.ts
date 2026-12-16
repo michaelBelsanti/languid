@@ -34,8 +34,8 @@ test('the column lists agents newest first, unloaded ones last, with initial, ti
   assert.equal(html.match(/aria-current/g)?.length, 1)
   assert.match(html, /<a class="m-row" href="\/agents\/void"[^>]*aria-current="page"><span class="m-av"><span aria-hidden="true">V<\/span><img /)
   assert.match(html, /<span class="m-t">2m<\/span><span class="m-pv">It continues the earlier post\.<\/span>/)
-  // Running: an arc around the avatar. Waiting: the Inbox mark, the row marked so its line is in ink, and "You:" for the owner's words.
-  assert.match(html, /<span class="m-av"><span aria-hidden="true">S<\/span><svg class="m-spin"[^>]*aria-label="Running"[^]*?<\/svg><\/span><span class="m-nm">Scout<\/span><span class="m-t">1h/)
+  // Running: a ring around the avatar. Waiting: the Inbox mark, the row marked so its line is in ink, and "You:" for the owner's words.
+  assert.match(html, /<span class="m-av"><span aria-hidden="true">S<\/span><svg class="m-ring"[^>]*aria-label="Running"[^]*?<\/svg><\/span><span class="m-nm">Scout<\/span><span class="m-t">1h/)
   assert.match(html, /<a class="m-row wait" href="\/agents\/blip"[^]*?aria-label="Waiting for approval"[^]*?<span class="m-pv">You: post the launch thread<\/span>/)
   // Older than a week: the date. Not loaded: the handle and no time.
   assert.match(html, /<span class="m-t">Dec 1<\/span>/)
@@ -165,9 +165,9 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       assert.equal(await current.locator('.m-t').isVisible(), false)
       assert.deepEqual(await preview.boundingBox(), bounds)
       assert.ok((await current.locator('.m-set').boundingBox())!.y + 24 <= bounds!.y)
-      assert.ok(await page.locator('.m-spin').evaluate(el => {
+      assert.ok(await page.locator('.m-ring').evaluate(el => {
         const ring = el.getBoundingClientRect(), av = el.parentElement!.getBoundingClientRect()
-        return ring.left < av.left && ring.right > av.right && ring.top < av.top && ring.bottom > av.bottom
+        return getComputedStyle(el).animationName === 'none' && ring.left < av.left && ring.right > av.right && ring.top < av.top && ring.bottom > av.bottom
       }))
       const larry = page.locator('.m-item', { has: page.locator('.m-nm', { hasText: 'Larry' }) })
       const before = await larry.boundingBox()
