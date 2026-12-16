@@ -224,4 +224,33 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.deepEqual(all.cap, { usd: 5, per: 'week' })
   assert.ok((await client().gradingStatus()).lines.some((l) => l.startsWith('Across all your agents: $5.00 a week.')))
   assert.equal((await new LanguidClient(url, token, '').setOwnerGradeCap({ usd: null })).cap, null)
+  // Back to $1 a day for what follows.
+  await client().changeGrading({ cap: { usd: 1, per: 'day' } })
+  // Every grader off: the next reply isn't graded, and its margin offers "Turn on 3 graders", each ticked; posting the
+  // form turns them on and goes back to the thread (Cameron, 2026-12-16: "a little button to enable them in the thread view").
+  const rkeys = [...new Set([...(await (await evalsAt('')).text()).matchAll(/href="\/agents\/[^"]+\/evals\/graders\/([^"?]+)"/g)].map((m) => m[1]))]
+  assert.equal(rkeys.length, 3)
+  for (const k of rkeys) assert.equal((await evalsAt('', { action: 'grader-enable', grader: decodeURIComponent(k), value: 'off' })).status, 303)
+  faux.setResponses([fauxAssistantMessage([fauxText('Salt to taste.')])])
+  const off = await client().run('And for 1 kg?', { thread: sent.thread })
+  await waitFor(async () => (await client().getRun(off.run)).status !== 'running', { label: 'the second run to finish' })
+  let offer = ''
+  await waitFor(async () => {
+    offer = (await grades()).marks.find((m) => /Turn on 3 graders/.test(m.html))?.html ?? ''
+    return !!offer
+  }, { label: 'the Turn on offer', everyMs: 100 })
+  const ticked = [...offer.matchAll(/<input type="checkbox" name="grader" value="([^"]+)" checked>/g)].map((m) => m[1].replace(/&amp;/g, '&'))
+  assert.equal(ticked.length, 3)
+  assert.match(offer, /<button type="submit" class="k-primary small">Turn on<\/button>/)
+  const form = new URLSearchParams({ action: 'graders-on', thread: sent.thread })
+  for (const k of ticked) form.append('grader', k)
+  const on = await fetch(`${url}/agents/${handle}/evals`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${web}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: form })
+  assert.equal(on.status, 303)
+  assert.match(on.headers.get('location') ?? '', new RegExp(`^/agents/${handle.replace(/\./g, '\\.')}\\?thread=${sent.thread}&done=Grading`))
+  const stored = await new SpaceRepo(owner, entry.space).list<{ enabled?: boolean }>(NSID.evalGrader)
+  assert.deepEqual(stored.map((r) => r.value.enabled), [true, true, true])
+  assert.doesNotMatch((await grades()).marks.map((m) => m.html).join(''), /Turn on/, 'on now: nothing left to offer')
+  // Not from this service's own page: refused.
+  const cross = await fetch(`${url}/agents/${handle}/evals`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${web}`, origin: 'https://evil.invalid', 'content-type': 'application/x-www-form-urlencoded' }, body: form })
+  assert.equal(cross.status, 403)
 })

@@ -587,6 +587,12 @@ export async function runnableCases<T = AnyCase>(repo: SpaceRepo, author: Grader
  * own count once enabled (turning one on asks the owner: policy.ts enableGrader). Each grader once, by key (the
  * held-out copy of one the agent can read is the same grader).
  */
+/** Graders that would grade live replies if they were on: off, not retired, judged or a live check. */
+export function offGraders(graders: GraderRec[]): GraderRec[] {
+  const on = new Set(liveGraders(graders).map((g) => g.rkey))
+  return liveGraders(graders.filter((g) => !g.value.enabled && !g.value.retired && !on.has(g.rkey)).map((g) => ({ ...g, value: { ...g.value, enabled: true } }))).map((g) => graders.find((x) => x.uri === g.uri)!)
+}
+
 export function liveGraders(graders: GraderRec[]): GraderRec[] {
   const seen = new Set<string>()
   return graders.filter((g) => {

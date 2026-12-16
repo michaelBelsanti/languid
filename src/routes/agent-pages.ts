@@ -776,6 +776,27 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           log(`${who.handle} started a sleep-time pass for ${name} (${pass})`)
           return back({ text: `Looking over the last ${LEARN_NOW_DAYS} days. Reload in a few minutes.` })
         }
+        // The chat margin's "Turn on N graders" (chat-page.ts enableForm): the ticked ones, "author:rkey" each.
+        if (action === 'graders-on') {
+          const th = form.get('thread') ?? ''
+          const at = /^[A-Za-z0-9._~-]{1,64}$/.test(th) ? { thread: th } : undefined
+          if (at) backTo = agentBase(name)
+          const keys = new Set(form.getAll('grader').slice(0, 200))
+          if (!keys.size) return back({ text: 'Tick a grader to turn on.', error: true }, at)
+          await migrateGraders(h)
+          const gr = await import('../graders.ts')
+          const { graders: all } = await evals.agentEvals(readers, h.entry, { holdout: true })
+          const now = new Date().toISOString()
+          let n = 0
+          for (const g of gr.offGraders(all.filter((x) => !x.virtual && keys.has(`${x.author}:${x.rkey}`)))) {
+            const repo = g.author === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : g.author === 'agent' ? new SpaceRepo(h.session, h.entry.space) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
+            await repo.put(NSID.evalGrader, g.rkey, { $type: NSID.evalGrader, ...gr.editedGrader(g.value, { enabled: true }, now) } as unknown as Record<string, unknown>)
+            n++
+          }
+          invalidateWatch(name, NSID.evalGrader)
+          log(`${who.handle} turned on ${n} of ${name}'s graders from the chat`)
+          return back({ text: n ? `Grading live replies on ${n === 1 ? 'one grader' : `${n} graders`}.` : 'Those graders are already on.' }, at)
+        }
         if (action === 'grader-group') {
           const group = (form.get('group') ?? '').trim()
           const on = form.get('value') === 'on'

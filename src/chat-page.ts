@@ -174,6 +174,13 @@ export interface GradeMark {
   /** Not graded, and why ("No graders on"): the service decides, the margin shows a quiet tag. `href`: where to fix it. */
   skipped?: string
   href?: string
+  /** The words of `href`'s link ("New grader"), else `skipped`. */
+  link?: string
+  /**
+   * "No graders on" with graders off (Cameron, 2026-12-16: "a little button to enable them in the thread view"): the
+   * owner ticks which to turn on, all ticked, and posts them to `action` (the Evals page's form). `key`: "author:rkey".
+   */
+  enable?: { action: string; thread: string; graders: { key: string; title: string; text?: string }[] }
 }
 
 /** A grade's lines as drawn: a grader with its mark, or (an old grade) an eval's name over its items. */
@@ -224,8 +231,32 @@ function naHtml(na: NonNullable<GradeMark['na']>): string {
  * row otherwise, a tag with the share passed ("67%") that opens the same list, a popover anchored to it, a sheet on a
  * phone. Pending: an arc. The chat puts this markup in as the service draws it (gradeView), as it comes.
  */
+/** "Turn on N graders": the off graders, each ticked, and the one filled button. */
+const turnOnLabel = (n: number) => `Turn on ${n} ${n === 1 ? 'grader' : 'graders'}`
+function enableForm(e: NonNullable<GradeMark['enable']>): string {
+  const li = e.graders.map((g) => `<li title="${esc(g.text ?? g.title)}"><label><input type="checkbox" name="grader" value="${esc(g.key)}" checked><span class="g-name">${esc(g.title)}</span></label></li>`).join('')
+  return (
+    `<form method="post" action="${esc(e.action)}" class="g-enable">` +
+    `<input type="hidden" name="action" value="graders-on"><input type="hidden" name="thread" value="${esc(e.thread)}">` +
+    `<ul>${li}</ul><button type="submit" class="k-primary small">Turn on</button></form>`
+  )
+}
+
 export function gradeHtml(mark: GradeMark | 'pending'): string {
   if (mark === 'pending') return `<span class="grade-pop"><span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}</span></span>`
+  if (mark.enable?.graders.length) {
+    const label = turnOnLabel(mark.enable.graders.length)
+    return (
+      `<span class="grade-pop">` +
+      `<button type="button" class="grade-tag" aria-haspopup="dialog" aria-expanded="false" data-grade-open>${label}</button>` +
+      `<span class="grade-panel" role="dialog" aria-label="${esc(label)}" tabindex="-1" hidden>` +
+      `<span class="gp-head"><span class="g-label">Not graded</span>` +
+      `<button type="button" class="gp-x" data-grade-close aria-label="Close">${GRADE_FAIL}</button></span>` +
+      `<span class="grades gp-list">${enableForm(mark.enable)}</span>` +
+      `</span></span>`
+    )
+  }
+  if (mark.skipped && mark.href && mark.link) return `<span class="grade-pop"><a class="grade-tag skipped" href="${esc(mark.href)}" title="${esc(mark.skipped)}">${esc(mark.link)}</a></span>`
   if (mark.skipped) return `<span class="grade-pop"><span class="grade-tag skipped" title="${esc(mark.skipped)}">Not graded</span></span>`
   const { passed, of, failed, label, na, pct, rows } = gradeRows(mark)
   const score = of ? `${pct}%` : 'n/a'
@@ -252,7 +283,9 @@ const listHtml = (rows: GradeRow[], na: NonNullable<GradeMark['na']>) => {
 export function gradeMarginHtml(message: string, mark: GradeMark | 'pending'): string {
   const at = (inner: string) => `<div class="grade-at" data-message="${esc(message)}">${inner}</div>`
   if (mark === 'pending') return at(`<div class="grades pending" role="status" aria-label="Grading against evals"><div class="g-head"><span class="g-label">Evals</span>${GRADE_ARC}</div></div>`)
-  if (mark.skipped) return at(`<div class="grades skipped"><div class="g-head"><span class="g-label">Evals</span></div><p class="g-skip">${mark.href ? `<a href="${esc(mark.href)}">${esc(mark.skipped)}</a>` : esc(mark.skipped)}</p></div>`)
+  if (mark.enable?.graders.length)
+    return at(`<div class="grades skipped"><div class="g-head"><span class="g-label">Not graded</span></div><details class="g-on"><summary>${turnOnLabel(mark.enable.graders.length)}</summary>${enableForm(mark.enable)}</details></div>`)
+  if (mark.skipped) return at(`<div class="grades skipped"><div class="g-head"><span class="g-label">Evals</span></div><p class="g-skip">${mark.href ? `<a href="${esc(mark.href)}">${esc(mark.link ?? mark.skipped)}</a>` : esc(mark.skipped)}</p></div>`)
   const { of, label, na, pct, rows } = gradeRows(mark)
   return at(`<div class="grades" aria-label="${esc(label)}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${of ? `${pct}%` : 'n/a'}</span></div>${listHtml(rows, na)}</div>`)
 }

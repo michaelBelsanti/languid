@@ -55,6 +55,22 @@ test('the chat page: each graded reply has its graders and share passed in its r
   assert.equal(gradeHtml(skipped), '<span class="grade-pop"><span class="grade-tag skipped" title="No graders on">Not graded</span></span>')
   assert.equal(gradeMarginHtml('r9', skipped), '<div class="grade-at" data-message="r9"><div class="grades skipped"><div class="g-head"><span class="g-label">Evals</span></div><p class="g-skip"><a href="/agents/scout/evals">No graders on</a></p></div></div>')
   assert.doesNotMatch(gradeView('r9', skipped).html + gradeView('r9', skipped).margin, /spin|pending/)
+  // Graders off: the owner turns them on from the margin, each ticked, one filled button.
+  const offer = { results: [], skipped: 'No graders on', enable: { action: '/agents/scout/evals', thread: 't1', graders: [{ key: 'agent:g-1', title: 'Short posts', text: 'Posts stay under 300 graphemes.' }, { key: 'owner:g-2', title: 'One question' }] } }
+  const m = gradeMarginHtml('r9', offer)
+  assert.match(m, /<details class="g-on"><summary>Turn on 2 graders<\/summary><form method="post" action="\/agents\/scout\/evals" class="g-enable">/)
+  assert.match(m, /<input type="hidden" name="action" value="graders-on"><input type="hidden" name="thread" value="t1">/)
+  assert.match(m, /<li title="Posts stay under 300 graphemes\."><label><input type="checkbox" name="grader" value="agent:g-1" checked><span class="g-name">Short posts<\/span><\/label><\/li>/)
+  assert.equal([...m.matchAll(/ checked>/g)].length, 2)
+  assert.match(m, /<button type="submit" class="k-primary small">Turn on<\/button><\/form>/)
+  const tag = gradeHtml(offer)
+  assert.match(tag, /<button type="button" class="grade-tag" aria-haspopup="dialog" aria-expanded="false" data-grade-open>Turn on 2 graders<\/button>/)
+  assert.match(tag, /class="g-enable"/)
+  assert.match(gradeMarginHtml('r9', { ...offer, enable: { ...offer.enable, graders: [offer.enable.graders[0]] } }), /<summary>Turn on 1 grader<\/summary>/)
+  // No graders at all: a link to write one.
+  const none = { results: [], skipped: 'No graders yet', href: '/agents/scout/evals/new', link: 'New grader' }
+  assert.match(gradeMarginHtml('r9', none), /<p class="g-skip"><a href="\/agents\/scout\/evals\/new">New grader<\/a><\/p>/)
+  assert.match(gradeHtml(none), /<a class="grade-tag skipped" href="\/agents\/scout\/evals\/new" title="No graders yet">New grader<\/a>/)
   // A grade from before graders: an eval's name over its items, each with its own mark.
   const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }] }
   assert.match(gradeHtml(items), /<li class="g-group" title="Voice">Voice<\/li><li class="pass g-item" title="Plain words">[^]*?<li class="fail g-item" title="No exclamation marks">/)

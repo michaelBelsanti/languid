@@ -16,7 +16,7 @@
 //     compare-and-swap, so a single writer is what keeps block edits from
 //     overwriting each other.
 
-import { gradersOfCases, shortOf } from './graders.ts'
+import { gradersOfCases, offGraders, liveGraders as liveGradersOf, shortOf } from './graders.ts'
 import { evalRun, setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
 import { correctRoutes } from './routes/correct.ts'
@@ -3567,10 +3567,27 @@ export function createService(opts: ServeOptions) {
           results: g.results.filter(notReplay).map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed, ...about(r) })),
           ...(g.notApplicable?.filter(notReplay).length ? { na: g.notApplicable.filter(notReplay).map((x) => ({ title: x.item ? `${x.title}: ${x.item}` : x.title, ...about(x) })) } : {}),
         }
+    // "No graders on": the owner turns the off ones on from here (Cameron, 2026-12-16: "a little button to enable them
+    // in the thread view"), or writes one when there are none.
+    let noneOn: import('./chat-page.ts').GradeMark | undefined
+    const noGraders = (): import('./chat-page.ts').GradeMark => {
+      if (noneOn) return noneOn
+      const all = [...index.values()]
+      const off = offGraders(all)
+      const evalsAt = `${agentBase(h.entry.name)}/evals`
+      noneOn = off.length
+        ? { results: [], skipped: 'No graders on', enable: { action: evalsAt, thread, graders: off.map((g) => ({ key: `${g.author}:${g.rkey}`, title: shortOf(g.value), text: g.value.name })) } }
+        : liveGradersOf(all).length
+          ? { results: [], skipped: 'Graders were off for this reply' }
+          : all.length
+            ? { results: [], skipped: 'No graders on', href: evalsAt }
+            : { results: [], skipped: 'No graders yet', href: `${evalsAt}/new`, link: 'New grader' }
+      return noneOn
+    }
     for (const m of h.messages) {
       if (m.value.thread !== thread || m.value.role !== 'assistant' || marks[m.rkey]) continue
       const why = gradeSkips.get(`${h.entry.name}|${m.rkey}`)
-      if (why) marks[m.rkey] = { results: [], skipped: why, ...(why === 'No graders on' ? { href: `${agentBase(h.entry.name)}/evals` } : {}) }
+      if (why) marks[m.rkey] = why === 'No graders on' ? noGraders() : { results: [], skipped: why }
     }
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
