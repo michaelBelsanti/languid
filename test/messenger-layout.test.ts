@@ -17,7 +17,7 @@ import { APP_LIST, APP_RAIL, appRail, CHAT_JS, chatPage, FONT_FILES, messengerCo
 const NOW = Date.parse('2026-12-15T12:00:00Z')
 const rows = [
   { name: 'larry', label: 'Larry', handle: 'larry.test', at: '2026-12-01T10:00:00Z', text: 'Done. The repo now builds on Windows.' },
-  { name: 'void', label: 'Void', handle: 'void.test', at: '2026-12-15T11:58:00Z', text: 'It continues the earlier post.' },
+  { name: 'void', label: 'Void', handle: 'void.test', avatar: '/avatar/did:plc:void?v=bafy', at: '2026-12-15T11:58:00Z', text: 'It continues the earlier post.' },
   { name: 'cold', label: 'Cold', handle: 'cold.test' },
   { name: 'scout', label: 'Scout', handle: 'scout.test', state: 'running' as const, at: '2026-12-15T11:00:00Z', text: 'Reading three pages' },
   { name: 'blip', label: 'Blip', handle: 'blip.test', state: 'waiting' as const, at: '2026-12-15T09:00:00Z', text: 'post the launch thread', you: true },
@@ -32,7 +32,7 @@ test('the column lists agents newest first, unloaded ones last, with initial, ti
   assert.deepEqual(names, ['Void', 'Scout', 'Blip', 'Larry', 'Cold'])
   // The open agent is marked, and only it.
   assert.equal(html.match(/aria-current/g)?.length, 1)
-  assert.match(html, /<a class="m-row" href="\/agents\/void"[^>]*aria-current="page"><span class="m-av" aria-hidden="true">V<\/span>/)
+  assert.match(html, /<a class="m-row" href="\/agents\/void"[^>]*aria-current="page"><span class="m-av" aria-hidden="true">V<img /)
   assert.match(html, /<span class="m-t">2m<\/span><span class="m-pv">It continues the earlier post\.<\/span>/)
   // Running: an arc for the time. Waiting: the Inbox mark, the row marked so its line is in ink, and "You:" for the owner's words.
   assert.match(html, /<span class="m-nm">Scout<\/span><span class="m-t"><svg class="m-spin"[^>]*aria-label="Running"/)
@@ -42,6 +42,9 @@ test('the column lists agents newest first, unloaded ones last, with initial, ti
   assert.match(html, /<span class="m-nm">Cold<\/span><span class="m-t"><\/span><span class="m-pv">cold\.test<\/span>/)
   // Searchable by name and handle; names escaped.
   assert.match(html, /data-name="void void\.test"/)
+  // Pictures (Cameron, 2026-12-16): over the initial, from the avatar proxy; none, and the initial alone.
+  assert.match(html, /<span class="m-av" aria-hidden="true">V<img src="\/avatar\/did:plc:void\?v=bafy" alt="" width="36" height="36" decoding="async" loading="lazy"><\/span>/)
+  assert.equal(html.match(/<img /g)?.length, 1)
   assert.match(messengerColumn([{ name: 'x', label: '<b>', handle: 'x.test', text: '<i>' }]), /&#60;b&#62;[^]*&#60;i&#62;/)
 })
 
@@ -50,8 +53,8 @@ test('latestMessage is the newest thread\'s last words, the owner\'s marked, kep
   Object.assign(store, { otherRecords: new Map(), entry: { owner: 'did:plc:me' } })
   const thread = (rkey: string) => ({ collection: NSID.thread, rkey, uri: `at://x/${NSID.thread}/${rkey}`, cid: `t${rkey}`, value: { createdAt: '2026-11-01T00:00:00Z', title: rkey, named: true } })
   const msg = (rkey: string, th: string, at: string, role: 'user' | 'assistant', text: string, author = 'did:plc:me') => ({ collection: NSID.message, rkey, uri: `at://x/m/${rkey}`, cid: `m${rkey}`, value: { thread: th, role, author, parts: [{ type: 'text', text }], createdAt: at } })
-  Object.assign(store, { threads: [thread('a'), thread('b')], messages: [msg('1', 'a', '2026-11-20T00:00:00Z', 'user', 'hi'), msg('2', 'b', '2026-11-21T00:00:00Z', 'assistant', 'Hello\n  there')] })
-  assert.deepEqual(store.latestMessage(), { at: '2026-11-21T00:00:00Z', text: 'Hello there', you: false })
+  Object.assign(store, { threads: [thread('a'), thread('b')], messages: [msg('1', 'a', '2026-11-20T00:00:00Z', 'user', 'hi'), msg('2', 'b', '2026-11-21T00:00:00Z', 'assistant', '## Hello\n  I have **15 graders**, `13` [enabled](https://x.test)\n- one')] })
+  assert.deepEqual(store.latestMessage(), { at: '2026-11-21T00:00:00Z', text: 'Hello I have 15 graders, 13 enabled one', you: false })
   store.messages.push(msg('3', 'a', '2026-11-22T00:00:00Z', 'user', 'Ship it') as AgentStore['messages'][number])
   assert.deepEqual(store.latestMessage(), { at: '2026-11-22T00:00:00Z', text: 'Ship it', you: true })
   // A guest's words aren't the owner's.
@@ -149,6 +152,8 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       assert.equal(Math.round(m.acts.top), Math.round(m.crumb.top + (m.crumb.height - m.acts.height) / 2), `buttons beside the title (${where})`)
       assert.ok(m.acts.right <= size.width, `buttons on screen (${where})`)
       assert.ok(m.scroll <= 0, `no sideways scroll (${where})`)
+      // A picture that fails to load (404 here) goes, and the initial shows.
+      await page.waitForFunction(() => !document.querySelector('.msgr .m-av img'))
       await page.fill('.m-find input', 'sco')
       assert.deepEqual(await page.locator('.m-row:visible .m-nm').allTextContents(), ['Scout'], 'search filters by name')
       await page.fill('.m-find input', 'larry.test')

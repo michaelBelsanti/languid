@@ -1594,7 +1594,9 @@ const STYLE = [
     '.msgr .m-rows{flex:1;overflow-y:auto;padding:0 var(--s-2) var(--s-2);scrollbar-width:thin}' +
     '.msgr .m-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px var(--s-2);border-radius:14px;color:var(--fg);text-decoration:none;transition:background var(--fast)}' +
     '.msgr .m-row:hover{background:var(--tint)}.msgr .m-row[aria-current]{background:var(--tint2)}.msgr .m-row[hidden]{display:none}' +
-    `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;border:1.5px solid var(--fg);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1}` +
+    `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;border:1.5px solid var(--fg);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1;position:relative}` +
+    // The picture covers the ring and the initial; with none (a transparent image) or a failed load, they show through.
+    '.msgr .m-av img{position:absolute;inset:-1.5px;width:calc(100% + 3px);height:calc(100% + 3px);max-width:none;border-radius:var(--r-pill);object-fit:cover}' +
     '.msgr .m-nm{font-size:.9375rem;font-weight:var(--w-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.msgr .m-t{justify-self:end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px}' +
     '.msgr .m-spin{animation:rtspin 1s linear infinite}' +

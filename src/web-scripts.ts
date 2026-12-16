@@ -569,6 +569,11 @@ export const NAV_JS = String.raw`(() => {
     history.replaceState(history.state, '', here.pathname + (here.searchParams.toString() ? '?' + here.searchParams : '') + here.hash)
     openFind()
   }
+  // A Messenger picture that fails to load goes, so its initial shows (the column comes after this script, so captured).
+  document.addEventListener('error', (e) => {
+    const img = e.target
+    if (img instanceof HTMLImageElement && img.closest('.msgr .m-av')) img.remove()
+  }, true)
   // The Messenger column's search: rows whose name or handle has what's typed (the column comes after this script, so delegated).
   document.addEventListener('input', (e) => {
     const box = e.target

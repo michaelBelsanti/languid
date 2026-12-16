@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 569, date: '2026-12-16', title: 'Pictures in the Messenger layout', body: 'The agents column in Messenger layout now shows each agent’s profile picture, or its initial when it has none. The last message under each name is shown as plain text, without markdown symbols.', href: '/settings/layout' },
   { n: 568, date: '2026-12-15', title: 'Self-hosting: put Languid on your tailnet', body: 'Run ./selfhost/install.sh --tailscale with a Tailscale auth key. Languid joins your tailnet, reaches the services on it by name, and serves its pages over HTTPS to every device on it. If Tailscale stops, Languid keeps running.', href: '/docs/self-host#reach-private-and-tailscale-services' },
   { n: 567, date: '2026-12-15', title: 'Routines that run when something is published', body: 'Pick Network when you add a routine, enter a record type such as town.delve.feed.post, and your agent runs each time one is published: only ones naming your agent, or only from accounts you list. Delvetown replies, likes and follows can now wake your agent this way.', href: '/docs/routines#when-something-is-published' },
   { n: 566, date: '2026-12-15', title: 'Fewer failed saves', body: 'About one save in 5,000 failed with “Unacceptable slur in record key”: the time-based key Languid gave a record now and then spelled a word your PDS refuses. Languid now skips those keys, so the save goes through.', href: '/docs/records' },

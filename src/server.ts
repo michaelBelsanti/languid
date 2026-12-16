@@ -10825,7 +10825,8 @@ export function createService(opts: ServeOptions) {
           list = messengerColumn(
             agents.map((a) => {
               const latest = loadedStores.get(a.name)?.latestMessage()
-              return { name: a.name, label: a.you ? a.handle : agentSelfLabel(a), handle: a.handle, state: a.state, ...(latest ? { at: latest.at, text: latest.text, you: latest.you } : {}) }
+              const avatar = avatarOf(state.agents[a.name]?.agent.did)
+              return { name: a.name, label: a.you ? a.handle : agentSelfLabel(a), handle: a.handle, state: a.state, ...(avatar ? { avatar } : {}), ...(latest ? { at: latest.at, text: latest.text, you: latest.you } : {}) }
             }),
             { current: here && names.includes(here) ? here : undefined },
           )

@@ -273,6 +273,8 @@ export interface MessengerRow {
   at?: string
   text?: string
   you?: boolean
+  /** The agent's profile picture (/avatar/<did>, the cached proxy); the initial shows through when there's none. */
+  avatar?: string
 }
 
 /** The rows newest first; agents with nothing known (store not loaded) last, in the order given. */
@@ -282,7 +284,8 @@ export function messengerOrder(rows: MessengerRow[]): MessengerRow[] {
 
 /**
  * The Messenger column (Cameron, 2026-12-15: "like Grok Bot … talk to lots of agents easily"; a toggle in Settings → Layout):
- * beside the rail, every agent of the owner's, newest activity first, each with an initial, its name, a short time and its
+ * beside the rail, every agent of the owner's, newest activity first, each with its picture over its initial (Cameron, 2026-12-16:
+ * "can you add profile pics there please"; this list only), its name, a short time and its
  * last message on one line. Running: an arc in place of the time; waiting on the owner: the Inbox mark, and the line in ink.
  * A search field filters by name (NAV_JS). Hidden on a phone, where the drawer stays.
  */
@@ -293,7 +296,7 @@ export function messengerColumn(rows: MessengerRow[], o: { current?: string; now
     const cls = ['m-row', r.state === 'waiting' ? 'wait' : ''].filter(Boolean).join(' ')
     return (
       `<a class="${cls}" href="${esc(agentBase(r.name))}" data-name="${esc(r.label.toLowerCase())} ${esc(r.handle.toLowerCase())}" data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
-      `<span class="m-av" aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>`
+      `<span class="m-av" aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}${r.avatar ? `<img src="${esc(r.avatar)}" alt="" width="36" height="36" decoding="async" loading="lazy">` : ''}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>`
     )
   }
   return (

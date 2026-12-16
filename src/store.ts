@@ -9,6 +9,7 @@
 // One writer per agent at a time: the Spaces alpha has no compare-and-swap,
 // so concurrent writers to the same block would silently overwrite each other.
 
+import { plainText } from './plain-text.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { isConnectionError } from './run-error.ts'
 import { readableModelError } from './model-errors.ts'
@@ -1817,7 +1818,9 @@ export class AgentStore {
     for (let i = this.messages.length - 1; i >= 0; i--) {
       const m = this.messages[i].value
       if (m.thread !== rkey) continue
-      const text = m.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim()
+      const raw = m.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('\n')
+      // One line of plain words: markdown's marks (bold, ticks, links, bullets) aren't shown as characters.
+      const text = plainText(raw.slice(0, 4000))
       if (!text) continue
       return { at: m.createdAt, text: text.slice(0, 160), you: m.role === 'user' && m.author === this.entry?.owner }
     }
