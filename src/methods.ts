@@ -624,7 +624,7 @@ export const MAX_RECORD_BYTES = 64 * 1024
 const NSID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
 const RKEY_RE = /^[A-Za-z0-9._:~-]{1,512}$/
 
-const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. Bluesky and Delvetown records (app.bsky.*, town.delve.*) always go to your public repo. A Tangled repository\'s DID writes there, as you.')
+const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. Bluesky records (app.bsky.*) always go to your public repo. A Tangled repository\'s DID writes there, as you.')
 
 /** Whether `repo` names the agent's own public repo. */
 const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo === self.did || repo.replace(/^@/, '').toLowerCase() === self.handle.toLowerCase())
@@ -634,14 +634,7 @@ const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo =
  * which only means something in the public repo (2026-12-08: Void wrote its post into its space, the PDS refused it, and
  * it asked its owner for a space permission it didn't need).
  */
-/**
- * Collections of public atproto apps: records there only mean something in the agent's public repo, where the app reads
- * them, so they always go there. Bluesky's, and Delvetown's (a fork of Bluesky's app; 2026-12-16: spelunker's reply to
- * Cameron, a town.delve.feed.post with no repo, landed in its private space and never showed on Delvetown). Every other
- * collection stays private unless the agent names its own repo: agents' data is private by default.
- */
-export const PUBLIC_APP_COLLECTIONS = ['app.bsky.', 'town.delve.']
-export const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo) && !(typeof args?.collection === 'string' && PUBLIC_APP_COLLECTIONS.some((p) => (args.collection as string).startsWith(p)))
+export const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo) && !(typeof args?.collection === 'string' && args.collection.startsWith('app.bsky.'))
 
 function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
   const collection = typeof args?.collection === 'string' ? args.collection : undefined
