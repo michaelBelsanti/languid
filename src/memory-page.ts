@@ -81,6 +81,12 @@ export function correctionPrompt(label: string, selection: string, correction: s
 
 /** memory.js: correct a selection, and follow a correction's run until the agent is done. */
 export const MEMORY_JS = String.raw`(() => {
+  // Run again after a save refreshes the page in place (forms.js, data-rerun): the last run's listeners and button go.
+  if (window.__languidMemory) window.__languidMemory.abort()
+  const life = new AbortController()
+  window.__languidMemory = life
+  const signal = life.signal
+  for (const old of document.querySelectorAll('button.sel-correct')) old.remove()
   // A link to #block-<label> opens that row. Back from a correction, it also shows what the agent said.
   const openTarget = () => {
     const el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)))
@@ -94,7 +100,7 @@ export const MEMORY_JS = String.raw`(() => {
     if (notice) target.querySelector('.acts')?.after(notice)
     target.scrollIntoView({ block: 'start' })
   }
-  window.addEventListener('hashchange', openTarget)
+  window.addEventListener('hashchange', openTarget, { signal })
   const float = document.createElement('button')
   float.type = 'button'
   float.className = 'sel-correct'
@@ -121,7 +127,7 @@ export const MEMORY_JS = String.raw`(() => {
     float.hidden = false
     float.style.top = window.scrollY + r.bottom + 8 + 'px'
     float.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - float.offsetWidth - 8)) + 'px'
-  })
+  }, { signal })
   const fill = (li, text) => {
     const box = li.querySelector('details.correct')
     if (!box) return
@@ -263,7 +269,7 @@ export function memoryPage(v: MemoryView): Page {
       summary +
       toast(v.notice) +
       body +
-      `<template data-pen>${ICON_PEN}</template><script src="${MEMORY_JS_HREF}" defer></script>`,
+      `<template data-pen>${ICON_PEN}</template><script src="${MEMORY_JS_HREF}" defer data-rerun></script>`,
     { path: `${base}/memory`, app: true, script: true },
   )
 }

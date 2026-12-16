@@ -164,7 +164,7 @@ export function notifyPage(v: NotifyView): Page {
       (e.configured ? section('Account email', account) : '') +
       section('Channels', channels) +
       devices +
-      `<script src="/notify.js" defer></script>`,
+      `<script src="/notify.js" defer data-rerun></script>`,
     { path: ACTION, app: true, script: true, settings: true },
   )
 }

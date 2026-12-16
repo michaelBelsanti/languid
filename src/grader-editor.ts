@@ -316,7 +316,7 @@ export function editorPage(v: EditorView): Page {
       `<template data-ge-ex-tpl>${exampleRow('__N__', '__M__')}</template>` +
       `<template data-ge-picks-tpl><div class="ge-f ge-from"><span class="ge-l">From a reply</span>${picks}</div></template>` +
       `</div>` +
-      `<script src="${GRADER_EDITOR_JS_HREF}" defer></script>`,
+      `<script src="${GRADER_EDITOR_JS_HREF}" defer data-rerun></script>`,
     { path: list, app: true, script: true },
   )
 }

@@ -5,6 +5,11 @@
 import crypto from 'node:crypto'
 
 export const GRADER_EDITOR_JS = String.raw`(() => {
+  // Run again after a post refreshes the page in place (forms.js, data-rerun): the last run's window listeners go.
+  if (window.__languidGe) window.__languidGe.abort()
+  const life = new AbortController()
+  window.__languidGe = life
+  const signal = life.signal
   const ge = document.querySelector('[data-ge]')
   if (!ge) return
   ge.classList.add('js')
@@ -102,7 +107,7 @@ export const GRADER_EDITOR_JS = String.raw`(() => {
   }
 
   growAll(form)
-  window.addEventListener('resize', () => growAll(form))
+  window.addEventListener('resize', () => growAll(form), { signal })
   form.addEventListener('input', (e) => {
     if (e.target.tagName === 'TEXTAREA') grow(e.target)
     mark(true)
@@ -151,7 +156,7 @@ export const GRADER_EDITOR_JS = String.raw`(() => {
       e.preventDefault()
       save()
     }
-  })
+  }, { signal })
   const back = ge.querySelector('.ge-back')
   back.addEventListener('click', async (e) => {
     if (!dirty) return
@@ -163,7 +168,7 @@ export const GRADER_EDITOR_JS = String.raw`(() => {
   })
   window.addEventListener('beforeunload', (e) => {
     if (dirty) e.preventDefault()
-  })
+  }, { signal })
 
   const setMode = (m) => {
     ge.dataset.mode = m

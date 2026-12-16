@@ -44,13 +44,13 @@ const CSS =
   '.an-bar{height:2px;max-width:46rem;margin:0 0 var(--s-5);background:var(--hair)}.an-bar i{display:block;height:100%;background:var(--fg)}' +
   '</style>'
 
-export const ANNOTATE_JS = `(()=>{const f=document.querySelector('form[data-annotate]');if(!f)return;
+export const ANNOTATE_JS = `(()=>{if(window.__languidAnnotate)window.__languidAnnotate.abort();const life=new AbortController();window.__languidAnnotate=life;const f=document.querySelector('form[data-annotate]');if(!f)return;
 const keys={p:'pass',f:'fail',n:'na',a:'a',b:'b',t:'tie'};const go=s=>{const a=document.querySelector(s);if(a){location.href=a.href;return true}return false};
 f.addEventListener('submit',()=>f.querySelectorAll('button').forEach(b=>{b.disabled=true}));
 document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable))return;
 const k=e.key.toLowerCase();if((k==='s'||k==='arrowright')&&go('[data-skip]')){e.preventDefault();return}
 if(k==='arrowleft'&&go('[data-back]')){e.preventDefault();return}
-const v=keys[k];const b=v&&f.querySelector('button[value="'+v+'"]');if(b){e.preventDefault();b.click()}});})();`
+const v=keys[k];const b=v&&f.querySelector('button[value="'+v+'"]');if(b){e.preventDefault();b.click()}},{signal:life.signal});})();`
 export const ANNOTATE_JS_HREF = `/annotate.js?v=${crypto.createHash('sha256').update(ANNOTATE_JS).digest('hex').slice(0, 10)}`
 
 const head = (agent: string, who: string, title: string, sub: string, acts = '', trail = '') =>
@@ -115,7 +115,7 @@ export function labelTaskPage(v: { agent: string; one: One; summary?: List['task
       `<div class="an-vals">${options.map(([val, label, key]) => `<button name="value" value="${val}" aria-pressed="${one.value === val}">${label}<kbd aria-hidden="true">${key}</kbd></button>`).join('')}</div></form>`
     const back = one.at > 1 ? `<a data-back href="${path}?at=${one.at - 1}">Back</a>` : '<span></span>'
     const skip = one.at < one.steps ? `<a data-skip href="${path}?at=${one.at + 1}">Skip</a>` : '<span></span>'
-    body += section(`Reply ${item.index} of ${t.count} · question ${((one.at - 1) % t.questions) + 1} of ${t.questions}`, ctx + cands + form) + `<nav class="an-nav">${back}<span>${one.at} of ${one.steps}</span>${skip}</nav><script src="${ANNOTATE_JS_HREF}" defer></script>`
+    body += section(`Reply ${item.index} of ${t.count} · question ${((one.at - 1) % t.questions) + 1} of ${t.questions}`, ctx + cands + form) + `<nav class="an-nav">${back}<span>${one.at} of ${one.steps}</span>${skip}</nav><script src="${ANNOTATE_JS_HREF}" defer data-rerun></script>`
   } else body += `<p class="k-empty">Every question has your answers. <a href="${path}?at=1">Start over</a></p>`
   const del =
     `<div class="k-danger"><details><summary class="k-quiet">Delete task</summary><form method="post" action="${path}" class="k-inline"><input type="hidden" name="action" value="delete">` +

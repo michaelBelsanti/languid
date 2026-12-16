@@ -107,6 +107,8 @@ export const NAV_JS = String.raw`(() => {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncInbox(); syncAria(); showCurrent() }, { once: true })
   else { syncInbox(); syncAria(); showCurrent() }
   document.addEventListener('change', (e) => { if (e.target === navOpen()) syncAria() })
+  // forms.js refreshed the rail's counts after an action in place.
+  document.addEventListener('languid:counts', syncInbox)
   // A plain form post: mark it busy and ignore a second tap until the next page loads. Script-driven forms (the chat) cancel the submit and are left alone.
   // A menu that saves as it changes (Colibri's channel levels).
   document.addEventListener('change', (e) => { const s = e.target.closest?.('select[data-submit]'); if (s?.form) s.form.requestSubmit() })
@@ -890,6 +892,23 @@ export const FORMS_JS = String.raw`(() => {
     to.hash = ''
     location.assign(to.href)
   }
+  // What a refreshed page brings besides <main>: its address (without the one-time notice), the rail's counts
+  // (Inbox, Notifications, a group's) and its toasts.
+  const settle = (doc, at, toasts) => {
+    if (doc.title) document.title = doc.title
+    for (const k of FLASH) at.searchParams.delete(k)
+    history.replaceState(history.state, '', at.pathname + at.search + location.hash)
+    for (const a of document.querySelectorAll('.app-nav a[href]')) {
+      const fresh = doc.querySelector('.app-nav a[href="' + CSS.escape(a.getAttribute('href')) + '"]')
+      if (!fresh) continue
+      const had = a.querySelector('.state.count'), has = fresh.querySelector('.state.count')
+      if (had && has) had.replaceWith(has)
+      else if (had) had.remove()
+      else if (has) a.append(has)
+    }
+    document.dispatchEvent(new Event('languid:counts'))
+    showToasts(toasts)
+  }
   const arrive = (to, form, submitter) => {
     if (to.origin !== location.origin || to.pathname !== location.pathname) return location.assign(to.href)
     return fetch(to.href, { headers: { accept: 'text/html' }, credentials: 'same-origin' }).then((r) => {
@@ -902,37 +921,54 @@ export const FORMS_JS = String.raw`(() => {
         const next = doc.querySelector('main')
         // Another shell (signed out, another account's rail) is another page.
         if (!main || !next || doc.body.className !== document.body.className) return reload(to)
-        // A part that runs its own script (a card with its <script>, inside an element with an id) stays as it is, the
-        // script's work and all; a script that isn't in such a part (a whole page's) means a reload.
+        // A page's own script: one marked data-rerun runs again on the new <main> (it sets itself up again, safely); a
+        // part that runs its own script (a card with its <script>, inside an element with an id) stays as it is, the
+        // script's work and all. Any other script (a whole page's, the chat's) may take the refresh itself, from the
+        // languid:inplace event; else the page reloads, back at the same scroll.
         const kept = []
         const boxOf = (sc) => sc.parentElement && sc.parentElement.closest('[id]')
-        for (const sc of main.querySelectorAll('script')) {
+        let fits = true
+        for (const sc of main.querySelectorAll('script:not([data-rerun])')) {
           const box = boxOf(sc)
           const fresh = box && main.contains(box) && next.querySelector('#' + CSS.escape(box.id))
-          if (!fresh) return reload(to)
+          if (!fresh) { fits = false; break }
           kept.push([fresh, box])
         }
-        for (const sc of next.querySelectorAll('script')) {
+        if (fits) for (const sc of next.querySelectorAll('script:not([data-rerun])')) {
           const box = boxOf(sc)
-          if (!box || !next.contains(box) || !kept.some(([fresh]) => fresh === box)) return reload(to)
+          if (!box || !next.contains(box) || !kept.some(([fresh]) => fresh === box)) { fits = false; break }
+        }
+        if (!fits) {
+          const ev = new CustomEvent('languid:inplace', { cancelable: true, detail: { form, doc, at } })
+          document.dispatchEvent(ev)
+          if (!ev.defaultPrevented) return reload(to)
+          reset(form)
+          return settle(doc, at, [...next.querySelectorAll('p[data-toast]')])
         }
         const sx = scrollX, sy = scrollY
         const focusId = document.activeElement && document.activeElement !== document.body ? document.activeElement.id : ''
         const inner = [...main.querySelectorAll('[id]')].filter((el) => el.scrollTop > 0).map((el) => [el.id, el.scrollTop])
-        const open = [...main.querySelectorAll('details[id][open]')].map((d) => d.id)
+        // Open rows stay open: by id, or by the row's own key (a memory block's label).
+        const keyOf = (d) => (d.id ? '#' + d.id : d.dataset.label ? 'details[data-label="' + CSS.escape(d.dataset.label) + '"]' : '')
+        const open = [...main.querySelectorAll('details[open]')].map(keyOf).filter(Boolean)
         const formAt = [...main.querySelectorAll('form')].filter((g) => g.getAttribute('action') === form.getAttribute('action')).indexOf(form)
         main.replaceWith(next)
         for (const [fresh, box] of kept) fresh.replaceWith(box)
-        if (doc.title) document.title = doc.title
-        for (const id of open) { const d = document.getElementById(id); if (d && d.tagName === 'DETAILS') d.open = true }
+        for (const key of open) { const d = next.querySelector(key); if (d && d.tagName === 'DETAILS') d.open = true }
         for (const [id, top] of inner) { const el = document.getElementById(id); if (el) el.scrollTop = top }
         scrollTo(sx, sy)
-        for (const k of FLASH) at.searchParams.delete(k)
-        history.replaceState(history.state, '', at.pathname + at.search + location.hash)
         initRoot(next)
         spyWatch()
-        showToasts([...next.querySelectorAll('p[data-toast]')])
-        // Focus stays where it was: the same element, else the same form's button, else the new main.
+        settle(doc, at, [...next.querySelectorAll('p[data-toast]')])
+        // A parsed script doesn't run: put a live copy in its place.
+        for (const old of next.querySelectorAll('script[data-rerun]')) {
+          const sc = document.createElement('script')
+          for (const a of old.attributes) if (a.name !== 'defer' && a.name !== 'async') sc.setAttribute(a.name, a.value)
+          sc.async = false
+          if (!old.src) sc.textContent = old.textContent
+          old.replaceWith(sc)
+        }
+        // Focus stays where it was: the same element, else the same form's button.
         let f = focusId && document.getElementById(focusId)
         if (!f && formAt >= 0) {
           const same = [...next.querySelectorAll('form')].filter((g) => g.getAttribute('action') === form.getAttribute('action'))[formAt]
@@ -3294,6 +3330,18 @@ ${ATTACHMENTS_JS}
     }
   }
   if (log && log.querySelector('.grades.pending')) watchGrades()
+  // The margin's Turn on (form.g-enable) posts in place (forms.js): this page takes the refresh itself, since the
+  // conversation is live. Grading is on now, so the marks are asked for again and put in as they come.
+  document.addEventListener('languid:inplace', (e) => {
+    const form = e.detail && e.detail.form
+    if (!form || !form.classList || !form.classList.contains('g-enable')) return
+    e.preventDefault()
+    const fresh = e.detail.doc.getElementById('chat')
+    if (fresh && fresh.hasAttribute('data-grading')) root.setAttribute('data-grading', '')
+    const pending = form.closest('details')
+    if (pending) pending.open = false
+    watchGrades()
+  })
 
   // While tasks started here are out, ask now and then whether one came back. A result wakes the
   // thread with a run: reload to show it, unless something is being written, then follow the run.

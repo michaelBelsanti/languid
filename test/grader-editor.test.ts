@@ -187,7 +187,7 @@ test('the page: a document with no rail, the bar, each line, the focused one ope
   assert.match(html, /name="g\.0\.scope" value="always" checked>[^]*?<span class="ge-inferred">Inferred<\/span>/)
   assert.match(html, /<input type="hidden" name="codes" value="1">[^]*?name="code" value="ends-after-send" checked>/)
   assert.match(html, /data-ge-pick="0" data-message="How much flour\?" data-reply="200 g"/)
-  assert.match(html, /<script src="\/grader-editor\.js\?v=[0-9a-f]{10}" defer><\/script>/)
+  assert.match(html, /<script src="\/grader-editor\.js\?v=[0-9a-f]{10}" defer data-rerun><\/script>/)
   assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}]/u, 'no emoji')
 })
 
