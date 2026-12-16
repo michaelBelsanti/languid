@@ -21,6 +21,14 @@
           }
         },
         {
+          "id": "acknowledges",
+          "description": "Says something back: an empty reply fails.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const words = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: words >= 1 ? 1 : 0, reason: `${words} words` }"
+          }
+        },
+        {
           "id": "no_tools",
           "description": "Nothing to look up.",
           "advisory": true,

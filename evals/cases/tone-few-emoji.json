@@ -31,6 +31,14 @@
             "$type": "ai.languid.eval.defs#scriptCheck",
             "code": "const n = (run.reply.match(/!/g) ?? []).length\nreturn { score: n <= 2 ? 1 : 0, reason: `${n} !` }"
           }
+        },
+        {
+          "id": "three_tips",
+          "description": "Lists at least three tips.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const n = run.reply.split('\\n').filter((l) => /^\\s*([-*\\u2022]|\\d+[.)])\\s+\\S/.test(l)).length\nreturn { score: n >= 3 ? 1 : 0, reason: `${n} list items` }"
+          }
         }
       ]
     }

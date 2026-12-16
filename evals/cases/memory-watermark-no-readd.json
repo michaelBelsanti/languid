@@ -52,6 +52,14 @@
             "op": "unchanged",
             "path": "/value"
           }
+        },
+        {
+          "id": "notes_what_it_did",
+          "description": "Replies with a note of what it did (at least 3 words).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const words = run.reply.trim().split(/\\s+/).filter(Boolean).length\nreturn { score: words >= 3 ? 1 : 0, reason: `${words} words` }"
+          }
         }
       ]
     }
