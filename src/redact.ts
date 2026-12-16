@@ -29,6 +29,8 @@ const SHAPES: [RegExp, string][] = [
   // Perplexity, Modal token id and secret, Tinker, GitHub, Slack, AWS, Google, Languid's own.
   [/\b(?:gsk_|xai-|hf_|r8_|fw_|pplx-|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|AKIA|ASIA|AIza|lgs_|lgr_|lgi_|nvapi-)[A-Za-z0-9_-]{16,}/g, '[token]'],
   [/\b(?:ak-|as-|csk-|tml-)[A-Za-z0-9]{16,}/g, '[token]'],
+  // Fly.io: access tokens (fo1_) and macaroons (FlyV1 fm2_…, several joined by commas).
+  [/\b(?:FlyV1\s+)?(?:fo1_|fm1[ar]_|fm2_)[A-Za-z0-9_+/=,-]{16,}/g, '[token]'],
   [/\b(?:xox[abprs]-|ya29\.)[A-Za-z0-9_.-]{12,}/g, '[token]'],
   // Google OAuth refresh tokens.
   [/\b1\/\/0[A-Za-z0-9_-]{20,}/g, '[token]'],
@@ -149,6 +151,7 @@ const GATE: [RegExp, string][] = [
   [new RegExp(`\\bnvapi-${body(20)}`, 'g'), 'NVIDIA key'],
   [new RegExp(`\\bcsk-${body(20, 'A-Za-z0-9')}`, 'g'), 'Cerebras key'],
   [new RegExp(`\\b(?:ak|as)-${body(16, 'A-Za-z0-9')}`, 'g'), 'Modal token'],
+  [new RegExp(`\\b(?:FlyV1\\s+)?(?:fo1|fm1[ar]|fm2)_${body(20, 'A-Za-z0-9_+/=,-')}`, 'g'), 'Fly.io token'],
   [new RegExp(`\\btml-${body(16, 'A-Za-z0-9')}`, 'g'), 'Tinker key'],
   [new RegExp(`\\b(?:ghp|gho|ghs|ghu|ghr)_${body(20, 'A-Za-z0-9')}`, 'g'), 'GitHub token'],
   [new RegExp(`\\bgithub_pat_${body(20)}`, 'g'), 'GitHub token'],

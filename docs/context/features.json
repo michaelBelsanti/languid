@@ -28,6 +28,8 @@
     {"name":"bluesky","route":"/bluesky","module":"src/routes/bluesky-client.ts","seed":"owner","test":"test/bluesky-client.test.ts"},
     {"name":"settings-apps-bluesky","route":"/settings/apps/bluesky","module":"src/routes/bluesky.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
     {"name":"settings-apps-delvetown","route":"/settings/apps/delvetown","module":"src/routes/bluesky.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},
+    {"name":"settings-compute","route":"/settings/compute","module":"src/routes/compute.ts","seed":"owner","test":"test/compute-page.test.ts"},
+    {"name":"settings-compute-item","route":"/settings/compute/{id}","module":"src/routes/compute.ts","seed":"owner","test":"test/compute-page.test.ts"},
     {"name":"computers","route":"/computers","module":"src/routes/computers.ts","seed":"owner","test":"test/computers-page.test.ts"},
     {"name":"computers-item","route":"/computers/{id}","module":"src/routes/computers.ts","seed":"owner","test":"test/computers-page.test.ts"},
     {"name":"correct","route":"/correct","module":"src/routes/correct.ts","seed":"owner","test":"test/routes-dispatch.test.ts"},

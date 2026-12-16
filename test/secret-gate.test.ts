@@ -28,6 +28,8 @@ const KEYS: [string, string][] = [
   [`hf_${r(34)}`, 'Hugging Face token'],
   [`AIza${r(35)}`, 'Google key'],
   [`ghp_${r(36)}`, 'GitHub token'],
+  [`fo1_${r(43)}`, 'Fly.io token'],
+  [`FlyV1 fm2_lJPE${r(40)}+${r(20)}/${r(12)}==,fm2_${r(40)}`, 'Fly.io token'],
   [`AKIA${r(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567')}`, 'AWS key'],
   [`lgs_${r(43)}`, 'Languid API key'],
   [`eyJ${r(20)}.eyJ${r(40)}.${r(43)}`, 'access token'],

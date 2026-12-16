@@ -1,5 +1,5 @@
 // `/billing`: what an owner pays for. Model credit (packs through Stripe Checkout), and the monthly
-// plans: a cloud sandbox, its volume included. Built on the page kit (src/ui-kit.ts): label/value rows,
+// plans: the Languid sandbox (its hours and volume are on Settings → Compute). Built on the page kit (src/ui-kit.ts): label/value rows,
 // one next-step box when something needs paying, and payments as a log. Plain forms, no script.
 
 import { INCLUDED, CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, FAMILIAR_CREDIT_USD, isActive, isComp, PLANS, supportCredit, type CreditGrant, type Plan, type Subscription } from './billing.ts'
@@ -41,7 +41,6 @@ const CSS =
   '.bl-big{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-sm);line-height:1.1;font-variant-numeric:tabular-nums}' +
   '.k-kv dd form{gap:var(--s-2)}.bl-packs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}' +
   '.app-body>main .bl-packs input[type=number]{width:6rem}' +
-  '.bl-meter{flex:1 1 100%;max-width:16rem;height:3px;background:var(--hair);border-radius:2px;overflow:hidden}.bl-meter i{display:block;height:100%;background:var(--fg)}' +
   '.k-kv+.k-log{border-top:0}.k-log .num{justify-self:end;font-variant-numeric:tabular-nums}.k-log>li.bl-pay{grid-template-columns:8rem minmax(0,1fr) auto}' +
   '@media(max-width:47.99rem){.k-log>li.bl-pay{grid-template-columns:6rem minmax(0,1fr) auto}}' +
   '</style>'
@@ -108,26 +107,13 @@ export function billingPage(v: BillingView): Page {
         ],
       ]) + (v.stripe ? `<p class="k-tip">Paid once by card${v.tax ? ', plus any sales tax' : ''}.</p>` : '')
 
-  // Cloud sandbox.
+  // The Languid sandbox: only its plan. Its hours, state and volume are on Settings → Compute (Cameron, 2026-12-16).
   const plans = !v.sandboxes
     ? `<p class="k-empty">Cloud sandboxes aren't offered on this service.</p>`
     : kv([
         ['Computer', planRow(v, 'sandbox', s)],
-        ...(sandboxOn
-          ? ([
-              [
-                'This month',
-                `<span>${s!.hoursUsed.toFixed(1)} of ${s!.hoursIncluded} hours</span>${note(`languid-cloud · ${s!.state === 'running' ? 'Running' : s!.state === 'starting' ? 'Starting' : 'Asleep'}`)}` +
-                  `<span class="bl-meter" aria-hidden="true"><i style="width:${Math.min(100, (s!.hoursUsed / s!.hoursIncluded) * 100).toFixed(1)}%"></i></span>`,
-              ],
-            ] as [string, string][])
-          : []),
-        ...(sandboxOn
-          ? ([['Volume', `<span>10 GB</span>${note('Included')}`]] as [string, string][])
-          : v.volume && isActive(v.volume)
-            ? ([['Volume', planRow(v, 'volume', v.volume)]] as [string, string][])
-            : []),
-      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month.</p>`
+        ...(!sandboxOn && v.volume && isActive(v.volume) ? ([['Volume', planRow(v, 'volume', v.volume)]] as [string, string][]) : []),
+      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month. <a href="/settings/compute/languid">Compute</a></p>`
 
   // Familiars: seats on one subscription, each with its monthly credit. Shown once there's something to show.
   const f = v.familiars
@@ -204,7 +190,7 @@ export function billingPage(v: BillingView): Page {
       (support ? section('Supporter plan', support) : v.stripe && v.plansOpen !== false ? section('Supporter plan', `<p class="k-empty">Support Languid from $5 a month, with half back as credit. <a href="/plans">See plans</a></p>`) : '') +
       (familiars ? section('Agent accounts', familiars, v.plansOpen === false ? '' : `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
       // Plans paused: the sandbox shows only to an owner who has one.
-      (v.plansOpen === false && !sandboxOn && !(v.volume && isActive(v.volume)) ? '' : section('Cloud sandbox', plans, '<span>Monthly</span>')) +
+      (v.plansOpen === false && !sandboxOn && !(v.volume && isActive(v.volume)) ? '' : section('Languid sandbox', plans, '<span>Monthly</span>')) +
       (payment || history ? section('Payments', payment + history) : ''),
     {
       path: '/billing',

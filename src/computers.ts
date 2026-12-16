@@ -268,14 +268,14 @@ export function computersPage(v: ComputersView): Page {
   const cloud = !c
     ? ''
     : section(
-        'Cloud sandbox',
+        'Languid sandbox',
         c.active
           ? kv([
               ['Computer', `<span>languid-cloud</span><span class="k-note">${c.state === 'running' ? 'Running' : c.state === 'starting' ? 'Starting' : 'Asleep'}</span>`],
               ['This month', `<span>${(c.used ?? 0).toFixed(1)} of ${c.hours} hours</span>`],
               ['Plan', `<span>$${c.usd} a month</span><a class="k-note" href="/billing">Billing</a>`],
             ])
-          : `<div class="k-next"><p><b>A computer in the cloud</b><span>Linux that wakes when your agents use it and sleeps after 5 idle minutes. ${c.hours} hours a month.</span></p><a class="k-btn" href="/billing">Get a cloud sandbox · $${c.usd}/month</a></div>`,
+          : `<div class="k-next"><p><b>A computer in the cloud</b><span>Linux that wakes when your agents use it and sleeps after 5 idle minutes. ${c.hours} hours a month.</span></p><a class="k-btn" href="/settings/compute/languid">Get a Languid sandbox ·$${c.usd}/month</a></div>`,
       )
   return page(
     200,
@@ -284,8 +284,9 @@ export function computersPage(v: ComputersView): Page {
       CSS +
       `<div class="k-head"><div><h1>Computers</h1></div><div class="k-acts"><a class="cm-docs" href="/docs/computers">Docs</a></div></div>` +
       toast(v.notice) +
-      (none ? '' : section('Your computers', list)) +
+      // Setup first, then the list (Cameron, 2026-12-16: "The instructions should be on the top").
       section('Add a computer', add, `<a href="${REX_GUIDE}">Set up Rex</a>`) +
+      (none ? '' : section('Your computers', list)) +
       tokensSection(v.tokens ?? [], zone) +
       cloud +
       `<script src="${DOCS_JS_HREF}" defer></script>`,

@@ -107,8 +107,11 @@ export class KeyConnections {
     this.applied.add(runtime)
   }
 
-  /** Check a pasted key with the provider, then store it sealed and hand it to the owner's runtime. */
-  async save(did: string, pasted: string, runtime: ModelRuntime) {
+  /**
+   * Check a pasted key with the provider, then store it sealed and hand it to the owner's runtime. Without a runtime
+   * (a key that isn't for a model, such as a Compute token) it is only stored.
+   */
+  async save(did: string, pasted: string, runtime?: ModelRuntime) {
     const { vendor, prefix } = this.spec
     const key = pasted.trim()
     const a = /^[AEIOU]/.test(vendor) ? 'an' : 'a'
@@ -123,14 +126,16 @@ export class KeyConnections {
     const target = this.file(did)
     writeFileAtomic(target, JSON.stringify(stored))
     this.cache.set(did, stored)
+    if (!runtime) return
     await runtime.setRuntimeApiKey(this.spec.provider, key)
     this.applied.add(runtime)
   }
 
-  /** Forget an owner's key: off disk, and out of their runtime. */
-  async remove(did: string, runtime: ModelRuntime) {
+  /** Forget an owner's key: off disk, and out of their runtime when there is one. */
+  async remove(did: string, runtime?: ModelRuntime) {
     fs.rmSync(this.file(did), { force: true })
     this.cache.set(did, undefined)
+    if (!runtime) return
     await runtime.removeRuntimeApiKey(this.spec.provider)
     this.applied.add(runtime)
   }

@@ -22,6 +22,8 @@ const KEYS: Record<string, string> = {
   fireworks: `fw_${r(24)}`,
   modalId: `ak-${r(22)}`,
   modalSecret: `as-${r(22)}`,
+  flyAccess: `fo1_${r(43)}`,
+  flyMacaroon: `FlyV1 fm2_lJPE${r(40)}+${r(20)}/${r(12)}==,fm2_${r(40)}`,
   google: `AIza${r(35)}`,
   googleOauth: `ya29.${r(60)}`,
   github: `ghp_${r(36)}`,

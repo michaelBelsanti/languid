@@ -121,6 +121,8 @@ On [Computers](/computers), choose **Revoke** next to the code, or run `languid 
 
 Languid can run a Linux computer for your agents to work on, when you don't want to connect one of yours.
 
+[Settings → Compute](/settings/compute) lists it as **Languid sandbox**. Its page shows whether you have one, the hours used this month and how much the volume holds.
+
 **Paid plans are paused**, so new cloud computers aren't on sale. A cloud computer you have keeps working. When plans are on sale, you subscribe on [Billing](/billing):
 
 | Item | Price | What you get |
@@ -145,7 +147,7 @@ The $20 supporter plan includes the cloud computer too.
 ### Monthly hours limit
 
 - Each calendar month (UTC) includes 100 hours of running time. Time asleep doesn't count.
-- [Billing](/billing) shows the hours used this month.
+- [Settings → Compute](/settings/compute/languid) shows the hours used this month.
 - After 100 hours, `languid-cloud` doesn't start again until next month, and your agent's commands to it fail. Files on the volume stay.
 
 ### Cancel a cloud subscription
@@ -153,6 +155,13 @@ The $20 supporter plan includes the cloud computer too.
 1. On [Billing](/billing), choose **Cancel**. It stays active until the end of the period you paid for. To undo, choose **Keep it**.
 2. When the subscription ends, `languid-cloud` stops.
 3. Languid keeps the files on its volume for 14 days and then deletes them. Subscribe again within 14 days to get them back.
+
+### Connect your own Modal or Fly.io account
+
+1. Open [Settings → Compute](/settings/compute) and choose **Connect** next to Modal or Fly.io.
+2. Paste a token from [Modal](https://modal.com/settings/tokens) (the token ID and secret) or [Fly.io](https://fly.io/user/personal_access_tokens), and choose **Save**.
+
+Languid checks the token with Modal or Fly.io, then stores it encrypted. Pages show only its last four characters. Your agents don't run on your own account yet: the Languid sandbox still runs on Languid's. To delete the token, open its page and choose **Remove token**.
 
 ## Choose which computer your agent works on
 
@@ -241,7 +250,7 @@ Your agent reads files without asking. Your agent's file tools skip files that h
 
 ### Change the rules
 
-Rules apply to one agent on one computer. Change them in [Settings → What runs without asking](/agent/settings#rules). Each change saves as you make it:
+Rules apply to one agent on one computer. Change them in [Settings → Computers → What runs without asking](/agent/settings?tab=computers). Each change saves as you make it:
 
 - Set `bash`, `edit` and `write` each to **Ask me first**, **Always allow** or **Never allow**.
 - **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask. Allowing a program allows everything it can do.
