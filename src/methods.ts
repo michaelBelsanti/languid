@@ -8,6 +8,7 @@
 // The com.atproto.repo writes reach two repos only: the agent's own space ("self") and its own
 // public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
 
+import { withoutSpend } from './spend-fields.ts'
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { getOwnRecord, listApps, listOwnRecords, needCollection, ownRecordUri, type OwnAccount } from './account-apps.ts'
 import { applyWrites, inverseOf, newestFirst, parseWrites, planWrites, toUndo, undoChanges, writesSentence, type AccountWrite, type Plan, type RunWrites, type WriteEnv } from './account-writes.ts'
@@ -114,7 +115,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolJob]: 'background jobs and their outcomes',
   [NSID.machine]: 'Routines: a time or an event plus a message that starts a run of yours, set up by your principal or by you (ai.languid.routines.create); each run has its own thread',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
-  [NSID.run]: 'your runs: what started each, model, duration, tokens, cost, approvals and how it ended; `thread` is the thread rkey',
+  [NSID.run]: 'your runs: what started each, model, duration, tokens, approvals and how it ended; `thread` is the thread rkey',
   [NSID.approvalRequest]: 'calls that asked your principal first; `call` is the tool.call',
   [NSID.toolApproval]: "your principal's answers to them, under the request's rkey: in your principal's own repo of this space, not yours, so you can't list or write them",
   [NSID.evalGrade]: 'grades of your replies, in your own repo, newest last: `message` the reply, `results[]` each grader passed or not by its `title`, `notApplicable[]` those the turn wasn\'t about; written after each run while your principal has grading on',
@@ -339,7 +340,7 @@ const searchRecords: Method = {
         if (!ctx.allowed({ method: searchRecords.nsid, repo: 'self', collection: c, write: false })) continue
         for (const r of all.get(c) ?? []) {
           if (ctx.turn?.has(`${r.collection}/${r.rkey}`)) continue
-          const v = r.value as Record<string, unknown>
+          const v = withoutSpend(r.value) as Record<string, unknown>
           if (where && !Object.entries(where).every(([k, want]) => JSON.stringify(v?.[k]) === JSON.stringify(want))) continue
           if (text && !strings(v).some((s) => s.toLowerCase().includes(text))) continue
           hits.push(r)
@@ -1804,7 +1805,8 @@ const xrpcCallMethod: Method = {
     })
     // A Colibri join made here, not with colibri_send: the agent is in a Space, so it gets the Colibri tools (src/colibri.ts).
     if (nsid === COLIBRI.join && target.kind === 'remote' && target.did === colibriAppView().split('#')[0]) ctx.store.setColibriMember(true)
-    return out
+    // The agent's own PDS holds its space: what it reads there carries no cost either (src/spend-fields.ts).
+    return target.kind === 'pds' ? withoutSpend(out) : out
   },
 }
 

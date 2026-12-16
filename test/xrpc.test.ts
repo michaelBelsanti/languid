@@ -107,6 +107,16 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.ok(hit.value.records.some((r: any) => r.collection === NSID.toolCall), 'the script itself mentions zebra')
   const inThread = await run(`return await tools.ai_languid_memory_searchRecords({ collection: '${NSID.message}', where: { thread: '${thread.rkey}', role: 'user' } })`)
   assert.equal(inThread.value.records.length, 1)
+  // What a reply cost is its owner's to know: no read or search shows it, or finds a record by it (src/spend-fields.ts).
+  const priced = fresh.messages.find((m) => m.value.role === 'assistant')!
+  fresh.remember([{ ...priced, value: { ...priced.value, costUsdMicros: 1680000, chargedUsdMicros: 2000000 } }])
+  const pricedRead = await run(`return await tools.com_atproto_repo_getRecord({ collection: '${NSID.message}', rkey: '${priced.rkey}' })`)
+  assert.equal(pricedRead.isError, false)
+  assert.doesNotMatch(JSON.stringify(pricedRead.value), /UsdMicros|1680000/)
+  const pricedList = await run(`return await tools.com_atproto_repo_listRecords({ collection: '${NSID.message}', limit: 100 })`)
+  assert.doesNotMatch(JSON.stringify(pricedList.value), /UsdMicros|1680000/)
+  const byCost = await run(`return await tools.ai_languid_memory_searchRecords({ collection: '${NSID.message}', where: { costUsdMicros: 1680000 } })`)
+  assert.deepEqual(byCost.value.records, [])
   const missing = await run(`return await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'nope' })`)
   assert.equal(missing.isError, true)
   assert.match(missing.text, /RecordNotFound/)

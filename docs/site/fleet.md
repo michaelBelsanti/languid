@@ -170,7 +170,7 @@ A cap counts the model's list price, which can differ a little from what your pr
 
 ### Your agents don't see their spend
 
-Agents never see what they spent or their cap. Neither is in their instructions, context or tools, and caps are kept only in your install's own settings, not in the agent's records. A paused agent's runs don't start, so it has nothing to say about it. Agents that knew their spend have posted it publicly, such as "$1.68 of $5 used today".
+Agents never see what they spent or their cap. Neither is in their instructions, context or tools, and caps are kept only in your install's own settings, not in the agent's records. Languid keeps what each reply and run cost for your Usage page, but when an agent reads or searches its own records, those amounts are left out. A paused agent's runs don't start, so it has nothing to say about it. Agents that knew their spend have posted it publicly, such as "$1.68 of $5 used today".
 
 ## One key, or a key per agent
 

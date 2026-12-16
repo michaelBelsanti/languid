@@ -10,6 +10,7 @@ import { CodemodeSandbox, renderDeclarations, toCodemodeIdentifier, type Codemod
 import { serviceLabel } from './atproto/service-proxy.ts'
 import { METHODS, type Method } from './methods.ts'
 import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, TOOL_SPECS } from './tools.ts'
+import { withoutSpend } from './spend-fields.ts'
 import { decide, isServiceRule, isXrpcRule, visible, XRPC_CALL_METHOD, type Policy, type PolicyRequest } from './policy.ts'
 import type { NestedCall } from './records.ts'
 import type { AgentStore, ScriptApproval } from './store.ts'
@@ -155,7 +156,9 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
       }
       try {
         callSignal.throwIfAborted()
-        const value = await m.run(args ?? {}, { store, allowed, turn, signal: callSignal, callId })
+        const ran = await m.run(args ?? {}, { store, allowed, turn, signal: callSignal, callId })
+        // No cost or spend reaches the agent (src/spend-fields.ts); an xrpc call strips its own when it reads the agent's PDS.
+        const value = m.nsid === XRPC_CALL_METHOD ? ran : withoutSpend(ran)
         finish('ok')
         return value
       } catch (e: any) {
