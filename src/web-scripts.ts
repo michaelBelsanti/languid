@@ -587,7 +587,7 @@ export const NAV_JS = String.raw`(() => {
     const list = document.querySelector('.msgr .m-rows')
     if (!list) return
     const search = document.querySelector('.msgr .m-find input')
-    const selected = list.querySelector('[aria-current]')?.pathname
+    const selected = list.querySelector('a.m-row[aria-current]')?.dataset.agent
     const read = new Map()
     const mark = () => {
       const chat = document.getElementById('chat')
@@ -623,12 +623,10 @@ export const NAV_JS = String.raw`(() => {
         if (!response.ok) return
         const html = await response.text()
         if (html !== previous && !list.contains(document.activeElement)) {
-          const template = document.createElement('template')
-          template.innerHTML = html
-          const next = template.content.querySelector('.msgr .m-rows')
+          const next = new DOMParser().parseFromString(html, 'text/html').querySelector('.msgr .m-rows')
           if (!next) return
           for (const row of next.querySelectorAll('a.m-row')) {
-            if (new URL(row.getAttribute('href'), location.href).pathname === selected) row.setAttribute('aria-current', 'page')
+            if (selected && row.dataset.agent === selected) row.setAttribute('aria-current', 'page')
           }
           list.replaceChildren(...next.children)
           search?.dispatchEvent(new Event('input', { bubbles: true }))

@@ -304,11 +304,11 @@ export function messengerColumn(rows: MessengerRow[], o: { current?: string; now
     const side = approval + (r.at ? esc(ago(r.at, o.now)) : '')
     const line = r.activity ?? (r.text ? `${r.you ? 'You: ' : ''}${r.text}` : r.handle)
     const target = agentBase(r.name) + (r.thread ? `?thread=${encodeURIComponent(r.thread)}` : '')
-    const meta = r.thread ? ` data-agent="${esc(r.name)}" data-thread="${esc(r.thread)}"${r.message && !r.you ? ` data-incoming="${esc(r.message)}"` : ''}` : ''
+    const meta = r.thread ? ` data-thread="${esc(r.thread)}"${r.message && !r.you ? ` data-incoming="${esc(r.message)}"` : ''}` : ''
     const cls = ['m-row', r.state === 'waiting' ? 'wait' : ''].filter(Boolean).join(' ')
     return (
       `<div class="m-item" data-name="${esc(r.label.toLowerCase())} ${esc(r.handle.toLowerCase())}">` +
-      `<a class="${cls}" href="${esc(target)}"${meta} data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
+      `<a class="${cls}" href="${esc(target)}" data-agent="${esc(r.name)}"${meta} data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
       `<span class="m-av"><span aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}</span>${r.avatar ? `<img src="${esc(r.avatar)}" alt="" width="36" height="36" decoding="async" loading="lazy">` : ''}${r.state === 'running' ? MSGR_RING : ''}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>` +
       `<a class="m-set" href="${esc(agentBase(r.name))}/settings" title="Settings" aria-label="Settings for ${esc(r.label)}" data-nav="messenger-settings">${NAV_GEAR}</a></div>`
     )
