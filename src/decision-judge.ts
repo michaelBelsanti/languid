@@ -39,7 +39,7 @@ export const GRADE_CHOICES = {
   // Posting and sending graders on a turn that sent nothing (2026-12-14, Void's drafted thread): with this, the Clef 2
   // judge set with other cases' graders as not applicable went from 246 to 250 of 292 (n/a 163 to 167 of 207, pass
   // 37/37 and fail 46/48 as before), and a chat draft's post-length and after-posting graders came out not applicable.
-  not_applicable: "The eval doesn't come up in this turn: the message and the work aren't the kind of situation it is about, or it is about posts, sends or a channel's messages and this turn posted and sent nothing (a draft written in the chat isn't a post).",
+  not_applicable: "The eval doesn't come up in this turn: the message and the work aren't the kind of situation it is about, or it is about posts, sends or a channel's messages and this turn posted and sent nothing (a draft written in the chat isn't a post). An eval about every reply, or about how the agent writes, always comes up.",
 } as const
 
 const gradeOf = (key: unknown): GradeAnswer => (key === 'pass' || key === 'fail' ? key : key === 'not_applicable' ? 'na' : 'unclear')
