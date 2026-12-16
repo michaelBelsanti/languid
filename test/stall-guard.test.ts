@@ -19,7 +19,13 @@ function fake(events: AssistantMessageEvent[], opts: { gapMs?: number; hang?: bo
           await new Promise((r) => setTimeout(r, opts.gapMs ?? 1))
           yield e
         }
-        if (opts.hang) await new Promise((r) => o.signal?.addEventListener('abort', r, { once: true }))
+        // A real upstream that goes quiet still holds its socket open, which keeps the process up (the guard's own timer doesn't).
+        if (opts.hang) {
+          await new Promise((r) => {
+            const socket = setInterval(() => undefined, 1000)
+            o.signal?.addEventListener('abort', () => r(clearInterval(socket)), { once: true })
+          })
+        }
       })()
     },
   } as unknown as Models
