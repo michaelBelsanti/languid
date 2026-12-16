@@ -4217,8 +4217,9 @@ export function createService(opts: ServeOptions) {
         stream?.()
         stream = undefined
         // Unref'd: a process on its way out (a restart) doesn't wait on a question; its record outlives it.
+        // Armed once the question is out (below): a slow write must not expire it before anyone saw it.
         const expires = approvalExpiry()
-        const timer = expiryTimer(expires, () => answer(false, 'no answer in time'))
+        let timer: ReturnType<typeof expiryTimer>
         // A script that stops waiting (its time limit) can't make the call any more: withdraw the
         // question, so the Inbox doesn't offer an Allow that would do nothing.
         const withdraw = () => answer(false, SCRIPT_STOPPED)
@@ -4240,6 +4241,7 @@ export function createService(opts: ServeOptions) {
             const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
             const before = rec?.value.allowedBefore
             push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}), ...(mcp ? { mcp } : {}), ...(before ? { allowedBefore: before } : {}) })
+            timer = expiryTimer(expires, () => answer(false, 'no answer in time'))
           })
       })
 
