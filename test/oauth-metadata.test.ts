@@ -21,7 +21,7 @@ function setup(script: Array<'ok' | 'drop' | 503>) {
     if (step === 503) return new Response('down', { status: 503 })
     return ok()
   }) as typeof fetch
-  const f = metadataFallback(inner, { now: () => t, wait: async () => {}, log: (m) => logs.push(m) })
+  const f = metadataFallback(inner, { now: () => t, wait: async () => undefined, log: (m) => logs.push(m) })
   return { f, calls, logs, advance: (ms: number) => (t += ms) }
 }
 

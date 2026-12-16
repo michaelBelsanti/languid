@@ -6,6 +6,7 @@ import http from 'node:http'
 import type net from 'node:net'
 import zlib from 'node:zlib'
 import { test } from 'node:test'
+import { noop } from '../src/noop.ts'
 
 process.env.LANGUID_PRIVATE_HOSTS = '127.0.0.1'
 const { guardedWebGet, webFetch, withFetchDeadline } = await import('../src/web-search.ts')
@@ -24,7 +25,7 @@ async function serve(handler: http.RequestListener) {
 }
 
 test('a fetch from a server that never answers times out naming the URL', async () => {
-  const s = await serve(() => {})
+  const s = await serve(noop)
   try {
     const started = Date.now()
     await assert.rejects(withFetchDeadline(s.url, (signal) => webFetch(s.url, 1000, signal), undefined, 300), (e: Error) => {
@@ -38,7 +39,7 @@ test('a fetch from a server that never answers times out naming the URL', async 
 })
 
 test('the deadline holds even when the fetch ignores its signal', async () => {
-  await assert.rejects(withFetchDeadline('https://example.com/x', () => new Promise(() => {}), undefined, 200), /fetching https:\/\/example\.com\/x timed out/)
+  await assert.rejects(withFetchDeadline('https://example.com/x', () => new Promise(noop), undefined, 200), /fetching https:\/\/example\.com\/x timed out/)
 })
 
 test('a gzipped body that stops arriving ends when the signal does', async () => {

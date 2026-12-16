@@ -55,7 +55,7 @@ test('a procedure whose connection dropped is never sent again', async () => {
 })
 
 test('only dropped connections are retried, and never after an abort', async () => {
-  const sleep = async () => {}
+  const sleep = async () => undefined
   let n = 0
   const reset = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) })
   await assert.rejects(retryRead('GET', async () => { n++; throw new Error('boom') }, { sleep }))
