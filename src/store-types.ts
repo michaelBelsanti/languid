@@ -213,8 +213,29 @@ export const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot
  */
 export type Relation = 'self' | 'owner' | 'member' | 'other'
 
+/**
+ * Every tag the harness writes into the model's context (system prompt, context blocks, notices, compaction,
+ * routines, inbound channels, untrusted-content wrappers). A message body can neither open nor close one, so a
+ * sender can't forge an <environment>, end a <visitor> note early, or fake a context update.
+ */
+export const CONTEXT_TAGS = [
+  'message', 'messages', 'context_update', 'context_updates', 'notices',
+  'environment', 'visitor', 'computers', 'computer', 'desktop', 'running', 'jobs',
+  'pinned_files', 'files', 'file', 'unavailable_tools', 'available_skills', 'skill',
+  'summary', 'conversation', 'memory_pressure', 'compaction_request', 'first_kept',
+  'routines', 'earlier_context', 'new_messages',
+  'instructions', 'channel_message', 'group_message', 'earlier', 'colibri', 'anchor',
+  'tool_call', 'untrusted_web_content', 'untrusted_tool_output', 'untrusted_screen_content',
+] as const
+
+// Longest first, so `message` doesn't stop at the start of `messages`; the lookahead keeps `<messageX` and `<b>` as written.
+const CONTEXT_TAG_RE = new RegExp(`<(\\/?)(${[...CONTEXT_TAGS].sort((a, b) => b.length - a.length).join('|')})(?=[\\s>/]|$)`, 'gi')
+
+/** Escape the opening `<` of any harness context tag in text a sender wrote. */
+export const escapeContextTags = (text: string) => text.replace(CONTEXT_TAG_RE, '&lt;$1$2')
+
 export function renderEnvelope(text: string, e: { did: string; handle?: string; relation: Relation; via?: string; place?: string; guest?: string; record?: string; admitted?: string; at: string; uri: string; cid: string }): string {
-  const body = text.replace(/<(\/?)(message|context_update)(?=[\s>/]|$)/gi, '&lt;$1$2')
+  const body = escapeContextTags(text)
   // A guest's turn came through the owner's bot: never "owner", and not under the owner's handle.
   const relation: Relation = e.guest ? 'other' : e.relation
   const from = e.guest ? ` guest="${attr(e.guest)}"` : e.handle ? ` from="${attr(e.handle)}"` : ''
