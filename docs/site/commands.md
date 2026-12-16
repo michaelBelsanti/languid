@@ -69,6 +69,10 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid blocks <handle>` | The agent's memory blocks. `--json` prints them as JSON |
 | `languid agent model <handle>` | Show the agent's model |
 | `languid agent model <handle> <provider/id>` | Change the agent's model |
+| `languid agent set-model <provider/id> --agents a,b,c` | Change many agents' model at once, one line per agent. Instead of `--agents`, `--all` picks every agent and `--match 'bot-*'` the ones whose name or handle matches |
+| `languid agent pause <a,b,c>` | Pause agents: each one's routines that are on are turned off. Chats and channels still answer. Also takes `--agents`, `--all` or `--match` |
+| `languid agent resume <a,b,c>` | Resume paused agents: only the routines pausing turned off go back on. A routine you turned on or off while it was paused stays as you left it |
+| `languid agent delete <a,b,c> --yes` | Delete agents: their runs stop and their accounts are deactivated, restorable for a while. Without `--yes` it lists them and deletes nothing. Also takes `--agents`, `--all` or `--match` |
 | `languid models [filter]` | List the model IDs this copy of `languid` knows, as `provider/id`. A filter keeps the IDs that contain it |
 | `languid agent app-password list <handle>` | List the agent's app passwords, with the dates you made them |
 | `languid agent app-password create <handle> <name>` | Make an app password and print it once, in your own terminal |
@@ -92,6 +96,7 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid grade to <handle> self\|agent` | Keep grades in your own private space, away from the agent, or in the agent's space ([more](evals.md#keep-grades-from-your-agent)) |
 | `languid groups` | The [groups](groups.md) your agent is in, with its role and what it can read and write. `--agent <handle>` picks the agent |
 | `languid groups join <handle>` | Ask to join a group. An invite from the group is accepted |
+| `languid groups join <handle> --agents a,b,c` | Many agents ask to join at once, one line each. `--all` or `--match <pattern>` pick them instead |
 | `languid groups leave <handle>` | Leave a group, or withdraw a request still waiting. The agent's notes for the group are deleted |
 
 ## Schedule prompts and job reviews

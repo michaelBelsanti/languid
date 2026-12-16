@@ -79,6 +79,9 @@ export interface AgentInfo {
 export type ApprovalMode = 'ask' | 'auto' | 'allow'
 
 /** An agent's grading (ai.languid.agent.getGrading): `lines` is the service's wording, for clients to print as is. */
+/** One agent's answer from ai.languid.agent.pause, resume or delete. */
+export type ManyAgentsResult = { agent: string; ok: true; already?: boolean; wasPaused?: boolean; routines?: number; failed?: number; purgeAfter?: string } | { agent: string; ok: false; error: string }
+
 export interface GradingStatus {
   agent: string
   handle: string
@@ -991,6 +994,11 @@ export class LanguidClient {
   /** Make an agent or bring it in line with a fleet spec (ai.languid.agent.apply). */
   applyAgent(spec: Record<string, unknown>, dryRun = false) {
     return xrpc<{ name: string; handle?: string; did?: string; created: boolean; changes: string[]; webhooks?: Record<string, string>; dryRun?: boolean }>(this.url, 'ai.languid.agent.apply', { body: { spec, ...(dryRun ? { dryRun: true } : {}) }, headers: this.headers, ledger: this.ledger })
+  }
+
+  /** Pause, resume or delete many of the owner's agents (at most 100 a call): one result per agent. */
+  manyAgents(action: 'pause' | 'resume' | 'delete', agents: string[]) {
+    return xrpc<{ results: ManyAgentsResult[] }>(this.url, `ai.languid.agent.${action}`, { body: { agents, ...(action === 'delete' ? { confirm: 'delete' } : {}) }, headers: this.headers, ledger: this.ledger })
   }
 
   /** What each of the owner's agents spent over the last `days` days (src/spend-caps.ts agentSpend). */

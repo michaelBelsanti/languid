@@ -313,6 +313,7 @@ export class HostStore {
       for (const [ns, obj] of [
         ['trainingJobs', state.trainingJobs],
         ['routinePauses', state.routinePauses],
+        ['agentPauses', state.agentPauses],
         ['completions', state.completions],
         ['passwordResets', state.passwordResets],
         ['sleepPasses', state.sleepPasses],

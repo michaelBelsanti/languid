@@ -55,6 +55,7 @@ export const COMMANDS: Record<string, string[]> = {
   groups: [
     'languid groups [--agent <handle>]  the groups your agent belongs to, with its role and what it can read and write',
     'languid groups join <handle> [--agent <handle>]  ask to join a group (an invite from it is redeemed)',
+    'languid groups join <handle> --agents a,b,c | --all | --match <pattern>  many agents ask to join, one line each',
     'languid groups leave <handle> [--agent <handle>]  leave a group, or withdraw a request still waiting; deletes the agent\'s notes for it',
   ],
   connect: [
@@ -81,6 +82,11 @@ export const COMMANDS: Record<string, string[]> = {
     'languid agent cap <handle> [usd|off]  show, set or remove an agent\'s daily credit cap: past it, the agent waits until 00:00 UTC and never sees the cap',
     'languid agent stray-spaces <name>… [--delete]  agent spaces a failed create left behind; --delete removes the empty ones',
     'languid agent model <name> [provider/id]  show or change the model',
+    'languid agent set-model <provider/id> --agents a,b,c | --all | --match <pattern>  change many agents\' model, one line each',
+    'languid agent pause|resume <a,b,c> | --agents … | --all | --match <pattern>  pause turns off each agent\'s routines that are on;',
+    '    resume turns back on only those. Chats and channels still answer. --match takes * (bot-*), on names and handles',
+    'languid agent delete <a,b,c> | --agents … | --all | --match <pattern> --yes  delete agents: runs stop, accounts are deactivated',
+    '    (the service can restore one for a while); without --yes it lists them and deletes nothing',
     'languid agent instructions <name> [--set "…" | --append "…" | --undo]  show or change the instructions; --undo restores the text before the last change',
     'languid agent grading <handle> on|off  grade each reply against the agent\'s evals (the same as languid grade on|off)',
     'languid agent app-password list <handle>  app passwords that sign in as the agent',

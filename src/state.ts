@@ -259,6 +259,8 @@ export interface State {
   oauthScopes?: { client?: string[]; clientAt?: Record<string, string>; declared?: Record<string, string>; allowed?: Record<string, string[]>; resume?: Record<string, { agent: string; scopes: string[]; thread?: string; space?: string; what: string }[]> }
   /** On the service host: routines failing, or turned off, because their model's sign-in is gone (src/routine-pause.ts), by agent name. */
   routinePauses?: Record<string, import('./routine-pause.ts').RoutinePauses>
+  /** On the service host: agents their owner paused, with the routines pausing turned off (src/agent-pause.ts), by agent name. */
+  agentPauses?: Record<string, import('./agent-pause.ts').AgentPause>
   /** On the service host: each agent's daily credit cap, by agent name (src/spend-caps.ts). Never in the agent's space: agents don't see it. */
   spendCaps?: Record<string, import('./spend-caps.ts').SpendCap>
   /** Eval trials' scratch spaces whose delete failed, by their authority's DID: deleted at its next eval (src/evals.ts removeLeftoverTrials). */
@@ -455,6 +457,7 @@ export function saveState(state: State) {
     delete sealed.chatAdmissions
     delete sealed.trainingJobs
     delete sealed.routinePauses
+    delete sealed.agentPauses
     delete sealed.completions
     delete sealed.tasks
     delete sealed.mcpTasks

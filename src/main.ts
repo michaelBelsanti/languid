@@ -341,11 +341,89 @@ async function ownerAgentNamed(state: ReturnType<typeof loadState>, arg: string)
 }
 
 /** `languid groups`, `languid groups join <handle>`, `languid groups leave <handle>`: the agent's Atmosphere groups (src/routes/groups.ts). */
-async function groupsCommand(state: ReturnType<typeof loadState>, rest: string[], values: { agent?: string }) {
+/** How a bulk command names its agents (Cameron, 2026-12-16: bulk actions on many agents live in the CLI). */
+const MANY_AGENTS_HOW = '--agents a,b,c (names or handles), --all, or --match <pattern> (* matches anything, on names and handles)'
+
+/**
+ * The agents a bulk command acts on: names or handles listed after the command or in --agents/--agent (comma lists),
+ * every agent with --all, or those whose name or handle matches --match. Unknown ones fail here, before anything changes.
+ */
+async function pickManyAgents(state: ReturnType<typeof loadState>, listed: string[], values: { agents?: string; agent?: string; all?: boolean; match?: string }, topic: string): Promise<string[]> {
+  const typed = [...listed, ...(values.agents ?? values.agent ?? '').split(',')].flatMap((a) => a.split(',')).map((a) => a.trim()).filter(Boolean)
+  const ways = [typed.length > 0, !!values.all, values.match !== undefined].filter(Boolean).length
+  if (ways !== 1) throw new UsageError(`say which agents, one way: ${MANY_AGENTS_HOW}`, topic)
+  const mine = await fetchOwnerAgentHandles(state)
+  if (values.all) return mine.map((a) => a.name)
+  if (values.match !== undefined) {
+    const re = new RegExp(`^${values.match.replace(/^@/, '').replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i')
+    const hits = mine.filter((a) => re.test(a.name) || re.test(a.handle)).map((a) => a.name)
+    if (!hits.length) throw new UsageError(`no agent matches ${values.match}${yourHandles(mine)}`, topic)
+    return hits
+  }
+  const names = typed.map((a) => mine.find((m) => m.name === a)?.name ?? withHandle(mine, a)?.name ?? a)
+  const unknown = names.filter((n) => !mine.some((m) => m.name === n))
+  if (unknown.length) throw new UsageError(`not your agent${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}${yourHandles(mine)}`, topic)
+  return [...new Set(names)]
+}
+
+/** One agent's line in a bulk command's output. */
+const manyLine = (name: string, ok: boolean, what: string, detail = '') => console.log(`${name.padEnd(24)} ${ok ? what : c.red(what)}${detail ? `  ${c.dim(detail)}` : ''}`)
+
+/** Run `fn` on each agent, a few at a time, printing one line each. Throws at the end when any failed. */
+async function eachAgent(names: string[], fn: (name: string) => Promise<{ what: string; detail?: string }>, concurrency = 8) {
+  let failed = 0
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(concurrency, names.length) }, async () => {
+    while (next < names.length) {
+      const name = names[next++]!
+      try {
+        const r = await fn(name)
+        manyLine(name, true, r.what, r.detail)
+      } catch (e) {
+        failed++
+        manyLine(name, false, 'failed', describeError(e))
+      }
+    }
+  }))
+  if (failed) throw new Error(`${failed} of ${names.length} agent${names.length === 1 ? '' : 's'} failed; the rest are done`)
+}
+
+/** languid agent pause|resume|delete on many agents: the service does each (ai.languid.agent.pause/resume/delete), 100 a call. */
+async function manyAgentsCommand(state: ReturnType<typeof loadState>, action: 'pause' | 'resume' | 'delete', names: string[]) {
+  const client = clientFromState(state, '')
+  let failed = 0
+  for (let i = 0; i < names.length; i += 100) {
+    for (const r of (await client.manyAgents(action, names.slice(i, i + 100))).results) {
+      if (!r.ok) {
+        failed++
+        manyLine(r.agent, false, 'failed', r.error)
+        continue
+      }
+      const n = r.routines ?? 0
+      const routines = `${n} routine${n === 1 ? '' : 's'}`
+      const partly = r.failed ? `; ${r.failed} routine${r.failed === 1 ? '' : 's'} couldn't be changed, run it again` : ''
+      if (action === 'pause') manyLine(r.agent, !r.failed, 'paused', `${r.already ? 'already paused; ' : ''}${routines} turned off${partly}`)
+      else if (action === 'resume') manyLine(r.agent, !r.failed, r.wasPaused ? 'resumed' : 'not paused', r.wasPaused ? `${routines} turned back on${partly}` : '')
+      else manyLine(r.agent, true, 'deleted', r.purgeAfter ? `restorable until ${r.purgeAfter.slice(0, 10)}` : '')
+      if (r.failed) failed++
+    }
+  }
+  if (failed) throw new Error(`${failed} of ${names.length} agent${names.length === 1 ? '' : 's'} failed`)
+}
+
+async function groupsCommand(state: ReturnType<typeof loadState>, rest: string[], values: { agent?: string; agents?: string; all?: boolean; match?: string }) {
   const [action, handle] = rest
   if (action && !['join', 'leave'].includes(action)) throw new UsageError(`unknown groups command "${action}"; use join or leave`, 'groups')
   if (action && !handle) throw new UsageError(`which group? languid groups ${action} <handle>`, 'groups')
   if (!(await serviceUp(state))) throw new UsageError('groups need a running Languid service (languid login)', 'groups')
+  // Many agents ask to join at once: --agents a,b,c, --all or --match (or --agent with a comma list).
+  if (action === 'join' && (values.agents !== undefined || values.all || values.match !== undefined || values.agent?.includes(','))) {
+    const names = await pickManyAgents(state, [], values, 'groups')
+    return eachAgent(names, async (name) => {
+      const out = await clientFromState(state, name).joinGroup(handle!)
+      return out.status === 'admitted' ? { what: c.green('joined'), detail: out.group.handle } : { what: 'asked', detail: `${out.group.handle}: an admin needs to approve` }
+    })
+  }
   const agent = values.agent ?? rememberedAgent(state) ?? Object.keys(state.agents)[0]
   if (!agent) throw new UsageError('no agent: pass --agent <handle>', 'groups')
   const client = clientFromState(state, agent)
@@ -1912,6 +1990,8 @@ const CLI_OPTIONS = {
   'insecure-http': { type: 'boolean', default: false },
   tailnet: { type: 'boolean', default: false },
   agent: { type: 'string' },
+  agents: { type: 'string' },
+  match: { type: 'string' },
   ttl: { type: 'string', default: '15' },
   label: { type: 'string', multiple: true },
   question: { type: 'string', multiple: true },
@@ -2093,6 +2173,29 @@ async function main() {
     }
 
     case 'agent': {
+      // Many agents at once (Cameron, 2026-12-16): the web's /agents table changes model, pauses, resumes and adds to a
+      // group; these do that and delete for any number of agents. Each prints one line per agent.
+      if (rest[0] === 'set-model') {
+        const spec = rest[1]
+        if (!spec) throw new UsageError(`use agent set-model <provider/id> with ${MANY_AGENTS_HOW}`, 'agent')
+        const m = await parseModel(spec, 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent set-model needs a running languid service', 'agent')
+        const names = await pickManyAgents(state, rest.slice(2), values, 'agent')
+        return eachAgent(names, async (name) => {
+          await clientFromState(state, name).setModel(m.provider, m.model)
+          return { what: c.green('switched'), detail: `${m.provider}/${m.model}` }
+        })
+      }
+      if (rest[0] === 'pause' || rest[0] === 'resume' || rest[0] === 'delete') {
+        const action = rest[0]
+        if (!(await serviceUp(state))) throw new UsageError(`agent ${action} needs a running languid service`, 'agent')
+        const names = await pickManyAgents(state, rest.slice(1), values, 'agent')
+        if (action === 'delete' && !values.yes) {
+          for (const n of names) console.log(n)
+          throw new UsageError(`nothing deleted: add --yes to delete ${names.length === 1 ? 'this agent' : `these ${names.length} agents`} (their accounts are deactivated; the service can restore one for a while)`, 'agent')
+        }
+        return manyAgentsCommand(state, action, names)
+      }
       if (rest[0] === 'grading') {
         // Grade the agent's replies against its evals (src/grading.ts): a decision model after each run.
         const [name, onOff] = rest.slice(1)

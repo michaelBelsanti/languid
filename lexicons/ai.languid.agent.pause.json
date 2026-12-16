@@ -1,0 +1,84 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.pause",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Pause the caller's agents: each one's routines that are on are turned off, and the service remembers which, so resume turns only those back on. Chats, channels and tasks still answer. Owner only; one result per agent.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agents"
+          ],
+          "properties": {
+            "agents": {
+              "type": "array",
+              "maxLength": 100,
+              "items": {
+                "type": "string"
+              },
+              "description": "The agents' names or handles, at most 100."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#result"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "description": "One agent's result.",
+      "required": [
+        "agent",
+        "ok"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it failed, when ok is false."
+        },
+        "already": {
+          "type": "boolean",
+          "description": "It was paused already; routines turned on since were turned off too."
+        },
+        "routines": {
+          "type": "integer",
+          "description": "Routines turned off now."
+        },
+        "failed": {
+          "type": "integer",
+          "description": "Routines that couldn't be turned off."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.delete",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Delete the caller's agents: their runs stop and their accounts are deactivated, restorable until purgeAfter (languid admin restore-agent). Owner only; one result per agent.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agents",
+            "confirm"
+          ],
+          "properties": {
+            "agents": {
+              "type": "array",
+              "maxLength": 100,
+              "items": {
+                "type": "string"
+              },
+              "description": "The agents' names or handles, at most 100."
+            },
+            "confirm": {
+              "type": "string",
+              "const": "delete",
+              "description": "Must be \"delete\"."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#result"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "description": "One agent's result.",
+      "required": [
+        "agent",
+        "ok"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it failed, when ok is false."
+        },
+        "purgeAfter": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the account is deleted for good."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.resume",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Resume the caller's paused agents: only the routines pausing turned off go back on. Owner only; one result per agent.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agents"
+          ],
+          "properties": {
+            "agents": {
+              "type": "array",
+              "maxLength": 100,
+              "items": {
+                "type": "string"
+              },
+              "description": "The agents' names or handles, at most 100."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#result"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "description": "One agent's result.",
+      "required": [
+        "agent",
+        "ok"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it failed, when ok is false."
+        },
+        "wasPaused": {
+          "type": "boolean"
+        },
+        "routines": {
+          "type": "integer",
+          "description": "Routines turned back on."
+        },
+        "failed": {
+          "type": "integer",
+          "description": "Routines that couldn't be turned on; the agent stays paused."
+        }
+      }
+    }
+  }
+}
