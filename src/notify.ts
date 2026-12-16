@@ -21,6 +21,11 @@ export interface PushDevice {
   id: string
   /** The browser's PushSubscription as JSON, sealed. */
   subscription: string
+  /**
+   * An app's push endpoint (Android over UnifiedPush): any public HTTPS host the owner's distributor picked, reached
+   * through safeFetch, and sent a small encrypted message (sendAppPush), since an app can't take an empty one.
+   */
+  app?: true
   /** What the owner's browser called itself, for the list. */
   label: string
   createdAt: string
@@ -57,6 +62,10 @@ export interface Notice {
   /** Where clicking it goes: the thread on the service. */
   url: string
   at: number
+  /** The thread it's about, for apps to open. */
+  thread?: string
+  /** What it is, for apps: a chat that finished (`reply`) or a call waiting on the owner (`approval`). */
+  kind?: 'reply' | 'approval'
 }
 
 export const MAX_TITLE = 120
@@ -318,6 +327,49 @@ export function addPushDevice(state: State, did: string, subscription: unknown, 
   return device
 }
 
+/** An app's push endpoint and its Web Push keys (RFC 8291), as UnifiedPush's connector gives them: any public HTTPS URL. */
+export function parseAppEndpoint(raw: unknown): { endpoint: string; keys: { p256dh: string; auth: string } } {
+  const sub: any = typeof raw === 'string' ? JSON.parse(raw) : raw
+  const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint : ''
+  let u: URL
+  try {
+    u = new URL(endpoint)
+  } catch {
+    throw new Error('not a push endpoint')
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || endpoint.length > 1000) throw new Error('a push endpoint must be an https address')
+  const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh : ''
+  const auth = typeof sub?.keys?.auth === 'string' ? sub.keys.auth : ''
+  if (Buffer.from(p256dh, 'base64url').length !== 65 || Buffer.from(auth, 'base64url').length !== 16) throw new Error('a push endpoint needs its p256dh and auth keys')
+  return { endpoint, keys: { p256dh, auth } }
+}
+
+/** An app's push endpoint for the owner: the same endpoint registering again replaces its entry. */
+export function addAppDevice(state: State, did: string, raw: unknown, label: string, now = new Date()): PushDevice {
+  const sub = parseAppEndpoint(raw)
+  const s = editSettings(state, did)
+  s.push ??= []
+  s.push = s.push.filter((d) => endpointOf(d) !== sub.endpoint)
+  if (s.push.length >= 10) s.push.shift()
+  const device: PushDevice = { id: crypto.randomBytes(6).toString('hex'), subscription: seal(JSON.stringify(sub)), app: true, label: label.replace(/[\r\n]+/g, ' ').slice(0, 80) || 'A phone', createdAt: now.toISOString() }
+  s.push.push(device)
+  return device
+}
+
+/** Remove the device with this endpoint (an app signing out); true when there was one. */
+export function removePushEndpoint(state: State, did: string, endpoint: string): boolean {
+  const d = state.notify?.[did]?.push?.find((x) => endpointOf(x) === endpoint)
+  return d ? removePushDevice(state, did, d.id) : false
+}
+
+const endpointOf = (d: PushDevice): string | undefined => {
+  try {
+    return (d.app ? parseAppEndpoint(reveal(d.subscription)) : parseSubscription(reveal(d.subscription))).endpoint
+  } catch {
+    return undefined
+  }
+}
+
 export function removePushDevice(state: State, did: string, id: string): boolean {
   const s = state.notify?.[did]
   if (!s?.push) return false
@@ -332,7 +384,9 @@ export function pushKey(s: NotifySettings | undefined, id: string): string | und
   const p = pushEndpoints(s).find((x) => x.id === id)
   return p ? crypto.createHash('sha256').update(p.endpoint).digest('hex').slice(0, 16) : undefined
 }
-export const pushEndpoints = (s?: NotifySettings) => (s?.push ?? []).map((d) => ({ id: d.id, endpoint: parseSubscription(reveal(d.subscription)).endpoint }))
+export const pushEndpoints = (s?: NotifySettings) => (s?.push ?? []).filter((d) => !d.app).map((d) => ({ id: d.id, endpoint: parseSubscription(reveal(d.subscription)).endpoint }))
+/** The owner's app endpoints (Android), with their keys. */
+export const appEndpoints = (s?: NotifySettings) => (s?.push ?? []).filter((d) => d.app).map((d) => ({ id: d.id, ...parseAppEndpoint(reveal(d.subscription)) }))
 
 export interface VapidKeys {
   publicKey: string
@@ -378,6 +432,47 @@ export async function sendPush(keys: VapidKeys, endpoint: string, f: typeof fetc
   const r = await f(endpoint, {
     method: 'POST',
     headers: { authorization: vapidAuthorization(keys, endpoint), ttl: '86400', urgency: 'normal', 'content-length': '0' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (r.status === 404 || r.status === 410) return 'gone'
+  if (!r.ok) throw new SendError(`push failed (${r.status})`, r.status === 429 || r.status >= 500)
+  return 'ok'
+}
+
+/**
+ * A Web Push message body encrypted for one device (RFC 8291, aes128gcm, one record): its p256dh and auth keys, and a
+ * fresh sender key and salt each time.
+ */
+export function encryptPush(keys: { p256dh: string; auth: string }, plaintext: Buffer): Buffer {
+  const ua = Buffer.from(keys.p256dh, 'base64url')
+  const authSecret = Buffer.from(keys.auth, 'base64url')
+  const ecdh = crypto.createECDH('prime256v1')
+  const as = ecdh.generateKeys()
+  const shared = ecdh.computeSecret(ua)
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', shared, authSecret, Buffer.concat([Buffer.from('WebPush: info\0'), ua, as]), 32))
+  const salt = crypto.randomBytes(16)
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16))
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12))
+  const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce)
+  const body = Buffer.concat([cipher.update(Buffer.concat([plaintext, Buffer.from([2])])), cipher.final(), cipher.getAuthTag()])
+  const rs = Buffer.alloc(4)
+  rs.writeUInt32BE(4096)
+  return Buffer.concat([salt, rs, Buffer.from([as.length]), as, body])
+}
+
+/** The app's push message: only a nudge to fetch what's new (ai.languid.notify.listPending), never the notice itself. */
+export const APP_PUSH_BODY = Buffer.from('{"t":"sync"}')
+
+export type AppFetch = (url: string, init: { method: string; headers: Record<string, string>; body: Uint8Array<ArrayBuffer>; signal: AbortSignal }) => Promise<Response>
+
+/** Wake an app: a small encrypted message to its endpoint. Returns 'gone' when the endpoint has expired. */
+export async function sendAppPush(keys: VapidKeys, device: { endpoint: string; keys: { p256dh: string; auth: string } }, f: AppFetch): Promise<'ok' | 'gone'> {
+  refuseInEval('app push')
+  const body = new Uint8Array(encryptPush(device.keys, APP_PUSH_BODY))
+  const r = await f(device.endpoint, {
+    method: 'POST',
+    headers: { authorization: vapidAuthorization(keys, device.endpoint), ttl: '86400', urgency: 'high', 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', 'content-length': String(body.length) },
+    body,
     signal: AbortSignal.timeout(15_000),
   })
   if (r.status === 404 || r.status === 410) return 'gone'
@@ -469,6 +564,8 @@ export interface ChannelDeps {
   telegramDm?: (from: string, title: string, text: string) => Promise<string>
   pending: PendingNotices
   fetch: typeof fetch
+  /** Reaches an app's push endpoint, any host the owner's distributor chose: safeFetch on the service. */
+  appFetch?: AppFetch
   /** Save state after removing an expired push subscription. */
   dropDevice: (id: string) => void
 }
@@ -513,15 +610,20 @@ export const CHANNELS: Channel[] = [
   {
     id: 'push',
     name: 'Browser',
-    attached: (d) => !!vapidKeys(d.env) && pushEndpoints(settingsOf(d.state, d.did)).length > 0,
+    attached: (d) => !!vapidKeys(d.env) && (settingsOf(d.state, d.did)?.push?.length ?? 0) > 0,
     async send(d, n) {
       d.pending.add(d.did, n)
       const keys = vapidKeys(d.env)!
-      const results = await Promise.allSettled(
-        pushEndpoints(settingsOf(d.state, d.did)).map(async (p) => {
+      const s = settingsOf(d.state, d.did)
+      const appFetch: AppFetch = d.appFetch ?? ((url, init) => d.fetch(url, init))
+      const results = await Promise.allSettled([
+        ...pushEndpoints(s).map(async (p) => {
           if ((await sendPush(keys, p.endpoint, d.fetch)) === 'gone') d.dropDevice(p.id)
         }),
-      )
+        ...appEndpoints(s).map(async (p) => {
+          if ((await sendAppPush(keys, p, appFetch)) === 'gone') d.dropDevice(p.id)
+        }),
+      ])
       if (results.every((r) => r.status === 'rejected')) throw (results[0] as PromiseRejectedResult).reason
     },
   },
@@ -564,6 +666,6 @@ export async function pushNotice(d: ChannelDeps, n: Notice): Promise<boolean> {
   return true
 }
 
-export function notice(agent: string, from: string, title: string, text: string, url: string, now = Date.now()): Notice {
-  return { id: crypto.randomBytes(8).toString('hex'), agent, from, title: title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE), text: text.trim().slice(0, MAX_TEXT), url, at: now }
+export function notice(agent: string, from: string, title: string, text: string, url: string, now = Date.now(), about: { thread?: string; kind?: Notice['kind'] } = {}): Notice {
+  return { id: crypto.randomBytes(8).toString('hex'), agent, from, title: title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE), text: text.trim().slice(0, MAX_TEXT), url, at: now, ...about }
 }

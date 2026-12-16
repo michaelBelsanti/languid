@@ -1,0 +1,74 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.notify.registerDevice",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Register an app's push endpoint (Android over UnifiedPush) for the caller's notices: a chat started on the web or a phone finished, or a call waits on them. The service sends a small Web Push message (RFC 8291) signed with its VAPID key (session.get vapidPublicKey); the app then asks notify.listPending. Turns the caller's push channel on. The same endpoint again replaces its entry.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "endpoint",
+            "keys"
+          ],
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "description": "The push endpoint: an https URL.",
+              "maxLength": 1000
+            },
+            "keys": {
+              "type": "object",
+              "required": [
+                "p256dh",
+                "auth"
+              ],
+              "properties": {
+                "p256dh": {
+                  "type": "string",
+                  "description": "The device's P-256 public key, base64url."
+                },
+                "auth": {
+                  "type": "string",
+                  "description": "Its auth secret, base64url."
+                }
+              }
+            },
+            "label": {
+              "type": "string",
+              "description": "What the device calls itself, for the list on Settings, Notifications.",
+              "maxLength": 80
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The device's id."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "NotConfigured",
+          "description": "501: this service doesn't send push."
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "400: not an https endpoint, or its keys are missing."
+        }
+      ]
+    }
+  }
+}

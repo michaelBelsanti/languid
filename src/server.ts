@@ -150,7 +150,8 @@ import { allowedBefore, autoAnswerLine, autoAsked } from './always-suggest.ts'
 import { isDecisionModel, } from './decision-judge.ts'
 import { chargeSearch, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providersFor, SearchError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { servicesSummary } from './services-summary.ts'
-import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, pushNotice, removePushDevice, ServiceNoticeLimiter, settingsOf, type ChannelDeps } from './notify.ts'
+import { addAppDevice, CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, pushNotice, removePushDevice, removePushEndpoint, ServiceNoticeLimiter, setOn, settingsOf, vapidKeys, type ChannelDeps } from './notify.ts'
+import { safeFetch } from './net-guard.ts'
 import { checkCredit, type MailDeps } from './account-email.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { answerRedirectsInPlace } from './inplace.ts'
@@ -4434,10 +4435,11 @@ export function createService(opts: ServeOptions) {
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runs.dropControls(run.id)
-        // A chat the owner started on the web: tell their browsers it's done, unless they stopped it or a restart cut it off.
-        if (run.via === 'web' && !o.machine && !stopped && !interrupted && !run.waiting) {
-          if (run.status === 'error') noticeOwner(name, th, 'Couldn’t finish', run.error ?? 'The run stopped with an error.')
-          else if (run.status === 'done') noticeOwner(name, th, 'Replied', replyExcerpt(run.events))
+        // A chat the owner started on the web or their phone: tell their browsers and phones it's done, unless they
+        // stopped it or a restart cut it off.
+        if ((run.via === 'web' || run.via === 'android') && !o.machine && !stopped && !interrupted && !run.waiting) {
+          if (run.status === 'error') noticeOwner(name, th, 'Couldn’t finish', run.error ?? 'The run stopped with an error.', 'reply')
+          else if (run.status === 'done') noticeOwner(name, th, 'Replied', replyExcerpt(run.events), 'reply')
         }
         log(`run ${run.id} ${stopped ? 'stopped' : interrupted ? 'interrupted' : run.status}${run.rawError ?? run.error ? `: ${run.rawError ?? run.error}` : ''}`)
         // An interrupted run goes on in the next process, which records how it ends.
@@ -5043,7 +5045,7 @@ export function createService(opts: ServeOptions) {
     // A group task waiting on its owner: its card in the group says so (src/groups-service.ts).
     void groups.threadWaiting(h.entry.name, h.entry.agent.did, rec.value.thread)
     return h.writeApprovalRequest(value, attest).then((r) => {
-      noticeOwner(h.entry.name, rec.value.thread, 'Needs your approval', typeof intention === 'string' && intention.trim() ? intention.trim() : `A call to ${call.tool} is waiting for your answer.`)
+      noticeOwner(h.entry.name, rec.value.thread, 'Needs your approval', typeof intention === 'string' && intention.trim() ? intention.trim() : `A call to ${call.tool} is waiting for your answer.`, 'approval')
       return r
     })
   }
@@ -6175,7 +6177,17 @@ export function createService(opts: ServeOptions) {
     // account, else its display name or name. A self agent's name (cameron-stream) is a key, never shown (Cameron, 2026-12-09).
     const agentLabels = Object.fromEntries(mine.map((a) => [a.name, isOwnAccountAgent(a.agent.did, caller.did) ? a.agent.handle : displayNameOf(a)]))
     const credit = o?.budgetUsd !== undefined ? { credit: creditLabel(o.budgetUsd, ownerSpent(state, caller.did)) } : {}
-    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, agentLabels, ...budget, ...credit }
+    // The service's VAPID public key, when it sends push: an app registers its push endpoint with it (notify.registerDevice).
+    const vapid = vapidKeys()
+    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, agentLabels, ...budget, ...credit, ...(vapid ? { vapidPublicKey: vapid.publicKey } : {}) }
+  }
+
+  // What the service told the owner's devices lately (a chat finished, a call waits): an app asks when a push wakes it,
+  // as the web's service worker asks /notifications/pending. The last 10 minutes at most, newest last.
+  queries['ai.languid.notify.listPending'] = async ({ since }, caller) => {
+    const from = Math.max(Number(since) || 0, Date.now() - 10 * 60_000)
+    const notices = pendingNotices.since(caller.did, from).map(({ id, agent, from: who, title, text, at, thread, kind }) => ({ id, agent, from: who, title, text, at, ...(thread ? { thread } : {}), ...(kind ? { kind } : {}) }))
+    return { notices }
   }
 
   // The owner's model connections, as Model connections (/settings/models) shows them, for
@@ -6561,6 +6573,8 @@ export function createService(opts: ServeOptions) {
     telegramDm: telegram.canNotify(did, agent) ? (from, title, text) => telegram.dmOwner(did, agent, from, title, text) : undefined,
     pending: pendingNotices,
     fetch: opts.notifyFetch ?? fetch,
+    // An app's endpoint is on whatever host its distributor picked: every connection checked (src/net-guard.ts).
+    ...(opts.notifyFetch ? {} : { appFetch: (url: string, init: { method: string; headers: Record<string, string>; body: Uint8Array<ArrayBuffer>; signal: AbortSignal }) => safeFetch(url, { ...init, redirect: 'manual' }) }),
     dropDevice: (id) => {
       const st = readState()
       if (removePushDevice(st, did, id)) saveState(st)
@@ -6597,14 +6611,14 @@ export function createService(opts: ServeOptions) {
     const text = events.slice(last + 1).flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('').replace(/\s+/g, ' ').trim()
     return text ? (text.length > 200 ? `${text.slice(0, 199)}…` : text) : 'Your chat finished.'
   }
-  function noticeOwner(agent: string, thread: string, title: string, text: string) {
+  function noticeOwner(agent: string, thread: string, title: string, text: string, kind: 'reply' | 'approval') {
     const entry = reads.agent(agent)
     if (!entry || evalRun()) return
     const owner = entry.owner ?? reads.installOwner()
     const deps = channelDeps(owner, agent)
     const s = settingsOf(deps.state, owner)
     if (!isOn(s, 'push') || !CHANNELS.find((c) => c.id === 'push')!.attached(deps) || !serviceNotices.take(owner)) return
-    const n = notice(agent, displayNameOf(entry), title, text, `${serviceOrigin()}${agentBase(agent)}?thread=${encodeURIComponent(thread)}`)
+    const n = notice(agent, displayNameOf(entry), title, text, `${serviceOrigin()}${agentBase(agent)}?thread=${encodeURIComponent(thread)}`, Date.now(), { thread, kind })
     void pushNotice(deps, n).catch((e: unknown) => log(`${agent}: browser notice not sent: ${errMsg(e)}`))
   }
 
@@ -7269,6 +7283,29 @@ export function createService(opts: ServeOptions) {
       })
     },
     'ai.languid.thread.mark': markThread,
+    // An app's push endpoint (Android over UnifiedPush) for the owner's notices: the same ones the web's browser push
+    // gets, with the same caps. Turns the owner's push channel on, as allowing it in a browser does.
+    'ai.languid.notify.registerDevice': async ({ endpoint, keys, label }, caller) => {
+      if (!vapidKeys()) throw new XrpcHttpError(501, 'NotConfigured', "push isn't set up on this service")
+      const state = readState()
+      let device: { id: string; label: string }
+      try {
+        device = addAppDevice(state, caller.did, { endpoint, keys }, typeof label === 'string' ? label : '')
+      } catch (e) {
+        throw invalid(errMsg(e))
+      }
+      setOn(state, caller.did, 'push', true)
+      saveState(state)
+      log(`${caller.handle ?? caller.did} registered a phone for push (${device.label})`)
+      return { id: device.id }
+    },
+    'ai.languid.notify.unregisterDevice': async ({ endpoint }, caller) => {
+      if (typeof endpoint !== 'string' || !endpoint) throw invalid('endpoint must be the push endpoint registered')
+      const state = readState()
+      const removed = removePushEndpoint(state, caller.did, endpoint)
+      if (removed) saveState(state)
+      return { removed }
+    },
     'ai.languid.thread.rename': async ({ agent, thread, title }, caller) => {
       const s = await store(agent, caller.did)
       const th = requireThread(s, thread)

@@ -33,8 +33,9 @@ object Visible {
 }
 
 /**
- * Local notifications: a waiting approval (any agent) and a finished run, while the app isn't on screen.
- * Polls ai.languid.approval.list; there is no push. Title and text are the service's words as given.
+ * Notifications: a waiting approval (any agent) and a finished run, while the app isn't on screen. Pushed through
+ * UnifiedPush when the phone has a distributor (Push.kt); WorkManager polls ai.languid.approval.list every 15 minutes
+ * either way. Title and text are the service's words as given.
  */
 object Notifier {
     private const val CHANNEL = "needs_you"
@@ -95,10 +96,19 @@ object Notifier {
 
     fun answered(ctx: Context, a: Approval) = NotificationManagerCompat.from(ctx).cancel(a.uri.hashCode())
 
-    /** A run you started has finished while the app was away: the reply's text, as written. */
-    fun finished(ctx: Context, run: String, title: String, text: String, agent: String, thread: String?) {
+    /**
+     * A chat finished while the app was away: the reply's text, as written. One notification per thread, so the
+     * app's own and a push for the same reply are one, alerting once.
+     */
+    fun finished(ctx: Context, key: String, title: String, text: String, agent: String, thread: String?) {
         if (Visible.on || text.isBlank()) return
-        post(ctx, run.hashCode(), title, text, agent, thread)
+        post(ctx, (thread?.let { "reply:$it" } ?: key).hashCode(), title, text, agent, thread)
+    }
+
+    /** What an agent sent with notify, pushed: its title and text, opening its thread or the agent. */
+    fun notice(ctx: Context, id: String, title: String, text: String, agent: String, thread: String?) {
+        if (Visible.on || text.isBlank()) return
+        post(ctx, "notice:$id".hashCode(), title, text, agent, thread)
     }
 
     /** Allow or Deny from the notification itself: answered by [AnswerReceiver]. */
@@ -133,6 +143,7 @@ object Notifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
         if (request != null) {
             b.addAction(0, "Allow", answerIntent(ctx, id, agent, request, true))
             b.addAction(0, "Deny", answerIntent(ctx, id, agent, request, false))

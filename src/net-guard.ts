@@ -48,7 +48,7 @@ const agents = { 'http:': new http.Agent({ keepAlive: true, lookup: defaultLooku
 export interface SafeFetchInit {
   method?: string
   headers?: Record<string, string>
-  body?: string
+  body?: string | Uint8Array<ArrayBuffer>
   signal?: AbortSignal
   /** Origins that skip the checks (operator-configured: the installation's own PDS and PLC, dev stacks, tests). */
   trusted?: string[]
@@ -80,7 +80,7 @@ export function isLocalName(host: string): boolean {
 }
 
 /** One request, through the guarded lookup and agent, as a Response whose body streams. */
-function requestOnce(u: URL, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }, lookup: net.LookupFunction): Promise<Response> {
+function requestOnce(u: URL, init: { method: string; headers: Record<string, string>; body?: string | Uint8Array<ArrayBuffer>; signal?: AbortSignal }, lookup: net.LookupFunction): Promise<Response> {
   return new Promise<Response>((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http
     const headers = { ...init.headers }

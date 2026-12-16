@@ -1,0 +1,41 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.notify.unregisterDevice",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Stop sending push to an app's endpoint (its owner signed out, or turned notifications off).",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "endpoint"
+          ],
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "description": "The push endpoint registered.",
+              "maxLength": 1000
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "removed"
+          ],
+          "properties": {
+            "removed": {
+              "type": "boolean",
+              "description": "There was a device with that endpoint."
+            }
+          }
+        }
+      }
+    }
+  }
+}

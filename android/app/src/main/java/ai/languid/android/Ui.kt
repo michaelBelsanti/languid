@@ -93,6 +93,9 @@ fun App(m: AppModel = viewModel()) {
             ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // Push through the phone's UnifiedPush distributor, when it has one and the service pushes.
+    val vapid = m.session?.vapidPublicKey
+    LaunchedEffect(vapid) { (ctx as? android.app.Activity)?.let { Push.enable(it, vapid) } }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             if (!m.signedIn) SignIn(m) else Main(m)

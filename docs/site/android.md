@@ -38,8 +38,12 @@ Tap the account icon at the top right to open **Settings**. Under the agent you 
 
 After you sign in, Android asks whether Languid may send notifications. Allow it to get two kinds:
 
-- **Approvals:** about every 15 minutes, the app checks for approvals waiting on any of your agents. Each new one shows the agent's name and what they ask, with **Allow** and **Deny**. Tap the notification to open that thread.
-- **Finished replies:** a reply you started finishes while the app is in the background.
+- **Approvals:** an agent asks for your approval. The notification shows the agent's name and what they ask, with **Allow** and **Deny**. Tap it to open that thread.
+- **Finished replies:** a chat you started on your phone or on the web finishes while the app is in the background.
+
+### Instant notifications
+
+Install a UnifiedPush distributor, such as [ntfy](https://ntfy.sh), from F-Droid or Google Play and open it once. The next time you open Languid, it uses it, and notifications arrive as soon as they happen. Without one, the app checks about every 15 minutes.
 
 To turn either kind off, tap the account icon at the top right to open **Settings**. To turn all of them off, use Android's settings for Languid, under **Approval requests**.
 

@@ -40,7 +40,12 @@ data class Session(
     val labels: Map<String, String>,
     /** The spend against the owner's limit in the service's words, when there is one. */
     val credit: String? = null,
+    /** The service's VAPID public key, when it sends push (UnifiedPush registers with it). */
+    val vapidPublicKey: String? = null,
 )
+
+/** Something the service told this phone (notify.listPending): a chat finished (`reply`), a call waits (`approval`), or what an agent sent. */
+data class Notice(val id: String, val agent: String, val title: String, val text: String, val at: Long, val thread: String?, val kind: String?)
 
 /**
  * A thread in a list. `state`: running, waiting or failed, as the service draws it (null when idle), and `stateLabel`
@@ -253,7 +258,23 @@ class Client(val login: Login) {
         return Session(
             v.str("handle"), agents, v.strMap("agentHandles"), v.strMap("agentLabels"),
             credit = v.strOrNull("credit"),
+            vapidPublicKey = v.strOrNull("vapidPublicKey"),
         )
+    }
+
+    /** What the service told this phone's owner since `since` (ms), newest last. */
+    fun pending(since: Long): List<Notice> {
+        val a = get("ai.languid.notify.listPending", "since" to since.toString()).optJSONArray("notices") ?: JSONArray()
+        return List(a.length()) { a.getJSONObject(it) }.map { Notice(it.str("id"), it.str("agent"), it.str("title"), it.str("text"), it.optLong("at"), it.strOrNull("thread"), it.strOrNull("kind")) }
+    }
+
+    /** This phone's UnifiedPush endpoint and its Web Push keys, for the service to push to. */
+    fun registerDevice(endpoint: String, p256dh: String, auth: String, label: String) {
+        post("ai.languid.notify.registerDevice", JSONObject().put("endpoint", endpoint).put("keys", JSONObject().put("p256dh", p256dh).put("auth", auth)).put("label", label))
+    }
+
+    fun unregisterDevice(endpoint: String) {
+        post("ai.languid.notify.unregisterDevice", JSONObject().put("endpoint", endpoint))
     }
 
     /** Home for this agent in the phone's time zone. */

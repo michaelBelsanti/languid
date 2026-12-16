@@ -1,0 +1,86 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.notify.listPending",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "What the service told the caller's devices lately, newest last: what an app shows when a push wakes it. Ten minutes at most.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "since": {
+            "type": "integer",
+            "description": "Only those after this time, in milliseconds since 1970."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "notices"
+          ],
+          "properties": {
+            "notices": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#notice"
+              }
+            }
+          }
+        }
+      }
+    },
+    "notice": {
+      "type": "object",
+      "required": [
+        "id",
+        "agent",
+        "from",
+        "title",
+        "text",
+        "at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The notice."
+        },
+        "agent": {
+          "type": "string",
+          "description": "The agent's name."
+        },
+        "from": {
+          "type": "string",
+          "description": "The agent's name as shown."
+        },
+        "title": {
+          "type": "string",
+          "description": "\"Replied\", \"Needs your approval\", or what the agent wrote with notify."
+        },
+        "text": {
+          "type": "string",
+          "description": "Its text."
+        },
+        "at": {
+          "type": "integer",
+          "description": "When, in milliseconds since 1970."
+        },
+        "thread": {
+          "type": "string",
+          "description": "The thread it is about."
+        },
+        "kind": {
+          "type": "string",
+          "description": "reply (a chat finished) or approval (a call waits on the owner); absent for what an agent sent.",
+          "knownValues": [
+            "reply",
+            "approval"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -184,6 +184,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() {
+        Push.disable(ctx, client?.login)
         store.forget()
         Notifier.cancelAll(ctx)
         signInJob?.cancel()

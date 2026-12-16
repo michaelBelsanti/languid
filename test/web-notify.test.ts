@@ -13,8 +13,12 @@ import { isSealed } from '../src/secrets.ts'
 import { notifyPage, SW_JS } from '../src/notify-page.ts'
 import { webSearchSection } from '../src/search-settings.ts'
 import {
+  addAppDevice,
   addPushDevice,
   deliver,
+  encryptPush,
+  parseAppEndpoint,
+  removePushEndpoint,
   finishEmailVerification,
   generateVapidKeys,
   NotifyLimiter,
@@ -230,6 +234,57 @@ test('service notices (a chat finished, an approval waits) go only to browsers, 
   // The service worker leaves out a notice for the thread open and focused in a window.
   assert.match(SW_JS, /c\.focused && |!c\.focused/)
   assert.match(SW_JS, /searchParams\.get\('thread'\)/)
+})
+
+/** RFC 8291 from the device's side: what Android's UnifiedPush connector does with what we send. */
+function decryptPush(ua: crypto.ECDH, auth: Buffer, body: Buffer): Buffer {
+  const salt = body.subarray(0, 16)
+  const idlen = body[20]
+  const as = body.subarray(21, 21 + idlen)
+  const shared = ua.computeSecret(as)
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', shared, auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), as]), 32))
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16))
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12))
+  const data = body.subarray(21 + idlen)
+  const d = crypto.createDecipheriv('aes-128-gcm', cek, nonce)
+  d.setAuthTag(data.subarray(data.length - 16))
+  const out = Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()])
+  assert.equal(out[out.length - 1], 2, 'the last record ends with its delimiter')
+  return out.subarray(0, out.length - 1)
+}
+
+test('a phone (UnifiedPush) gets the same service notices, encrypted for it, at any public https endpoint', async () => {
+  const keys = generateVapidKeys()
+  const env: NodeJS.ProcessEnv = { LANGUID_VAPID_PUBLIC_KEY: keys.publicKey, LANGUID_VAPID_PRIVATE_KEY: keys.privateKey }
+  const ua = crypto.createECDH('prime256v1')
+  ua.generateKeys()
+  const auth = crypto.randomBytes(16)
+  const device = { endpoint: 'https://ntfy.example/upAbC?up=1', keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } }
+  // The message decrypts on the device to the nudge, and only the device can read it.
+  assert.equal(decryptPush(ua, auth, encryptPush(device.keys, Buffer.from('{"t":"sync"}'))).toString(), '{"t":"sync"}')
+  // Not https, or without its keys: refused.
+  assert.throws(() => parseAppEndpoint({ ...device, endpoint: 'http://ntfy.example/up' }), /https/)
+  assert.throws(() => parseAppEndpoint({ endpoint: device.endpoint }), /keys/)
+  const state = {} as Parameters<typeof addPushDevice>[0]
+  addAppDevice(state, 'did:o', device, 'Pixel 9')
+  addAppDevice(state, 'did:o', device, 'Pixel 9')
+  assert.equal(state.notify!['did:o'].push!.length, 1, 'the same endpoint again replaces its entry')
+  const sent: { url: string; headers: Record<string, string>; body: Uint8Array }[] = []
+  const appFetch = async (url: string, init: { headers: Record<string, string>; body: Uint8Array<ArrayBuffer> }) => (sent.push({ url, headers: init.headers, body: init.body }), new Response('', { status: 201 }))
+  const pending = new PendingNotices()
+  const deps: ChannelDeps = { state, did: 'did:o', agent: 'scout', env, hasDiscord: false, pending, fetch: (async () => new Response('', { status: 201 })) as typeof fetch, appFetch, dropDevice: noop }
+  const n = notice('scout', 'Scout', 'Replied', 'Done.', 'https://languid.test/agents/scout?thread=t1', Date.now(), { thread: 't1', kind: 'reply' })
+  assert.equal(await pushNotice(deps, n), true)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].url, device.endpoint)
+  assert.equal(sent[0].headers['content-encoding'], 'aes128gcm')
+  assert.match(sent[0].headers.authorization, /^vapid t=/)
+  assert.equal(decryptPush(ua, auth, Buffer.from(sent[0].body)).toString(), '{"t":"sync"}', 'the notice itself never rides in the push')
+  assert.equal(pending.since('did:o')[0].kind, 'reply')
+  assert.equal(pending.since('did:o')[0].thread, 't1')
+  // Signing out takes it off.
+  assert.equal(removePushEndpoint(state, 'did:o', device.endpoint), true)
+  assert.equal(await pushNotice(deps, n), false)
 })
 
 test('service notices are capped per owner', () => {

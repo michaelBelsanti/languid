@@ -53,6 +53,10 @@
             "credit": {
               "type": "string",
               "description": "The spend against the owner's limit in words, when there is one: \"$1.20 of $10.00 credit used\"."
+            },
+            "vapidPublicKey": {
+              "type": "string",
+              "description": "The service's VAPID public key, when it sends push: an app registers its endpoint with it (notify.registerDevice)."
             }
           }
         }

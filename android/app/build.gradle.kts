@@ -67,5 +67,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.core:core-ktx:1.15.0")
+    // UnifiedPush: push through the phone's distributor (ntfy and others), no Google services. 3.0.x is built with
+    // Kotlin 2.0, as this app is; 3.1 and later need Kotlin 2.2.
+    implementation("org.unifiedpush.android:connector:3.0.10")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
