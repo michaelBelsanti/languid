@@ -47,7 +47,7 @@ import { scoreReply, type StyleProfile } from './style-profile.ts'
 import { loadStyle } from './style-store.ts'
 import { FixtureRun, historyMessages, renderInbound, type Fixtures, type HistorySpec, type InboundTurn } from './eval-fixtures.ts'
 import { gradingOnly } from './grading.ts'
-import { gradersOfCases, readAsNew, storedGraders, withGraders, withGradersOf, type GraderRec, type GraderRef } from './graders.ts'
+import { agentWritten, gradersOfCases, readAsNew, storedGraders, withGraders, withGradersOf, type GraderRec, type GraderRef } from './graders.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 import { dropped } from './dropped.ts'
 import { getEnv, processEnv } from './config.ts'
@@ -106,6 +106,8 @@ export interface EvalCase {
   source?: CaseSource
   /** The graders it applies (src/graders.ts), besides its own checks. */
   graders?: GraderRef[]
+  /** `agent`: the agent wrote it itself (ai.languid.eval.putCase); its checks stay its own, never graders. */
+  by?: 'agent'
 }
 export interface Evidence {
   collection: string
@@ -1191,7 +1193,12 @@ export async function openHoldout(authority: Actor, entry: AgentEntry): Promise<
 }
 
 const caseRef = (c: CaseRef) => (c.author === 'public' || c.author === 'community' ? { $type: 'com.atproto.repo.strongRef', uri: c.uri, cid: c.cid } : { $type: `${DEFS}#spaceRef`, uri: c.uri, cid: c.cid })
-const fromSpace = (r: SpaceRecord<EvalCase>, author: CaseAuthor): CaseRef => ({ uri: r.uri, cid: r.cid, rkey: r.rkey, author, value: r.value })
+/**
+ * A case as read from a repo of `author`. One the agent wrote itself (`by: agent`, ai.languid.eval.putCase) is the
+ * agent's wherever it is: a self agent's repo is its owner's, so the repo can't tell them apart.
+ */
+export const caseAuthorOf = (value: object | undefined, author: CaseAuthor): CaseAuthor => (author === 'owner' && agentWritten(value) ? 'agent' : author)
+const fromSpace = (r: SpaceRecord<EvalCase>, author: CaseAuthor): CaseRef => ({ uri: r.uri, cid: r.cid, rkey: r.rkey, author: caseAuthorOf(r.value, author), value: r.value })
 
 /**
  * Who reads eval records. A space member reads only its own repo in this Spaces alpha, so the
@@ -1220,6 +1227,16 @@ export function evalRepos(r: Readers, entry: AgentEntry): { author: 'owner' | 'a
   if (o && entry.agent.did === entry.owner) return out
   out.push({ author: 'agent', repo: ownRepo(r, entry, entry.agent.did)! })
   return out
+}
+
+/**
+ * A case's record as stored, not read as new (getCase: what putCase wrote, its checks' own ids and conditions).
+ * Undefined when these readers can't read its repo or it's gone.
+ */
+export async function storedCase(r: Readers, entry: AgentEntry, c: Pick<CaseRef, 'uri' | 'rkey'>): Promise<SpaceRecord<EvalCase> | undefined> {
+  const p = parseSpaceUri(c.uri)
+  if (!p?.authorDid || p.skey.endsWith('.holdout')) return undefined
+  return (await ownRepo(r, entry, p.authorDid)?.get<EvalCase>(NSID.evalCase, c.rkey)) ?? undefined
 }
 
 /**

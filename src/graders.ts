@@ -157,6 +157,13 @@ export const replayRubric = (rubric: string) => /\n\nOriginal reply:\n/.test(rub
 const superseded = (c: { name?: string; description?: string; tags?: string[] }) =>
   (c.tags ?? []).some((t) => /supersed|retired|obsolete/i.test(t)) || /\bsupersed/i.test(`${c.name ?? ''}\n${c.description ?? ''}`)
 
+/**
+ * Whether the agent wrote a case itself (ai.languid.eval.putCase sets `by`). Authorship goes by how a case was
+ * written, not by the repo's DID: a self agent's DID is its owner's (2026-12-16: a self agent's putCase cases came
+ * back as the owner's, their checks enabled live graders).
+ */
+export const agentWritten = (c: object | undefined) => (c as { by?: unknown } | undefined)?.by === 'agent'
+
 /** Who made a case's graders, by the case's tags. */
 function byOf(tags: string[] = [], author: GraderAuthor): GraderBy {
   if (tags.includes('examiner') || tags.includes('practice') || tags.includes('heldout')) return 'examiner'
@@ -218,7 +225,9 @@ const generated = (c: { tags?: string[] }) => (c.tags ?? []).some((t) => ['pract
  * grader (`known`), is reusable. A description two or more hand-written cases share is the standard they are a pair
  * of: one grader, named by the part of their names before the colon when they agree ("01A · Initiative: …").
  */
-export function sharedOf(cases: { value: AnyCase }[], known: Iterable<Grader> = []): Shared {
+export function sharedOf(all: { value: AnyCase }[], known: Iterable<Grader> = []): Shared {
+  // The agent's own cases share nothing: what it writes never turns the owner's checks into graders.
+  const cases = all.filter((c) => !agentWritten(c.value))
   const byDesc = new Map<string, AnyCase[]>()
   for (const c of cases) {
     const d = c.value?.description?.trim()
@@ -258,7 +267,9 @@ const NO_SHARED: Shared = { rubrics: new Set(), standards: new Map() }
  */
 export function splitCase(c: { uri: string; rkey: string; author: GraderAuthor; value: AnyCase }, createdAt: string, shared: Shared = NO_SHARED): Split {
   const v = c.value
-  if (!Array.isArray(v.steps)) return { graders: [], case: v, changed: false }
+  // A case the agent wrote keeps its checks as written: they are its own, never graders (enabled or merged with
+  // other cases'), whatever repo it is in (a self agent's is its owner's).
+  if (!Array.isArray(v.steps) || agentWritten(v)) return { graders: [], case: v, changed: false }
   const out = new Map<string, Grader>()
   const refs: GraderRef[] = [...(v.graders ?? [])]
   let changed = false
@@ -526,7 +537,7 @@ export async function resplitRepo(repo: SpaceRepo, author: GraderAuthor, o: { dr
   // Each case as it was: split-out judge graders back as checks on their step.
   const raw = cases.map((c) => {
     const v = c.value
-    if (!Array.isArray(v?.steps) || !v.graders?.length) return c
+    if (!Array.isArray(v?.steps) || !v.graders?.length || agentWritten(v)) return c
     const lastRun = v.steps.reduce((n, st, i) => (runs(st) ? i : n), v.steps.length - 1)
     const steps = v.steps.map((st) => ({ ...st, checks: [...(st.checks ?? [])] }))
     const keep: GraderRef[] = []

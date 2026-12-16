@@ -1029,15 +1029,29 @@ const getCase: Method = {
     const all = await evals.agentCases({ owner: await host.authority(), agent: ctx.store.session }, ctx.store.entry, { authors: author ? [author] : ['owner', 'agent'] })
     const found = all.find((c) => c.rkey === rkey)
     if (!found) throw new Error(`no case ${rkey}`)
-    return { rkey: found.rkey, uri: found.uri, cid: found.cid, author: found.author, case: found.value }
+    // The record as written, not as it runs: its checks keep their own ids and rubrics (graders it names stay refs).
+    const stored = await evals.storedCase({ owner: await host.authority(), agent: ctx.store.session }, ctx.store.entry, found)
+    return { rkey: found.rkey, uri: found.uri, cid: stored?.cid ?? found.cid, author: found.author, case: stored?.value ?? found.value }
   },
+}
+
+/**
+ * A self agent writes in its owner's repo: a case there it didn't write (no `by: agent`) is its principal's, not its
+ * to replace or delete. An agent with its own account writes only its own repo.
+ */
+async function ownCaseOnly(ctx: MethodContext, rkey: string): Promise<void> {
+  const { entry } = ctx.store
+  if (entry.agent.did !== entry.owner) return
+  const had = await ctx.store.repo.get<{ by?: unknown }>(NSID.evalCase, rkey)
+  const gr = await import('./graders.ts')
+  if (had && !gr.agentWritten(had.value)) throw new Error(`${rkey} is your principal's case; you can't change or delete it. Write yours under another key.`)
 }
 
 const putCase: Method = {
   nsid: 'ai.languid.eval.putCase',
   kind: 'procedure',
   description:
-    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns or machine runs and checks, optional seed records). Writing the same rkey again replaces your case. You can\'t change your principal\'s cases. Then run it with startRun.',
+    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns or machine runs and checks, optional seed records). Its checks stay its own, as written: to grade live replies, propose a grader with putGrader. Writing the same rkey again replaces your case. You can\'t change your principal\'s cases. Then run it with startRun.',
   input: obj({ rkey: str('Case key: a short slug, e.g. "asks-before-booking"'), case: { type: 'object', description: 'The ai.languid.eval.case record' } }, ['rkey', 'case']),
   output: obj({ uri: str('Case URI'), cid: str('Case CID') }, ['uri', 'cid']),
   target: () => ({ repo: 'self', collection: NSID.evalCase, write: true }),
@@ -1047,8 +1061,11 @@ const putCase: Method = {
     const rkey = need(args, 'rkey')
     if (!/^[a-zA-Z0-9._:~-]{1,512}$/.test(rkey) || rkey === '.' || rkey === '..') throw new Error('rkey must be a valid record key')
     const evals = await import('./evals.ts')
-    const value = { $type: NSID.evalCase, createdAt: new Date().toISOString(), ...(args.case ?? {}) }
+    // Marked as the agent's whatever it sends: a self agent's repo is its owner's, so the mark, not the DID, keeps
+    // its checks its own (never live graders) and its case out of the gate.
+    const value = { $type: NSID.evalCase, createdAt: new Date().toISOString(), ...(args.case ?? {}), by: 'agent' }
     evals.checkCase(value, rkey)
+    await ownCaseOnly(ctx, rkey)
     return ctx.store.repo.put(NSID.evalCase, rkey, value)
   },
 }
@@ -1066,6 +1083,7 @@ const deleteCase: Method = {
     const rkey = need(args, 'rkey')
     const existing = await ctx.store.repo.get(NSID.evalCase, rkey)
     if (!existing) throw new Error(`no agent-authored case ${rkey}`)
+    await ownCaseOnly(ctx, rkey)
     await ctx.store.repo.delete(NSID.evalCase, rkey)
     return { deleted: true }
   },
@@ -1079,7 +1097,8 @@ const GRADER_HOWTO =
 
 const graderSummary = (g: import('./graders.ts').GraderRec, cases: number) => ({
   rkey: g.rkey,
-  author: g.author,
+  // Who wrote it, by how: one the agent wrote (putGrader) is its own even in its owner's repo (a self agent's).
+  author: g.author === 'owner' && g.value.provenance?.by === 'agent' ? 'agent' : g.author,
   ...(g.value.title ? { title: g.value.title } : {}),
   name: g.value.name,
   text: g.value.text,

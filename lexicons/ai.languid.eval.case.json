@@ -122,6 +122,13 @@
             "maxLength": 10000,
             "maxGraphemes": 2000,
             "description": "What should happen, in words, for a person reading the case. Checks bound to this case (an as-good-as-the-original comparison, an exact record) stay in its steps."
+          },
+          "by": {
+            "type": "string",
+            "knownValues": [
+              "agent"
+            ],
+            "description": "Who wrote it, by how it was written: `agent` when the agent wrote it itself (ai.languid.eval.putCase), set by the service whatever the agent sends. A self agent's repo is its owner's, so this, not the repo, tells the two apart. An agent's case keeps its checks as written (they never become graders) and doesn't count for the gate."
           }
         }
       }

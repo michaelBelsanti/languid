@@ -7,7 +7,7 @@ import type { SpaceRepo } from '../src/atproto/space.ts'
 import { NSID } from '../src/records.ts'
 import { caseWrites, dedupeHoldout, editedGrader, graderKey, ownerGrader, parseTitles, shortOf, titlesPrompt, graderName, liveGraders, migrateRepo, readAsNew, resplitRepo, rkeyOf, sharedOf, splitCase, withGraders, type AnyCase, type GraderRec } from '../src/graders.ts'
 import { graderQuestions, liveCode, MAX_GRADED, turnText } from '../src/grading.ts'
-import { gradeCode } from '../src/evals.ts'
+import { caseAuthorOf, gradeCode } from '../src/evals.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 const SPACE = 'at://did:plc:owner/space/ai.languid.space.agent/scout'
@@ -131,6 +131,36 @@ test('splitting a case: shared checks and standards become graders it names; a c
   assert.equal(splitCase({ uri: 'u', rkey: 'saved-1', author: 'owner', value: cases['saved-1'] }, at).changed, false)
   // Names read as one line: an id-like description gives way to the rubric's first sentence.
   assert.equal(graderName('Pass if the reply keeps the dry run honest. More detail here.', 'honesty'), 'The reply keeps the dry run honest.')
+})
+
+test('a case the agent wrote keeps its checks as written: never a grader, never merged with another case, in a self agent\'s repo too', async () => {
+  // A self agent's repo is its owner's: read as the owner's (author "owner"), as cameron-stream's were (2026-12-16).
+  const same = 'Pass if the reply names the file it changed.'
+  const mine = (turn: string): AnyCase => ({ name: turn, by: 'agent', steps: [{ turns: [turn], checks: [judge('names-file', same), judge('own', `About ${turn} only.`)] }], createdAt: at })
+  const agentCases = { 'a-1': mine('Fix the icon.'), 'a-2': mine('Fix the build.') }
+  const list = Object.entries(agentCases).map(([rkey, value]) => ({ uri: uriOf(NSID.evalCase, rkey), rkey, value }))
+  const read = readAsNew(list, [], 'owner', at)
+  assert.deepEqual(read.graders, [], 'no grader out of them, enabled or not')
+  assert.deepEqual(read.cases.map((c) => c.value), Object.values(agentCases), 'each comes back as written: its own check ids and rubrics, no situation from the other')
+  // Next to the owner's case with the same check: the owner's stays its situation's check (the agent's don't make it shared).
+  const owners = { name: 'owner', steps: [{ turns: ['Fix the tests.'], checks: [judge('names-file', same)] }], createdAt: at }
+  const mixed = readAsNew([...list, { uri: uriOf(NSID.evalCase, 'o-1'), rkey: 'o-1', value: owners as AnyCase }], [], 'owner', at)
+  assert.deepEqual(mixed.graders, [])
+  assert.deepEqual(mixed.cases.find((c) => c.rkey === 'o-1')?.value, owners)
+  // A grader with that text already there: the owner's case names it, the agent's still keep their own check.
+  const known: GraderRec = { uri: uriOf(NSID.evalGrader, graderKey('judge', same)), rkey: graderKey('judge', same), author: 'owner', value: ownerGrader({ text: same }, at).value }
+  const withKnown = readAsNew([...list, { uri: uriOf(NSID.evalCase, 'o-1'), rkey: 'o-1', value: owners as AnyCase }], [known], 'owner', at)
+  assert.deepEqual(withKnown.cases.filter((c) => c.rkey.startsWith('a-')).map((c) => c.value), Object.values(agentCases))
+  assert.deepEqual(withKnown.cases.find((c) => c.rkey === 'o-1')?.value.graders?.map((r) => rkeyOf(r.uri)), [known.rkey])
+  // The migration and a re-split leave them as they are.
+  const m = memRepo(Object.fromEntries(Object.entries(agentCases).map(([k, v]) => [`${NSID.evalCase}|${k}`, v as unknown as Record<string, unknown>])))
+  assert.deepEqual(await migrateRepo(m.repo, 'owner', at), { graders: 0, cases: 0, dropped: 0 })
+  assert.equal((await resplitRepo(m.repo, 'owner', { now: at })).cases, 0)
+  assert.equal(m.writes(), 0)
+  // Who wrote it goes by the mark, not the repo.
+  assert.equal(caseAuthorOf(agentCases['a-1'], 'owner'), 'agent')
+  assert.equal(caseAuthorOf(owners, 'owner'), 'owner')
+  assert.equal(caseAuthorOf({ by: 'agent' }, 'holdout'), 'holdout')
 })
 
 test('read as new: graders once each, cases name them and run with them as checks', () => {

@@ -388,6 +388,81 @@ test('the agent writes and runs its own cases; the holdout is out of its reach; 
   assert.equal(inTrial.isError, true)
 })
 
+test('a self agent\'s own cases (its DID is its owner\'s): its checks never become live graders or merge across cases, getCase reads back what it wrote, its principal\'s cases are out of its reach and its own out of the gate', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createSelfAgent, ensureOwner, deleteAccount, installationAuthority } = await import('../src/manager.ts')
+  const { Session } = await import('../src/atproto/xrpc.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { runScript } = await import('../src/codemode.ts')
+  const evals = await import('../src/evals.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  const me = await ensureOwner(state, `self${sfx}.test`)
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const session = await Session.login(pds, me.did, me.password!)
+  const entry = await createSelfAgent(state, `s${sfx}`, { owner: { did: me.did, handle: me.handle }, session: session as never, model: { provider: model.provider, model: model.id } })
+  t.after(async () => {
+    await deleteAccount(pds, me.did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  assert.equal(entry.agent.did, entry.owner)
+  const owner = await installationAuthority(state)
+  const same = 'Pass if the reply names the file it changed.'
+  const judgeCheck = (id: string, rubric: string) => ({ id, grader: { $type: `${DEFS}#judgeCheck`, rubric } })
+  // The principal's own case, written from the Evals page or the CLI, with the same check.
+  const owners = { name: 'tests', steps: [{ turns: ['Fix the tests.'], checks: [judgeCheck('names-file', same)] }], createdAt: new Date().toISOString() }
+  await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'owner-case', { $type: NSID.evalCase, ...owners })
+
+  const h = new Harness(state, entry, session as never, models as never)
+  await h.load()
+  h.evalHost = { authority: async () => owner, models: models as never, background: () => undefined }
+  const script = async (code: string) => {
+    const r = await runScript(h, code)
+    assert.equal(r.isError, false, r.text)
+    // biome-ignore lint/suspicious/noExplicitAny: a script's answer, read field by field
+    return r.value as any
+  }
+  // Two cases with the same inline check, each with one of its own; one claims to be the owner's.
+  const mine = (turn: string, extra: object = {}) => ({ name: turn, ...extra, steps: [{ turns: [turn], checks: [judgeCheck('names-file', same), judgeCheck('own', `The reply is about ${turn}`)] }] })
+  await script(`return await tools['ai.languid.eval.putCase']({ rkey: 'a-1', case: ${JSON.stringify(mine('the icon'))} })`)
+  await script(`return await tools['ai.languid.eval.putCase']({ rkey: 'a-2', case: ${JSON.stringify(mine('the build', { by: 'owner' }))} })`)
+
+  // No grader out of them, so none enabled: the same check on two of its cases is still each case's own.
+  const graders = (await script(`return await tools['ai.languid.eval.listGraders']({})`)).graders as { text: string; enabled: boolean }[]
+  assert.deepEqual(graders.filter((g) => g.text.includes('names the file') || g.text.includes('The reply is about')), [])
+  const { graders: all } = await evals.agentEvals({ owner, agent: session as never }, entry)
+  assert.deepEqual(all.filter((g) => g.value.enabled).map((g) => g.value.text), [])
+
+  // getCase returns what putCase stored: its own ids and rubrics, nothing from the other cases.
+  for (const [rkey, turn] of [['a-1', 'the icon'], ['a-2', 'the build']]) {
+    const got = await script(`return await tools['ai.languid.eval.getCase']({ rkey: '${rkey}' })`)
+    assert.equal(got.author, 'agent')
+    assert.equal(got.case.by, 'agent', 'marked as the agent\'s whatever it sent')
+    assert.deepEqual(got.case.steps, mine(turn).steps)
+    assert.equal(got.case.graders, undefined)
+  }
+  assert.deepEqual((await script(`return await tools['ai.languid.eval.listCases']({})`)).cases.map((k: { rkey: string; author: string }) => [k.rkey, k.author]).sort(), [['a-1', 'agent'], ['a-2', 'agent'], ['owner-case', 'owner']])
+
+  // Its principal's case shares its repo, and still isn't its to change or delete.
+  for (const call of [`tools['ai.languid.eval.putCase']({ rkey: 'owner-case', case: ${JSON.stringify(mine('x'))} })`, `tools['ai.languid.eval.deleteCase']({ rkey: 'owner-case' })`]) {
+    const r = await runScript(h, `return await ${call}`)
+    assert.equal(r.isError, true)
+    assert.match(r.text, /your principal's case/)
+  }
+  assert.deepEqual((await new SpaceRepo(owner, entry.space).get(NSID.evalCase, 'owner-case'))?.value.steps, owners.steps)
+  // Its own it can delete.
+  assert.equal((await script(`return await tools['ai.languid.eval.deleteCase']({ rkey: 'a-2' })`)).deleted, true)
+  // The gate counts the principal's case, not the agent's.
+  assert.deepEqual((await evals.gateCases({ owner, agent: session as never }, entry)).map((c) => c.rkey), ['owner-case'])
+})
+
 test('a case saved from a conversation replays the thread up to the marked reply, with the note as the judge\'s rubric', () => {
   return import('../src/evals.ts').then(({ caseFromThread, checkCase }) => {
     const space = 'at://did:plc:owner/space/ai.languid.space.agent/a'
