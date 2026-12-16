@@ -57,12 +57,22 @@ test('latestMessage is the newest thread\'s last words, the owner\'s marked, kep
   const thread = (rkey: string) => ({ collection: NSID.thread, rkey, uri: `at://x/${NSID.thread}/${rkey}`, cid: `t${rkey}`, value: { createdAt: '2026-11-01T00:00:00Z', title: rkey, named: true } })
   const msg = (rkey: string, th: string, at: string, role: 'user' | 'assistant', text: string, author = 'did:plc:me') => ({ collection: NSID.message, rkey, uri: `at://x/m/${rkey}`, cid: `m${rkey}`, value: { thread: th, role, author, parts: [{ type: 'text', text }], createdAt: at } })
   Object.assign(store, { threads: [thread('a'), thread('b')], messages: [msg('1', 'a', '2026-11-20T00:00:00Z', 'user', 'hi'), msg('2', 'b', '2026-11-21T00:00:00Z', 'assistant', '## Hello\n  I have **15 graders**, `13` [enabled](https://x.test)\n- one')] })
-  assert.deepEqual(store.latestMessage(), { at: '2026-11-21T00:00:00Z', text: 'Hello I have 15 graders, 13 enabled one', you: false })
+  assert.deepEqual(store.latestMessage(), { thread: 'b', message: '2', at: '2026-11-21T00:00:00Z', text: 'Hello I have 15 graders, 13 enabled one', you: false })
   store.messages.push(msg('3', 'a', '2026-11-22T00:00:00Z', 'user', 'Ship it') as AgentStore['messages'][number])
-  assert.deepEqual(store.latestMessage(), { at: '2026-11-22T00:00:00Z', text: 'Ship it', you: true })
+  assert.deepEqual(store.latestMessage(), { thread: 'a', message: '3', at: '2026-11-22T00:00:00Z', text: 'Ship it', you: true })
   // A guest's words aren't the owner's.
   store.messages.push(msg('4', 'b', '2026-11-23T00:00:00Z', 'user', 'from discord', 'did:plc:guest') as AgentStore['messages'][number])
-  assert.deepEqual(store.latestMessage(), { at: '2026-11-23T00:00:00Z', text: 'from discord', you: false })
+  assert.deepEqual(store.latestMessage(), { thread: 'b', message: '4', at: '2026-11-23T00:00:00Z', text: 'from discord', you: false })
+  // Tool-only activity in another thread must not pull an older preview ahead of a reply.
+  store.messages.push(msg('5', 'b', '2026-11-24T00:00:00Z', 'assistant', 'Finished') as AgentStore['messages'][number])
+  store.messages.push(msg('6', 'a', '2026-11-25T00:00:00Z', 'assistant', '') as AgentStore['messages'][number])
+  store.messages.push(msg('7', 'a', '2026-11-21T00:00:00Z', 'user', 'late import') as AgentStore['messages'][number])
+  const reply = store.latestMessage()
+  assert.deepEqual(reply, { thread: 'b', message: '5', at: '2026-11-24T00:00:00Z', text: 'Finished', you: false })
+  const row = messengerColumn([{ ...rows[0], ...reply, activity: 'Checking <files>' }])
+  assert.ok(row.includes('href="/agents/larry?thread=b"'))
+  assert.ok(row.includes('data-incoming="5"'))
+  assert.ok(row.includes('Checking &#60;files&#62;'))
   Object.assign(store, { threads: [], messages: [] })
   assert.equal(store.latestMessage(), undefined)
 })
@@ -127,6 +137,10 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       await page.route('http://chat.test/**', async (route) => {
         const path = new URL(route.request().url()).pathname
         if (path === STYLE_HREF.split('?')[0]) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
+        if (path === '/messenger-list') return route.fulfill({ contentType: 'text/plain', body: messengerColumn([
+          { ...rows[1], thread: 'a', message: 'm1' },
+          { ...rows[3], thread: 'b', message: 'm2', activity: 'Checking files' },
+        ]) })
         if (path === '/agents/void') return route.fulfill({ contentType: 'text/html', body: html })
         if (path === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
         if (path === NAV_JS_HREF.split('?')[0]) return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
@@ -184,6 +198,12 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       await page.fill('.m-find input', 'larry.test')
       assert.deepEqual(await page.locator('.m-row:visible .m-nm').allTextContents(), ['Larry'], 'and by handle')
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${scheme}.png` })
+      await page.fill('.m-find input', 'scout')
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await page.waitForSelector('.m-row.unread .m-dot', { timeout: 3000 })
+      assert.deepEqual(await page.locator('.m-row:visible .m-pv').allTextContents(), ['Checking files'])
+      assert.equal(await page.locator('.m-row.unread').getAttribute('href'), '/agents/scout?thread=b')
+      assert.equal(await page.locator('.m-row[aria-current]:not(.unread)').getAttribute('href'), '/agents/void?thread=a')
       await page.close()
     }
   }

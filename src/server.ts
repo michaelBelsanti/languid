@@ -11878,6 +11878,34 @@ export function createService(opts: ServeOptions) {
     return out
   }
 
+  // Both the first paint and the live column use only this owner's loaded stores and in-memory runs.
+  function messengerFor(owner: string, names: string[], current?: string) {
+    const state = reads.view()
+    return messengerColumn(names.map((name) => {
+      const entry = state.agents[name]
+      const { handle, did } = entry.agent
+      const latest = loadedStores.get(name)?.latestMessage()
+      const active = runs.active(name)
+      const waiting = active.some((r) => runs.approvalsWaiting(r.id))
+      let activity: string | undefined
+      if (active.length > 1) activity = `Working in ${active.length} threads`
+      else if (active.length) {
+        // The link always follows the message. Never imply another thread's tool is running here.
+        const run = runs.get(active[0].id)
+        if (latest && latest.thread !== active[0].thread) activity = 'Working in another thread'
+        else if (waiting) activity = 'Waiting for approval'
+        else {
+          const last = run?.events.findLast((e) => e.type === 'tool_call' || e.type === 'tool_result')
+          activity = run?.partial ? 'Writing a reply' : last?.type === 'tool_call' ? (callIntention(last.arguments) ?? `Using ${last.tool}`) : 'Working…'
+        }
+      }
+      const avatar = avatarOf(did)
+      return { name, label: isOwnAccountAgent(did, owner) ? handle : agentSelfLabel({ name, displayName: displayNameOf(entry) }), handle,
+        state: waiting ? 'waiting' as const : active.length ? 'running' as const : 'idle' as const,
+        ...(avatar ? { avatar } : {}), ...latest, ...(activity ? { activity } : {}) }
+    }), { current })
+  }
+
   function writePage(req: http.IncomingMessage, res: http.ServerResponse, p: Page) {
     let body = p.body
     let headers = p.headers
@@ -11959,14 +11987,7 @@ export function createService(opts: ServeOptions) {
         // The Messenger column, for an owner who turned it on (Settings → Layout): every agent, newest activity first, from
         // loaded stores only (no PDS read on a page view); an agent whose store isn't loaded shows its handle and sorts last.
         if (reads.preferences(who.did)?.messenger === true) {
-          list = messengerColumn(
-            agents.map((a) => {
-              const latest = loadedStores.get(a.name)?.latestMessage()
-              const avatar = avatarOf(state.agents[a.name]?.agent.did)
-              return { name: a.name, label: a.you ? a.handle : agentSelfLabel(a), handle: a.handle, state: a.state, ...(avatar ? { avatar } : {}), ...(latest ? { at: latest.at, text: latest.text, you: latest.you } : {}) }
-            }),
-            { current: here && names.includes(here) ? here : undefined },
-          )
+          list = messengerFor(who.did, names, here && names.includes(here) ? here : undefined)
         }
         // An agent's page: no head of its own (its pages are in the rail, the header names it), and a gear to its Settings.
         if (here && names.includes(here)) gear = agentGear(here, [`${agentBase(here)}/settings`, `${agentBase(here)}/apps`].some((p) => path === p || path.startsWith(`${p}/`)))
@@ -16858,6 +16879,15 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
+    if (url.pathname === '/messenger-list' && req.method === 'GET' && logins) {
+      const who = webSession(req.headers.cookie)
+      if (!who || !reads.preferences(who.did)?.messenger) {
+        res.writeHead(403)
+        return res.end()
+      }
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
+      return res.end(messengerFor(who.did, agentsOf(reads.view(), who.did)))
+    }
     if (url.pathname === '/nav-click' && req.method === 'POST' && logins) return navClickRequest(req, res)
     if (url.pathname === '/settings/apps') {
       const who = signedInPage(req, res, ip)

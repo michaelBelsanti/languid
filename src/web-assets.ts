@@ -1613,7 +1613,7 @@ const STYLE = [
   '@media(min-width:48rem){' +
     'body:is(.rt,.app):has(.msgr){--list-width:17rem}' +
     'body.rt:has(.msgr),body.app:has(.msgr){padding-left:calc(var(--rail-width) + var(--list-width))}' +
-    '.msgr{position:fixed;top:0;bottom:0;left:var(--rail-width);z-index:25;width:var(--list-width);box-sizing:border-box;display:flex;flex-direction:column;border-right:1px solid var(--hair);background:var(--bg)}' +
+    '.msgr{position:fixed;top:0;bottom:0;left:var(--rail-width);z-index:25;width:var(--list-width);box-sizing:border-box;display:flex;flex-direction:column;border-right:1px solid var(--hair);background:color-mix(in srgb,var(--fg) 2%,var(--bg))}' +
     '.msgr .m-head{display:flex;align-items:center;gap:var(--s-2);padding:18px var(--s-4) var(--s-2) 18px}' +
     `.msgr .m-head h2{flex:1;margin:0;font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);line-height:32px;color:var(--fg)}` +
     '.msgr .m-new{width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--fg);transition:background var(--fast)}' +
@@ -1623,17 +1623,18 @@ const STYLE = [
     '.msgr .m-find input{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);outline:none;box-shadow:none}' +
     '.msgr .m-find input::-webkit-search-cancel-button{display:none}' +
     '.msgr .m-rows{flex:1;overflow-y:auto;padding:0 var(--s-2) var(--s-2);scrollbar-width:thin}' +
-    '.msgr .m-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px var(--s-2);border-radius:14px;color:var(--fg);text-decoration:none;transition:background var(--fast)}' +
-    '.msgr .m-item:hover .m-row{background:var(--tint)}.msgr .m-row[aria-current]{background:var(--tint2)}.msgr .m-item[hidden]{display:none}' +
+    '.msgr .m-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:5px var(--s-2);border-radius:14px;color:var(--fg);text-decoration:none;transition:background var(--fast)}' +
+    '.msgr .m-item:hover .m-row{background:var(--tint)}.msgr .m-item .m-row[aria-current]{background:color-mix(in srgb,var(--fg) 11%,transparent);box-shadow:inset 0 0 0 1px var(--line)}.msgr .m-item[hidden]{display:none}' +
     // Reserve the gear's width on the name line only. The preview spans both columns.
-    '.msgr .m-item{position:relative}.msgr .m-set{position:absolute;right:var(--s-2);top:6px;width:24px;height:24px;display:grid;place-items:center;border-radius:var(--r-pill);color:var(--fg);visibility:hidden}' +
+    '.msgr .m-item{position:relative}.msgr .m-set{position:absolute;right:var(--s-2);top:2px;width:24px;height:24px;display:grid;place-items:center;border-radius:var(--r-pill);color:var(--fg);visibility:hidden}' +
     '.msgr .m-set svg{width:16px;height:16px}.msgr .m-set:hover{background:var(--tint2)}.msgr .m-set:focus-visible{outline:1.5px solid var(--fg)}' +
     '.msgr .m-item:is(:hover,:focus-within) .m-set{visibility:visible}.msgr .m-item:is(:hover,:focus-within) .m-t{visibility:hidden}' +
     `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1;position:relative}` +
     // The picture covers the ring and the initial; with none (a transparent image) or a failed load, they show through.
     '.msgr .m-av img{position:absolute;inset:0;width:100%;height:100%;max-width:none;border-radius:var(--r-pill);object-fit:cover}' +
     '.msgr .m-nm{font-size:.9375rem;font-weight:var(--w-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '.msgr .m-t{min-width:24px;justify-content:flex-end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px}' +
+    '.msgr .m-t{min-width:24px;justify-content:flex-end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px;margin-right:4px}' +
+    '.msgr .unread :is(.m-nm,.m-pv){font-weight:700;color:var(--fg)}.msgr .m-dot{display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 6px 2px 0}' +
     '.msgr .m-ring{position:absolute;inset:-4px;width:44px;height:44px;opacity:.7}' +
     '.msgr .m-pv{grid-column:2/4;font-size:.8125rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msgr .m-row.wait .m-pv{color:var(--fg)}' +
     '}',

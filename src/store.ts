@@ -1824,7 +1824,7 @@ export class AgentStore {
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
   }
 
-  private recentMemo?: { key: string; list: { rkey: string; name: string }[]; latest?: { at: string; text: string; you: boolean } }
+  private recentMemo?: { key: string; list: { rkey: string; name: string }[]; latest?: { at: string; text: string; you: boolean; thread: string; message: string } }
 
   /**
    * The n most recently active listed threads, names only, for the app's nav on every page view (the phone drawer's Recent).
@@ -1835,32 +1835,28 @@ export class AgentStore {
     for (const t of this.threads) key += `|${t.cid ?? t.rkey}`
     if (this.recentMemo?.key !== key) {
       const list = this.threadList()
-      this.recentMemo = { key, list: list.slice(0, n).map((t) => ({ rkey: t.rkey, name: t.name })), latest: this.latestOf(list[0]?.rkey, list[0]?.updatedAt) }
+      this.recentMemo = { key, list: list.slice(0, n).map((t) => ({ rkey: t.rkey, name: t.name })), latest: this.latestOf(new Set(list.map((t) => t.rkey))) }
     }
     return this.recentMemo.list
   }
 
-  /**
-   * The newest listed thread's last words, for the Messenger column (Cameron, 2026-12-15): when, its text on one line, and
-   * whether the owner wrote it. Kept with recentThreads, so a page view reads nothing new. Undefined with no threads.
-   */
-  latestMessage(): { at: string; text: string; you: boolean } | undefined {
+  /** Newest visible words across listed threads. A later tool or thinking turn isn't a message preview. */
+  latestMessage() {
     this.recentThreads()
     return this.recentMemo?.latest
   }
 
-  private latestOf(rkey: string | undefined, at: string | undefined): { at: string; text: string; you: boolean } | undefined {
-    if (!rkey || !at) return undefined
+  private latestOf(listed: Set<string>) {
+    let latest: { at: string; text: string; you: boolean; thread: string; message: string } | undefined
     for (let i = this.messages.length - 1; i >= 0; i--) {
-      const m = this.messages[i].value
-      if (m.thread !== rkey) continue
-      const raw = m.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('\n')
-      // One line of plain words: markdown's marks (bold, ticks, links, bullets) aren't shown as characters.
-      const text = plainText(raw.slice(0, 4000))
+      const { value: m, rkey } = this.messages[i]
+      if ((latest && latest.at >= m.createdAt) || !listed.has(m.thread) || m.task) continue
+      const raw = m.parts.flatMap((p) => p.type === 'text' ? [p.text] : []).join('\n').trim()
+      const text = plainText(raw.slice(0, 4000)) || (m.parts.some((p) => p.type === 'image') ? 'Image' : '')
       if (!text) continue
-      return { at: m.createdAt, text: text.slice(0, 160), you: m.role === 'user' && m.author === this.entry?.owner }
+      latest = { thread: m.thread, message: rkey, at: m.createdAt, text: text.slice(0, 160), you: m.role === 'user' && !m.guest && m.author === this.entry?.owner }
     }
-    return { at, text: '', you: false }
+    return latest
   }
 
   /** A thread's name as lists show it (an owner's name, else its first words); undefined for a thread with neither. */

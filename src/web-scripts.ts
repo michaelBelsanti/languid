@@ -583,6 +583,68 @@ export const NAV_JS = String.raw`(() => {
     const q = box.value.trim().toLowerCase()
     for (const r of document.querySelectorAll('.msgr .m-item')) r.hidden = !!q && !(r.dataset.name || '').includes(q)
   })
+  const startMessenger = () => {
+    const list = document.querySelector('.msgr .m-rows')
+    if (!list) return
+    const search = document.querySelector('.msgr .m-find input')
+    const selected = list.querySelector('[aria-current]')?.pathname
+    const read = new Map()
+    const mark = () => {
+      const chat = document.getElementById('chat')
+      for (const row of list.querySelectorAll('[data-incoming]')) {
+        const { agent, thread, incoming } = row.dataset
+        const key = 'messenger-read:' + agent + ':' + thread
+        const open = !document.hidden && chat?.dataset.agent === agent && chat.dataset.thread === thread
+        if (open) read.set(key, incoming)
+        let seen = read.get(key)
+        try {
+          if (open) localStorage.setItem(key, incoming)
+          else seen = localStorage.getItem(key) || seen
+        } catch {}
+        const unread = seen !== incoming
+        row.classList.toggle('unread', unread)
+        const dot = row.querySelector('.m-dot')
+        if (!unread) dot?.remove()
+        else if (!dot) {
+          const badge = document.createElement('span')
+          badge.className = 'm-dot'
+          badge.setAttribute('role', 'img')
+          badge.setAttribute('aria-label', 'Unread')
+          row.querySelector('.m-nm').prepend(badge)
+        }
+      }
+    }
+    let busy = false, previous = ''
+    const refresh = async () => {
+      if (busy || document.hidden || !list.offsetWidth) return
+      busy = true
+      try {
+        const response = await fetch('/messenger-list', { cache: 'no-store', redirect: 'error' })
+        if (!response.ok) return
+        const html = await response.text()
+        if (html !== previous && !list.contains(document.activeElement)) {
+          const template = document.createElement('template')
+          template.innerHTML = html
+          const next = template.content.querySelector('.msgr .m-rows')
+          if (!next) return
+          for (const row of next.querySelectorAll('a.m-row')) {
+            if (new URL(row.getAttribute('href'), location.href).pathname === selected) row.setAttribute('aria-current', 'page')
+          }
+          list.replaceChildren(...next.children)
+          search?.dispatchEvent(new Event('input', { bubbles: true }))
+          previous = html
+        }
+        mark()
+      } catch { /* Keep the last good list offline. */ }
+      finally { busy = false }
+    }
+    mark()
+    window.addEventListener('storage', mark)
+    document.addEventListener('visibilitychange', refresh)
+    setInterval(refresh, 5000)
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startMessenger)
+  else startMessenger()
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 
