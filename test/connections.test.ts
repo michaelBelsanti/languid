@@ -81,6 +81,7 @@ test('MCP Connections not added yet are one click each under Settings → Tools'
   assert.match(html, /Checking/)
   assert.match(html, /Needs sign-in/)
   assert.match(html, /Sign in to api\.fastmail\.com/)
+  assert.equal(html.match(/<form[^>]* data-navigate><input type="hidden" name="action" value="mcp-signin"/g)?.length, 4)
   assert.doesNotMatch(html, /Unreachable/)
   assert.match(html, /GitHub<\/span><span class="k-sub">Repositories · Token/)
   assert.match(html, /name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><button class="small">Connect<\/button>/)

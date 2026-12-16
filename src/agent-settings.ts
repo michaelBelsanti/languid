@@ -318,7 +318,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const action = `${base}/settings`
   // 'autosave': the form saves as a field changes (FORMS_JS), saying so in its section's heading (SAVED).
   const form = (act: string, body: string, cls = '') =>
-    `<form method="post" action="${action}"${cls === 'autosave' ? ' data-autosave' : cls ? ` class="${cls}"` : ''}>${hidden('action', act)}${body}</form>`
+    `<form method="post" action="${action}"${act === 'mcp-signin' ? ' data-navigate' : ''}${cls === 'autosave' ? ' data-autosave' : cls ? ` class="${cls}"` : ''}>${hidden('action', act)}${body}</form>`
   const current = `${v.model.provider}/${v.model.id}`
   const currentModel = v.models.find((m) => `${m.provider}/${m.id}` === current)
 
