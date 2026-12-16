@@ -2,7 +2,7 @@
 
 A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot and shell design system (`docs/design-system.md`). Experimental: signed APKs are served at https://languid.ai/android/languid.apk ([docs/site/android.md](../docs/site/android.md)); it isn't on Google Play and isn't in `just check` or CI.
 
-A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
+A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Its words come from the service too: a thread's `stateLabel` and `active` (thread.list), the open thread's `activity` and `placeholder` and each reply's `stepsTitle` and `stepsLabel` (thread.getItems), Home's `placeholder`, the permissions modes (agent.describe `approvalModes`), `credit` (session.get) and Memory's `summary` and file `name` (file.list), all made in `src/app-view.ts`. An empty list shows its page's icon, faint, and no sentence. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
 
 What works (0.3.9):
 

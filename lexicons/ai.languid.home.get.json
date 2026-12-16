@@ -49,6 +49,10 @@
                 "type": "ref",
                 "ref": "#agentState"
               }
+            },
+            "placeholder": {
+              "type": "string",
+              "description": "The message box's placeholder for a new thread."
             }
           }
         }

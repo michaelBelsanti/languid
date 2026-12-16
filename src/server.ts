@@ -277,7 +277,7 @@ import { accessCard, describeRequest, needsSignIn, permissionLabels, onlySpaces,
 import { ownerNames } from './space-read.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite, SITE_PUBLISH } from './record-card.ts'
-import { appHistory, appStep, approvalWords, routineWhen, type AppItem, type AppMessage, type AppRunEnd, type AppStep } from './app-view.ts'
+import { appHistory, appStep, approvalModes, approvalWords, composerPlaceholder, creditLabel, memorySummary, routineWhen, threadActivity, threadStateLabel, type AppItem, type AppMessage, type AppRunEnd, type AppStep } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles, writeFileAtomicQuiet } from './durable.ts'
@@ -5909,8 +5909,9 @@ export function createService(opts: ServeOptions) {
         computers: [...s.computers.keys()],
         machines: [...s.computers.keys()], // for clients from before the rename
         threads: s.threads.map((t) => ({ rkey: t.rkey, title: t.value.title })),
-        // The permissions mode saved on the agent (the chat's Permissions menu, pi's /permissions).
+        // The permissions mode saved on the agent (the chat's Permissions menu, pi's /permissions), and the modes in words.
         approval: permissionsOf(s),
+        approvalModes: approvalModes(!!autoRefusal(reads.view(), caller.did)),
       }
     },
     // The agent's memory files, for its owner (src/files.ts). Every rule (paths, limits, read-only, revisions) is the store's.
@@ -5920,7 +5921,7 @@ export function createService(opts: ServeOptions) {
         const dir = normalizePath(typeof path === 'string' ? path : FILE_ROOT, { folder: true })
         const files = s.fileEntries().filter((f) => !dir || f.path === dir || f.path.startsWith(`${dir}/`)).sort((a, b) => (a.path < b.path ? -1 : 1))
         // `name`: the path as the web's Memory page shows it, without the record root, so apps only draw it.
-        return { files: files.map((f) => ({ ...f, path: shown(f.path), name: f.path })) }
+        return { files: files.map((f) => ({ ...f, path: shown(f.path), name: f.path })), summary: memorySummary(files) }
       })
     },
     'ai.languid.file.read': async ({ agent, path }, caller) => {
@@ -5969,7 +5970,10 @@ export function createService(opts: ServeOptions) {
       const live = runs.activeFor(h.entry.name, thread)
       const slow = !live && flexWaiting(reads.view(), h.entry.name, thread).length > 0
       const jobs = rexJobs(h, thread)
-      return { ...appItems(h, thread, caller.did, !!live || slow), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
+      // Words for the open thread, so apps draw them: the run's state while one goes, and the message box's placeholder.
+      const activity = live ? threadActivity(runs.approvalsWaiting(live.id)) : undefined
+      const placeholder = composerPlaceholder(whoFor(h, caller.did), { running: !!live, awaiting: !!h.awaiting(thread) })
+      return { ...appItems(h, thread, caller.did, !!live || slow), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(activity ? { activity } : {}), placeholder, ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
@@ -5983,7 +5987,16 @@ export function createService(opts: ServeOptions) {
       const threads = term
         ? await h.searchAllThreads(term, 30, true)
         : h.threadList({ runs: true })
-      return { threads: threads.map((t) => ({ ...t, ...threadShell(h.entry.name, t.rkey), ...(tz ? { when: threadWhen(t.updatedAt, now, tz) } : {}) })) }
+      // Each thread's state in words (`stateLabel`) and whether it shows under Active, so apps decide nothing.
+      return {
+        threads: threads.map((t) => {
+          const shell = threadShell(h.entry.name, t.rkey)
+          const awaiting = 'awaiting' in t && !!t.awaiting
+          const stateLabel = threadStateLabel(shell.state, awaiting)
+          return { ...t, ...shell, ...(stateLabel ? { stateLabel } : {}), active: !!stateLabel, ...(tz ? { when: threadWhen(t.updatedAt, now, tz) } : {}) }
+        }),
+        empty: term ? 'No threads match' : 'No threads',
+      }
     },
     // Home for apps: the greeting, the day's ideas for this agent, and every agent with its state (src/home-page.ts says it the same).
     'ai.languid.home.get': async ({ agent, zone }, caller) => {
@@ -5995,6 +6008,7 @@ export function createService(opts: ServeOptions) {
       return {
         greeting: `${partOfDay(now, tz)}, ${ownerName(caller.handle ?? '')}`,
         ideas: homeSuggestions(h, caller.did, tz, now),
+        placeholder: composerPlaceholder(whoFor(h, caller.did)),
         agents: names.map((n) => ({ name: n, state: states[n].state, ...(states[n].thread ? { thread: states[n].thread } : {}) })),
       }
     },
@@ -6099,7 +6113,7 @@ export function createService(opts: ServeOptions) {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
       // Who asks, as the web's cards say it: the handle for the owner's own account, else its name.
-      const who = isOwnAccountAgent(h.entry.agent.did, caller.did) ? h.entry.agent.handle : displayNameOf(h.entry)
+      const who = whoFor(h, caller.did)
       const approvals = pendingRequests(h, thread as string | undefined)
         .filter((r) => caller.via !== 'app' || !approvalWaiters.stream(r.uri))
         .map((r) => ({
@@ -6149,7 +6163,8 @@ export function createService(opts: ServeOptions) {
     // agentLabels: what an app calls each agent, as the web's switcher does: the handle for one on the owner's own
     // account, else its display name or name. A self agent's name (cameron-stream) is a key, never shown (Cameron, 2026-12-09).
     const agentLabels = Object.fromEntries(mine.map((a) => [a.name, isOwnAccountAgent(a.agent.did, caller.did) ? a.agent.handle : displayNameOf(a)]))
-    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, agentLabels, ...budget }
+    const credit = o?.budgetUsd !== undefined ? { credit: creditLabel(o.budgetUsd, ownerSpent(state, caller.did)) } : {}
+    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, agentLabels, ...budget, ...credit }
   }
 
   // The owner's model connections, as Model connections (/settings/models) shows them, for
@@ -11616,6 +11631,11 @@ export function createService(opts: ServeOptions) {
 
   /** What each agent is doing, for the shell beside it: waiting on its owner, running, or how its last run ended in the past hour. */
   /** A thread's state as the shell draws it: a run going on there, waiting on the owner, or one that failed in the last hour. */
+  /** Who the owner talks to, as cards and the message box name them: the handle for their own account, else its name. */
+  function whoFor(h: Harness, owner: string): string {
+    return isOwnAccountAgent(h.entry.agent.did, owner) ? h.entry.agent.handle : displayNameOf(h.entry)
+  }
+
   function threadShell(agent: string, thread: string): { state?: 'running' | 'waiting' | 'failed' } {
     const active = runs.activeFor(agent, thread)
     if (active) return { state: runs.approvalsWaiting(active.id) > 0 ? 'waiting' : 'running' }

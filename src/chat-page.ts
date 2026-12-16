@@ -1,5 +1,6 @@
 // Real-time chat page, transcript items, tool call summaries, approvals, and model picker HTML.
 
+import { approvalModes } from './app-view.ts'
 import { REX_DIALOG, REX_WARNING } from './rex-ui.ts'
 import { SPEEDS_SHOWN } from './speed.ts'
 import { diffLines, diffWordsWithSpace } from 'diff'
@@ -1107,7 +1108,7 @@ export function chatPage(v: ChatView): Page {
   // saves when it changes, and sends with each message so it applies to the next run. Only computers run them.
   // A thread someone outside writes in never runs on Allow all: it runs on Auto (src/thread-origin.ts).
   const mode = v.outside && v.approval === 'allow' ? 'auto' : (v.approval ?? 'ask')
-  const modeLabel = { ask: 'Ask first', allow: 'Allow all', auto: 'Auto' }[mode]
+  const modeLabel = approvalModes(false).find((m) => m.value === mode)?.label ?? 'Ask first'
   const approvalPill = v.computers.length
     ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="${mode}"${v.outside ? ' data-outside="1"' : ''} ` +
       `title="Whether ${esc(shown)} asks before bash, edit and write">${ICON_SHIELD}<b>Permissions</b><span>${modeLabel}</span>${ICON_CHEVRON}</button>`
@@ -1120,9 +1121,7 @@ export function chatPage(v: ChatView): Page {
   const approvalMenu = v.computers.length
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>commands and file changes</span></div>` +
-      option('ask', 'Ask first', mode === 'ask', '', 'asks every time') +
-      (v.outside ? '' : option('allow', 'Allow all', mode === 'allow', '', 'never asks')) +
-      option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps') +
+      approvalModes(v.autoApproval === 'no_credit').filter((m) => !(v.outside && m.value === 'allow')).map((m) => option(m.value, m.label, mode === m.value, '', m.note)).join('') +
       (v.outside ? `<p class="menu-note">Someone outside Languid wrote in this thread, so Allow all isn't offered here. Auto checks each step against what you asked.</p>` : '') +
       (v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +

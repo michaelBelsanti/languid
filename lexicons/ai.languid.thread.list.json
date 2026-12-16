@@ -42,6 +42,10 @@
                 "type": "ref",
                 "ref": "#threadView"
               }
+            },
+            "empty": {
+              "type": "string",
+              "description": "What to show when there are no threads to list (or none match q)."
             }
           }
         }
@@ -136,6 +140,14 @@
             "waiting",
             "failed"
           ]
+        },
+        "stateLabel": {
+          "type": "string",
+          "description": "The thread's state in words: Running, Waiting for approval, Failed or Asked you."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Listed under Active: it has a state to show."
         }
       }
     }

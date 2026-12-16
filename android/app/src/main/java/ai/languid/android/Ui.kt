@@ -346,13 +346,10 @@ fun Refreshable(m: AppModel, content: @Composable BoxScope.() -> Unit) {
     )
 }
 
+/** A list with nothing in it: the page's glyph, faint, and no sentence under it. */
 @Composable
-fun Empty(title: String, line: String = "") {
-    val c = T.c
-    Column(Modifier.fillMaxWidth().padding(vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, T.big.copy(color = c.fg))
-        if (line.isNotEmpty()) Text(line, T.sm.copy(color = c.muted))
-    }
+fun Empty(icon: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 72.dp), contentAlignment = Alignment.Center) { Glyph(icon, T.c.line, 40.dp) }
 }
 
 // ---------- Inbox ----------
@@ -366,10 +363,10 @@ fun InboxScreen(m: AppModel) {
         Refreshable(m) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 if (!m.inboxDone) {
-                    if (m.approvals.isEmpty()) item { Empty("Inbox zero", "Time to touch some grass") }
+                    if (m.approvals.isEmpty()) item { Empty(Icons.inbox) }
                     items(m.approvals, key = { it.uri }) { ApprovalRow(m, it, full = true) }
                 } else {
-                    if (m.answered.isEmpty()) item { Empty("Nothing answered yet") }
+                    if (m.answered.isEmpty()) item { Empty(Icons.done) }
                     items(m.answered, key = { "d" + it.approval.uri }) { AnsweredRow(m, it) }
                 }
             }
@@ -444,15 +441,6 @@ fun AnsweredRow(m: AppModel, d: Answered) {
 
 // ---------- Threads ----------
 
-/** A thread's state in words, as the web says them. */
-fun stateWord(state: String?, awaiting: Boolean): String? = when {
-    state == "running" -> "Running"
-    state == "waiting" -> "Waiting for approval"
-    state == "failed" -> "Failed"
-    awaiting -> "Asked you"
-    else -> null
-}
-
 /** now, 12m, 2h, 1d, 1w. */
 fun age(iso: String): String = try {
     val d = Duration.between(Instant.parse(iso), Instant.now())
@@ -487,15 +475,13 @@ fun ThreadsScreen(m: AppModel) {
         }
         val q = m.search.orEmpty().trim()
         val shown = m.threads.filter { t ->
-            (m.threadsAll || threadState(m, t) != null || t.awaiting) && (q.isEmpty() || t.name.contains(q, ignoreCase = true))
+            (m.threadsAll || t.active) && (q.isEmpty() || t.name.contains(q, ignoreCase = true))
         }
         Refreshable(m) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 if (shown.isEmpty()) item {
-                    Text(
-                        when { q.isNotEmpty() -> "No threads match."; m.threads.isEmpty() -> "No threads yet."; else -> "No active threads." },
-                        T.sm.copy(color = c.muted), Modifier.padding(vertical = 16.dp),
-                    )
+                    if (m.threads.isEmpty() && m.threadsEmpty.isNotBlank()) Text(m.threadsEmpty, T.sm.copy(color = c.muted), Modifier.padding(vertical = 16.dp))
+                    else Empty(Icons.threads)
                 }
                 items(shown, key = { it.rkey }) { ThreadRow(m, it) }
             }
@@ -503,18 +489,11 @@ fun ThreadsScreen(m: AppModel) {
     }
 }
 
-/** running, waiting or failed, counting this phone's own run and the Inbox; null when idle or done. */
-fun threadState(m: AppModel, t: ThreadInfo): String? = when {
-    m.approvals.any { it.agent == m.agent && it.thread == t.rkey } -> "waiting"
-    m.live?.thread == t.rkey -> "running"
-    else -> t.state
-}
-
 @Composable
 fun ThreadRow(m: AppModel, t: ThreadInfo) {
     val c = T.c
-    val state = threadState(m, t)
-    val word = stateWord(state, t.awaiting)
+    val state = t.state
+    val word = t.stateLabel
     val preview = t.preview.lineSequence().firstOrNull().orEmpty()
     val second = buildAnnotatedString {
         if (word != null) withStyle(SpanStyle(color = c.fg, fontWeight = FontWeight.Medium)) { append(word) }
@@ -582,12 +561,6 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
     LaunchedEffect(count, live?.partial, m.turns.lastOrNull()) { if (count > 0) list.animateScrollToItem(count - 1) }
     // The run's own turn: the entries after your last message, drawn open while it goes.
     val lastYou = m.turns.indexOfLast { it is Turn.User }
-    val state = when {
-        asking != null -> "waiting for approval"
-        live != null -> "working"
-        m.turns.isNotEmpty() -> "done"
-        else -> ""
-    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
@@ -596,7 +569,7 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
             Round(40.dp, onClick = { m.go(m.back) }) { Glyph(Icons.back, it, 20.dp) }
             Column(Modifier.weight(1f)) {
                 Text(m.threadName.ifBlank { "New thread" }, T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
-                Text(listOfNotNull(m.agent?.let(m::label), state.ifBlank { null }).joinToString(" · "), T.xs.copy(color = c.muted), maxLines = 1)
+                Text(listOfNotNull(m.agent?.let(m::label), m.activity).joinToString(" · "), T.xs.copy(color = c.muted), maxLines = 1)
             }
             if (m.offline) Text("Offline", T.xs.copy(color = c.muted))
             Round(40.dp, outlined = false, onClick = onMenu) { MoreGlyph(it, 20.dp) }
@@ -627,9 +600,10 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
                     // What the agent is writing now, until getItems has it.
                     val said = (m.turns.lastOrNull() as? Turn.Agent)?.text?.trim().orEmpty()
                     if (live != null && live.partial.isNotBlank() && live.partial.trim() != said) Markdown(live.partial)
-                    if (live != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // The request above already says it waits on you; the line shows only while the agent works.
+                    if (live != null && asking == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Running(c.fg, 16.dp)
-                        Text("Working", T.sm.copy(color = c.muted))
+                        m.activity?.let { Text(it, T.sm.copy(color = c.muted)) }
                     }
                 }
             }
@@ -670,12 +644,6 @@ fun InlineApproval(m: AppModel, a: Approval) {
     }
 }
 
-/** "34 steps · 1 didn't work": never says the work went fine when a step failed. */
-fun stepCount(steps: Int, calls: List<Call>): String {
-    val failed = calls.count { it.status == "failed" }
-    return (if (steps == 1) "1 step" else "$steps steps") + if (failed > 0) " · $failed didn't work" else ""
-}
-
 /**
  * What the agent said, after its work folded to a count that opens into every step, and why it stopped when it failed.
  * While its run goes (`going`) the steps are open and the running one is marked; Copy goes under the turn's last reply only.
@@ -695,7 +663,9 @@ fun AgentTurn(t: Turn.Agent, going: Boolean = false, final: Boolean = true) {
             ) {
                 if (t.calls.any { it.status == "running" }) Running(c.muted, 14.dp)
                 else Glyph(if (t.calls.any { it.status == "failed" }) Icons.x else Icons.done, c.muted, 14.dp)
-                Text(stepCount(t.steps, t.calls), T.sm.copy(color = c.muted))
+                // The service's fold line: the step running now or the latest, then "3 steps · 1 failed".
+                if (t.stepsTitle.isNotBlank()) Text(t.stepsTitle, T.sm.copy(color = if (going) c.fg else c.muted), Modifier.weight(1f, fill = false), maxLines = 1)
+                if (t.stepsLabel.isNotBlank()) Text(if (t.stepsTitle.isNotBlank()) "· ${t.stepsLabel}" else t.stepsLabel, T.sm.copy(color = c.muted), maxLines = 1)
                 if (canOpen) Glyph(Icons.down, c.muted, 14.dp, Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f })
             }
             AnimatedVisibility(open, enter = fadeIn(quick()) + expandVertically(quick()), exit = fadeOut(quick()) + shrinkVertically(quick())) {
@@ -817,14 +787,12 @@ fun Composer(m: AppModel, inThread: Boolean = false, asking: Boolean = false) {
     val c = T.c
     val ctx = LocalContext.current
     val running = inThread && m.live != null
-    val who = m.agent?.let(m::label).orEmpty()
-    val awaiting = inThread && m.threads.any { it.rkey == m.thread && it.awaiting }
+    // The service's placeholder (Message, Answer, Add to the queue); the voice states are this phone's own.
     val hint = when {
         m.recording -> "Listening"
         m.transcribing -> "Writing it down"
-        awaiting -> "Answer $who"
-        running -> "Add to the queue"
-        else -> "Message $who"
+        inThread -> m.placeholder
+        else -> m.home?.placeholder.orEmpty()
     }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) m.startRecording() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -961,7 +929,7 @@ fun SettingsScreen(m: AppModel) {
             item {
                 Column(Modifier.padding(top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(s?.handle.orEmpty(), T.name.copy(color = c.fg), maxLines = 1)
-                    credit(s)?.let { Text(it, T.sm.copy(color = c.muted)) }
+                    s?.credit?.let { Text(it, T.sm.copy(color = c.muted)) }
                 }
             }
             s?.let { session ->
@@ -984,7 +952,7 @@ fun SettingsScreen(m: AppModel) {
                 m.agent?.let { a ->
                     item { Label(m.label(a), Modifier.padding(bottom = 4.dp)) }
                     item { ValueRow(Icons.model, "Model", m.picker?.current?.name.orEmpty()) { m.go(Screen.Model) } }
-                    item { ValueRow(Icons.shield, "Permissions", MODES.firstOrNull { it.first == m.mode }?.second.orEmpty()) { m.go(Screen.Permissions) } }
+                    item { ValueRow(Icons.shield, "Permissions", m.modes.firstOrNull { it.value == m.mode }?.label.orEmpty()) { m.go(Screen.Permissions) } }
                     item { ValueRow(Icons.memory, "Memory", "") { m.go(Screen.Memory) } }
                     item { LinkRow(Icons.settings, "More settings") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")) } }
                     item { Spacer(Modifier.height(24.dp)) }
@@ -1023,13 +991,6 @@ fun SettingsScreen(m: AppModel) {
 
 /** The pages under Settings for the current agent; back goes to Settings. */
 val AGENT_PAGES = setOf(Screen.Memory, Screen.Model, Screen.Permissions)
-
-/** The permissions modes, as the web chat's Permissions menu says them. */
-val MODES = listOf(
-    Triple("ask", "Ask first", "Asks every time"),
-    Triple("auto", "Auto", "Asks before risky steps"),
-    Triple("allow", "Allow all", "Never asks"),
-)
 
 /** A row that opens a page: icon, name, its current value, and a chevron. */
 @Composable
@@ -1076,19 +1037,13 @@ fun MemoryScreen(m: AppModel) {
         SubHeader("Memory", m.label(a)) { m.go(Screen.Settings) }
         if (files == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             val (pinned, rest) = files.partition { it.pinned }
-            item {
-                val every = pinned.sumOf { it.chars }
-                Text(
-                    listOf("${group(files.size)} file${if (files.size == 1) "" else "s"}", "${group(every)} characters every turn").joinToString(" · "),
-                    T.sm.copy(color = c.muted), Modifier.padding(top = 4.dp, bottom = 16.dp),
-                )
-            }
-            item { Label("Pinned", Modifier.padding(bottom = 4.dp)) }
-            if (pinned.isEmpty()) item { Text("Nothing pinned.", T.sm.copy(color = c.muted), Modifier.padding(vertical = 12.dp)) }
+            if (m.filesSummary.isNotBlank()) item { Text(m.filesSummary, T.sm.copy(color = c.muted), Modifier.padding(top = 4.dp, bottom = 16.dp)) }
+            // An empty section is left out, not described.
+            if (pinned.isNotEmpty()) item { Label("Pinned", Modifier.padding(bottom = 4.dp)) }
             items(pinned, key = { "p:${it.path}" }) { FileRow(m, it) }
-            item { Label("Not pinned", Modifier.padding(top = 24.dp, bottom = 4.dp)) }
-            if (rest.isEmpty()) item { Text(if (files.isEmpty()) "No files yet." else "Every file is pinned.", T.sm.copy(color = c.muted), Modifier.padding(vertical = 12.dp)) }
+            if (rest.isNotEmpty()) item { Label("Not pinned", Modifier.padding(top = if (pinned.isEmpty()) 0.dp else 24.dp, bottom = 4.dp)) }
             items(rest, key = { "r:${it.path}" }) { FileRow(m, it) }
+            if (files.isEmpty()) item { Empty(Icons.memory) }
             item { Spacer(Modifier.height(16.dp)) }
             item { LinkRow(Icons.rename, "Edit on the web") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/memory")) } }
         }
@@ -1128,12 +1083,11 @@ fun MemoryFileScreen(m: AppModel) {
     val f = m.file ?: return
     val text = m.fileText
     Column(Modifier.fillMaxSize()) {
-        SubHeader(f.name, listOfNotNull(if (f.pinned) "Pinned" else null, "${group(f.chars)} characters").joinToString(" · ")) { m.go(Screen.Memory) }
+        SubHeader(f.name, m.agent?.let(m::label).orEmpty()) { m.go(Screen.Memory) }
         if (text == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (f.description.isNotBlank()) item { Text(f.description, T.sm.copy(color = c.muted)) }
             item {
-                if (text.isBlank()) Text("Nothing written yet.", T.sm.copy(color = c.muted))
-                else SelectionContainer { Text(text, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 10.dp)) }
+                if (text.isNotBlank()) SelectionContainer { Text(text, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 10.dp)) }
             }
         }
     }
@@ -1200,15 +1154,9 @@ fun PermissionsScreen(m: AppModel) {
     Column(Modifier.fillMaxSize()) {
         SubHeader("Permissions", m.label(a)) { m.go(Screen.Settings) }
         if (m.mode == null) Loading() else Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            MODES.forEach { (value, name, note) -> Choice(name, note, m.mode == value) { m.pickMode(value) } }
+            m.modes.forEach { md -> Choice(md.label, md.note, m.mode == md.value) { m.pickMode(md.value) } }
         }
     }
-}
-
-private fun credit(s: Session?): String? {
-    val budget = s?.budgetUsd ?: return null
-    val spent = s.spentUsd ?: 0.0
-    return "$%.2f of $%.2f credit used".format(spent, budget)
 }
 
 @Composable

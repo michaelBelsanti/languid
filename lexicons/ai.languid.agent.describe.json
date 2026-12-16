@@ -127,6 +127,34 @@
                 "allow"
               ],
               "description": "The agent's permissions mode (ai.languid.agent.setApproval)."
+            },
+            "approvalModes": {
+              "type": "array",
+              "description": "The permissions modes in words, as the chat's Permissions menu lists them.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "label",
+                  "note"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "knownValues": [
+                      "ask",
+                      "allow",
+                      "auto"
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
             }
           }
         }

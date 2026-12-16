@@ -49,6 +49,10 @@
             "spentUsd": {
               "type": "unknown",
               "description": "What the account has spent against budgetUsd, in US dollars (a number)."
+            },
+            "credit": {
+              "type": "string",
+              "description": "The spend against the owner's limit in words, when there is one: \"$1.20 of $10.00 credit used\"."
             }
           }
         }

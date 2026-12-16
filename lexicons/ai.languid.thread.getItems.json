@@ -64,6 +64,22 @@
                 "type": "ref",
                 "ref": "#rexJob"
               }
+            },
+            "activity": {
+              "type": "object",
+              "description": "While a run goes: what the thread says about it, in words (Working, Waiting for approval).",
+              "required": [
+                "label"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              }
+            },
+            "placeholder": {
+              "type": "string",
+              "description": "The message box's placeholder: Message <agent>, Answer <agent> when it asked you something, Add to the queue while a run goes."
             }
           }
         }
@@ -219,6 +235,14 @@
             "quiet",
             "action"
           ]
+        },
+        "stepsTitle": {
+          "type": "string",
+          "description": "The steps' fold line as the web chat words it: the step running now, else the latest."
+        },
+        "stepsLabel": {
+          "type": "string",
+          "description": "How many steps, and how many failed: \"3 steps · 1 failed\"."
         }
       }
     },

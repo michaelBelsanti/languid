@@ -38,14 +38,13 @@ data class Session(
     val agents: List<String>,
     val handles: Map<String, String>,
     val labels: Map<String, String>,
-    /** The owner's spend limit and what's spent against it, in dollars, when the service sets one. */
-    val budgetUsd: Double? = null,
-    val spentUsd: Double? = null,
+    /** The spend against the owner's limit in the service's words, when there is one. */
+    val credit: String? = null,
 )
 
 /**
- * A thread in a list. `state`: running, waiting or failed, as the service draws it (null when idle);
- * `awaiting`: the agent asked a question here that hasn't been answered; `preview`: its first message.
+ * A thread in a list. `state`: running, waiting or failed, as the service draws it (null when idle), and `stateLabel`
+ * the same in words; `active`: listed under Active; `preview`: its first message.
  */
 data class ThreadInfo(
     val rkey: String,
@@ -53,14 +52,18 @@ data class ThreadInfo(
     val updatedAt: String,
     val state: String? = null,
     val preview: String = "",
-    val awaiting: Boolean = false,
+    val stateLabel: String? = null,
+    val active: Boolean = false,
 )
+
+/** The threads, and what to show when there are none. */
+data class ThreadList(val threads: List<ThreadInfo>, val empty: String)
 
 /** One of Home's ideas: words for the message box, or a thread to pick up. */
 data class Idea(val text: String, val sub: String, val thread: String?)
 
-/** Home as the service lays it out (ai.languid.home.get): the greeting, ideas, and each agent's state. */
-data class Home(val greeting: String, val ideas: List<Idea>, val states: Map<String, String>)
+/** Home as the service lays it out (ai.languid.home.get): the greeting, ideas, each agent's state, and the message box's placeholder. */
+data class Home(val greeting: String, val ideas: List<Idea>, val states: Map<String, String>, val placeholder: String = "")
 
 data class Computer(val name: String, val online: Boolean)
 
@@ -79,7 +82,11 @@ sealed interface Turn {
      * What the agent said, the steps the service counted before it and each as the service words it, and why it
      * stopped if it failed. `errorTone` "action" when the owner has something to fix, else quiet.
      */
-    data class Agent(val text: String, val steps: Int, val calls: List<Call> = emptyList(), val error: String? = null, val errorTone: String? = null) : Turn
+    data class Agent(
+        val text: String, val steps: Int, val calls: List<Call> = emptyList(), val error: String? = null, val errorTone: String? = null,
+        /** The fold line as the service words it: the step running now or the latest, and "3 steps · 1 failed". */
+        val stepsTitle: String = "", val stepsLabel: String = "",
+    ) : Turn
 }
 
 /** A step in a finished turn as the service words it: what it did, the call itself, the tool and computer, done, failed or running, and its output cut short. */
@@ -105,6 +112,9 @@ data class Approval(
 
 /** A memory file as ai.languid.file.list gives it: its path, its name as shown, what it's for, how long, and whether it's pinned or read-only. */
 data class MemoryFile(val path: String, val name: String, val description: String, val chars: Int, val pinned: Boolean, val readOnly: Boolean)
+
+/** A permissions mode as the service words it: ask, auto or allow, its name and a note. */
+data class Mode(val value: String, val label: String, val note: String)
 
 /** A model in the service's menu, with the reasoning levels it takes (and, for the current one, the level it's on). */
 data class PickerModel(val provider: String, val id: String, val name: String, val levels: List<String>, val reasoning: String? = null)
@@ -141,8 +151,11 @@ data class RunStatus(
     val unsent: List<String> = emptyList(),
 )
 
-/** A thread as getItems lays it out: its entries, the run answering in it now, and how many older entries were left out. */
-data class Items(val turns: List<Turn>, val run: String?, val hidden: Int)
+/**
+ * A thread as getItems lays it out: its entries, the run answering in it now and what the thread says about it
+ * (Working, Waiting for approval), how many older entries were left out, and the message box's placeholder.
+ */
+data class Items(val turns: List<Turn>, val run: String?, val hidden: Int, val activity: String? = null, val placeholder: String = "")
 
 private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key, "")
 private fun JSONObject.strOrNull(key: String): String? = if (has(key) && !isNull(key)) optString(key) else null
@@ -225,8 +238,7 @@ class Client(val login: Login) {
         val agents = v.optJSONArray("agents")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
         return Session(
             v.str("handle"), agents, v.strMap("agentHandles"), v.strMap("agentLabels"),
-            budgetUsd = if (v.has("budgetUsd")) v.optDouble("budgetUsd") else null,
-            spentUsd = if (v.has("spentUsd")) v.optDouble("spentUsd") else null,
+            credit = v.strOrNull("credit"),
         )
     }
 
@@ -239,6 +251,7 @@ class Client(val login: Login) {
             v.str("greeting"),
             List(ideas.length()) { ideas.getJSONObject(it) }.map { Idea(it.str("text"), it.str("sub"), it.strOrNull("thread")) },
             List(agents.length()) { agents.getJSONObject(it) }.associate { it.str("name") to it.str("state") },
+            v.str("placeholder"),
         )
     }
 
@@ -250,19 +263,24 @@ class Client(val login: Login) {
         post("ai.languid.thread.rename", JSONObject().put("agent", agent).put("thread", thread).put("title", title))
     }
 
-    /** The agent's memory files. */
-    fun files(agent: String): List<MemoryFile> {
-        val a = get("ai.languid.file.list", "agent" to agent).optJSONArray("files") ?: JSONArray()
+    /** The agent's memory files, and the service's summary line for them. */
+    fun files(agent: String): Pair<List<MemoryFile>, String> {
+        val v = get("ai.languid.file.list", "agent" to agent)
+        val a = v.optJSONArray("files") ?: JSONArray()
         return List(a.length()) { a.getJSONObject(it) }.filter { !it.optBoolean("blob", false) }.map {
             MemoryFile(it.str("path"), it.str("name").ifBlank { it.str("path").removePrefix("ai.languid.file/") }, it.str("description"), it.optInt("chars", 0), it.optBoolean("pinned", false), it.optBoolean("readOnly", false))
-        }
+        } to v.str("summary")
     }
 
     /** One memory file's text, without its frontmatter. */
     fun readFile(agent: String, path: String): String = get("ai.languid.file.read", "agent" to agent, "path" to path).str("body")
 
-    /** The agent's saved permissions mode: ask, auto or allow. */
-    fun approvalMode(agent: String): String = get("ai.languid.agent.describe", "agent" to agent).str("approval").ifBlank { "ask" }
+    /** The agent's saved permissions mode (ask, auto or allow), and the modes in the service's words. */
+    fun approvalMode(agent: String): Pair<String, List<Mode>> {
+        val v = get("ai.languid.agent.describe", "agent" to agent)
+        val a = v.optJSONArray("approvalModes") ?: JSONArray()
+        return v.str("approval").ifBlank { "ask" } to List(a.length()) { a.getJSONObject(it) }.map { Mode(it.str("value"), it.str("label"), it.str("note")) }
+    }
 
     fun setApprovalMode(agent: String, mode: String) {
         post("ai.languid.agent.setApproval", JSONObject().put("agent", agent).put("approval", mode))
@@ -303,17 +321,21 @@ class Client(val login: Login) {
         post("ai.languid.voice.transcribe", JSONObject().put("agent", agent).put("audio", audio).put("mimeType", mimeType).put("seconds", seconds)).str("text")
 
     /** The agent's threads, most recently active first. */
-    fun threads(agent: String): List<ThreadInfo> {
-        val a = get("ai.languid.thread.list", "agent" to agent).optJSONArray("threads") ?: JSONArray()
-        return List(a.length()) { a.getJSONObject(it) }.map {
-            ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt"), it.strOrNull("state"), it.str("preview"), it.optBoolean("awaiting"))
-        }
+    fun threads(agent: String): ThreadList {
+        val v = get("ai.languid.thread.list", "agent" to agent)
+        val a = v.optJSONArray("threads") ?: JSONArray()
+        return ThreadList(List(a.length()) { a.getJSONObject(it) }.map {
+            ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt"), it.strOrNull("state"), it.str("preview"), it.strOrNull("stateLabel"), it.optBoolean("active"))
+        }, v.str("empty"))
     }
 
     /** A thread as the service lays it out for apps; nothing is worked out here. */
     fun items(agent: String, thread: String): Items {
         val v = get("ai.languid.thread.getItems", "agent" to agent, "thread" to thread)
-        return Items(turnsOf(v.optJSONArray("items") ?: JSONArray()), v.str("run").ifEmpty { null }, v.optInt("hidden", 0))
+        return Items(
+            turnsOf(v.optJSONArray("items") ?: JSONArray()), v.str("run").ifEmpty { null }, v.optInt("hidden", 0),
+            v.optJSONObject("activity")?.str("label")?.ifBlank { null }, v.str("placeholder"),
+        )
     }
 
     private fun turnsOf(a: JSONArray): List<Turn> =
@@ -328,6 +350,7 @@ class Client(val login: Login) {
                         it.str("text"), it.optInt("steps", 0),
                         List(calls.length()) { i -> calls.getJSONObject(i) }.map { c -> Call(c.str("what"), c.str("call"), c.str("where"), c.str("status"), c.strOrNull("output")) },
                         it.strOrNull("error"), it.strOrNull("errorTone"),
+                        it.str("stepsTitle"), it.str("stepsLabel"),
                     )
                 }
                 else -> null

@@ -36,6 +36,10 @@
                 "type": "ref",
                 "ref": "#fileEntry"
               }
+            },
+            "summary": {
+              "type": "string",
+              "description": "How many files and how many characters the agent sees every turn, as the Memory page says it."
             }
           }
         }

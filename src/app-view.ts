@@ -103,7 +103,14 @@ export type AppItem =
   | { kind: 'routine'; name: string; goal: string; at: string }
   | { kind: 'task'; title: string; outcome: string; reply: string; at: string }
   /** What the agent said, and the steps (tool calls) it took since the last thing it said, folded as the web chat folds them. */
-  | { kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]; /** A plain label (src/run-error.ts), never a raw code. */ error?: string; /** 'action' when the owner has to fix something. */ errorTone?: 'quiet' | 'action' }
+  | {
+    kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]
+    /** The fold's line as the web chat words it: the step running now, else the latest ("Read the ops log"). */
+    stepsTitle?: string
+    /** How many steps, and how many failed ("3 steps · 1 failed"). */
+    stepsLabel?: string
+    /** A plain label (src/run-error.ts), never a raw code. */ error?: string; /** 'action' when the owner has to fix something. */ errorTone?: 'quiet' | 'action'
+  }
 
 /** Before folding: a message's words precede its own calls. */
 export type AppMessage = Exclude<AppItem, { kind: 'reply' }>
@@ -118,7 +125,8 @@ export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: bo
   const items: AppItem[] = []
   let steps: AppStep[] = []
   function reply(at: string, text: string, failed?: RunErrorView) {
-    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
+    const fold = steps.length ? { stepsTitle: stepsTitle(steps), stepsLabel: stepsLabel(steps) } : {}
+    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...fold, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
     steps = []
   }
   for (const [i, m] of messages.entries()) {
@@ -147,6 +155,58 @@ export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: bo
     if (last && (steps.length || failed)) reply(m.at, '', failed)
   }
   return items
+}
+
+/** A fold's count as the web chat's refreshWork says it: "1 step", "3 steps · 1 failed". */
+export function stepsLabel(calls: readonly AppStep[]): string {
+  const failed = calls.filter((c) => c.status === 'failed').length
+  return `${calls.length} ${calls.length === 1 ? 'step' : 'steps'}${failed ? ` · ${failed} failed` : ''}`
+}
+
+/** A fold's line: the step running now, else the latest one's words. */
+export function stepsTitle(calls: readonly AppStep[]): string {
+  return (calls.findLast((c) => c.status === 'running') ?? calls.at(-1))?.what ?? 'Done'
+}
+
+/** A thread's state in a list, in words: apps draw it as given. */
+export function threadStateLabel(state: 'running' | 'waiting' | 'failed' | undefined, awaiting?: boolean): string | undefined {
+  if (state === 'running') return 'Running'
+  if (state === 'waiting') return 'Waiting for approval'
+  if (state === 'failed') return 'Failed'
+  return awaiting ? 'Asked you' : undefined
+}
+
+/** What an open thread says while a run goes in it: the header's state and the line under the run. */
+export function threadActivity(waitingApprovals: number): { label: string } {
+  return { label: waitingApprovals > 0 ? 'Waiting for approval' : 'Working' }
+}
+
+/** The message box's placeholder: who you write to, and what sending does now. */
+export function composerPlaceholder(who: string, o: { running?: boolean; awaiting?: boolean } = {}): string {
+  if (o.awaiting) return `Answer ${who}`
+  if (o.running) return 'Add to the queue'
+  return `Message ${who}`
+}
+
+/** The permissions modes as the chat's Permissions menu says them; Auto says when it needs credit. */
+export function approvalModes(noCredit: boolean): { value: 'ask' | 'allow' | 'auto'; label: string; note: string }[] {
+  return [
+    { value: 'ask', label: 'Ask first', note: 'asks every time' },
+    { value: 'allow', label: 'Allow all', note: 'never asks' },
+    { value: 'auto', label: 'Auto', note: noCredit ? 'needs credit' : 'asks before risky steps' },
+  ]
+}
+
+/** The owner's spend against their limit, as apps show it under their handle. */
+export function creditLabel(budgetUsd: number, spentUsd: number): string {
+  return `$${spentUsd.toFixed(2)} of $${budgetUsd.toFixed(2)} credit used`
+}
+
+/** Memory's summary line, as the web's Memory page says it: "12 files · 3,456 characters every turn". */
+export function memorySummary(files: readonly { pinned?: boolean; chars: number }[]): string {
+  const n = (x: number) => x.toLocaleString('en-US')
+  const every = files.filter((f) => f.pinned).reduce((t, f) => t + f.chars, 0)
+  return `${n(files.length)} file${files.length === 1 ? '' : 's'} · ${n(every)} characters every turn`
 }
 
 /** One step as the chat's fold line says it: what it did in words, the call itself, where, and how it went. */

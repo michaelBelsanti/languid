@@ -55,6 +55,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var back by mutableStateOf(Screen.Threads); private set
     var attachSheet by mutableStateOf(false)
     val threads = mutableStateListOf<ThreadInfo>()
+    /** What Threads shows when there are none, in the service's words. */
+    var threadsEmpty by mutableStateOf(""); private set
     val approvals = mutableStateListOf<Approval>()
     val answered = mutableStateListOf<Answered>()
     var home by mutableStateOf<Home?>(null); private set
@@ -63,6 +65,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val turns = mutableStateListOf<Turn>()
     /** How many older entries getItems left out of the open thread. */
     var hidden by mutableStateOf(0); private set
+    /** What the open thread says about its run (Working, Waiting for approval), and the message box's placeholder there. */
+    var activity by mutableStateOf<String?>(null); private set
+    var placeholder by mutableStateOf(""); private set
     var live by mutableStateOf<Live?>(null); private set
     /** Messages sent while the run goes, as the service queues them (getRun.queued). */
     val queued = mutableStateListOf<Queued>()
@@ -87,10 +92,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var notifyReplies by mutableStateOf(store.notifyReplies); private set
     /** The current agent's memory files, model menu and permissions mode, once loaded. */
     var files by mutableStateOf<List<MemoryFile>?>(null); private set
+    var filesSummary by mutableStateOf(""); private set
     var file by mutableStateOf<MemoryFile?>(null); private set
     var fileText by mutableStateOf<String?>(null); private set
     var picker by mutableStateOf<Picker?>(null); private set
     var mode by mutableStateOf<String?>(null); private set
+    var modes by mutableStateOf<List<Mode>>(emptyList()); private set
 
     private var runJob: Job? = null
     private var watchJob: Job? = null
@@ -214,7 +221,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val a = agent ?: return null
         return call {
             val list = io { client!!.threads(a) }
-            if (agent == a) { threads.clear(); threads.addAll(list) }
+            if (agent == a) { threads.clear(); threads.addAll(list.threads); threadsEmpty = list.empty }
         }
     }
 
@@ -285,12 +292,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun loadAgentSettings() {
         val a = agent ?: return
         call { val p = io { client!!.picker(a) }; if (agent == a) picker = p }
-        call { val md = io { client!!.approvalMode(a) }; if (agent == a) mode = md }
+        call { val (md, all) = io { client!!.approvalMode(a) }; if (agent == a) { mode = md; modes = all } }
     }
 
     fun loadFiles() {
         val a = agent ?: return
-        call { val f = io { client!!.files(a) }; if (agent == a) files = f }
+        call { val (f, summary) = io { client!!.files(a) }; if (agent == a) { files = f; filesSummary = summary } }
     }
 
     fun openFile(f: MemoryFile) {
@@ -337,6 +344,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         turns.clear()
         queued.clear()
         hidden = 0
+        activity = null
         runJob?.cancel()
         live = null
         screen = Screen.Chat
@@ -351,8 +359,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadItems(a: String, t: String): Boolean {
         val got = io { client!!.items(a, t) }
         if (agent != a || thread != t) return false
-        val changed = got.turns != turns.toList() || got.hidden != hidden
+        val changed = got.turns != turns.toList() || got.hidden != hidden || got.activity != activity
         if (changed) { turns.clear(); turns.addAll(got.turns); hidden = got.hidden }
+        activity = got.activity
+        placeholder = got.placeholder
         val run = got.run
         if (run != null && live?.run != run) {
             runJob?.cancel()
@@ -510,7 +520,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 reloadTurns()
                 // Queued messages the run ended without taking go back in the message box, to send or change.
                 if (status.unsent.isNotEmpty() && thread == started.thread) draft = (status.unsent + draft.trim()).filter(String::isNotBlank).joinToString("\n\n")
-                if (status.status == "error" && !status.stopped && status.error != "stopped") error = status.error ?: "The run failed."
+                // A failed turn says why in the thread itself (getItems' error); a run elsewhere says it here.
+                if (status.status == "error" && !status.stopped && status.error != "stopped" && thread != started.thread) status.error?.let { error = it }
                 if (notify && !Visible.on && store.notifyReplies) notifyFinished(started, status)
                 loadThreads()
                 loadHome()
