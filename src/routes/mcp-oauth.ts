@@ -503,7 +503,11 @@ export function mcpOauthHandlers(ctx: PageCtx, deps: McpOauthDeps) {
       if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
       // The public halves of the client's signing keys, which authorization servers check its token requests against.
       if (req.method === 'GET' && url.pathname === '/oauth/jwks.json') return send(200, protocol?.jwks?.() ?? { keys: [] })
-      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, maxBody.register)).handle, ip))
+      if (req.method === 'POST' && url.pathname === '/oauth/login/start') {
+        // Untrusted hint for the browser's wording only. Desktop uses the same approval as the CLI.
+        const desktop = req.headers['user-agent']?.startsWith('languid-desktop/') ?? false
+        return send(200, logins.start((await readJson(req, maxBody.register)).handle, ip, desktop))
+      }
       if (req.method === 'POST' && url.pathname === '/oauth/login/poll') {
         const { login, secret } = await readJson(req, maxBody.register)
         return send(200, logins.poll(login, secret))

@@ -154,14 +154,29 @@ test('a terminal signs in without naming an account', async (t) => {
   assert.equal(done.did, alice.did)
   assert.equal(done.handle, alice.handle)
 
-  // From that page, another account goes to its PDS instead.
-  const s2 = (await post('/oauth/login/start', {})).body
+  // Desktop uses the same approval, even when adding another account via its PDS.
+  const startDesktop = async () => (await fetch(`${url}/oauth/login/start`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'languid-desktop/0.0.14' }, body: '{}',
+  })).json() as Promise<typeof s1>
+  const s2 = await startDesktop()
+  const first = await fetch(s2.url)
+  assert.match(await first.text(), /Sign in to Languid Desktop<\/h1>/)
   const v2 = await fetch(s2.url, { redirect: 'manual', headers: { cookie: aliceWeb } })
+  const choose = await v2.text()
+  assert.match(choose, /alice\.test[\s\S]*Use another account/)
+  assert.match(choose, /Desktop code/)
+  assert.doesNotMatch(choose, /your terminal|languid login/i)
   const c2 = flowCookie(v2)
   const other = await form('/oauth/login/handle', { flow: s2.login, handle: bob.handle }, c2)
   assert.equal(other.status, 303)
-  assert.match(await (await callback(other, c2)).text(), /<span class="h">bob\.test<\/span>/)
-  assert.equal((await form('/oauth/login/decide', { flow: s2.login, decision: 'approve' }, c2)).status, 200)
+  const confirmDesktop = await (await callback(other, c2)).text()
+  assert.match(confirmDesktop, /<span class="h">bob\.test<\/span>/)
+  assert.match(confirmDesktop, /Languid Desktop and the app shows this code.*full access.*If someone sent you this link, deny it/)
+  assert.ok(confirmDesktop.includes(s2.code))
+  assert.equal((await post('/oauth/login/poll', { login: s2.login, secret: s2.secret })).body.status, 'pending')
+  const approved = await form('/oauth/login/decide', { flow: s2.login, decision: 'approve' }, c2)
+  assert.equal(approved.status, 200)
+  assert.match(await approved.text(), /Return to Languid Desktop/)
   assert.equal((await post('/oauth/login/poll', { login: s2.login, secret: s2.secret })).body.did, bob.did)
 
   // Naming an account other than the browser's own goes to that account's PDS.

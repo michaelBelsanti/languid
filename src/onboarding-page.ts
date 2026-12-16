@@ -902,7 +902,7 @@ const TERMINAL_STYLE = [
   '.tl-err{color:var(--red);font-size:var(--t-sm)}',
   // Done or denied: the glyph in a hairline ring, the title, one muted line.
   '.tl-mark{display:grid;place-items:center;width:2.75rem;height:2.75rem;margin:0 auto;border:1px solid var(--line);border-radius:50%}.tl-mark svg{width:1.25rem;height:1.25rem}',
-  '@media(max-width:47.99rem){.tl{margin-top:var(--s-4);padding:var(--s-5) var(--s-4)}.tl-form{flex-direction:column}.tl-form button{width:100%}}',
+  '@media(max-width:47.99rem){.tl{margin-top:var(--s-4);padding:var(--s-5) var(--s-4)}.tl-form{flex-direction:column}.tl-form input{flex:none}.tl-form button{width:100%}}',
 ].join('')
 
 const TL_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>'
@@ -930,17 +930,19 @@ function terminalHandleForm(flow: string, handle = '', label = 'Continue', main 
   )
 }
 
-/** `languid login` without a handle, opened in a browser that isn't signed in here: which account? */
+const signInHeading = (desktop?: boolean) => desktop ? 'Sign in to Languid Desktop' : 'Sign in your terminal'
+
+/** Desktop or `languid login` without a handle, opened in a browser that isn't signed in here: which account? */
 export function terminalHandlePage(
-  v: { flow: string; origin: string; error?: string; handle?: string; status?: number },
+  v: { flow: string; origin: string; error?: string; handle?: string; status?: number; desktop?: boolean },
   headers: Record<string, string> = {},
 ): Page {
   return terminalPage(
     v.status ?? 200,
-    `<h1>Sign in your terminal</h1>` +
+    `<h1>${signInHeading(v.desktop)}</h1>` +
       (v.error ? `<p class="tl-err" role="alert">${esc(sentence(v.error))}</p>` : '') +
       `<div><span class="tl-label">Your Bluesky or Atmosphere handle</span>${terminalHandleForm(v.flow, v.handle)}</div>`,
-    { headers, formAction: toPds(v.origin) },
+    { headers, title: `${signInHeading(v.desktop)} · Languid`, formAction: toPds(v.origin) },
   )
 }
 
@@ -949,31 +951,34 @@ export function terminalHandlePage(
  * from a browser already signed in here, it also offers another account.
  */
 export function terminalConfirmPage(
-  v: { flow: string; handle: string; did: string; code: string; origin: string; otherAccount: boolean },
+  v: { flow: string; handle: string; did: string; code: string; origin: string; otherAccount: boolean; desktop?: boolean },
   headers: Record<string, string> = {},
 ): Page {
   const initial = (v.handle.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase()
   return terminalPage(
     200,
-    `<h1>Sign in your terminal</h1>` +
-      `<p class="tl-sub">Approve only if you just ran <code>languid login</code> and your terminal shows this code. The terminal gets full access to your account. If someone sent you this link, deny it.</p>` +
-      `<div class="tl-code"><span class="tl-label" id="tl-code">Terminal code</span><code aria-labelledby="tl-code">${esc(v.code)}</code></div>` +
+    `<h1>${signInHeading(v.desktop)}</h1>` +
+      `<p class="tl-sub">` + (v.desktop
+        ? 'Approve only if you started signing in from Languid Desktop and the app shows this code. The app gets full access to your account.'
+        : 'Approve only if you just ran <code>languid login</code> and your terminal shows this code. The terminal gets full access to your account.') +
+      ` If someone sent you this link, deny it.</p>` +
+      `<div class="tl-code"><span class="tl-label" id="tl-code">${v.desktop ? 'Desktop' : 'Terminal'} code</span><code aria-labelledby="tl-code">${esc(v.code)}</code></div>` +
       `<div><span class="tl-label">Account</span><span class="tl-who" title="${esc(v.did)}"><span class="tl-av" aria-hidden="true">${esc(initial)}</span><span class="h">${esc(v.handle)}</span></span></div>` +
       `<form class="tl-act" method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(v.flow)}">` +
       `<button class="go" name="decision" value="approve">Approve</button><button class="quiet" name="decision" value="deny">Deny</button></form>` +
       (v.otherAccount
         ? `<details class="tl-other"><summary>Use another account${TL_CHEVRON}</summary>${terminalHandleForm(v.flow, '', 'Sign in', false)}</details>`
         : ''),
-    { headers, formAction: v.otherAccount ? toPds(v.origin) : undefined },
+    { headers, title: `${signInHeading(v.desktop)} · Languid`, formAction: v.otherAccount ? toPds(v.origin) : undefined },
   )
 }
 
 /** After the owner's decision: approved (the terminal is signed in) or denied. */
-export function terminalDonePage(approved: boolean, headers: Record<string, string> = {}): Page {
+export function terminalDonePage(approved: boolean, headers: Record<string, string> = {}, desktop = false): Page {
   return terminalPage(
     200,
     `<span class="tl-mark">${approved ? ICON_CHECK : TL_X}</span>` +
-      (approved ? `<h1>Your terminal is signed in</h1><p class="tl-sub">Close this tab.</p>` : `<h1>Sign-in denied</h1><p class="tl-sub">Nothing was shared.</p>`),
+      (approved ? `<h1>${desktop ? 'Sign-in approved' : 'Your terminal is signed in'}</h1><p class="tl-sub">${desktop ? 'Return to Languid Desktop.' : 'Close this tab.'}</p>` : `<h1>Sign-in denied</h1><p class="tl-sub">Nothing was shared.</p>`),
     { headers, title: `${approved ? 'Signed in' : 'Sign-in denied'} · Languid` },
   )
 }

@@ -683,6 +683,8 @@ interface Login {
   handle: string
   /** CLI login: the account the terminal named when it started (empty: the browser says), restored when the link is opened again. */
   named?: string
+  /** Display hint only: the CLI flow also serves Languid Desktop. */
+  desktop?: boolean
   createdAt: number
   /** Set when the browser opens the login URL; the callback and approval must carry it as a cookie. */
   browser?: string
@@ -975,11 +977,11 @@ export class Logins {
    * The CLI starts a login. `secret` is the CLI's alone; `url` and `code` are for the owner. Without
    * a handle, the browser that opens `url` says who: its own session, or the account typed there.
    */
-  start(handle?: unknown, client?: string) {
+  start(handle?: unknown, client?: string, desktop = false) {
     const h = handle === undefined || handle === null || handle === '' ? '' : parseHandle(handle)
     const key = this.reserve(client)
     const secret = rand()
-    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, named: h, createdAt: Date.now(), status: 'pending', ...(key ? { client: key } : {}) }
+    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, named: h, desktop, createdAt: Date.now(), status: 'pending', ...(key ? { client: key } : {}) }
     this.pending.set(l.id, l)
     this.save()
     return {
@@ -1165,7 +1167,7 @@ export class Logins {
 
   /** The page where the owner checks a terminal's code and approves it. */
   private confirm(l: Login, viaSession: boolean, headers: Record<string, string> = {}): Page {
-    return terminalConfirmPage({ flow: l.id, handle: l.handle, did: l.did!, code: l.code, origin: this.origin, otherAccount: viaSession }, headers)
+    return terminalConfirmPage({ flow: l.id, handle: l.handle, did: l.did!, code: l.code, origin: this.origin, otherAccount: viaSession, desktop: l.desktop }, headers)
   }
 
   /**
@@ -1177,7 +1179,7 @@ export class Logins {
   async browse(id: unknown, session?: { did: string; handle: string }): Promise<Page> {
     const l = this.get(id)
     if (l.kind !== 'cli') throw new LoginError(404, LINK_GONE)
-    if (l.status === 'approved') return terminalDonePage(true, { 'cache-control': 'no-store' })
+    if (l.status === 'approved') return terminalDonePage(true, { 'cache-control': 'no-store' }, l.desktop)
     if (l.status === 'denied') throw new LoginError(410, LINK_GONE)
     // Opening the link again starts the browser part over, in whichever browser opened it last. A
     // link checker or preview that fetched it first (mail scanners, chat previews, SmartScreen) then
@@ -1197,7 +1199,7 @@ export class Logins {
       this.save()
       return this.confirm(l, true, bind)
     }
-    if (!l.handle) return terminalHandlePage({ flow: l.id, origin: this.origin }, bind)
+    if (!l.handle) return terminalHandlePage({ flow: l.id, origin: this.origin, desktop: l.desktop }, bind)
     try {
       const page = await this.toPds(l, 302, { 'set-cookie': bind['set-cookie'] })
       this.save()
@@ -1232,7 +1234,7 @@ export class Logins {
     } catch (e: any) {
       if (!(e instanceof LoginError)) throw e
       // Back to the form, with the reason and what was typed.
-      return terminalHandlePage({ flow: l.id, origin: this.origin, error: e.message, handle: typed, status: e.status })
+      return terminalHandlePage({ flow: l.id, origin: this.origin, desktop: l.desktop, error: e.message, handle: typed, status: e.status })
     }
   }
 
@@ -1435,7 +1437,7 @@ export class Logins {
     }
     l.status = 'approved'
     this.save()
-    return terminalDonePage(true, clear)
+    return terminalDonePage(true, clear, l.desktop)
   }
 
   /** The CLI's poll: pending until the owner approves, then the session token (once). */
