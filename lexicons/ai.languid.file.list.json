@@ -63,6 +63,10 @@
           "type": "string",
           "description": "The file, as ai.languid.file/<path>."
         },
+        "name": {
+          "type": "string",
+          "description": "The path as apps show it, without the ai.languid.file/ root (file.list only)."
+        },
         "description": {
           "type": "string"
         },

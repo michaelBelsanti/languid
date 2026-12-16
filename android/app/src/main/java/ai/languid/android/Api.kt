@@ -103,8 +103,8 @@ data class Approval(
     val link: Pair<String, String>? = null,
 )
 
-/** A memory file as ai.languid.file.list gives it: its path, what it's for, how long, and whether it's pinned or read-only. */
-data class MemoryFile(val path: String, val description: String, val chars: Int, val pinned: Boolean, val readOnly: Boolean)
+/** A memory file as ai.languid.file.list gives it: its path, its name as shown, what it's for, how long, and whether it's pinned or read-only. */
+data class MemoryFile(val path: String, val name: String, val description: String, val chars: Int, val pinned: Boolean, val readOnly: Boolean)
 
 /** A model in the service's menu, with the reasoning levels it takes (and, for the current one, the level it's on). */
 data class PickerModel(val provider: String, val id: String, val name: String, val levels: List<String>, val reasoning: String? = null)
@@ -125,6 +125,9 @@ data class RunEvent(val type: String, val text: String?, val tool: String?, val 
         }
 }
 
+/** A message waiting for the run's next turn (getRun.queued): the service's id and its text. */
+data class Queued(val id: String, val text: String)
+
 data class RunStatus(
     val status: String,
     val events: List<RunEvent>,
@@ -132,7 +135,14 @@ data class RunStatus(
     val partial: String?,
     val error: String?,
     val stopped: Boolean,
+    /** Messages sent while the run goes, waiting for its next turn. */
+    val queued: List<Queued> = emptyList(),
+    /** Queued messages the run ended without taking: they go back in the message box. */
+    val unsent: List<String> = emptyList(),
 )
+
+/** A thread as getItems lays it out: its entries, the run answering in it now, and how many older entries were left out. */
+data class Items(val turns: List<Turn>, val run: String?, val hidden: Int)
 
 private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key, "")
 private fun JSONObject.strOrNull(key: String): String? = if (has(key) && !isNull(key)) optString(key) else null
@@ -244,7 +254,7 @@ class Client(val login: Login) {
     fun files(agent: String): List<MemoryFile> {
         val a = get("ai.languid.file.list", "agent" to agent).optJSONArray("files") ?: JSONArray()
         return List(a.length()) { a.getJSONObject(it) }.filter { !it.optBoolean("blob", false) }.map {
-            MemoryFile(it.str("path"), it.str("description"), it.optInt("chars", 0), it.optBoolean("pinned", false), it.optBoolean("readOnly", false))
+            MemoryFile(it.str("path"), it.str("name").ifBlank { it.str("path").removePrefix("ai.languid.file/") }, it.str("description"), it.optInt("chars", 0), it.optBoolean("pinned", false), it.optBoolean("readOnly", false))
         }
     }
 
@@ -301,9 +311,13 @@ class Client(val login: Login) {
     }
 
     /** A thread as the service lays it out for apps; nothing is worked out here. */
-    fun turns(agent: String, thread: String): List<Turn> {
-        val a = get("ai.languid.thread.getItems", "agent" to agent, "thread" to thread).optJSONArray("items") ?: JSONArray()
-        return List(a.length()) { a.getJSONObject(it) }.mapNotNull {
+    fun items(agent: String, thread: String): Items {
+        val v = get("ai.languid.thread.getItems", "agent" to agent, "thread" to thread)
+        return Items(turnsOf(v.optJSONArray("items") ?: JSONArray()), v.str("run").ifEmpty { null }, v.optInt("hidden", 0))
+    }
+
+    private fun turnsOf(a: JSONArray): List<Turn> =
+        List(a.length()) { a.getJSONObject(it) }.mapNotNull {
             when (it.optString("kind")) {
                 "you" -> Turn.User(it.str("text"), it.strOrNull("from"))
                 "routine" -> Turn.Routine(it.str("name"), it.str("goal"))
@@ -319,7 +333,6 @@ class Client(val login: Login) {
                 else -> null
             }
         }
-    }
 
     /** Send a message. No `approval` field: the service applies the agent's own Permissions setting. */
     fun send(agent: String, thread: String?, prompt: String, images: List<Picture> = emptyList(), computer: String? = null): Started {
@@ -345,6 +358,8 @@ class Client(val login: Login) {
             partial = v.strOrNull("partial"),
             error = v.strOrNull("error"),
             stopped = v.optBoolean("stopped", false),
+            queued = v.optJSONArray("queued")?.let { q -> List(q.length()) { q.getJSONObject(it) }.map { Queued(it.str("id"), it.str("text")) } } ?: emptyList(),
+            unsent = v.optJSONArray("unsent")?.let { q -> List(q.length()) { q.getJSONObject(it).str("text") }.filter(String::isNotBlank) } ?: emptyList(),
         )
     }
 

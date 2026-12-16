@@ -30,11 +30,8 @@ import java.util.TimeZone
 
 enum class Screen { Threads, Inbox, New, Chat, Settings, Memory, MemoryFile, Model, Permissions }
 
-/** One step of a run: the agent's stated intention (as given) and the tool it called. */
-data class Step(val id: String, val text: String?, val tool: String, val done: Boolean = false)
-
-/** A run being written: its reply so far, its steps, and what it waits on. */
-data class Live(val run: String, val thread: String, val partial: String = "", val steps: List<Step> = emptyList(), val waiting: String? = null)
+/** A run being followed: its reply so far, as getRun streams it. Its steps are drawn from getItems, never twice. */
+data class Live(val run: String, val thread: String, val partial: String = "")
 
 /** An approval answered from this phone, for Inbox's Done tab. */
 data class Answered(val approval: Approval, val allowed: Boolean)
@@ -64,7 +61,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var thread by mutableStateOf<String?>(null); private set
     var threadName by mutableStateOf(""); private set
     val turns = mutableStateListOf<Turn>()
+    /** How many older entries getItems left out of the open thread. */
+    var hidden by mutableStateOf(0); private set
     var live by mutableStateOf<Live?>(null); private set
+    /** Messages sent while the run goes, as the service queues them (getRun.queued). */
+    val queued = mutableStateListOf<Queued>()
+    /** The open thread's ⋯ menu. */
+    var threadMenu by mutableStateOf(false)
+    /** The sign-in the browser was opened for, so a rotation or theme change doesn't open it again. */
+    var browserOpenedFor: String? = null
     var error by mutableStateOf<String?>(null)
     var offline by mutableStateOf(false); private set
     var draft by mutableStateOf("")
@@ -88,6 +93,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var mode by mutableStateOf<String?>(null); private set
 
     private var runJob: Job? = null
+    private var watchJob: Job? = null
     private var signInJob: Job? = null
     private var recorder: MediaRecorder? = null
     private var recordFile: File? = null
@@ -95,6 +101,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init {
         store.login()?.let { start(it) }
+        // Allow or Deny on a notification: the Inbox and its badge follow at once.
+        viewModelScope.launch {
+            Events.answered.collect { uri ->
+                approvals.removeAll { it.uri == uri }
+                refreshInbox()
+            }
+        }
+    }
+
+    /** The app came back on screen: read the Inbox and the open thread again. */
+    fun resumed() {
+        if (!signedIn) return
+        refreshInbox()
+        if (screen == Screen.Chat && live == null) reloadTurns()
     }
 
     private suspend fun <R> io(block: () -> R): R = withContext(Dispatchers.IO) { block() }
@@ -166,7 +186,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         session = null
         agent = null
         home = null
-        threads.clear(); approvals.clear(); answered.clear(); turns.clear(); pictures.clear(); computers.clear()
+        threads.clear(); approvals.clear(); answered.clear(); turns.clear(); pictures.clear(); computers.clear(); queued.clear()
+        watchJob?.cancel()
         live = null
         screen = Screen.Threads
     }
@@ -247,11 +268,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun go(s: Screen) {
         attachSheet = false
+        threadMenu = false
         search = null
         when (s) {
             Screen.Inbox -> refreshInbox()
             Screen.Threads -> { loadThreads(); loadHome() }
-            Screen.New -> { runJob?.cancel(); thread = null; threadName = ""; turns.clear(); live = null; loadHome() }
+            Screen.New -> { runJob?.cancel(); thread = null; threadName = ""; turns.clear(); queued.clear(); live = null; loadHome() }
             Screen.Settings -> loadAgentSettings()
             Screen.Memory -> loadFiles()
             else -> {}
@@ -313,16 +335,53 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         thread = t.rkey
         threadName = t.name
         turns.clear()
+        queued.clear()
+        hidden = 0
         runJob?.cancel()
         live = null
         screen = Screen.Chat
-        call {
-            val list = io { client!!.turns(a, t.rkey) }
-            if (thread == t.rkey) { turns.clear(); turns.addAll(list) }
-            // A run going in it already (from another device, or a routine): follow it from its start.
-            val run = io { client!!.activeRun(a, t.rkey) }
-            if (run != null && thread == t.rkey && live == null) {
-                runJob = viewModelScope.launch { follow(Started(run, t.rkey, 0), notify = false) }
+        call { loadItems(a, t.rkey) }
+        watchThread()
+    }
+
+    /**
+     * Read the open thread from the service. A run going in it (from another device, a routine, a task coming back)
+     * is followed from its start. True when something changed.
+     */
+    private suspend fun loadItems(a: String, t: String): Boolean {
+        val got = io { client!!.items(a, t) }
+        if (agent != a || thread != t) return false
+        val changed = got.turns != turns.toList() || got.hidden != hidden
+        if (changed) { turns.clear(); turns.addAll(got.turns); hidden = got.hidden }
+        val run = got.run
+        if (run != null && live?.run != run) {
+            runJob?.cancel()
+            runJob = viewModelScope.launch { follow(Started(run, t, 0), notify = false) }
+        }
+        return changed || run != null
+    }
+
+    /**
+     * While a thread is open and nothing is being followed: read it again every few seconds after a change,
+     * then every 10 seconds, so a message from another device or a routine's run shows up without a pull.
+     */
+    private fun watchThread() {
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            var quiet = 0
+            while (isActive) {
+                delay(if (quiet < 10) 3_000 else 10_000)
+                val a = agent ?: continue
+                val t = thread ?: continue
+                if (screen != Screen.Chat || !Visible.on || live != null) continue
+                quiet = try {
+                    if (loadItems(a, t)) 0 else quiet + 1
+                } catch (e: ApiError) {
+                    if (e.unauthorized) { signOut(); return@launch }
+                    quiet + 1
+                } catch (_: IOException) {
+                    quiet + 1
+                }
             }
         }
     }
@@ -336,10 +395,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun reloadTurns() {
         val a = agent ?: return
         val t = thread ?: return
-        call {
-            val list = io { client!!.turns(a, t) }
-            if (agent == a && thread == t) { turns.clear(); turns.addAll(list) }
-        }
+        call { loadItems(a, t) }
     }
 
     /** From a notification: the agent's thread, or the Inbox when there's no thread. */
@@ -381,14 +437,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // A run going in this thread: the message joins it (the service queues it), and this screen keeps following that run.
         val going = live
         if (going != null && screen == Screen.Chat) {
-            turns.add(Turn.User(text))
+            // Shown as queued at once; the next getRun says what the service queued.
+            queued.add(Queued("", text))
             call { io { client!!.send(a, going.thread, text, images, on) } }
             return
         }
         if (screen != Screen.Chat) {
             back = if (screen == Screen.New) Screen.Threads else screen
-            thread = null; threadName = text.lineSequence().first().take(80); turns.clear(); live = null
+            thread = null; threadName = text.lineSequence().first().take(80); turns.clear(); queued.clear(); hidden = 0; live = null
             screen = Screen.Chat
+            watchThread()
         }
         turns.add(Turn.User(text))
         runJob = viewModelScope.launch {
@@ -403,6 +461,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** When follow last read the thread, so a busy run doesn't ask for it on every poll. */
+    private var lastRead = 0L
+
+    /** A message sent during the run that the thread already shows as yours (the run took it). */
+    private fun shownAsSent(text: String) = turns.takeLast(4).any { it is Turn.User && it.text == text }
 
     private suspend fun follow(started: Started, notify: Boolean) {
         live = Live(started.run, started.thread)
@@ -427,21 +491,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 delay(2000); continue
             }
             since = status.next
-            var l = live ?: return
+            val l = live ?: return
             if (l.run != started.run) return
-            var refresh = false
-            val said = status.events.any { it.type == "text" }
-            for (ev in status.events) when (ev.type) {
-                "tool_call" -> l = l.copy(steps = l.steps.map { it.copy(done = true) } + Step(ev.id ?: "${l.steps.size}", ev.intention, ev.tool.orEmpty()))
-                "tool_result" -> l = l.copy(steps = l.steps.map { if (it.id == ev.id) it.copy(done = true) else it }, waiting = null)
-                "approval" -> { l = l.copy(waiting = ev.tool ?: ""); refresh = true }
-                "decision" -> l = l.copy(waiting = null)
-            }
             live = l.copy(partial = status.partial.orEmpty())
-            if (refresh) refreshInbox()
-            if (said || status.status != "running") reloadTurns()
+            if (status.status == "running" && thread == started.thread) {
+                // The service's queue, plus anything sent since that it hasn't seen yet.
+                val mine = queued.filter { it.id.isEmpty() && status.queued.none { q -> q.text == it.text } && !shownAsSent(it.text) }
+                val next = status.queued + mine
+                if (next != queued.toList()) { queued.clear(); queued.addAll(next) }
+            }
+            if (status.events.any { it.type == "approval" || it.type == "decision" }) refreshInbox()
+            // Steps and words are drawn from getItems: read it again when the run moved, at most once a second.
+            val now = System.currentTimeMillis()
+            if (status.events.isNotEmpty() && now - lastRead > 1000) { lastRead = now; reloadTurns() }
             if (status.status != "running") {
                 live = null
+                queued.clear()
+                reloadTurns()
+                // Queued messages the run ended without taking go back in the message box, to send or change.
+                if (status.unsent.isNotEmpty() && thread == started.thread) draft = (status.unsent + draft.trim()).filter(String::isNotBlank).joinToString("\n\n")
                 if (status.status == "error" && !status.stopped && status.error != "stopped") error = status.error ?: "The run failed."
                 if (notify && !Visible.on && store.notifyReplies) notifyFinished(started, status)
                 loadThreads()
@@ -457,7 +525,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val a = agent ?: return
         if (status.stopped || status.error == "stopped") return
         val text = if (status.status == "error") status.error.orEmpty() else try {
-            (io { client!!.turns(a, started.thread) }.lastOrNull() as? Turn.Agent)?.text.orEmpty()
+            (io { client!!.items(a, started.thread) }.turns.lastOrNull() as? Turn.Agent)?.text.orEmpty()
         } catch (_: IOException) {
             ""
         }

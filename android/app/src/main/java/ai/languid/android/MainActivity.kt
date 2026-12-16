@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Visible.on = true
+        model.resumed()
     }
 
     override fun onStop() {

@@ -19,7 +19,13 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.MutableSharedFlow
 import java.util.concurrent.TimeUnit
+
+/** An approval answered outside the app (Allow or Deny on a notification): the open app drops it from the Inbox at once. */
+object Events {
+    val answered = MutableSharedFlow<String>(extraBufferCapacity = 16)
+}
 
 /** Whether a Languid screen is on show; set by MainActivity. Nothing is notified while it is. */
 object Visible {
@@ -38,6 +44,8 @@ object Notifier {
     private const val EXTRA_REQUEST = "languid.request"
     private const val EXTRA_APPROVED = "languid.approved"
     private const val ACTION_ANSWER = "ai.languid.android.ANSWER"
+    /** The light theme's ink (Theme.kt Light.fg). */
+    private const val INK = 0xFF1C1A17.toInt()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("languid.notify", Context.MODE_PRIVATE)
 
@@ -118,6 +126,8 @@ object Notifier {
         val pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
+            // Ink, not the system's Material blue, for the icon and the Allow, Deny and Open actions.
+            .setColor(INK)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -147,6 +157,7 @@ class AnswerReceiver : BroadcastReceiver() {
             try {
                 Client(login).answer(approval, approved)
                 NotificationManagerCompat.from(context).cancel(id)
+                Events.answered.tryEmit(approval.uri)
             } catch (_: java.io.IOException) {
                 // Not answered (offline, or already answered elsewhere): the notification stays, and Open still works.
             } finally {

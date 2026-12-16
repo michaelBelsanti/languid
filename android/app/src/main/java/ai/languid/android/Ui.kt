@@ -93,9 +93,16 @@ fun App(m: AppModel = viewModel()) {
             ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    Box(Modifier.fillMaxSize().background(c.bg).systemBarsPadding().imePadding()) {
-        if (!m.signedIn) SignIn(m) else Main(m)
-        m.error?.let { ErrorLine(it) { m.error = null } }
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            if (!m.signedIn) SignIn(m) else Main(m)
+        }
+        // Menus and sheets dim the whole screen, under the status bar too.
+        if (m.signedIn) {
+            if (m.threadMenu && m.screen == Screen.Chat) ThreadMenu(m) { m.threadMenu = false }
+            AttachSheet(m)
+        }
+        m.error?.let { Box(Modifier.systemBarsPadding()) { ErrorLine(it) { m.error = null } } }
     }
 }
 
@@ -206,7 +213,8 @@ fun SignIn(m: AppModel) {
             Text("Waiting for sign-in", T.sm.copy(color = c.muted))
             Spacer(Modifier.height(8.dp))
             Btn("Cancel", quiet = true) { m.cancelSignIn() }
-            LaunchedEffect(s.url) { open(ctx, s.url) }
+            // Once per sign-in: a rotation or a theme change recreates this screen, not the sign-in.
+            LaunchedEffect(s.url) { if (m.browserOpenedFor != s.login) { m.browserOpenedFor = s.login; open(ctx, s.url) } }
         }
     }
 }
@@ -215,11 +223,10 @@ fun SignIn(m: AppModel) {
 
 @Composable
 fun Main(m: AppModel) {
-    var menu by remember { mutableStateOf(false) }
-    BackHandler(enabled = m.attachSheet || menu || m.screen != Screen.Threads) {
+    BackHandler(enabled = m.attachSheet || m.threadMenu || m.screen != Screen.Threads) {
         when {
             m.attachSheet -> m.attachSheet = false
-            menu -> menu = false
+            m.threadMenu -> m.threadMenu = false
             m.screen == Screen.Chat -> m.go(m.back)
             m.screen == Screen.MemoryFile -> m.go(Screen.Memory)
             m.screen in AGENT_PAGES -> m.go(Screen.Settings)
@@ -232,7 +239,7 @@ fun Main(m: AppModel) {
                 Screen.Inbox -> InboxScreen(m)
                 Screen.Threads -> ThreadsScreen(m)
                 Screen.New -> NewScreen(m)
-                Screen.Chat -> ChatScreen(m, onMenu = { menu = true })
+                Screen.Chat -> ChatScreen(m, onMenu = { m.threadMenu = true })
                 Screen.Settings -> SettingsScreen(m)
                 Screen.Memory -> MemoryScreen(m)
                 Screen.MemoryFile -> MemoryFileScreen(m)
@@ -243,8 +250,6 @@ fun Main(m: AppModel) {
         if (m.screen == Screen.Threads || m.screen == Screen.New) Composer(m)
         if (m.screen != Screen.Chat && m.screen != Screen.Settings && m.screen !in AGENT_PAGES && m.screen != Screen.MemoryFile) Dock(m)
     }
-    if (menu && m.screen == Screen.Chat) ThreadMenu(m) { menu = false }
-    AttachSheet(m)
 }
 
 /**
@@ -295,7 +300,8 @@ fun Dock(m: AppModel) {
     ) {
         DockSlot(m, Screen.Threads, "Threads", Icons.threads)
         DockSlot(m, Screen.Inbox, "Inbox", Icons.inbox, count = m.approvals.size)
-        DockSlot(m, Screen.New, "New thread", Icons.new)
+        // A pen, so it isn't a second + beside the message box's.
+        DockSlot(m, Screen.New, "New thread", Icons.rename)
     }
 }
 
@@ -572,8 +578,10 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
     val list = rememberLazyListState()
     val live = m.live
     val asking = m.approvals.firstOrNull { it.agent == m.agent && it.thread != null && it.thread == m.thread }
-    val count = m.turns.size + (if (live != null || asking != null) 1 else 0)
-    LaunchedEffect(count, live?.partial, live?.steps?.size) { if (count > 0) list.animateScrollToItem(count - 1) }
+    val count = m.turns.size + (if (live != null || asking != null) 1 else 0) + m.queued.size
+    LaunchedEffect(count, live?.partial, m.turns.lastOrNull()) { if (count > 0) list.animateScrollToItem(count - 1) }
+    // The run's own turn: the entries after your last message, drawn open while it goes.
+    val lastYou = m.turns.indexOfLast { it is Turn.User }
     val state = when {
         asking != null -> "waiting for approval"
         live != null -> "working"
@@ -598,6 +606,9 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
         ) {
             items(m.turns.size) { i ->
+                val going = live != null && i > lastYou
+                // Reply actions go under the turn's last reply only, never under in-between lines.
+                val final = !going && (i == m.turns.lastIndex || m.turns[i + 1] is Turn.User)
                 when (val t = m.turns[i]) {
                     is Turn.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         Text(t.text, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 22.sp), Modifier.widthIn(max = 300.dp).clip(Panel).background(c.tint2).padding(horizontal = 14.dp, vertical = 9.dp))
@@ -607,48 +618,34 @@ fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
                         Text("Task · ${t.title} · ${t.outcome}", T.sm.copy(color = c.muted))
                         if (t.reply.isNotBlank()) Markdown(t.reply)
                     }
-                    is Turn.Agent -> AgentTurn(t)
+                    is Turn.Agent -> AgentTurn(t, going, final)
                 }
             }
             if (live != null || asking != null) item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (live != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Running(c.fg, 16.dp)
-                            val n = live.steps.size
-                            Text(if (n == 0) "Working" else "Working · $n ${if (n == 1) "step" else "steps"}", T.sm.copy(color = c.fg))
-                        }
-                        Steps(live.steps)
-                    }
                     asking?.let { InlineApproval(m, it) }
-                    if (live != null && live.partial.isNotBlank()) Markdown(live.partial)
+                    // What the agent is writing now, until getItems has it.
+                    val said = (m.turns.lastOrNull() as? Turn.Agent)?.text?.trim().orEmpty()
+                    if (live != null && live.partial.isNotBlank() && live.partial.trim() != said) Markdown(live.partial)
+                    if (live != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Running(c.fg, 16.dp)
+                        Text("Working", T.sm.copy(color = c.muted))
+                    }
                 }
             }
+            items(m.queued.size) { i -> QueuedBubble(m.queued[i].text) }
         }
         Composer(m, inThread = true, asking = asking != null)
     }
 }
 
-/** The run's latest steps: what the agent said it's doing and the tool it called; older ones fade toward the top. */
+/** A message waiting for the run's next turn: your bubble, with Queued under it. */
 @Composable
-fun Steps(steps: List<Step>) {
+fun QueuedBubble(text: String) {
     val c = T.c
-    val shown = steps.takeLast(5)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 2.dp)) {
-        shown.forEachIndexed { i, s ->
-            val fromEnd = shown.size - 1 - i
-            val current = fromEnd == 0 && !s.done
-            // Two lines: the whole title, wrapping, then the tool in faint small text under it (docs/design-system.md, Tool line).
-            Row(Modifier.alpha((1f - fromEnd * 0.2f).coerceAtLeast(0.25f)), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(14.dp, 20.dp), contentAlignment = Alignment.Center) {
-                    if (current) Box(Modifier.size(6.dp).clip(CircleShape).background(c.fg)) else Glyph(Icons.done, c.muted, 14.dp)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(s.text ?: s.tool, T.sm.copy(color = if (current) c.fg else c.muted))
-                    if (s.text != null && s.tool.isNotBlank()) Text(s.tool, T.xs.copy(color = c.faint))
-                }
-            }
-        }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text, T.md.copy(color = c.muted, fontSize = 15.sp, lineHeight = 22.sp), Modifier.widthIn(max = 300.dp).clip(Panel).border(1.dp, c.line, Panel).padding(horizontal = 14.dp, vertical = 9.dp))
+        Text("Queued", T.xs.copy(color = c.faint), Modifier.padding(end = 6.dp))
     }
 }
 
@@ -679,19 +676,25 @@ fun stepCount(steps: Int, calls: List<Call>): String {
     return (if (steps == 1) "1 step" else "$steps steps") + if (failed > 0) " · $failed didn't work" else ""
 }
 
-/** What the agent said, after its work folded to a count that opens into every step, and why it stopped when it failed. */
+/**
+ * What the agent said, after its work folded to a count that opens into every step, and why it stopped when it failed.
+ * While its run goes (`going`) the steps are open and the running one is marked; Copy goes under the turn's last reply only.
+ */
 @Composable
-fun AgentTurn(t: Turn.Agent) {
+fun AgentTurn(t: Turn.Agent, going: Boolean = false, final: Boolean = true) {
     val c = T.c
-    var open by remember(t) { mutableStateOf(false) }
+    // null until you open or close it: open while the run goes, folded after.
+    var chosen by remember { mutableStateOf<Boolean?>(null) }
+    val open = chosen ?: going
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (t.steps > 0) {
             val canOpen = t.calls.isNotEmpty()
             Row(
-                Modifier.clip(Pill).let { if (canOpen) it.clickable { open = !open } else it }.padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                Modifier.clip(Pill).let { if (canOpen) it.clickable { chosen = !open } else it }.padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Glyph(if (t.calls.any { it.status == "failed" }) Icons.x else Icons.done, c.muted, 14.dp)
+                if (t.calls.any { it.status == "running" }) Running(c.muted, 14.dp)
+                else Glyph(if (t.calls.any { it.status == "failed" }) Icons.x else Icons.done, c.muted, 14.dp)
                 Text(stepCount(t.steps, t.calls), T.sm.copy(color = c.muted))
                 if (canOpen) Glyph(Icons.down, c.muted, 14.dp, Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f })
             }
@@ -703,7 +706,7 @@ fun AgentTurn(t: Turn.Agent) {
         }
         if (t.text.isNotBlank()) {
             Markdown(t.text)
-            CopyButton(t.text)
+            if (final) CopyButton(t.text)
         }
         t.error?.let { Text(it, T.sm.copy(color = if (t.errorTone == "action") c.fg else c.muted)) }
     }
@@ -733,11 +736,14 @@ fun CallRow(s: Call) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(14.dp, 20.dp), contentAlignment = Alignment.Center) {
-                if (s.status == "failed") Box(Modifier.size(7.dp).clip(CircleShape).border(1.5.dp, c.fg, CircleShape))
-                else Box(Modifier.size(4.dp).clip(CircleShape).background(c.faint))
+                when (s.status) {
+                    "failed" -> Box(Modifier.size(7.dp).clip(CircleShape).border(1.5.dp, c.fg, CircleShape))
+                    "running" -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.fg))
+                    else -> Box(Modifier.size(4.dp).clip(CircleShape).background(c.faint))
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(s.what.ifBlank { s.call }, T.sm.copy(color = c.muted))
+                Text(s.what.ifBlank { s.call }, T.sm.copy(color = if (s.status == "running") c.fg else c.muted))
                 if (s.where.isNotBlank()) Text(s.where, T.xs.copy(color = c.faint))
             }
         }
@@ -757,7 +763,7 @@ fun ThreadMenu(m: AppModel, close: () -> Unit) {
         val r = renaming
         if (r == null) {
             Column(
-                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 58.dp).width(200.dp)
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 58.dp).width(200.dp)
                     .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(6.dp),
             ) {
                 MenuRow(Icons.rename, "Rename") { renaming = m.threadName }
@@ -766,7 +772,7 @@ fun ThreadMenu(m: AppModel, close: () -> Unit) {
         } else {
             val focus = remember { FocusRequester() }
             Column(
-                Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 58.dp).fillMaxWidth()
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 58.dp).fillMaxWidth()
                     .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -885,7 +891,7 @@ fun AttachSheet(m: AppModel) {
         AnimatedVisibility(m.attachSheet, enter = slideInVertically(quick()) { it / 3 } + fadeIn(quick()), exit = slideOutVertically(quick()) { it / 3 } + fadeOut(quick())) {
             Column(
                 Modifier.fillMaxWidth().clip(Sheet).background(c.bg).border(1.dp, c.line, Sheet).solid()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
+                    .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).clip(Pill).background(c.line))
@@ -990,7 +996,7 @@ fun SettingsScreen(m: AppModel) {
             item {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Glyph(Icons.settings, c.fg, 20.dp)
+                        Glyph(Icons.theme, c.fg, 20.dp)
                         Text("Theme", T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
                         val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
                         Segments(modes.map { it.second }, modes.indexOfFirst { it.first == m.theme }, { m.pickTheme(modes[it].first) })
@@ -999,7 +1005,7 @@ fun SettingsScreen(m: AppModel) {
                 }
             }
             item { Label("Account", Modifier.padding(top = 24.dp, bottom = 4.dp)) }
-            item { LinkRow(Icons.settings, "Models and keys") { open(ctx, m.web("/settings/models")) } }
+            item { LinkRow(Icons.key, "Models and keys") { open(ctx, m.web("/settings/models")) } }
             item { LinkRow(Icons.external, "Open Languid on the web") { open(ctx, m.web("/")) } }
             item {
                 Column {
@@ -1097,7 +1103,7 @@ private fun FileRow(m: AppModel, f: MemoryFile) {
             Box(Modifier.padding(top = 1.dp)) { Glyph(if (f.pinned) Icons.pin else Icons.book, c.fg, 18.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(f.path, T.sm.copy(color = c.fg), Modifier.weight(1f, fill = false), maxLines = 1)
+                    Text(f.name, T.sm.copy(color = c.fg), Modifier.weight(1f, fill = false), maxLines = 1)
                     if (f.readOnly) LockTag()
                 }
                 if (f.description.isNotBlank()) Text(f.description, T.xs.copy(color = c.muted), maxLines = 2)
@@ -1122,7 +1128,7 @@ fun MemoryFileScreen(m: AppModel) {
     val f = m.file ?: return
     val text = m.fileText
     Column(Modifier.fillMaxSize()) {
-        SubHeader(f.path, listOfNotNull(if (f.pinned) "Pinned" else null, "${group(f.chars)} characters").joinToString(" · ")) { m.go(Screen.Memory) }
+        SubHeader(f.name, listOfNotNull(if (f.pinned) "Pinned" else null, "${group(f.chars)} characters").joinToString(" · ")) { m.go(Screen.Memory) }
         if (text == null) Loading() else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (f.description.isNotBlank()) item { Text(f.description, T.sm.copy(color = c.muted)) }
             item {

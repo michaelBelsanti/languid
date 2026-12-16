@@ -54,6 +54,8 @@ object Icons {
     const val lock = "M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3" // memory page ICON_LOCK
     const val copy = "M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" // ICON_COPY
     const val forward = "M10 7l5 5-5 5" // ICON_CHEVRON
+    const val theme = "M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z" // no web icon: a crescent, for Theme
+    const val key = "M4.5 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0M10.5 13l8.5-8.5M15.5 8l2.5 2.5M17.5 6l2 2" // no web icon: Models and keys
     const val external = "M13.5 5.5h5v5M18.5 5.5 11 13M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5" // ICON_EXTERNAL
 }
 

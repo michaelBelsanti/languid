@@ -5919,7 +5919,8 @@ export function createService(opts: ServeOptions) {
       return fileCall(() => {
         const dir = normalizePath(typeof path === 'string' ? path : FILE_ROOT, { folder: true })
         const files = s.fileEntries().filter((f) => !dir || f.path === dir || f.path.startsWith(`${dir}/`)).sort((a, b) => (a.path < b.path ? -1 : 1))
-        return { files: files.map((f) => ({ ...f, path: shown(f.path) })) }
+        // `name`: the path as the web's Memory page shows it, without the record root, so apps only draw it.
+        return { files: files.map((f) => ({ ...f, path: shown(f.path), name: f.path })) }
       })
     },
     'ai.languid.file.read': async ({ agent, path }, caller) => {
