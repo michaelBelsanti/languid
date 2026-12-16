@@ -139,6 +139,8 @@ test('Familiars: seats come from the subscription, and each seat brings $4 of cr
   const { FAMILIAR_CREDIT_USD, isPlan } = await import('../src/billing.ts')
   assert.ok(isPlan('familiar'))
   const state = owner()
+  // Periods measured from now: a fixed end date (2027-01-15) started prorating the first seat once it was under a month away.
+  const end = Math.floor(Date.now() / 1000) + 31 * 86_400
   const sub = (quantity: number, end: number, status = 'active') => ({
     type: 'customer.subscription.updated',
     data: { object: { id: 'sub_f', customer: 'cus_1', status, quantity, current_period_end: end, metadata: { kind: 'familiar', did: 'did:x' } } },
@@ -147,27 +149,27 @@ test('Familiars: seats come from the subscription, and each seat brings $4 of cr
   applyStripeEvent(state, { type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_f', client_reference_id: 'did:x', payment_status: 'paid', metadata: { kind: 'familiar', did: 'did:x' } } } })
   assert.equal(state.billing['did:x'].familiar.seats, 1)
   assert.equal(state.owners['did:x'].budgetUsd, 5)
-  applyStripeEvent(state, sub(1, 1_800_000_000))
+  applyStripeEvent(state, sub(1, end))
   assert.equal(state.owners['did:x'].budgetUsd, 5 + FAMILIAR_CREDIT_USD)
   // Redelivered, then a second seat mid-month: only the new seat's share.
-  applyStripeEvent(state, sub(1, 1_800_000_000))
-  applyStripeEvent(state, sub(2, 1_800_000_000))
+  applyStripeEvent(state, sub(1, end))
+  applyStripeEvent(state, sub(2, end))
   assert.equal(state.billing['did:x'].familiar.seats, 2)
   assert.equal(state.owners['did:x'].budgetUsd, 5 + 2 * FAMILIAR_CREDIT_USD)
   // Down to one and back up in the same month: nothing more. Next month: both seats.
-  applyStripeEvent(state, sub(1, 1_800_000_000))
-  applyStripeEvent(state, sub(2, 1_800_000_000))
+  applyStripeEvent(state, sub(1, end))
+  applyStripeEvent(state, sub(2, end))
   assert.equal(state.owners['did:x'].budgetUsd, 5 + 2 * FAMILIAR_CREDIT_USD)
-  applyStripeEvent(state, sub(2, 1_802_600_000))
+  applyStripeEvent(state, sub(2, end + 2_600_000))
   assert.equal(state.owners['did:x'].budgetUsd, 5 + 4 * FAMILIAR_CREDIT_USD)
   // A failed payment grants nothing; history labels it.
-  applyStripeEvent(state, sub(2, 1_805_200_000, 'past_due'))
+  applyStripeEvent(state, sub(2, end + 5_200_000, 'past_due'))
   assert.equal(state.owners['did:x'].budgetUsd, 5 + 4 * FAMILIAR_CREDIT_USD)
   assert.ok(grantsOf(state, 'did:x').every((g) => g.source === 'familiar'))
   // An owner with no budget (unlimited) isn't capped by a grant.
   const open = owner()
   delete open.owners['did:x'].budgetUsd
-  applyStripeEvent(open, sub(1, 1_800_000_000))
+  applyStripeEvent(open, sub(1, end))
   assert.equal(open.owners['did:x'].budgetUsd, undefined)
 })
 
