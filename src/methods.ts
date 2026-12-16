@@ -1051,7 +1051,7 @@ const putCase: Method = {
   nsid: 'ai.languid.eval.putCase',
   kind: 'procedure',
   description:
-    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns or machine runs and checks, optional seed records). Its checks stay its own, as written: to grade live replies, propose a grader with putGrader. Writing the same rkey again replaces your case. You can\'t change your principal\'s cases. Then run it with startRun.',
+    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns or machine runs and checks, optional seed records). Live grading needs putGrader. Writing the same rkey again replaces your case. You can\'t change your principal\'s cases. Then run it with startRun.',
   input: obj({ rkey: str('Case key: a short slug, e.g. "asks-before-booking"'), case: { type: 'object', description: 'The ai.languid.eval.case record' } }, ['rkey', 'case']),
   output: obj({ uri: str('Case URI'), cid: str('Case CID') }, ['uri', 'cid']),
   target: () => ({ repo: 'self', collection: NSID.evalCase, write: true }),
