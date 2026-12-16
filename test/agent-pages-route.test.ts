@@ -59,8 +59,9 @@ test('agent pages at its handle: Apps opens, Memory saves an empty file, Threads
   const handle = entry.agent.handle
   const apps = await view(`/agents/${handle}/apps`)
   assert.equal(apps.status, 200, apps.html.slice(0, 400))
-  assert.match(apps.html, /<a[^>]*aria-current="page"[^>]*>Apps<\/a>/)
-  assert.doesNotMatch(apps.html, /<a[^>]*aria-current="page"[^>]*>Settings<\/a>/)
+  // Apps is a row of the agent's Settings: the header's gear is current, and its trail leads back to Settings.
+  assert.match(apps.html, /<a class="top-gear" href="[^"]+\/settings"[^>]*aria-current="page"/)
+  assert.match(apps.html, /<p class="k-crumb"><a href="[^"]+\/settings">Settings<\/a><\/p>/)
   assert.equal((await view(`/agents/${entry.name}/apps`)).location, `/agents/${handle}/apps`)
   assert.equal((await view(`/agents/${handle}/apps`, otherWeb)).status, 404)
 

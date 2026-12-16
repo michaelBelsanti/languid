@@ -49,9 +49,10 @@ import { speedOf, WAITING_SHOWN, type Speed } from './speed.ts'
 import { describeRunError, type RunErrorView } from './run-error.ts'
 import { agentSpend, CAPPED_FOR_AGENT, capCards, capRefusal, overCap, MAX_DAILY_CAP, parseCap, setSpendCap, SpendCapError, spendCapOf } from './spend-caps.ts'
 import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused, PAUSE_AFTER, pauseCards, pausedRoutines, pauseReason, type RoutinePauses, tracked } from './routine-pause.ts'
+import { addPausedRoutines, agentPauseOf, dropPausedRoutines, isPaused, pauseAgent, resumeAgent, type PauseDeps, type PauseResult, type ResumeResult } from './agent-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setOwnerSignIn, setSelfAgentSessions } from './manager.ts'
+import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, deactivateAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setOwnerSignIn, setSelfAgentSessions } from './manager.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { rateLimitMessage, Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
@@ -126,7 +127,6 @@ import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.
 import { cardsFor as mcpCardsFor, clearCard as clearMcpCard, serverName, setCard as setMcpCard } from './mcp-signin-cards.ts'
 import { guardedMcpFetch } from './mcp-net.ts'
 import { chatAppsPage } from './apps-page.ts'
-import { agentsListPage } from './agents-list-page.ts'
 import type { AppsHub } from './account-apps-page.ts'
 import { CONNECT_APPS, PendingConnects, } from './mcp-connect.ts'
 import { authWords, connection, CONNECTIONS, DELVE_APPVIEW } from './connections.ts'
@@ -186,7 +186,8 @@ import { harnessRecords, indexAgent, WorkIndex } from './work-index.ts'
 import { adminLifecycleRoutes } from './routes/admin-lifecycle.ts'
 import { FileIndex, PassageIndexer } from './file-index.ts'
 import { AGENT_OWN, blockChanges, flattenInherited, isMemoryMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, NEVER_EXPIRES, askingThreads, parked, parkedView, recordKey, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
-import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
+import { forgetUsage, machineUsage, ownerUsage, summarizeUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
+import { AGENTS_PATH, agentsPage, agentsQuery, type AgentRow } from './agents-page.ts'
 import { chatKind, clientTurnRun, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
@@ -249,6 +250,8 @@ import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
+import { computeRoutes } from './routes/compute.ts'
+import { flyKeys, modalKeys } from './compute-keys.ts'
 import { layoutRoutes } from './routes/layout.ts'
 import { blueskyRoutes, socialSettings } from './routes/bluesky.ts'
 import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.ts'
@@ -1528,6 +1531,14 @@ export function createService(opts: ServeOptions) {
   async function resumeRoutines(h: Harness, provider: string, why: string) {
     const name = h.entry.name
     const list = pausedRoutines(reads.view(), name, provider)
+    // Its owner paused the agent (src/agent-pause.ts): they stay off, and its Resume turns them on.
+    if (list.length && isPaused(reads.view(), name)) {
+      editPauses((st) => {
+        for (const [rkey] of list) clearRoutine(st, name, rkey)
+        addPausedRoutines(st, name, list.map(([rkey]) => rkey))
+      })
+      return log(`${name}: ${list.length} routine(s) kept off for Resume: the agent is paused (${provider}: ${why})`)
+    }
     for (const [rkey] of list) {
       const m = h.recordsOf<Machine>(NSID.machine).find((x) => x.rkey === rkey)
       try {
@@ -9116,6 +9127,97 @@ export function createService(opts: ServeOptions) {
     return cap === null ? {} : { dailyUsd: cap }
   }
 
+  // ---- Many agents at once (Cameron, 2026-12-16): the /agents table offers Change model, Pause, Resume and Add to
+  // group; the CLI does those and the destructive ones (delete). Each takes a list and answers one result per agent.
+
+  /** What pauseAgent and resumeAgent need, for `h`: its routines through the service's own update. */
+  const pauseDeps = (h: Harness): PauseDeps => ({
+    view: () => reads.view(),
+    edit: editPauses,
+    routines: () => withLock(h.entry.name, () => migrated(h)),
+    setEnabled: async (rkey, enabled) => void (await updateMachine(h, rkey, { enabled }, h.entry.owner, undefined, enabled ? {} : { pausing: true })),
+  })
+  /** Pause an agent of `by`'s (a DID): its routines that are on go off, remembered for Resume (src/agent-pause.ts). For the CLI and the web. */
+  async function pauseAgentNow(h: Harness, by: string): Promise<PauseResult> {
+    const r = await pauseAgent(h.entry.name, pauseDeps(h), by)
+    log(`${h.entry.name}: paused by ${by}; ${r.turnedOff} routine(s) turned off${r.failed.length ? `, ${r.failed.length} failed` : ''}`)
+    return r
+  }
+  /** Resume a paused agent: only the routines pausing turned off go back on. For the CLI and the web. */
+  async function resumeAgentNow(h: Harness): Promise<ResumeResult> {
+    const r = await resumeAgent(h.entry.name, pauseDeps(h))
+    if (r.wasPaused) log(`${h.entry.name}: resumed; ${r.turnedOn} routine(s) turned back on${r.failed.length ? `, ${r.failed.length} failed` : ''}`)
+    return r
+  }
+  /** Whether an agent is paused by its owner (src/agent-pause.ts). */
+  const agentPaused = (name: string) => isPaused(reads.view(), name)
+  /** Pause `name`, an agent of `owner`'s; throws when it isn't theirs or a routine couldn't be turned off. */
+  async function pauseAgentByName(name: string, owner: string): Promise<void> {
+    const r = await pauseAgentNow(await store(name, owner), owner)
+    if (r.failed.length) throw new Error(`${r.failed.length} routine(s) couldn't be turned off: ${r.failed[0]!.error}`)
+  }
+  /** Resume `name`, an agent of `owner`'s; throws when it isn't theirs or a routine couldn't be turned back on. */
+  async function resumeAgentByName(name: string, owner: string): Promise<void> {
+    const r = await resumeAgentNow(await store(name, owner))
+    if (r.failed.length) throw new Error(`${r.failed.length} routine(s) couldn't be turned back on: ${r.failed[0]!.error}`)
+  }
+  /**
+   * Delete an agent: its runs stop, its accounts are deactivated (restorable with languid admin restore-agent until
+   * purgeAfter) and the service forgets it. The same steps as Settings → Delete (routes/agent-settings.ts).
+   */
+  async function deleteAgentNow(name: string, by: { did: string; handle?: string }): Promise<Date> {
+    if (isOpsAgent(reads.view(), name)) throw invalid(OPS_AGENT_KEPT)
+    const purgeAfter = await withLock(name, async () => {
+      for (const r of runs.list()) if (r.agent === name && r.status === 'running') await runs.controls(r.id)?.stop(true)
+      const space = reads.agent(name)?.space
+      const { purgeAfter } = await deactivateAgent(readState(), name)
+      if (space) workIndex.purge(space)
+      discord.forgetAgent(name)
+      telegram.forgetAgent(name)
+      stores.delete(name)
+      loadedStores.delete(name)
+      storeSpaces.delete(name)
+      storeLastUsed.delete(name)
+      telemetries.delete(name)
+      wakeupRetry.delete(name)
+      return purgeAfter
+    })
+    log(`${by.handle ?? by.did} deleted ${name}; its account is deactivated until ${purgeAfter.toISOString()}`)
+    return purgeAfter
+  }
+  /** At most this many agents in one call: the CLI sends longer lists in parts. */
+  const MANY_AGENTS = 100
+  /** Run `fn` on each of the caller's agents in `input.agents`, one after another; each answers ok or its error. */
+  async function forAgents<T extends Record<string, unknown>>(input: Record<string, unknown> | undefined, caller: { did: string }, fn: (h: Harness) => Promise<T>) {
+    const list = input?.agents
+    if (!Array.isArray(list) || !list.length || list.some((a) => typeof a !== 'string' || !a)) throw invalid('agents is a list of agent names or handles')
+    if (list.length > MANY_AGENTS) throw invalid(`at most ${MANY_AGENTS} agents in one call`)
+    const results: ({ agent: string; ok: true } & T | { agent: string; ok: false; error: string })[] = []
+    for (const typed of new Set(list as string[])) {
+      const agent = agentNameOf(reads.view(), typed) ?? typed
+      try {
+        results.push({ agent, ok: true, ...(await fn(await store(agent, caller.did))) })
+      } catch (e) {
+        results.push({ agent, ok: false, error: errMsg(e) })
+      }
+    }
+    return { results }
+  }
+  // Pause agents: their routines that are on go off, and Resume turns only those back on. Owner only.
+  procedures['ai.languid.agent.pause'] = (input, caller) => forAgents(input, caller, async (h) => {
+    const r = await pauseAgentNow(h, caller.did)
+    return { already: r.already, routines: r.turnedOff, ...(r.failed.length ? { failed: r.failed.length } : {}) }
+  })
+  procedures['ai.languid.agent.resume'] = (input, caller) => forAgents(input, caller, async (h) => {
+    const r = await resumeAgentNow(h)
+    return { wasPaused: r.wasPaused, routines: r.turnedOn, ...(r.failed.length ? { failed: r.failed.length } : {}) }
+  })
+  // Delete agents (CLI only on the web's side: Settings → Delete is one agent). `confirm` must be "delete". Owner only.
+  procedures['ai.languid.agent.delete'] = (input, caller) => {
+    if (input?.confirm !== 'delete') throw invalid('confirm must be "delete": deleting agents stops them and deactivates their accounts')
+    return forAgents(input, caller, async (h) => ({ purgeAfter: (await deleteAgentNow(h.entry.name, caller)).toISOString() }))
+  }
+
   // What each of the caller's agents spent over the last `days` days, today, its cap, and its models. Owner only.
   queries['ai.languid.usage.byAgent'] = async (input, caller) => {
     const days = input?.days === undefined ? 1 : Number(input.days)
@@ -11552,7 +11654,9 @@ export function createService(opts: ServeOptions) {
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
         // No pictures for agents: the header's switcher gives each an initial (Cameron, 2026-12-08).
-        const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}) }))
+        // Most recently active first: the switcher lists the first few (src/web.ts SWITCH_RECENT).
+        const latest = new Map(names.map((n) => [n, loadedStores.get(n)?.threadList()[0]?.updatedAt ?? '']))
+        const agents = [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!)).map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}) }))
         const avatar = avatarOf(who.did)
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - ownerSpent(state, who.did))
@@ -11619,7 +11723,7 @@ export function createService(opts: ServeOptions) {
           )
         }
         // An agent's page: no head of its own (its pages are in the rail, the header names it), and a gear to its Settings.
-        if (here && names.includes(here)) gear = agentGear(here, path === `${agentBase(here)}/settings` || path.startsWith(`${agentBase(here)}/settings/`))
+        if (here && names.includes(here)) gear = agentGear(here, [`${agentBase(here)}/settings`, `${agentBase(here)}/apps`].some((p) => path === p || path.startsWith(`${p}/`)))
         // Rail clicks are counted (POST /nav-click) only for owners who share usage.
         if (sharesUsage(who.did)) {
           body = body.replace('<aside class="app-nav rail"', '<aside class="app-nav rail" data-usage')
@@ -14282,6 +14386,8 @@ export function createService(opts: ServeOptions) {
       syncNetwork(h)
       // Turned on or off (by its owner, or on by resumeRoutines): a pause for its model's sign-in, and its count, are over.
       if (typeof input?.enabled === 'boolean' && !o.pausing && tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
+      // On a paused agent, turning it on or off is the owner's choice: Resume leaves it as it is.
+      if (typeof input?.enabled === 'boolean' && !o.pausing && agentPauseOf(reads.view(), h.entry.name)) editPauses((st) => dropPausedRoutines(st, h.entry.name, [rkey]))
       // Turned on by its owner: its waiting runs go on the next tick, not after the failures' hold (which outlives restarts).
       if (input?.enabled === true && !o.pausing) wakeupRetry.delete(h.entry.name)
       return { machine: record }
@@ -14301,6 +14407,7 @@ export function createService(opts: ServeOptions) {
       syncHook(h.entry.name, rkey, undefined)
       syncNetwork(h)
       if (tracked(reads.view(), h.entry.name, rkey)) editPauses((st) => clearRoutine(st, h.entry.name, rkey))
+      if (agentPauseOf(reads.view(), h.entry.name)) editPauses((st) => dropPausedRoutines(st, h.entry.name, [rkey]))
       return {}
     })
   }
@@ -14461,6 +14568,116 @@ export function createService(opts: ServeOptions) {
     // Each agent's latest activity once, not twice per comparison.
     const latest = new Map(names.map((n) => [n, loadedStores.get(n)?.threadList()[0]?.updatedAt ?? '']))
     return [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!))[0]
+  }
+
+  /**
+   * The Agents table's rows (src/agents-page.ts): from state, loaded stores, usage and the groups index only, no read per
+   * agent, so it stays quick for thousands. Model and last activity come from a loaded store's config and threads, else the
+   * agent's latest call.
+   */
+  function agentTableRows(owner: string): AgentRow[] {
+    const state = reads.view()
+    const names = agentsOf(state, owner)
+    const states = agentStates(names)
+    const spend = new Map(summarizeUsage(state, owner, 30).byAgent.map((a) => [a.name, a.totals]))
+    const lastCall = new Map<string, { at: string; model: string }>()
+    for (const c of ownerUsage(state, owner)?.recent ?? []) if (!lastCall.has(c.agent)) lastCall.set(c.agent, { at: c.at, model: c.model })
+    return names.map((name) => {
+      const e = state.agents[name]
+      const h = loadedStores.get(name)
+      const latest = h?.threadList()[0]?.updatedAt
+      const call = lastCall.get(name)
+      const model = h ? `${h.config.provider}/${h.config.model}` : call?.model
+      const st = states[name]?.state
+      const groupRows = groupsEnabled().on ? groups.index.groups(e.agent.did).filter((g) => g.status === 'member').map((g) => ({ handle: g.handle, label: g.displayName ?? g.handle })) : []
+      return {
+        name,
+        label: isOwnAccountAgent(e.agent.did, owner) ? e.agent.handle : displayNameOf(e),
+        handle: e.agent.handle,
+        state: agentPaused(name) ? 'paused' : st === 'running' || st === 'waiting' ? st : 'idle',
+        ...(model ? { model: canonicalModelId(model) } : {}),
+        ...((latest ?? call?.at) ? { lastActive: [latest, call?.at].filter(Boolean).sort().at(-1)! } : {}),
+        spendUsd: spend.get(name)?.cost ?? 0,
+        groups: groupRows,
+      }
+    })
+  }
+
+  /** `/agents`: the Agents table (GET), and its bulk bar (POST): Change model, Pause, Resume, Add to group. One agent: its Settings. */
+  async function agentsTableRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    if (req.method === 'POST') {
+      if (!logins?.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      const form = new URLSearchParams(await readText(req, 512 * 1024))
+      const backTo = (form.get('back') ?? '').startsWith(`${AGENTS_PATH}`) && !/[\r\n\\]/.test(form.get('back') ?? '') ? form.get('back')! : AGENTS_PATH
+      const back = (text: string, error = false) => {
+        issueNotice(who.did, AGENTS_PATH, error ? 'error' : 'done', text)
+        return seeOther(res, `${backTo}${backTo.includes('?') ? '&' : '?'}${new URLSearchParams(error ? { error: text } : { done: text })}`)
+      }
+      const mine = new Set(agentsOf(reads.view(), who.did))
+      const picked = [...new Set(form.getAll('agent'))].filter((a) => mine.has(a)).slice(0, 1000)
+      if (!picked.length) return back('Select one or more agents.', true)
+      const action = form.get('action')
+      const each = async (fn: (name: string) => Promise<void>) => {
+        const failed: string[] = []
+        for (const name of picked) await fn(name).catch((e: unknown) => {
+          log(`agents table: ${action} for ${name} failed: ${e instanceof Error ? e.message : String(e)}`)
+          failed.push(name)
+        })
+        return failed
+      }
+      const said = (verb: string, failed: string[]) =>
+        failed.length ? back(`${verb} ${picked.length - failed.length} of ${picked.length}. Not done: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? '…' : ''}.`, true) : back(`${verb} ${picked.length} agent${picked.length === 1 ? '' : 's'}.`)
+      if (action === 'model') {
+        const value = canonicalModelId(form.get('model') ?? '')
+        const at = value.indexOf('/')
+        const m = at > 0 ? (await (await ownerModels(who.did)).getAvailable()).find((x) => x.provider === value.slice(0, at) && x.id === value.slice(at + 1)) : undefined
+        if (!m) return back('Pick a model.', true)
+        const failed = await each(async (name) => {
+          const h = await store(name, who.did)
+          await withLock(name, () => h.setModel(m.provider, m.id))
+        })
+        log(`${who.handle} set ${picked.length} agents' model to ${value} from the Agents table`)
+        noteRecentModel(who.did, value)
+        return said(`Switched to ${m.name}:`, failed)
+      }
+      if (action === 'pause' || action === 'resume') {
+        const failed = await each(async (name) => (action === 'pause' ? pauseAgentByName(name, who.did) : resumeAgentByName(name, who.did)))
+        return said(action === 'pause' ? 'Paused' : 'Resumed', failed)
+      }
+      if (action === 'group') {
+        const group = (form.get('group') ?? '').trim().replace(/^@/, '')
+        if (!group) return back('Type the group’s handle, like rustmeetup.nyc.', true)
+        if (!groupsEnabled().on) return back('Groups are off on this service.', true)
+        const failed = await each(async (name) => void (await groups.join(name, group)))
+        return said(`Asked ${group} for`, failed)
+      }
+      return back('Unknown action.', true)
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const rows = agentTableRows(who.did)
+    // One agent: no table to scan, its Settings.
+    if (rows.length === 1 && !url.search) return seeOther(res, `${agentBase(rows[0].name)}/settings`)
+    const available = await (await ownerModels(who.did)).getAvailable().catch(() => [])
+    const names = new Map(available.map((m) => [canonicalModelId(`${m.provider}/${m.id}`), m.name]))
+    for (const r of rows) if (r.model && names.has(r.model)) r.modelName = names.get(r.model)
+    const groupList = [...new Map(rows.flatMap((r) => r.groups.map((g) => [g.handle, g.label] as [string, string]))).entries()].sort((a, b) => a[1].localeCompare(b[1]))
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, AGENTS_PATH, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, AGENTS_PATH, 'error', url.searchParams.get('error'), consume)
+    return writePage(
+      req,
+      res,
+      agentsPage({
+        rows,
+        query: agentsQuery(url),
+        models: available.map((m) => [canonicalModelId(`${m.provider}/${m.id}`), m.name] as [string, string]),
+        groups: groupList,
+        now: Date.now(),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
   }
 
   /** Settings → Chat apps: where the owner talks to their agents from (Discord, Telegram, the MCP connector, Claude Code, ACP). */
@@ -15822,6 +16039,7 @@ export function createService(opts: ServeOptions) {
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
+    ...computeRoutes(pageCtx, { keys: { modal: modalKeys(), fly: flyKeys() }, sandboxes, sandboxStarting, sandboxHours, runnerKey, hub }),
     ...layoutRoutes(pageCtx),
     ...blueskyRoutes(pageCtx, { store, withLock, delveMember: (h) => delveMember(h.entry.name), currentAgent }),
     ...bskyClientRoutes(pageCtx, { ...bskyDeps, service: bskyService }),
@@ -16408,18 +16626,12 @@ export function createService(opts: ServeOptions) {
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
       return writePage(req, res, chatAppsView(who.did, url, `${origin}/mcp`, req.headers.cookie))
     }
+    // Settings → Agents is the Agents table (2026-12-16).
     if (url.pathname === '/settings/agents' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const who = signedInPage(req, res, ip)
-      if (!who) return
-      // Most recently active first, as the switcher and Home pick the current one.
-      const names = reads.agentNamesOf(who.did)
-      const latest = new Map(names.map((n) => [n, loadedStores.get(n)?.threadList()[0]?.updatedAt ?? '']))
-      const agents = [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!)).map((n) => {
-        const e = reads.agent(n)
-        return { name: n, label: e ? displayNameOf(e) : n, handle: e?.agent.handle ?? n }
-      })
-      return writePage(req, res, agentsListPage({ agents }))
+      res.writeHead(301, { location: AGENTS_PATH, 'cache-control': 'no-store' })
+      return res.end()
     }
+    if (url.pathname === AGENTS_PATH) return agentsTableRequest(url, req, res, ip)
     if (url.pathname === '/settings/models' || url.pathname.startsWith('/settings/models/')) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === NEWS_PATH) {
       const who = signedInPage(req, res, ip, true)
@@ -16498,7 +16710,7 @@ export function createService(opts: ServeOptions) {
       }
       return connectRequest(name, url, req, res, ip)
     }
-    const settingsOf = /^\/agents\/([^/]+)\/settings(?:\/(rules|scripts))?$/.exec(url.pathname)
+    const settingsOf = /^\/agents\/([^/]+)\/settings(?:\/(rules|scripts|model|profile|instructions|apps|tools|computers|permissions|threads|advanced))?$/.exec(url.pathname)
     if (settingsOf) {
       let name = ''
       try {
@@ -16506,7 +16718,12 @@ export function createService(opts: ServeOptions) {
       } catch (e) {
         dropped("a path segment that isn't valid URL encoding: not found", e)
       }
-      return agentSettingsRequest(name, url, req, res, ip, settingsOf[2] as 'rules' | 'scripts' | undefined)
+      // Apps is the agent's Apps page: one address for it.
+      if (settingsOf[2] === 'apps' && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.writeHead(301, { location: `${agentBase(name)}/apps`, 'cache-control': 'no-store' })
+        return res.end()
+      }
+      return agentSettingsRequest(name, url, req, res, ip, settingsOf[2] as Parameters<typeof agentSettingsRequest>[5])
     }
     const memoryOf = /^\/agents\/([^/]+)\/memory$/.exec(url.pathname)?.[1]
     if (memoryOf) {

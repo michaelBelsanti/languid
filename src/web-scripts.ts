@@ -579,12 +579,9 @@ export const NAV_JS = String.raw`(() => {
   // The Messenger column's search: rows whose name or handle has what's typed (the column comes after this script, so delegated).
   document.addEventListener('input', (e) => {
     const box = e.target
-    if (!(box instanceof HTMLInputElement)) return
-    // And Settings → All agents (src/agents-list-page.ts).
-    const list = box.closest('.msgr .m-find') ? '.msgr .m-item' : box.closest('.ag-find') ? '.ag-list li' : ''
-    if (!list) return
+    if (!(box instanceof HTMLInputElement) || !box.closest('.msgr .m-find')) return
     const q = box.value.trim().toLowerCase()
-    for (const r of document.querySelectorAll(list)) r.hidden = !!q && !(r.dataset.name || '').includes(q)
+    for (const r of document.querySelectorAll('.msgr .m-item')) r.hidden = !!q && !(r.dataset.name || '').includes(q)
   })
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`

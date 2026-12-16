@@ -31,7 +31,6 @@ import {
   RAIL_ROUTINES,
   RAIL_THREADS,
   RAIL_TRAINING,
-  RAIL_APPS,
   RAIL_EVALS,
   RAIL_ANALYTICS,
   RAIL_BLUESKY,
@@ -213,7 +212,7 @@ export {
  * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): icon buttons with optional labels. The snail at the top
  * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home and
  * Inbox (a count of what waits on the owner and of unread Updates), then the current agent's pages (2026-12-16: the rail holds them,
- * no tab row): Threads, Memory, Routines, Apps, Evals; then the owner's own Bluesky (/bluesky), Training (only some), the agent's
+ * no tab row): Threads, Memory, Routines, Evals (Apps is a row of the agent's Settings); then the owner's own Bluesky (/bluesky), Training (only some), the agent's
  * groups and Analytics (once the owner has a project); at the foot Settings and the account. On a phone it's the sheet the menu
  * button opens, each button with its name beside it.
  */
@@ -240,7 +239,6 @@ export function appRail(v: RailView): string {
       ? btn(`${base}/threads`, RAIL_THREADS, 'Threads', v.path === base || sub('threads') || tab === 'activity', ` data-base="${esc(base)}"`) + `</a>` +
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
         btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>` +
-        btn(`${base}/apps`, RAIL_APPS, 'Apps', tab === 'apps') + `</a>` +
         btn(`${base}/evals`, RAIL_EVALS, 'Evals', tab === 'evals') + `</a>`
       : '') +
     btn('/bluesky', RAIL_BLUESKY, 'Bluesky', v.path === '/bluesky') + `</a>` +
@@ -312,7 +310,7 @@ export function messengerColumn(rows: MessengerRow[], o: { current?: string; now
   return (
     `<section class="msgr" aria-label="Agents"><div class="m-head"><h2>Agents</h2><a class="m-new" href="/agents/new" title="New agent" aria-label="New agent">${NAV_PLUS}</a></div>` +
     `<label class="m-find">${ICON_SEARCH}<input type="search" placeholder="Search" aria-label="Search agents" autocomplete="off" spellcheck="false"></label>` +
-    `<nav class="m-rows" aria-label="Agents">${messengerOrder(rows).map(row).join('')}</nav></section>`
+    `<nav class="m-rows" aria-label="Agents">${messengerOrder(rows).slice(0, MESSENGER_ROWS).map(row).join('')}${rows.length > MESSENGER_ROWS ? `<a class="m-all" href="/agents" data-nav="all-agents">All agents</a>` : ''}</nav></section>`
   )
 }
 
@@ -332,11 +330,19 @@ export function agentSwitch(v: RailView): string {
   return (
     `<details class="switch agent-switch" id="agent-switch"><summary title="Switch agent" data-nav="switch-agent"><span class="name">${esc(shown(cur))}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</summary>` +
     `<div class="menu">` +
-    v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Waiting for approval</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
+    // A search over every agent (the Agents table), the most recent few, then All agents: never the whole list (2026-12-16).
+    `<form class="switch-find" method="get" action="/agents" role="search"><input type="search" name="q" placeholder="Search agents" aria-label="Search agents" autocomplete="off" spellcheck="false"></form>` +
+    v.agents.slice(0, SWITCH_RECENT).map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Waiting for approval</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
+    (v.agents.length > SWITCH_RECENT ? `<a class="act" href="/agents" data-nav="all-agents">All agents</a>` : '') +
     `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
     `<span class="crumb-sep" aria-hidden="true">/</span>`
   )
 }
+
+/** How many agents the header's switcher lists (most recent first) before All agents. */
+export const SWITCH_RECENT = 8
+/** How many rows the Messenger column draws before All agents. */
+export const MESSENGER_ROWS = 50
 
 /** A Settings page in the nav: its address, its label, what follows the label (What's new's dot), and whether it opens in a new tab (Docs). */
 type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean; agent?: boolean; /** Other pages it stands for (Billing: Plans). */ also?: string[] }
@@ -344,18 +350,15 @@ type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean
 /** What the account Settings nav shows beyond its fixed pages: the owner's agents (each to its own Settings), Admin, What's new's dot. */
 type SettingsNavOptions = { admin?: boolean; news?: boolean; agents?: { name: string; label: string }[] }
 
-/** How many agents the Settings nav lists before All agents. */
-export const AGENTS_IN_NAV = 8
-
 /** The account Settings pages, in groups (2026-12-16: account Settings holds only what belongs to the owner). Agents, each to its
  * own Settings, and New agent; Admin only for admins; What's new with its dot. Docs is in the account menu. */
 function settingsGroups(o: SettingsNavOptions): [string, SettingsLink[]][] {
   const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
   return [
     ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications'), l('/settings/layout', 'Layout')]],
-    // A few agents, then All agents once there are more (2026-12-16: a list of every agent doesn't scale to hundreds).
-    ['Agents', [...(o.agents ?? []).slice(0, AGENTS_IN_NAV).map((a) => l(`${agentBase(a.name)}/settings`, a.label, { agent: true })), ...((o.agents?.length ?? 0) > AGENTS_IN_NAV ? [l('/settings/agents', 'All agents')] : []), l('/agents/new', 'New agent')]],
-    ['Connections', [l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/settings/apps', 'Chat apps'), l('/settings/api-keys', 'API keys'), ...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : [])]],
+    // One item, the Agents table: never a list of agents in a nav (2026-12-16).
+    ['Agents', [l('/agents', 'Agents')]],
+    ['Connections', [l('/settings/models', 'Models'), l('/settings/compute', 'Compute'), l('/computers', 'Computers'), l('/settings/apps', 'Chat apps'), l('/settings/api-keys', 'API keys'), ...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : [])]],
     ['Money', [l('/billing', 'Billing', { also: ['/plans'] }), l('/usage', 'Usage')]],
     ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
   ]

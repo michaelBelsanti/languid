@@ -90,11 +90,11 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flow } })
   const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
 
-  const { SETTINGS_TABS } = await import('../src/agent-settings.ts')
   let page = `${url}/agents/${entry.agent.handle}/settings`
   const tabView = async (tab = '') => (await fetch(`${page}${tab ? `?tab=${tab}` : ''}`, { headers: { cookie, accept: 'text/html' } })).text()
-  // Every card: one page now (SETTINGS_TABS are its groups).
-  const view = () => tabView()
+  // Every card: each section has its own page now (the index links them); read them all as one.
+  const { SETTINGS_SECTIONS } = await import('../src/agent-settings.ts')
+  const view = async () => (await Promise.all(SETTINGS_SECTIONS.filter((x) => x !== 'apps').map(async (x) => (await fetch(`${page}/${x}`, { headers: { cookie, accept: 'text/html' } })).text()))).join('\n')
   const post = (body: Record<string, string | string[]>, origin = url) => {
     const form = new URLSearchParams()
     for (const [k, v] of Object.entries(body)) for (const x of [v].flat()) form.append(k, x)
@@ -122,12 +122,11 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // Script permissions is a page of its own, a row on Permissions.
   assert.match(html, /href="\/agents\/[^"]+\/settings\/scripts"><span class="k-main"><span class="k-title">Script permissions<\/span><span class="k-sub">Default rules/)
   assert.match(await (await fetch(`${url}/agents/${entry.agent.handle}/settings/scripts`, { headers: { cookie, accept: 'text/html' } })).text(), /uses the default rules/)
-  // One page: every group in order, an index of them beside it, and ?tab= (old links) marks the group it starts at.
-  const general = await tabView()
-  assert.deepEqual([...general.matchAll(/<section class="grp" id="g-([a-z]+)"><h2>([A-Za-z]+)/g)].map((m) => m[2]), SETTINGS_TABS.map((t) => t.label))
-  assert.match(general, /<nav class="set-idx" aria-label="Settings sections" data-spy><a href="#g-general" aria-current="true">Model<\/a><a href="#g-profile">Profile<\/a>/)
-  assert.doesNotMatch(general, /<nav class="tabs"/)
-  assert.match(await tabView('tools'), /data-start="g-tools"[^]*<a href="#g-tools" aria-current="true">Tools</)
+  // The index: a row per section with its value, each opening its own page; ?tab= (old links) lands on the section's page.
+  const index = await tabView()
+  assert.deepEqual([...index.matchAll(/<a class="k-row" href="[^"]+\/(settings\/[a-z]+|apps)"><span class="k-main"><span class="k-title">([A-Za-z]+)/g)].map((m) => m[2]), ['Model', 'Profile', 'Instructions', 'Apps', 'Tools', 'Computers', 'Permissions', 'Threads', 'Advanced'])
+  assert.match(await tabView('tools'), /<h1[^>]*>Tools<\/h1>[^]*id="mcp"/)
+  const general = await view()
   assert.match(general, /name="computer"/)
   assert.ok(general.includes(`id="app-passwords" data-endpoint="/api/agents/${encodeURIComponent(entry.name)}/app-passwords"`))
   assert.match(general, /<script src="\/agent-app-passwords\.js" defer><\/script>/)
@@ -145,7 +144,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // Instructions.
   let r = await post({ action: 'prompt', systemPrompt: 'You are a test agent.\r\nBe brief.' })
   assert.equal(r.status, 303)
-  assert.match(r.headers.get('location')!, /done=.*#instructions$/)
+  assert.match(r.headers.get('location')!, /\/settings\?done=/)
   assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/)
   r = await post({ action: 'prompt', systemPrompt: '   ' })
   assert.match(r.headers.get('location')!, /error=/)
@@ -163,7 +162,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   }
   // General: the model first, every field saving as it changes, with no Save buttons and no helper sentences.
   {
-    const g = await tabView()
+    const g = await view()
     assert.ok(g.indexOf('id="model"') < g.indexOf('id="name"') && g.indexOf('id="name"') < g.indexOf('id="instructions"'))
     assert.equal((g.match(/<form method="post" action="[^"]*" data-autosave>/g) ?? []).length >= 3, true)
     assert.doesNotMatch(g, /Leave it empty/)
@@ -207,7 +206,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(checked, /settings#instructions">Keep current<\/a>/)
   assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/, 'the check changed nothing')
   r = await post({ action: 'check-apply', run: checkKey })
-  assert.match(r.headers.get('location')!, /done=.*#instructions$/)
+  assert.match(r.headers.get('location')!, /\/settings\?done=/)
   assert.match(await fresh(), /You are a checked agent\.<\/textarea>/)
   assert.match((await post({ action: 'check-apply', run: 'nope' })).headers.get('location')!, /error=/)
   assert.equal((await fetch(`${page}?check=nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
@@ -224,7 +223,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // Quiet conversations: on by default for a model on Languid's credit (a dev stack names no house models).
   assert.match(await fresh(), /name="idleEnabled" value="on" checked/)
   r = await post({ action: 'idle-compaction' })
-  assert.match(r.headers.get('location')!, /done=.*#long-threads$/)
+  assert.match(r.headers.get('location')!, /\/settings\?done=/)
   assert.doesNotMatch(await fresh(), /name="idleEnabled" value="on" checked/)
   // Saving the other numbers keeps it off.
   await post({ action: 'compaction', reserveTokens: '', keepRecentTokens: '' })
@@ -255,7 +254,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
 
   // A display name: saved to its public profile, shown above its handle in the chat, the sidebar and Home.
   r = await post({ action: 'name', displayName: '  Scout   the  Second ' })
-  assert.match(r.headers.get('location')!, /done=.*#name$/)
+  assert.match(r.headers.get('location')!, /\/settings\?done=/)
   assert.match(await fresh(), /name="displayName" value="Scout the Second"/)
   const profile = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${entry.agent.did}&collection=app.bsky.actor.profile&rkey=self`).then((x) => x.json())
   assert.equal(profile.value.displayName, 'Scout the Second')
@@ -315,7 +314,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // record pi sees; a rule that isn't one plain command refused; a computer it doesn't have refused.
   assert.match(await fresh(), /<select name="tool:bash" aria-label="bash on box"><option value="ask" selected>/)
   r = await post({ action: 'rules', computer: 'box', 'tool:bash': 'ask', 'tool:edit': 'allow', 'tool:write': 'deny', allowCommands: 'git status\r\n  npm   test \n\ngit status', denyCommands: 'rm -rf' })
-  assert.match(r.headers.get('location')!, /\?tab=computers&done=.*#rules$/)
+  assert.match(r.headers.get('location')!, /\/settings\?done=/)
   html = await fresh()
   assert.match(html, /name="tool:edit"[^>]*>(<option[^>]*>[^<]*<\/option>)*<option value="allow" selected>/)
   assert.match(html, /name="tool:write"[^>]*>(<option[^>]*>[^<]*<\/option>)*<option value="deny" selected>/)
@@ -323,7 +322,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(html, /name="denyCommands"[^>]*>rm -rf<\/textarea>/)
   assert.deepEqual(await client.listPermissions(), [{ computer: 'box', tool: 'edit' }])
   r = await post({ action: 'rules', computer: 'box', allowCommands: 'git status; rm -rf /' })
-  assert.match(r.headers.get('location')!, /error=.*#rules$/)
+  assert.match(r.headers.get('location')!, /\/settings\?error=/)
   assert.match(await fresh(), /name="allowCommands"[^>]*>git status\nnpm test<\/textarea>/, 'unchanged')
   r = await post({ action: 'rules', computer: 'elsewhere', 'tool:bash': 'allow' })
   assert.match(r.headers.get('location')!, /error=/)
@@ -387,7 +386,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const domain = oldHandle.slice(oldHandle.indexOf('.'))
   const label = `h${crypto.randomBytes(4).toString('hex')}`
   r = await post({ action: 'handle', handle: 'no' })
-  assert.match(r.headers.get('location')!, /\?tab=profile&error=.*#handle$/)
+  assert.match(r.headers.get('location')!, /\/settings\?error=/)
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /No change/)
   r = await post({ action: 'handle', handle: label })
@@ -395,7 +394,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // Its pages moved with it.
   assert.equal(new URL(r.headers.get('location')!, url).pathname, `/agents/${label}${domain}/settings`)
   page = `${url}/agents/${label}${domain}/settings`
-  assert.match(await tabView('general'), new RegExp(`<input name="handle" value="${label}"[^>]*><span class="handle-domain">${domain.replace(/\./g, '\\.')}</span>`))
+  assert.match(await tabView('profile'), new RegExp(`<input name="handle" value="${label}"[^>]*><span class="handle-domain">${domain.replace(/\./g, '\\.')}</span>`))
   const resolved = await fetch(`${pds}/xrpc/com.atproto.identity.resolveHandle?handle=${label}${domain}`).then((x) => x.json())
   assert.equal(resolved.did, entry.agent.did)
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
@@ -436,7 +435,7 @@ test('only an account Languid made on its own PDS gets the handle editor', async
   const { agentSettingsPage } = await import('../src/agent-settings.ts')
   const { hostedHere } = await import('../src/agent-tier.ts')
   const base = {
-    agent: 'scout', handle: 'scout.languid.ai', handleDomain: '.languid.ai', tab: 'general', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    agent: 'scout', handle: 'scout.languid.ai', handleDomain: '.languid.ai', tab: 'general', sub: 'profile' as const, did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
     wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
   }
   const handleCard = (html: string) => html.match(/<section class="card" id="handle">[^]*?<\/section>/)![0]
@@ -457,7 +456,7 @@ test('only an account Languid made on its own PDS gets the handle editor', async
 test('an agent that is its owner’s own account has no App passwords card', async () => {
   const { agentSettingsPage } = await import('../src/agent-settings.ts')
   const base = {
-    agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', tab: 'general', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', tab: 'general', sub: 'profile' as const, did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
     wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
   }
   const made = agentSettingsPage(base).body
@@ -470,7 +469,7 @@ test('an agent that is its owner’s own account has no App passwords card', asy
 test('Limit guests is a row under People, Off unless the owner turned it on', async () => {
   const { agentSettingsPage } = await import('../src/agent-settings.ts')
   const base = {
-    agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', tab: 'permissions', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', tab: 'permissions', sub: 'permissions' as const, did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
     wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
   }
   const row = (body: string) => /<li id="limit-guests">[\s\S]*?<\/li>/.exec(body)?.[0] ?? ''

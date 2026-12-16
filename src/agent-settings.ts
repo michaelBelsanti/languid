@@ -104,8 +104,13 @@ export interface SettingsView {
   mcp?: McpView
   /** The MCP Connections (src/connections.ts) not added yet, each one click under MCP servers. */
   mcpConnections?: { id: string; name: string; what: string; auth: string }[]
-  /** A page of its own instead of the whole of Settings: More rules or Script permissions (2026-12-16: no folds). */
-  sub?: 'rules' | 'scripts'
+  /**
+   * Which page: undefined is the index (a row per section with its current value); a section's id is that section's own
+   * page; More rules and Script permissions are pages under Permissions (2026-12-16: You → Agents → one agent → one thing).
+   */
+  sub?: SettingsSection | 'rules' | 'scripts'
+  /** The apps it's in, for the Apps row: "Bluesky, Tangled", and whether one needs a sign-in. */
+  apps?: { names: string[]; needsSignIn?: boolean }
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
   notice?: Notice
@@ -175,6 +180,18 @@ export const SETTINGS_TABS = [
 
 /** The tab a card is on (General for anything unknown). */
 export const tabOf = (section: string) => SETTINGS_TABS.find((t) => (t.sections as readonly string[]).includes(section))?.id ?? 'general'
+
+/** A section's own page: /agents/<a>/settings/<section>, in the index's order. Apps is the agent's Apps page. */
+export const SETTINGS_SECTIONS = ['model', 'profile', 'instructions', 'apps', 'tools', 'computers', 'permissions', 'threads', 'advanced'] as const
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
+/** A section page's tab (SETTINGS_TABS id); Model is the old General. */
+export const sectionTab = (s: string) => (s === 'model' ? 'general' : s)
+/** The section page a tab or card is on: ?tab= and card anchors of the one-page Settings land on their section's page. */
+export const sectionOf = (tabOrCard: string): SettingsSection | undefined => {
+  const t = SETTINGS_TABS.find((x) => x.id === tabOrCard) ?? SETTINGS_TABS.find((x) => (x.sections as readonly string[]).includes(tabOrCard))
+  const id = tabOrCard === 'records' ? 'permissions' : t?.id
+  return id === 'general' ? 'model' : (SETTINGS_SECTIONS as readonly string[]).includes(id ?? '') ? (id as SettingsSection) : undefined
+}
 
 /** A context window in words a person reads: "1M tokens", "200K tokens". */
 export function tokenSize(x: number) {
@@ -265,7 +282,8 @@ const CSS =
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-1);margin-top:var(--s-1)}' +
   'button.chip{background:none;cursor:pointer;height:auto;line-height:inherit}' +
   '.chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);padding:0 var(--s-2);color:var(--muted)}' +
-  '.set-sub{max-width:44rem;margin-top:var(--s-5)}.set-sub .card+.card{margin-top:var(--s-6)}' +
+  '.set-sub{max-width:44rem;margin-top:var(--s-5)}.set-sub .card+.card{margin-top:var(--s-6)}.set-saved{margin:0 0 var(--s-2)}' +
+  '.set-index{max-width:44rem;margin-top:var(--s-4)}' +
   '.badge{display:inline-flex;align-items:center;height:22px;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);margin-left:var(--s-2);vertical-align:middle}' +
   '.badge.ink{border-color:var(--fg);color:var(--fg)}' +
   '.mcp-head{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;justify-content:space-between}' +
@@ -935,7 +953,9 @@ export function agentSettingsPage(v: SettingsView): Page {
     move: moveCard,
     delete: deleteCard,
   }
-  if (v.sub) {
+  const settingsPath = `${base}/settings`
+  // More rules and Script permissions: pages under Permissions.
+  if (v.sub === 'rules' || v.sub === 'scripts') {
     const title = v.sub === 'rules' ? 'More rules' : 'Script permissions'
     return page(
       200,
@@ -943,40 +963,73 @@ export function agentSettingsPage(v: SettingsView): Page {
       KIT_CSS +
         CSS +
         AGENT_HEAD('settings') +
-        `<p class="k-crumb"><a href="${base}/settings?tab=permissions#more">Settings</a></p><div class="k-head"><div><h1>${title}</h1></div></div>` +
+        `<p class="k-crumb"><a href="${settingsPath}">Settings</a> / <a href="${settingsPath}/permissions">Permissions</a></p><div class="k-head"><div><h1>${title}</h1></div></div>` +
         toast(v.notice) +
         `<div class="set-sub">${v.sub === 'rules' ? sitesCard + servicesCard + writesCard : policyCard}</div>`,
-      { path: `${base}/settings/${v.sub}`, app: true, script: true },
+      { path: `${settingsPath}/${v.sub}`, app: true, script: true },
     )
   }
 
-  // Permissions was called Records; old links still land there.
-  const tab = SETTINGS_TABS.find((x) => x.id === (v.tab === 'records' ? 'permissions' : v.tab))
-  // A group whose first card has the group's own name drops that card's heading; its Saved goes beside the group's.
-  const groups = SETTINGS_TABS.map((g) => {
-    const html = g.sections.map((id) => cards[id]).filter(Boolean)
-    if (!html.length) return undefined
+  // One section on its own page: its cards, a group whose first card has the group's own name dropping that heading.
+  const sectionBody = (id: string) => {
+    const g = SETTINGS_TABS.find((x) => x.id === sectionTab(id))
+    if (!g) return ''
+    const html = g.sections.map((c) => cards[c]).filter(Boolean)
+    if (!html.length) return ''
     let saved = ''
-    const first = html[0].replace(new RegExp(`^(<section class="card[^"]*" id="[^"]+">)<h3>${g.label}((?: <span class="saved"[^>]*></span>)?)</h3>`), (_m, open: string, s: string) => {
-      saved = s
+    const first = html[0].replace(new RegExp(`^(<section class="card[^"]*" id="[^"]+">)<h3>${g.label}((?: <span class="saved"[^>]*></span>)?)</h3>`), (_m, open: string, sv: string) => {
+      saved = sv
       return open
     })
-    return { g, body: `<section class="grp" id="g-${g.id}"><h2>${g.label}${saved}</h2>${[first, ...html.slice(1)].join('')}</section>` }
-  }).filter((x) => !!x)
-  const links = (cls = '') => groups.map(({ g }) => `<a${cls} href="#g-${g.id}"${g.id === (tab ?? SETTINGS_TABS[0]).id ? ' aria-current="true"' : ''}>${g.label}</a>`).join('')
-  const at = tab ?? SETTINGS_TABS[0]
+    return `<div class="set-sub">${saved ? `<p class="set-saved">${saved}</p>` : ''}${[first, ...html.slice(1)].join('')}</div>`
+  }
+  const label = (id: SettingsSection) => (id === 'model' ? 'Model' : id === 'apps' ? 'Apps' : (SETTINGS_TABS.find((x) => x.id === id)?.label ?? id))
+  if (v.sub) {
+    const title = label(v.sub)
+    return page(
+      200,
+      `${title} · Languid`,
+      KIT_CSS +
+        CSS +
+        AGENT_HEAD('settings') +
+        `<p class="k-crumb"><a href="${settingsPath}">Settings</a></p><div class="k-head"><div><h1>${title}</h1></div></div>` +
+        toast(v.notice) +
+        sectionBody(v.sub),
+      // Allow under Access goes on to a sign-in at the account's host: forms may lead there.
+      { path: `${settingsPath}/${v.sub}`, app: true, script: true, formAction: "'self' https:" },
+    )
+  }
 
+  // The index: a row per section with its current value, each opening the section's page.
+  const reasoningWord = v.reasoning && v.reasoning !== 'off' ? ` · reasoning ${v.reasoning}` : ''
+  const remoteServers = (v.mcp?.servers ?? []).filter((x) => x.url || x.computer)
+  const tools = remoteServers.reduce((t, x) => t + x.tools.length, 0)
+  const needsMcp = remoteServers.some((x) => x.status === 'auth' || x.status === 'error')
+  const allowed = v.computers.filter((c) => c.allowed)
+  const who = v.messaging ? WHO_LABEL[v.messaging.who] : WHO_LABEL.me
+  const approval = v.approval === 'allow' ? 'Always' : v.approval === 'auto' ? 'Auto' : 'Ask'
+  const promptLine = v.systemPrompt.trim() ? `${n([...v.systemPrompt].length)} characters` : 'None'
+  const archivedN = v.archivedThreads?.length ?? 0
+  const values: Record<SettingsSection, [string, string]> = {
+    model: [`${currentModel?.name ?? current}${reasoningWord}`, ''],
+    profile: [[v.displayName, v.handle].filter(Boolean).join(' · '), ''],
+    instructions: [promptLine, ''],
+    apps: [v.apps?.names.length ? v.apps.names.join(', ') : 'None', v.apps?.needsSignIn ? tag('Needs sign-in', 'bad') : ''],
+    tools: [remoteServers.length ? `${n(remoteServers.length)} MCP server${remoteServers.length === 1 ? '' : 's'} · ${n(tools)} tool${tools === 1 ? '' : 's'}` : 'No MCP servers', needsMcp ? tag('Needs sign-in', 'bad') : ''],
+    computers: [allowed.length ? allowed.map((c) => c.name).join(', ') : 'None', ''],
+    permissions: [`Messages from ${who.toLowerCase()} · Everything else ${approval}`, ''],
+    threads: [archivedN ? `${n(archivedN)} archived` : 'No archived threads', ''],
+    advanced: [v.telemetry?.shared ? 'Error reports shared · Move, delete' : 'Error reports, move, delete', ''],
+  }
+  const href = (id: SettingsSection) => (id === 'apps' ? `${base}/apps` : `${settingsPath}/${id}`)
+  const indexRows = SETTINGS_SECTIONS.map(
+    (id) =>
+      `<li><a class="k-row" href="${href(id)}"><span class="k-main"><span class="k-title">${label(id)}</span><span class="k-sub">${esc(values[id][0])}</span></span>${values[id][1]}${CHEVRON}</a></li>`,
+  ).join('')
   return page(
     200,
     `Settings · Languid`,
-    KIT_CSS +
-    CSS +
-      AGENT_HEAD('settings') +
-      // On a phone the agent's tab rail is the one row of tabs; the groups are a menu under it that jumps to one.
-      `<details class="tabs-pick" data-spy-pick><summary aria-label="Settings section: ${at.label}"><span>${at.label}</span>${CHEVRON}</summary><nav aria-label="Settings sections" data-spy>${links()}</nav></details>` +
-      toast(v.notice) +
-      `<div class="set-one"${tab ? ` data-start="g-${tab.id}"` : ''}><nav class="set-idx" aria-label="Settings sections" data-spy>${links()}</nav><div class="set-body">${groups.map((x) => x.body).join('')}</div></div>`,
-    // Allow under Access goes on to a sign-in at the account's host: forms may lead there.
-    { path: `${base}/settings`, app: true, script: true, formAction: "'self' https:" },
+    KIT_CSS + CSS + AGENT_HEAD('settings') + `<h1>Settings</h1>` + toast(v.notice) + `<ul class="k-list set-index">${indexRows}</ul>`,
+    { path: settingsPath, app: true, script: true },
   )
 }

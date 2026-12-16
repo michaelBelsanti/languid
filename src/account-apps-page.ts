@@ -230,6 +230,7 @@ export function accountAppsPage(v: AccountAppsView): Page {
     KIT_CSS +
       HUB_CSS +
       AGENT_HEAD('apps') +
+      `<p class="k-crumb"><a href="${esc(`${base}/settings`)}">Settings</a></p><div class="k-head"><div><h1>Apps</h1></div></div>` +
       (v.error ? notice({ text: v.error, error: true }) : '') +
       section('Apps', `<ul class="k-list">${rows.join('')}</ul>`) +
       (joinRows.length ? section('Join', `<ul class="k-list">${joinRows.join('')}</ul>`) : '') +
@@ -279,7 +280,7 @@ export function accountAppPage(v: AccountAppView): Page {
     KIT_CSS +
       CSS +
       AGENT_HEAD('apps') +
-      `<p class="k-crumb"><a href="${esc(`${base}/apps`)}">Apps</a></p><div class="k-head"><div><h1>${esc(v.title)}</h1></div></div>` +
+      `<p class="k-crumb"><a href="${esc(`${base}/settings`)}">Settings</a> / <a href="${esc(`${base}/apps`)}">Apps</a></p><div class="k-head"><div><h1>${esc(v.title)}</h1></div></div>` +
       toast(v.done) +
       (v.settings ?? '') +
       `<form id="aa-gate" method="post" action="${esc(`${base}/apps`)}">${hidden('action', 'gate')}${hidden('back', v.slug)}</form>` +

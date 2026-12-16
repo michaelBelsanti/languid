@@ -144,7 +144,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
     `Colibri · ${v.agent} · Languid`,
     KIT_CSS +
       CSS +
-      `<p class="k-crumb"><a href="${esc(v.base)}/apps">Apps</a></p>` +
+      `<p class="k-crumb"><a href="${esc(v.base)}/settings">Settings</a> / <a href="${esc(v.base)}/apps">Apps</a></p>` +
       `<div class="k-head"><div><h1>Colibri</h1></div></div>` +
       toast(v.notice) +
       access +
@@ -188,7 +188,7 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
     `${sp.name} · Colibri · ${v.agent} · Languid`,
     KIT_CSS +
       CSS +
-      `<p class="k-crumb"><a href="${esc(v.base)}/apps">Apps</a> / <a href="${esc(action)}">Colibri</a></p>` +
+      `<p class="k-crumb"><a href="${esc(v.base)}/settings">Settings</a> / <a href="${esc(v.base)}/apps">Apps</a> / <a href="${esc(action)}">Colibri</a></p>` +
       `<div class="k-head"><div><h1>${esc(sp.name)}</h1></div></div>` +
       toast(v.notice) +
       channels +
@@ -205,7 +205,7 @@ export function colibriBotLabelPage(v: { agent: string; base: string; handle: st
     `${v.on ? 'Label as bot' : 'Remove bot label'} · Colibri · ${v.agent} · Languid`,
     KIT_CSS +
       CSS +
-      `<p class="k-crumb"><a href="${esc(v.base)}/apps">Apps</a> / <a href="${esc(action)}">Colibri</a></p>` +
+      `<p class="k-crumb"><a href="${esc(v.base)}/settings">Settings</a> / <a href="${esc(v.base)}/apps">Apps</a> / <a href="${esc(action)}">Colibri</a></p>` +
       `<div class="k-head"><div><h1>${v.on ? `Label @${esc(v.handle)} as a bot?` : `Remove the bot label from @${esc(v.handle)}?`}</h1></div></div>` +
       section('Profile', `<ul class="k-list">${row('Bluesky and Colibri', tag(v.on ? 'Bot' : 'Person'))}</ul>`) +
       `<form method="post" action="${esc(action)}" class="c-acc">${hidden('action', 'bot-label')}${hidden('value', v.on ? 'on' : 'off')}${hidden('confirm', '1')}` +

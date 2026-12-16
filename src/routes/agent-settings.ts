@@ -17,7 +17,7 @@ import { hostedHere, } from '../agent-tier.ts'
 import { parseCommands, RULE_TOOLS, toolMode, type ComputerRules } from '../permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from '../abilities.ts'
 import { EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, LoginError, type OAuthProtocol, } from '../oauth.ts'
-import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from '../agent-settings.ts'
+import { agentSettingsPage, sectionOf, SETTINGS_LIMITS, type SettingsSection } from '../agent-settings.ts'
 import { validZone, } from '../schedules-page.ts'
 import { type SpaceRecord } from '../atproto/space.ts'
 import { resolveRepo, } from '../atproto/identity.ts'
@@ -689,7 +689,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
     )
   }
 
-  async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, sub?: 'rules' | 'scripts') {
+  async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, sub?: SettingsSection | 'rules' | 'scripts') {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
@@ -711,9 +711,10 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       const path = settingsPath()
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      // More rules and Script permissions are pages of their own: their saves go back there.
+      // A save goes back to the Settings index, with what happened (2026-12-16: each rung an index; a section's page
+      // saves back to it). More rules and Script permissions go back to their own pages, which hold long lists.
       const sub = ['sites', 'services', 'writes'].includes(section) ? 'rules' : section === 'scripts' ? 'scripts' : undefined
-      seeOther(res, sub ? `${path}/${sub}?${q}#${section}` : `${path}?tab=${tabOf(section)}&${q}#${section}`)
+      seeOther(res, sub ? `${path}/${sub}?${q}#${section}` : `${path}?${q}`)
     }
     const h = await store(name, who.did)
     /** Before checking a change against the evals: how many there are and, on Languid credit, about what it costs. */
@@ -1351,6 +1352,16 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    // The one-page Settings' ?tab= links land on their section's own page (a #card anchor rides along).
+    const oldTab = url.searchParams.get('tab')
+    if (!sub && oldTab) {
+      const section = sectionOf(oldTab)
+      const q = new URLSearchParams(url.search)
+      q.delete('tab')
+      const rest = q.toString()
+      res.writeHead(301, { location: section === 'apps' ? `${agentBase(name)}/apps` : `${path}${section ? `/${section}` : ''}${rest ? `?${rest}` : ''}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
 
     const checkKey = url.searchParams.get('check')
     if (checkKey) {
@@ -1424,6 +1435,15 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
         ...(sub ? { sub } : {}),
+        // The Apps row: the apps it's in.
+        apps: {
+          names: [
+            'Bluesky',
+            ...(h.tangledSettings().on ? ['Tangled'] : []),
+            ...(h.entry.colibri ? ['Colibri'] : []),
+            ...(connection('delve') && atprotoConnected(h, connection('delve')!) ? ['Delvetown'] : []),
+          ],
+        },
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: (() => {
           try {
