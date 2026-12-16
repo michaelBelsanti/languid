@@ -10,8 +10,8 @@ These actions wait for your answer, unless a rule you saved already allows or bl
 |---|---|
 | `bash`, `edit`, `write` on a computer | [Settings → Computers](/agent/settings?tab=computers#rules) ([What runs without asking](computers.md#choose-what-runs-without-asking)) |
 | [MCP tools](tools.md) set to ask | [Settings → Tools](/agent/settings?tab=tools#mcp) |
-| Data your agent's scripts save to your account, and their requests to other services | [Settings → Permissions](/agent/settings?tab=permissions#writes): **Data scripts can save** and [Calls your agent makes without asking](/agent/settings?tab=permissions#services) |
-| Reading a web page that no search found and you didn't send (the front page of a site you named, such as delve.town, opens without asking) | [Settings → Permissions](/agent/settings?tab=permissions#sites): **Sites your agent reads without asking** ([Web search](agents.md#web-search)) |
+| Data your agent's scripts save to your account, and their requests to other services | [Settings → Permissions → More rules](/agent/settings?tab=permissions#more): **Data scripts can save** and **Calls your agent makes without asking** |
+| Reading a web page that no search found and you didn't send (the front page of a site you named, such as delve.town, opens without asking) | [Settings → Permissions → More rules](/agent/settings?tab=permissions#more): **Sites your agent reads without asking** ([Web search](agents.md#web-search)) |
 | Sharing an error report | none |
 
 - **Approve:** the action runs and your agent carries on.
@@ -182,7 +182,7 @@ Offer it only when the request has `always`, and only in a script with an [API k
 | `{ "xrpc": "app.bsky.feed.getActorLikes" }` | That call, on any service | `{ tool, xrpc }` |
 | `{ "service": … }` | Every call to that service (requests from before December 3) | `{ tool, service }` |
 
-The rule also approves any other waiting actions in the run that it covers. Data your agent's scripts save has no `always`: allow it under [Data scripts can save](/agent/settings?tab=permissions#writes).
+The rule also approves any other waiting actions in the run that it covers. Data your agent's scripts save has no `always`: allow it under **Data scripts can save** in [Settings → Permissions → More rules](/agent/settings?tab=permissions#more).
 
 ## Answer by writing a record
 
@@ -202,7 +202,7 @@ What happens to an answer written outside Languid:
 
 - **The record answers that one request.** A yes runs the action, and a no stops it.
 - **It never saves a rule.** `"always": true` in the record is ignored, so the next request like it asks you again. Save Always allow in the Inbox.
-- **It's marked.** The chat shows "answered outside Languid", with the app's name as the record gives it, and [Activity](/agent/activity) counts it on the run.
+- **It's marked.** The chat shows "answered outside Languid", with the app's name as the record gives it, and **Threads** → [Runs](/agent/activity) counts it on the run.
 - **A command on a computer notifies you.** When such a record approves a command, Languid tells you on your [notification channels](/settings/notifications).
 - **The sign-in page warns you.** When an app asks pds.languid.ai for this permission, its consent page says the app can approve anything your agent asks. On your own PDS, granting it stays your choice.
 

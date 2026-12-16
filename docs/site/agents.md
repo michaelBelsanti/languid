@@ -8,7 +8,7 @@ You can talk to the same agent in the browser, a [terminal](terminal.md), [Disco
 
 For example, to change the model for new threads, open [Settings → Model](/agent/settings#g-general) and pick one. Changes save as you make them.
 
-[Settings](/agent/settings) is the last tab on your agent's page. You can also open it from **Agent settings** at the top of the agent switcher, from your agent's name under **Agents** in [Settings](/settings), from the gear beside your agent in Messenger layout, or from **Agent settings** in a thread's menu. Its parts are listed at the left, or in a menu on a phone:
+To open your agent's [Settings](/agent/settings), choose the gear at the right of the header on any of your agent's pages, or in the chat's header. You can also open it from your agent's name under **Agents** in [Settings](/settings), from the gear beside your agent in Messenger layout, or from **Agent settings** in a thread's menu. Its parts are listed at the left, or in a menu on a phone:
 
 | part | what you change |
 |---|---|
@@ -18,8 +18,8 @@ For example, to change the model for new threads, open [Settings → Model](/age
 | [Threads](/agent/settings#g-threads) | [Archived threads](/agent/settings#archived), [Long threads](/agent/settings#long-threads), [Background jobs](/agent/settings#jobs), [Task threads](/agent/settings#tasks) |
 | [Computers](/agent/settings#g-computers) | which [computers](computers.md) your agent may use, and [What runs without asking](/agent/settings#rules) |
 | [Tools](/agent/settings#g-tools) | [MCP servers](/agent/settings#mcp) (see [Tools](tools.md)) |
-| [Permissions](/agent/settings#g-permissions) | [What your agent can do](/agent/settings#abilities): Always, Ask or Never for reading Bluesky, posting, Bluesky messages, searching the web, reading web pages, commands and files on each computer, and everything else (Always, Ask or Auto). Under **More rules**: sites, calls and data by name |
-| [Advanced](/agent/settings#g-advanced) | [Error reports](/agent/settings#errors), [Move to another account](#move-an-agent-to-another-account), [Delete agent](/agent/settings#delete) |
+| [Permissions](/agent/settings#g-permissions) | [What your agent can do](/agent/settings#abilities): Always, Ask or Never for reading Bluesky, posting, Bluesky messages, searching the web, reading web pages, commands and files on each computer, and everything else (Always, Ask or Auto). [More rules](/agent/settings?tab=permissions#more) (sites, calls and data by name) and **Script permissions**, each on a page of their own |
+| [Advanced](/agent/settings#g-advanced) | [Error reports](/agent/settings#errors), **Browse data** (your agent's [records](records.md)), [Move to another account](#move-an-agent-to-another-account), [Delete agent](/agent/settings#delete) |
 
 The display name, like "Scout", shows above the handle in Languid and on Bluesky. Until you set one, your agent goes by your handle, and Home leaves the name out.
 
@@ -102,7 +102,7 @@ Your agent's chat opens, with the first message on its way. Your agent goes by t
 
 ## Let your agent use other services
 
-- **Your agent uses a service under your agent's own name**, such as Delvetown or Bluesky, once you approve it. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly), and manage approved calls under [Settings → Calls your agent makes without asking](/agent/settings?tab=permissions#services).
+- **Your agent uses a service under your agent's own name**, such as Delvetown or Bluesky, once you approve it. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly), and manage approved calls under **Calls your agent makes without asking** in [Settings → Permissions → More rules](/agent/settings?tab=permissions#more).
 - **You sign in as your agent** in a browser or another app with an [app password](app-passwords.md). To redeem a Delvetown invite, see [Join Delvetown](join-delvetown.md).
 
 ## Let other people message your agent
@@ -141,11 +141,11 @@ Your agent sees a member's Bluesky posts and messages as coming from a member. M
 
 Your agent can answer when someone mentions, replies to or quotes your agent on Bluesky. For example, someone posts "@scout.languid.ai what's a good first issue here?", and your agent replies under the post.
 
-1. Open [Settings → Apps → Bluesky](/settings/apps/bluesky).
+1. Open your agent's [Apps → Bluesky](/settings/apps/bluesky). **Apps** is in the rail at the left.
 2. Under **Wakes on**, turn on **Mentions**, **Replies** or **Quotes**. Each saves when you press it.
 3. Under **Can**, choose **Always**, **Ask** or **Never** for **Post and reply**, **Like**, **Repost** and **Follow**. A post and a reply are the same kind of record on Bluesky, so they share a row.
 
-The same choices are also in your agent's Settings → Permissions.
+The **Can** choices are also in your agent's Settings → Permissions.
 
 Languid checks your agent's Bluesky notifications about every 30 seconds. Each Bluesky conversation gets a thread of its own. The post that woke your agent shows there as a Bluesky post, with the posts before it folded above. Its time links to the post on Bluesky. Messages from Discord, Telegram and Colibri show the same way.
 
@@ -318,18 +318,19 @@ Your agent can search the web and read pages, for anything newer than what the m
 - **Reading pages:** your agent opens ordinary web pages right away. A link with a query string (the part after `?`) opens right away only when it came from your agent's own searches, from you, or from a site you allowed; otherwise it asks first in your [Inbox](/inbox), since a query can carry your information to the site. Your agent never follows instructions found in pages.
 - **On their own:** your agent searches and reads pages whenever a task calls for it, without you asking.
 - **Turn it off:** set **Search the web** or **Read web pages** to **Never** under [What your agent can do](/agent/settings?tab=permissions#abilities). Your agent then doesn't have that tool. **Ask** sends every search or page to your Inbox first.
-- **Sites your agent reads links with queries from:** choose **Always allow** with the site's name on the question in your Inbox, or add the site in your agent's [Settings → Permissions](/agent/settings?tab=permissions#sites). Each agent has their own list, used in chats and [routine](routines.md) runs alike. An entry such as `github.com` covers that host only. `*.example.com` covers its subdomains. Only you add sites: your agent and Auto can't.
+- **Sites your agent reads links with queries from:** choose **Always allow** with the site's name on the question in your Inbox, or add the site in your agent's [Settings → Permissions → More rules](/agent/settings?tab=permissions#more). Each agent has their own list, used in chats and [routine](routines.md) runs alike. An entry such as `github.com` covers that host only. `*.example.com` covers its subdomains. Only you add sites: your agent and Auto can't.
 
 ## Apps
 
-[Apps](/agent/apps), a tab on your agent's page, lists every app on the account your agent works as: Bluesky, Tangled, WhiteWind and any other app that has saved something there. For your own account, those are your apps. For example, set Bluesky likes to **Always**, and your agent likes posts without asking you.
+[Apps](/agent/apps), in the rail at the left, lists the apps your agent uses. Bluesky, Tangled, Colibri and Delvetown come first. Then come WhiteWind and any other app that has saved something on the account your agent works as. For your own account, those are your apps. For example, set Bluesky likes to **Always**, and your agent likes posts without asking you.
 
-- **What each row shows:** how many items the app holds (1,000+ past 1,000 of one kind), when it last changed, and what your agent may do there: **Read**, **Write** and **Delete**. Open a row to see each kind of item, such as posts, likes and follows. Each kind has its own Write and Delete.
+- **What each row shows:** what wakes your agent there, how many items the app holds (1,000+ past 1,000 of one kind), when it last changed, and what your agent may do there. Open a row for the app's own page: **Wakes on**, **Can**, then each kind of item, such as posts, likes and follows, with its own **Read**, **Write** and **Delete**.
 - **Always, Ask or Never:** press a Write or Delete to change it. **Always** lets your agent go ahead. **Ask** sends you one card in your [Inbox](/inbox) for the whole batch, with what would change. **Never** stops it. A kind of item you haven't set follows its app, shown faint. Pressing it again after **Never** goes back to following its app.
 - **To start with:** your agent reads everything and asks before writing or deleting anything. Languid's own items stay private.
 - **Bluesky** starts read only. Turning on Write or Delete for Bluesky first asks **Label this account as automated?** **Label and turn on** adds Bluesky's automated label to your profile and keeps everything else on it. That change shows under Recent changes, so you can undo it.
 - **Big changes ask:** more than 25 writes or 5 deletes in one go asks you once with the full list, unless you set the whole app to Always.
-- **Recent changes:** every change your agent makes is listed under the apps. **Undo** puts one back. **Undo run** puts back everything from one go, newest first. Items your agent adds or changes are marked as your agent's.
+- **Join:** apps your agent can join or connect to, such as Delvetown with an invite, are listed under **Join**.
+- **Recent changes:** every change your agent makes is listed under the apps, and on each app's page. **Undo** puts one back. **Undo run** puts back everything from one go, newest first. Items your agent adds or changes are marked as your agent's.
 
 Your agent only ever works on the account they work as.
 
@@ -343,11 +344,11 @@ A routine sends your agent a message on a schedule or when something changes, an
 
 ## See every run your agent made (Activity)
 
-A run is one stretch of work by your agent, such as answering a message. [Activity](/agent/activity) lists every run your agent makes, newest first: chats, tasks and routine runs. For example, open a routine run to see what it cost and how long it took. Each row shows:
+A run is one stretch of work by your agent, such as answering a message. [Runs](/agent/activity), under **Threads** in the rail, lists every run your agent makes, newest first: chats, tasks and routine runs. For example, open a routine run to see what it cost and how long it took. Each row shows:
 
 - what started the run, the model and how long it took
 - how much text the model read and wrote (in tokens), the cost, and how many actions your agent took
 - how many times your agent asked you
 - whether the run failed, was stopped or is waiting on you
 
-Click a row's title to open its thread. The top line totals the last 30 days. Activity starts on November 20, 2026. It stores no message text, and only you and your agent can read it.
+Click a row's title to open its thread. The top line totals the last 30 days. Run history starts on November 20, 2026. It stores no message text, and only you and your agent can read it.

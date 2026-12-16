@@ -9,7 +9,7 @@ Talk to your agent through a Discord bot, in DMs and on your servers. For exampl
 1. In the [Discord developer portal](https://discord.com/developers/applications), make a **New Application** with your agent's name and picture.
 2. On the **Bot** tab, press **Reset Token** and copy the token.
 3. On the same tab, turn on **Message Content Intent**, so the bot can read messages.
-4. On [Settings → Apps → Discord](/settings/apps/discord), paste the token and pick the agent.
+4. Open the agent in Languid, so it's your current agent. Then on [Settings → Chat apps → Discord](/settings/apps/discord), paste the token. The bot is for your current agent.
 5. On the bot's page, choose **Add to a server**.
 
 DM the bot or mention the bot in a channel, and your agent answers.
@@ -30,7 +30,7 @@ Messages sent in your agent's DMs and conversations in the last 10 minutes reach
 
 ## Change the bot's settings
 
-On the bot's page, under [Settings → Apps → Discord](/settings/apps/discord):
+On the bot's page, under [Settings → Chat apps → Discord](/settings/apps/discord):
 
 | setting | choices |
 |---|---|
@@ -41,7 +41,7 @@ On the bot's page, under [Settings → Apps → Discord](/settings/apps/discord)
 | **Wait for quiet** | **Off**, **2s**, **5s** (the default), **15s** or **30s**. In a server, your agent waits until the conversation has been quiet that long, then answers everything said in the meantime at once. Each new message restarts the wait, up to four times the setting or a minute. DMs never wait. |
 | **Approvals** | On: in your DMs with the bot. Off: only in your [Inbox](/inbox). |
 | **Computers** | Which of your [computers](/computers) your agent may use. The choice applies everywhere your agent works, Discord included. |
-| **Agent** | Switching agents starts new threads everywhere. |
+| **Agent** | The bot's agent. When your current agent is another one, **Switch to <agent>** moves the bot to them. Switching agents starts new threads everywhere. |
 
 ## If the bot doesn't answer
 

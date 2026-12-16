@@ -6,7 +6,7 @@ The client isn't on npm yet. Download the file and keep it with your code.
 
 ## Send your first event from a server
 
-You need a project key from [Settings → Languid Analytics](/analytics) and an event [defined](analytics-events.md) in that project, such as `signed_up` with a `plan` property.
+You need a project key from [Analytics](/analytics) and an event [defined](analytics-events.md) in that project, such as `signed_up` with a `plan` property.
 
 1. Download the client:
 

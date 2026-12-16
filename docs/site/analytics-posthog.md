@@ -4,7 +4,7 @@ Languid's analytics API follows PostHog's, so most of your code stays the same. 
 
 ## Swap the snippet
 
-Put the snippet from your project's page in [Settings → Languid Analytics](/analytics) where PostHog's was. Your calls stay the same:
+Put the snippet from your project's page in [Analytics](/analytics) where PostHog's was. Your calls stay the same:
 
 | PostHog | Languid |
 |---|---|

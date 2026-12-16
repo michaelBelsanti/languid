@@ -34,7 +34,7 @@ Every new atproto app is one your agent can use with no new integration. Elsewhe
 
 Memory, threads, every command and its output, routines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/the-spaces-public-beta-is-now-live) under your own atproto account. You and your agent are its only members. See [Records](records.md).
 
-The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) all read and write that same data. So every one of them reaches the same agent. You can write another client, and browse everything on your agent's [Records page](/agent/records).
+The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) all read and write that same data. So every one of them reaches the same agent. You can write another client, and browse everything under your agent's Settings → Advanced → [Browse data](/agent/records).
 
 ### Sharing is membership
 

@@ -165,7 +165,7 @@ Each command runs on exactly one computer. Your agent can also name a computer f
 
 ### Give an agent access to a computer
 
-Your agent can only use computers you've given them. A new computer goes to all the agents you already have. To give a computer to an agent you make later, tick the agent under **Works for** on [Computers](/computers), or run:
+Your agent can only use computers you've given them. A new computer goes to all the agents you already have. To give a computer to an agent you make later, open that agent first. Then open the computer on [Computers](/computers) and turn on the switch next to your agent's name. Or pick the computer in your agent's [Settings → Computers](/agent/settings?tab=computers#computers), or run:
 
 ```sh
 languid computer attach laptop --agent scout

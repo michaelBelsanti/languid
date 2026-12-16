@@ -9,7 +9,7 @@ You need:
 
 ## Make a project and see a page view
 
-1. Open [Settings → Languid Analytics](/analytics). Type a name for your project and choose **Make project**.
+1. Open [Languid Analytics](/analytics) at `/analytics`. Type a name for your project and choose **Make project**.
 2. On the project's page, copy the snippet under **Add to your site**. It looks like this, with your project key in place of `lpk_...`:
 
    ```html

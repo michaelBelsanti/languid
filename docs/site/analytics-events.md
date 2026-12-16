@@ -1,6 +1,6 @@
 # Define events
 
-A project saves only the events you define, with only the properties you list for each. For example, `signed_up` with the property `plan: enum free, pro`. Define events on your project's page in [Settings → Languid Analytics](/analytics), under **Define an event**, or with the [HTTP API](analytics-api.md#define-events-over-http).
+A project saves only the events you define, with only the properties you list for each. For example, `signed_up` with the property `plan: enum free, pro`. Define events on your project's page in [Analytics](/analytics), under **Define an event**, or with the [HTTP API](analytics-api.md#define-events-over-http).
 
 ## Define an event
 

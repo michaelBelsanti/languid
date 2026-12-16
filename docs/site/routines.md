@@ -129,7 +129,7 @@ When several runs of one routine wait on the same request, your [Inbox](/inbox) 
 
 ## When a run fails
 
-A run can fail, for example when the model's provider is out of credit. Each failed run shows its error on [Activity](/agent/activity).
+A run can fail, for example when the model's provider is out of credit. Each failed run shows its error under **Threads** → [Runs](/agent/activity).
 
 After a failure, your agent's routines wait 1 minute before trying again. Each failure in a row doubles the wait, up to 1 hour. The wait ends when a run finishes, or when you answer a question in your [Inbox](/inbox).
 
@@ -145,17 +145,17 @@ The same happens when your own key for a model, such as an OpenRouter key, runs 
 
 A routine uses your agent's model unless you pick another. [Credit](/settings/credits) covers [Inkling 2 Small](models.md#models-languid-hosts). Other models need [your own account](models.md#bring-your-own-account).
 
-[Activity](/agent/activity) shows each run and its cost. [Usage](models.md#what-spent-your-credit) breaks spending down by routine.
+**Threads** → [Runs](/agent/activity) shows each run and its cost. [Usage](models.md#what-spent-your-credit) breaks spending down by routine.
 
 ## Run in the background for less
 
 A routine runs at your agent's speed: **Fast** or **Slow**, set under **Model** in its [Settings](/agent/settings?tab=general#model), or in the model picker on Home. Slow waits for spare compute, usually within an hour, at a lower price. See [Fast and Slow](models.md#fast-and-slow).
 
-[Activity](/agent/activity) marks slow runs, and a run still waiting shows **Slow, waiting for compute**.
+**Threads** → [Runs](/agent/activity) marks slow runs, and a run still waiting shows **Slow, waiting for compute**.
 
 ## Memory after conversations
 
-When a thread has had no new message for 30 minutes, your agent saves what's worth keeping to their [memory files](agents.md#memory-files). The setting is **Update memory after conversations**, under **Threads** in your agent's [Settings](/agent/settings). It's on by default, and it no longer appears in the list of routines.
+When a thread has had no new message for 30 minutes, your agent saves what's worth keeping to their [memory files](agents.md#memory-files). The setting is **Update memory after conversations**, under **Updates** on your agent's [Memory](/agent/memory) page. It's on by default, and it no longer appears in the list of routines.
 
 ## Machines and Wake-ups are now Routines
 

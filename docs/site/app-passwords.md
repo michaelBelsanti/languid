@@ -15,7 +15,7 @@ Ask "What did alice.bsky.social post this week?", and your agent reads it from B
 - **Always allow `app.bsky.feed.getActorLikes`** lets your agent make that call from then on, on any service.
 - Requests your agent makes without signing in (`auth: "none"`) ask the same way.
 
-Manage approved calls in [Settings → Calls your agent makes without asking](/agent/settings?tab=permissions#services):
+Manage approved calls under **Calls your agent makes without asking**, in [Settings → Permissions → More rules](/agent/settings?tab=permissions#more):
 
 - **Add:** enter a method such as `app.bsky.feed.getTimeline`, or `app.bsky.feed.*` for all of its kind. Choose **Without asking** or **Ask me first**, then select **Allow method**.
 - **Remove:** select **Remove** beside one to go back to asking first.

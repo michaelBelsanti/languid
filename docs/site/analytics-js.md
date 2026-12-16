@@ -1,6 +1,6 @@
 # JavaScript (web)
 
-The browser script sends events from your web pages to a Languid Analytics project. Add it with the snippet from your project's page in [Settings → Languid Analytics](/analytics). The [Quick start](analytics-quickstart.md) walks through it.
+The browser script sends events from your web pages to a Languid Analytics project. Add it with the snippet from your project's page in [Analytics](/analytics). The [Quick start](analytics-quickstart.md) walks through it.
 
 ## Add the script
 

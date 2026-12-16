@@ -3,7 +3,7 @@
 Your agents can send you a notification on Discord, Telegram, by email or in your browser. For example: "The deploy finished, and all checks passed." They send one when a job finishes, a reminder is due, or a question can't wait. They can send one from a chat or from a [routine](routines.md).
 
 - Choose where notifications reach you on [Notification settings](/settings/notifications) in Settings.
-- Messages from Languid itself are under [Notifications](/notifications), in the account menu at the foot of the rail. While one is unread, Notifications shows in the rail too.
+- Messages from Languid itself are under **Updates** in your [Inbox](/inbox?view=updates). The Inbox count in the rail includes unread updates.
 
 ## Add your account email
 
@@ -19,8 +19,8 @@ Languid emails your account email when your credit runs low or runs out, and wit
 
 | Place | Set up first |
 | --- | --- |
-| **Discord** | Give your agent a bot on [Settings → Apps → Discord](/settings/apps/discord) ([how](discord.md)). Your agent's bot sends you a direct message. |
-| **Telegram** | Link your Telegram account on [Settings → Apps → Telegram](/settings/apps/telegram) ([how](telegram.md)). You get a direct message. |
+| **Discord** | Give your agent a bot on [Settings → Chat apps → Discord](/settings/apps/discord) ([how](discord.md)). Your agent's bot sends you a direct message. |
+| **Telegram** | Link your Telegram account on [Settings → Chat apps → Telegram](/settings/apps/telegram) ([how](telegram.md)). You get a direct message. |
 | **Email** | Add your [account email](#add-your-account-email) first. Notifications come from notifications@languid.ai. |
 | **Browser** | Press **Turn on here** on each computer or phone. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there. |
 

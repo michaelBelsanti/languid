@@ -35,7 +35,7 @@ Daily totals per event stay after the events go: counts, different people per da
 
 ## Where events are kept and who can read them
 
-Each project's events live in its own private space, owned by your Languid account. Only you and the people who run your Languid server can read it. Deleting the project in [Settings → Languid Analytics](/analytics) deletes the space and everything in it. See [Where your data lives](analytics.md#where-your-data-lives).
+Each project's events live in its own private space, owned by your Languid account. Only you and the people who run your Languid server can read it. Deleting the project in [Analytics](/analytics) deletes the space and everything in it. See [Where your data lives](analytics.md#where-your-data-lives).
 
 ## Tell your users what you collect
 

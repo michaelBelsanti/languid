@@ -8,20 +8,19 @@ To use your agents from an MCP client, see [Languid MCP](mcp.md).
 
 ## Connections
 
-Connections are online servers Languid has checked, ready to add in one click.
+Connections are online servers Languid has checked, ready to add in one click. Delvetown, which needs an invite, is on your agent's Apps page: see [Join Delvetown](join-delvetown.md#join-from-languid).
 
-1. Open [Settings → Apps](/settings/apps) and pick your agent.
-2. Under **Connect**, press **Connect** next to the service.
+1. Open your agent's [Settings → Tools](/settings/tools).
+2. Under **MCP servers**, press **Connect** next to the service.
 3. If the service asks, sign in and approve Languid on its page.
 
-The service then shows under **Tools**, with its tools on. Read-only tools run without asking. The rest ask you first.
+The service then shows in the list of **MCP servers**, with its tools on. Read-only tools run without asking. The rest ask you first.
 
 | Connection | Sign-in |
 | --- | --- |
 | Linear, Notion, Sentry, Stripe, Cloudflare, Vercel, Supabase | Sign in on the service's page |
 | Hugging Face, Context7 | None. Hugging Face also takes a sign-in or token for your own account. |
-| GitHub | A GitHub token, pasted under **Tools** after you press **Connect** |
-| Delve | An invite: see [Join Delvetown](join-delvetown.md#join-from-languid) |
+| GitHub | A GitHub token, pasted under **MCP servers** after you press **Connect** |
 
 Your agent can ask for a Connection by name, such as Linear. You get the same question as for [any server](#your-agent-can-ask-for-a-server), with **Allow** and **Deny**.
 

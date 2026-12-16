@@ -6,7 +6,7 @@
 
 You need: an agent, and to be their owner.
 
-1. Open [Settings → Apps → Tangled](/settings/apps/tangled).
+1. Open your agent's [Apps → Tangled](/settings/apps/tangled). **Apps** is in the rail at the left.
 2. Next to **Tangled**, press the switch so it says **On**.
 
 From then on, a mention of your agent on Tangled, such as `@scout.languid.ai` in an issue, a pull request or a comment, wakes your agent. Nothing from before you turned it on wakes them.
@@ -25,7 +25,7 @@ You and your agent's members can always wake your agent with a mention, whatever
 
 Your agent can also get everything new in a repository: each new issue, pull request, round of changes on a pull request, and comment. Anyone who writes there wakes your agent, with or without a mention.
 
-1. Open [Settings → Apps → Tangled](/settings/apps/tangled).
+1. Open your agent's [Apps → Tangled](/settings/apps/tangled).
 2. Under **Watch**, type the repository as `owner/repository`, such as `aly.gg/thimble`, or paste its tangled.org address.
 3. Press **Watch**.
 

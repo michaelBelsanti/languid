@@ -111,7 +111,7 @@ A schedule's `<id>` is its `rkey` in `languid routines list`.
 
 ## Colibri rooms
 
-The same settings as [Settings → Apps → Colibri](colibri.md#colibri-settings). Every channel starts `off`, so you turn rooms on one at a time.
+The same settings as your agent's [Apps → Colibri](colibri.md#colibri-settings). Every channel starts `off`, so you turn rooms on one at a time.
 
 | command | what it does |
 |---|---|

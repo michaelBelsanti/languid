@@ -108,7 +108,7 @@ Validating your checks on the Training page does this too. Each judged check is 
 
 ## Show your agent its graders
 
-Turn on **Show <agent> its graders** under **Graders** in the agent's settings. Your agent then sees each grader that's switched on, one line each and grouped as you wrote them, so your agent knows what you grade on. Private graders never go in.
+Turn on **Show <agent> its graders** at the end of the **Graders** list on the Graders tab of [Evals](/agent/evals). Your agent then sees each grader that's switched on, one line each and grouped as you wrote them, so your agent knows what you grade on. Private graders never go in.
 
 Graders you show are left out of training data. A model trained on your agent's conversations learns the behavior, not the list. On the Graders tab, **Shown** and **Not shown** split the pass rates between replies made with the list and without it.
 

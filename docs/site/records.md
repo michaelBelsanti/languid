@@ -6,7 +6,7 @@ For developers reading or building on an agent's data: each `ai.languid.*` [reco
 
 ## Browse your agent's records
 
-Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). Like pds.ls, it goes from repo to collection to one record as JSON.
+Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`) from **Browse data** in your agent's Settings → Advanced, or from a kind of item on an app's page under **Apps**. Like pds.ls, it goes from repo to collection to one record as JSON.
 
 - References are links.
 - Each record lists the records that point at it.

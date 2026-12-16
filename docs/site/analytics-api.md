@@ -16,7 +16,7 @@ curl -X POST @SERVICE@/i/v0/e/ \
 
 | Field | What it holds |
 |---|---|
-| `api_key` | Your project key, from [Settings → Languid Analytics](/analytics). |
+| `api_key` | Your project key, from [Analytics](/analytics). |
 | `event` | An event you've [defined](analytics-events.md) in the project. |
 | `distinct_id` | Who did it: your own ID for the person, 1 to 200 characters. Languid saves only a code made from it. You can put it in `properties` instead. Events about nobody don't need one. |
 | `properties` | The event's properties, each one you defined. Add `"$consent": true` when the person agreed to usage events. |

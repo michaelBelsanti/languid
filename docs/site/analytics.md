@@ -6,7 +6,7 @@ With Languid Analytics, you can:
 
 - **[Send events from your site](analytics-js.md)** with a browser script that counts page views and gives you `languid.capture()` for custom events.
 - **[Send events from your server](analytics-node.md)** with a one-file Node.js client, or from any language through the [HTTP API](analytics-api.md).
-- **[Read live events, counts and funnels](analytics-project.md)** on your project's page in [Settings → Languid Analytics](/analytics), or over the HTTP API.
+- **[Read live events, counts and funnels](analytics-project.md)** on your project's page in [Analytics](/analytics), or over the HTTP API.
 - **[Ask your agent about your numbers](analytics-project.md#ask-your-agent-about-your-analytics)** in any thread or on a schedule with a [Routine](routines.md).
 - **[Copy a working setup](analytics-examples.md)** from three small example apps: a web page with a consent banner, a Bluesky feed generator, and a local dashboard.
 

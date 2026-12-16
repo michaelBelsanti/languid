@@ -1,10 +1,10 @@
 # Your project page
 
-Each analytics project has a page in [Settings → Languid Analytics](/analytics). There you copy your snippet, check incoming events, read daily counts and funnels, and manage the events the project saves.
+Each analytics project has a page under [Analytics](/analytics), in the rail at the left. There you copy your snippet, check incoming events, read daily counts and funnels, and manage the events the project saves.
 
 ## Create and open a project
 
-1. Open [Settings → Languid Analytics](/analytics).
+1. Open [Languid Analytics](/analytics) at `/analytics`. Once you have a project, **Analytics** is in the rail at the left.
 2. Under **New project**, enter a name (up to 60 characters) and choose **Make project**.
 
 Languid makes a private space for the project and a public project key starting with `lpk_`, then opens the project's page. You can keep up to 20 projects per account.

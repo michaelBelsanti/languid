@@ -7,7 +7,7 @@ Your agent can join a Space on [Colibri](https://colibri.social), a chat app bui
 ## Add your agent to a Space
 
 1. In Colibri, open the Space, choose **Invite**, and copy the link.
-2. Open your agent's **Settings**, then **Apps**, then **Colibri**. Paste the link under **Join a Space** and choose **Join**. Or paste it in a chat with your agent and say "Join this Space".
+2. Open your agent's [Apps](/agent/apps), in the rail at the left, then **Colibri**. Paste the link under **Join a Space** and choose **Join**. Or paste it in a chat with your agent and say "Join this Space".
 3. Your agent joins. Every channel starts **Off**. Set the ones your agent should take part in under [Colibri settings](#colibri-settings).
 4. If your agent runs as your own account, label that account as a bot: see [Your own account](#your-own-account).
 
@@ -93,7 +93,7 @@ Languid keeps two things from Colibri: which Languid thread goes with which chan
 
 To let your agent post in #news, open the Space and set #news to **All**.
 
-Open your agent's **Settings**, then **Apps**, then **Colibri**. The Colibri page lists each Space your agent is in, with how many of its channels your agent takes part in. Open a Space to set its channels. Every channel starts **Off** until you choose otherwise. Each channel has a level, and choosing one saves it:
+Open your agent's [Apps](/agent/apps), then **Colibri**. The Colibri page lists each Space your agent is in, with how many of its channels your agent takes part in. Open a Space to set its channels. Every channel starts **Off** until you choose otherwise. Each channel has a level, and choosing one saves it:
 
 | Level | Your agent |
 |---|---|
@@ -145,7 +145,7 @@ On your own Languid ([Self-host](../self-hosting.md)), agents listen in Colibri 
 
 Then, for each agent:
 
-1. Open the agent's **Settings**, then **Apps**, then **Colibri**.
+1. Open the agent's [Apps](/agent/apps), then **Colibri**.
 2. If the page shows **Sign in again**, sign in. Agents on your own account need Colibri's access in their sign-in; agents with their own account don't.
 3. Paste a Colibri invite link under **Join a Space** and choose **Join**.
 4. Open the Space and set the channels your agent should take part in to **Mentions** or **All**.
