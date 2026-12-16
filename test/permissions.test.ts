@@ -35,10 +35,26 @@ test('allow rules match whole leading words, and every part of a chain', () => {
 
 test('nothing opaque is ever allowed by a command rule', () => {
   const r = rules({ allowCommands: ['ls', 'echo', 'git status'] })
-  for (const c of ['ls $(rm -rf ~)', 'ls `rm x`', 'echo hi > ~/.bashrc', 'ls < /etc/passwd', 'ls\nrm -rf x', '(rm x)', 'ls <(rm x)', 'git status "; rm -rf /"', 'echo {a,b}']) {
+  for (const c of ['ls $(rm -rf ~)', 'ls `rm x`', 'echo hi > ~/.bashrc', 'ls < /etc/passwd', 'ls\nrm -rf x', '(rm x)', 'ls <(rm x)', 'git status"; rm -rf /"', 'echo {a,b}', 'echo "${x@P}"', "echo $'a\\'b'", 'echo "a" # it\'s']) {
     assert.equal(decideCall(r, 'bash', bash(c)).effect, 'ask', c)
   }
   assert.equal(commandParts('ls $(x)'), undefined)
+  assert.equal(commandParts('echo "unclosed'), undefined)
+})
+
+test('quoted strings are data: prose with parentheses or line breaks is still one plain command', () => {
+  const r = rules({ allowCommands: ['languid feedback reply', 'git status'] })
+  const reply = 'languid feedback reply void-comind-network 3n4mlgpfvzkhj --status noted --action "Save the line with ai.languid.eval.putGrader. It lands off until you or your owner turns it on." "Grader lines are their own records now (ai.languid.eval.grader), separate from cases.\nUse putGrader; don\'t use putCase."'
+  assert.deepEqual(commandParts(reply), ['languid feedback reply void-comind-network 3n4mlgpfvzkhj --status noted --action "" ""'])
+  assert.equal(decideCall(r, 'bash', bash(reply)).effect, 'allow')
+  assert.equal(decideCall(r, 'bash', bash("git status 'a (b)'")).effect, 'allow')
+  // A separator inside quotes is an argument, not a second command.
+  assert.equal(decideCall(r, 'bash', bash('git status "; rm -rf /"')).effect, 'allow')
+  // Outside the quotes it still splits, and opaque parts still ask.
+  assert.equal(decideCall(r, 'bash', bash('git status "x"; rm -rf /')).effect, 'ask')
+  assert.equal(decideCall(r, 'bash', bash('git status "$(rm -rf /)"')).effect, 'ask')
+  assert.equal(decideCall(r, 'bash', bash('git status "x" > ~/.bashrc')).effect, 'ask')
+  assert.equal(suggestCommand(reply), 'languid feedback reply')
 })
 
 test('deny rules look through chains, substitutions, wrappers and paths', () => {
@@ -66,6 +82,13 @@ test('suggested command rules are narrow, and only for one plain command', () =>
   assert.equal(suggestCommand('ls $(pwd)'), undefined)
   assert.equal(suggestCommand('FOO=1 npm test'), undefined)
   assert.equal(suggestCommand(''), undefined)
+  // A third word when it reads as a sub-subcommand, never data.
+  assert.equal(suggestCommand('gh pr view 12'), 'gh pr view')
+  assert.equal(suggestCommand('languid agent inbox void.comind.network'), 'languid agent inbox')
+  assert.equal(suggestCommand('git commit -m "x (y)"'), 'git commit')
+  assert.equal(suggestCommand('cat README.md'), 'cat')
+  // Commands that delete, wipe or rewrite history are never offered as a rule.
+  for (const c of ['rm -rf build', 'rm x', 'dd if=a of=b', 'mkfs.ext4 /dev/sda', 'git push --force origin main', 'git push', 'git reset --hard', 'git clean -fdx', 'pkill node']) assert.equal(suggestCommand(c), undefined, c)
 })
 
 test('command lists from the form', () => {
@@ -107,6 +130,21 @@ test('deny rules see quote-spliced, wrapped and find-run commands', async () => 
   // Prose in double quotes is data too (feedback 2026-12-13: an agy prompt saying "create only sound.js" was refused).
   const prose = 'mkdir -p ~/code/tune && cd ~/code/tune && agy -p "You are a coding agent. Create only sound.js: a self-contained WebAudio soundtrack, no app passwords, no automatic input or page lifecycle handlers." --output-format json'
   for (const c of [prose, 'git commit -m "create the agent page and app password docs"']) assert.equal(agentShellProblem('bash', c), undefined, c)
+  // An apostrophe in double-quoted prose no longer keeps every string as code, and method names with eval in them
+  // aren't eval (2026-12-16: a batch of feedback replies was refused).
+  const batch = [
+    'languid feedback reply void-comind-network 3n4mlgpfvzkhj --status noted --action "Save it with ai.languid.eval.putGrader." "Your agent can\'t create a grading-only case yet. Want one?"',
+    'languid feedback reply kyle 3n4abc --status fixed --version v1060 "Fixed: the agent\'s chat scrolls again. Does it work for you?"',
+  ].join('\n')
+  assert.equal(agentShellProblem('bash', batch), undefined)
+  // The ops agent's batch: a helper function with $1..$3 and prose with apostrophes (refused before 2026-12-16).
+  const script = [
+    'r() { languid feedback reply "$1" "$2" --status noted "$3"; }',
+    'r kyle 3n4abc "Thanks. The desktop chat still doesn\'t scroll to the newest message; no fix yet."',
+    'r void-comind-network 3n4mlgpfvzkhj "Your agent can create grader lines with ai.languid.eval.putGrader now."',
+  ].join('\n')
+  assert.equal(agentShellProblem('bash', script), undefined)
+  assert.equal(agentShellProblem('bash', 'languid xrpc ai.languid.eval.putCase --agent x'), undefined)
   // A quoted subcommand word, or a quoted variable value, still counts.
   for (const c of ['languid agent "app-password" --json create', "languid agent 'app-password' --json create", 'X="agent app-password"; languid $X create']) assert.ok(agentShellProblem('bash', c), c)
   // Unless a shell runs them, or the quoting can't be told apart.

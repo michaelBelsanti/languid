@@ -241,7 +241,7 @@ Say your agent wants to run `npm test`. Before your agent runs a command (`bash`
 | Answer | What happens |
 | --- | --- |
 | **Allow** | This one action runs. |
-| **Always allow** | The action runs, and Languid saves a rule so actions like it stop asking. The rule is as narrow as possible: allowing `git status` still leaves `git push` asking. |
+| **Always allow** | The action runs, and Languid saves a rule so actions like it stop asking. The rule is as narrow as possible: its program and up to two subcommand words, such as `languid feedback reply`. Allowing `git status` still leaves `git push` asking. Commands that delete files or rewrite history, such as `rm` or `git push`, offer no Always allow. |
 | **Deny** | The action doesn't run. Your agent sees that you said no. |
 
 ### Files your agent reads without asking
@@ -253,7 +253,7 @@ Your agent reads files without asking. Your agent's file tools skip files that h
 Rules apply to one agent on one computer. Change them in [Settings → Computers → What runs without asking](/agent/settings?tab=computers). Each change saves as you make it:
 
 - Set `bash`, `edit` and `write` each to **Ask me first**, **Always allow** or **Never allow**.
-- **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask. Allowing a program allows everything it can do.
+- **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask. Quoted text is an argument, so `languid feedback reply x "text (with parentheses)"` still matches `languid feedback reply`. Allowing a program allows everything it can do.
 - **Commands it may never run**: these never run, and you aren't asked. This holds even under **Allow all**. Each line matches the command as typed: commands inside a script aren't checked.
 
 A never rule beats an always rule. Anything no rule covers asks. Reading files never asks.

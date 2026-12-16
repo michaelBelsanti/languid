@@ -81,3 +81,61 @@ export function spellings(command: string): string[] {
   const plain = dequote(command)
   return [...new Set([command, unwrapCommand(command), plain, unwrapCommand(plain)])]
 }
+
+/** One quoted string of a command: where it is (quotes included), its quote and what's between them. */
+export interface Quoted {
+  start: number
+  end: number
+  quote: '"' | "'"
+  body: string
+}
+
+/**
+ * The command's quoted strings, paired as the shell pairs them: a backslash outside single quotes escapes the next
+ * character, and a single quote inside double quotes is just a character. Undefined where pairing them up could go
+ * wrong: a quote left open, ANSI-C quoting (`$'...'`), a comment (`# it's`), or a double-quoted string with a command
+ * substitution in it (`"$(echo "a")"` nests quotes). A guard that gets undefined reads the command as written.
+ */
+export function quotedStrings(command: string): Quoted[] | undefined {
+  const out: Quoted[] = []
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]
+    if (c === '\\') {
+      i++
+      continue
+    }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) return undefined
+    if (c === "'") {
+      if (command[i - 1] === '$') return undefined
+      const j = command.indexOf("'", i + 1)
+      if (j < 0) return undefined
+      out.push({ start: i, end: j + 1, quote: "'", body: command.slice(i + 1, j) })
+      i = j
+      continue
+    }
+    if (c === '"') {
+      let j = i + 1
+      while (j < command.length && command[j] !== '"') j += command[j] === '\\' ? 2 : 1
+      if (j >= command.length) return undefined
+      const body = command.slice(i + 1, j)
+      if (/`|\$\(/.test(body)) return undefined
+      out.push({ start: i, end: j + 1, quote: '"', body })
+      i = j
+    }
+  }
+  return out
+}
+
+/** The command with each quoted string `blank` picks emptied (`''` or `""`), or undefined when quotedStrings is. */
+export function blankQuoted(command: string, blank: (q: Quoted, command: string) => boolean): string | undefined {
+  const qs = quotedStrings(command)
+  if (!qs) return undefined
+  let out = ''
+  let at = 0
+  for (const q of qs) {
+    if (!blank(q, command)) continue
+    out += command.slice(at, q.start) + q.quote + q.quote
+    at = q.end
+  }
+  return out + command.slice(at)
+}

@@ -8,7 +8,7 @@
 // redirections never matches, and every part of a chain must) but it is a guard, not a sandbox:
 // a deny rule only catches the command it names, and allowing `find` allows whatever find can do.
 
-import { dequote, unwrapPart } from './shell-words.ts'
+import { blankQuoted, dequote, unwrapPart } from './shell-words.ts'
 
 export type ToolMode = 'ask' | 'allow' | 'deny'
 
@@ -49,12 +49,15 @@ const OPAQUE = /`|\$\(|<\(|>\(|[<>(){}\n\r]/
 
 /**
  * The parts of a command chain (`a && b; c | d`), or undefined when it has substitutions,
- * redirections, subshells or more than one line, so that no allow rule can match it. A separator
- * inside quotes splits too, which only ever makes a match less likely.
+ * redirections, subshells or more than one line, so that no allow rule can match it. Quoted strings
+ * are data and are read as empty (`""`): prose with parentheses or line breaks in a quoted argument
+ * (`languid feedback reply x "text (y)"`) is still one plain command (2026-12-16: such a card had no
+ * Always allow). A double-quoted `${...}` stays, and makes the command opaque.
  */
 export function commandParts(command: string): string[] | undefined {
-  if (OPAQUE.test(command)) return undefined
-  const parts = command.split(/&&|\|\||[;&|]/).map(normal)
+  const visible = blankQuoted(command, (q) => q.quote === "'" || !q.body.includes('${'))
+  if (visible === undefined || OPAQUE.test(visible)) return undefined
+  const parts = visible.split(/&&|\|\||[;&|]/).map(normal)
   return parts.every(Boolean) ? parts : undefined
 }
 
@@ -100,13 +103,13 @@ const SOURCE_DOT = /(?:^|[;&|(){}!\n`]|\b(?:then|else|do)\s)\s*\.\s/
  */
 function shellVisible(command: string): string {
   const bodiless = command.replace(/<<-?\s*(["']?)([A-Za-z_][\w-]*)\1[^\n]*\n[\s\S]*?\n\t*\2(?=\n|$)/g, (m) => m.slice(0, m.indexOf('\n')))
-  // A ' inside double quotes or escaped isn't a quote; past one, pairing them up could hide code, so keep it all.
-  const stripped = /"[^"]*'|\\'/.test(bodiless) ? bodiless : bodiless.replace(/(?<!=)'[^']*\s[^']*'/g, "''")
   // A double-quoted string with nothing the shell expands in it ($, `, \) is data too: prose for another CLI
   // (`agy -p "create only sound.js"`) was refused as app-password creation (cameron-stream, 2026-12-13). Only strings
   // with a space go, single- or double-quoted: a one-word one ("app-password") may be the subcommand itself, and a
-  // variable's value (A="agent app-") is code the shell expands later.
-  const inert = stripped.replace(/(?<!=)"[^"$`\\]*\s[^"$`\\]*"/g, '""')
+  // variable's value (A="agent app-") is code the shell expands later. The quotes are paired as the shell pairs them
+  // (shell-words.ts quotedStrings), so an apostrophe in double-quoted prose ("you'll") no longer keeps every string as
+  // code (2026-12-16: a batch of `languid feedback reply` calls was refused); where pairing is unsure, keep it all.
+  const inert = blankQuoted(bodiless, (q, c) => c[q.start - 1] !== '=' && /\s/.test(q.body) && (q.quote === "'" || !/[$`\\]/.test(q.body))) ?? bodiless
   return /(?:^|[\s;|&(`/])(?:ba|z|da|k|fi|c|tc)?sh(?=$|[\s;|&)`])|\beval\b|\bsource\b/.test(inert) || SOURCE_DOT.test(inert) ? command : inert
 }
 
@@ -119,7 +122,8 @@ export function agentShellProblem(tool: string, command: unknown): string | unde
   // Any whitespace between the words (a newline too); and a command that names app passwords while it builds a word
   // from a variable, a substitution, eval or ANSI-C quoting, which the words alone can't show isn't `create`.
   const create = /(?:^|[\s;|&(`])agent\s+app-password\s+create(?=$|[\s;|&)(`<>])/.test(literal)
-  const isDynamic = (c: string) => /[$`]|\beval\b|\bprintf\b|\bsource\b/.test(c) || SOURCE_DOT.test(c)
+  // eval, printf and source as shell words: `ai.languid.eval.putGrader` names a method, it doesn't run eval.
+  const isDynamic = (c: string) => /[$`]|(?:^|[\s;|&(/`])(?:eval|printf|source)(?=$|[\s;|&)`])/.test(c) || SOURCE_DOT.test(c)
   // The looser checks below read only what the shell runs: a heredoc's body and a single-quoted argument are data for
   // the program they go to (a prompt for another CLI, a page written to a file), unless a shell runs them.
   const code = shellVisible(command)
@@ -183,11 +187,24 @@ export function suggestCommand(command: string): string | undefined {
   // A program that runs whatever comes after it (a shell, an interpreter, a wrapper) as a rule would
   // allow every command; one named by a path or with quotes isn't the program a rule can match.
   if (RUNS_ANYTHING.has(program.replace(/^.*\//, '').toLowerCase()) || /[\/"'\\$]/.test(program)) return undefined
-  if (sub && /^[A-Za-z][\w:-]*$/.test(sub)) return `${program} ${sub}`
+  if (NEVER_ALWAYS.has(program.toLowerCase()) || /^mkfs\b/i.test(program)) return undefined
+  if (sub && /^[A-Za-z][\w:-]*$/.test(sub)) {
+    const rule = `${program} ${sub}`
+    if (NEVER_ALWAYS_SUB.has(rule.toLowerCase())) return undefined
+    // A third word when it reads as a sub-subcommand, not data: `languid feedback reply <agent> ...` gives
+    // `languid feedback reply`, so the rule allows replies, not all of `languid feedback`.
+    const third = words(parts[0])[2]
+    return third && /^[a-z][a-z-]*$/.test(third) ? `${rule} ${third}` : rule
+  }
   // `git -c x status` would give `git`, which allows `git push` too.
   if (sub?.startsWith('-') && SUBCOMMAND_TOOLS.has(program.toLowerCase())) return undefined
   return program
 }
+
+/** Programs that delete or wipe: a card never offers them as a rule (the owner can still add one in settings). */
+const NEVER_ALWAYS = new Set(['rm', 'rmdir', 'shred', 'dd', 'fdisk', 'wipefs', 'truncate', 'reboot', 'shutdown', 'halt', 'poweroff', 'kill', 'killall', 'pkill'])
+/** Subcommands that rewrite or throw away work, which a prefix rule would also allow with --force. */
+const NEVER_ALWAYS_SUB = new Set(['git push', 'git reset', 'git clean', 'git filter-branch'])
 
 /** Programs whose arguments are another command or a program to run: never suggested as a rule. */
 const RUNS_ANYTHING = new Set([
