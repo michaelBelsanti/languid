@@ -137,7 +137,7 @@ test('a foreign write goes to the repo\'s knot with service auth for the repo DI
   assert.equal(write.where, 'knot')
   assert.equal(write.url, '/xrpc/com.atproto.repo.createRecord')
   assert.equal(write.auth, `Bearer svc:${repoDid}:com.atproto.repo.createRecord`, "the agent's own service auth, for the repo")
-  assert.deepEqual(write.body, { repo: repoDid, collection: 'org.tangled.track.ticket', record: { ...record, 'ai.languid.agent': { did: agentDid, op: 'create' } } })
+  assert.deepEqual(write.body, { repo: repoDid, collection: 'org.tangled.track.ticket', record }, 'the record as the agent wrote it: no Languid field, which the knot would refuse')
   assert.equal(attest.where, 'pds')
   assert.equal(attest.url, '/xrpc/com.atproto.repo.putRecord')
   assert.equal(attest.body?.repo, agentDid)

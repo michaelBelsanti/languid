@@ -28,7 +28,7 @@ function fakeSession(records: Map<string, unknown>, broken = false) {
   return { session, writes }
 }
 
-test("joining writes the agent account's Tangled profile once, with the bot label and the agent marker", async () => {
+test("joining writes the agent account's Tangled profile once, with the bot label and no Languid field", async () => {
   const { session, writes } = fakeSession(new Map())
   assert.equal(await hasTangledProfile(session), false)
   assert.equal(await joinTangled(session, { self: false }), true)
@@ -41,7 +41,6 @@ test("joining writes the agent account's Tangled profile once, with the bot labe
     record: {
       $type: TANGLED_PROFILE_NSID,
       labels: { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: 'bot' }] },
-      'ai.languid.agent': { did: 'did:plc:agentaaaaaaaaaaaaaaaaaaaa', op: 'create' },
     },
   })
   assert.equal(await hasTangledProfile(session), true)

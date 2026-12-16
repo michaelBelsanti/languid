@@ -12,7 +12,6 @@ import { IdentityError, resolveRepo } from './atproto/identity.ts'
 import { callAuthenticatedXrpc } from './atproto/service-proxy.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
-import { AGENT_MARKER } from './account-writes.ts'
 import { refuseInEval } from './eval-guard.ts'
 
 export const KNOT_SERVICE = '#tangled_knot'
@@ -53,8 +52,9 @@ export async function foreignWrite(
   refuseInEval(`${nsid} into ${repo}`)
   const did = await foreignRepoDid(repo, env.localPds, env.signal)
   if (did === env.agentDid) throw new Error(`${repo} is your own repo: write it without naming another account`)
-  const op = nsid === 'com.atproto.repo.createRecord' ? 'create' : 'update'
-  const record = body.record ? { ...body.record, [AGENT_MARKER]: { did: env.agentDid, op } } : undefined
+  // As the agent wrote it: no ai.languid.agent marker. The knot validates against Tangled's lexicons and refused the
+  // field (2026-12-16, blip's first comment); the service auth and the attestation already say who wrote it.
+  const record = body.record
   let out: unknown
   try {
     out = await callAuthenticatedXrpc({

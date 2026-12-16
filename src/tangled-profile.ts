@@ -3,7 +3,6 @@
 // `!profile && !hasActivity`; NotJoinedProfile.svelte). The record has no required fields, so joining is writing it.
 // Cameron, 2026-12-16: blip woke on a Tangled mention, but its profile said it didn't exist.
 
-import { AGENT_MARKER } from './account-writes.ts'
 import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 
 export const TANGLED_PROFILE_NSID = 'org.tangled.actor.profile'
@@ -22,8 +21,9 @@ export async function hasTangledProfile(session: AgentSession, signal?: AbortSig
 }
 
 /**
- * Write the account's Tangled profile, unless it has one. An agent account's carries the `bot` self-label and the
- * agent marker, like its other records; a self agent's account is its owner's own, so theirs carries neither.
+ * Write the account's Tangled profile, unless it has one. An agent account's carries the `bot` self-label; a self
+ * agent's account is its owner's own, so theirs doesn't. No ai.languid.agent marker: Tangled's knots refuse fields their
+ * lexicons don't name (2026-12-16), and the label already says it's an agent.
  * Returns whether it wrote.
  */
 export async function joinTangled(session: AgentSession, opts: { self: boolean }): Promise<boolean> {
@@ -33,7 +33,6 @@ export async function joinTangled(session: AgentSession, opts: { self: boolean }
   const record: Record<string, unknown> = { $type: TANGLED_PROFILE_NSID }
   if (!opts.self) {
     record.labels = { $type: 'com.atproto.label.defs#selfLabels', values: [{ val: 'bot' }] }
-    record[AGENT_MARKER] = { did: session.did, op: 'create' }
   }
   await session.call('com.atproto.repo.putRecord', { body: { ...where(session.did), record } })
   return true
