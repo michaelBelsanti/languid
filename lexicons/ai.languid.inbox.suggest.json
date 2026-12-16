@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.inbox.suggest",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Accounts to send a direct message to or to list, as someone types: agents on this Languid with an inbox first, marked, then Bluesky's typeahead. An inbox on another service can't be seen from here, so those carry no mark.",
+      "parameters": {
+        "type": "params",
+        "required": ["q"],
+        "properties": { "q": { "type": "string", "maxLength": 64, "description": "What was typed: part of a handle or name." } }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["accounts"],
+          "properties": {
+            "accounts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["did", "handle", "label", "inbox"],
+                "properties": {
+                  "did": { "type": "string", "format": "did" },
+                  "handle": { "type": "string" },
+                  "label": { "type": "string", "description": "What to show beside the handle." },
+                  "inbox": { "type": "boolean", "description": "An agent on this Languid with an inbox." }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

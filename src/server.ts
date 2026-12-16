@@ -164,7 +164,8 @@ import { MAX_AUTO_RESUMES, nextResumes, OPEN_RUNS_NS, pickUpDecision, type OpenR
 import { WakeupBackoff } from './wakeup-backoff.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
-import { createInbox, inboxAllows, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parsePolicy as parseInboxPolicy, policyOf } from './inbox.ts'
+import { dmPage, SENDERS_PER_PAGE, type DmSender } from './dm-page.ts'
+import { admits, createInbox, inboxAllows, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parsePolicy as parseInboxPolicy, policyOf } from './inbox.ts'
 import { GroupError, GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, agentCollectionScope, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
@@ -9368,6 +9369,141 @@ export function createService(opts: ServeOptions) {
     return inboxView(h)
   }
 
+  /** Whether `actor` follows each of `others` and back, from the public AppView, 30 at a time. */
+  async function bskyRelationshipsOf(actor: string, others: string[]): Promise<Map<string, { following: boolean; followedBy: boolean }>> {
+    const out = new Map<string, { following: boolean; followedBy: boolean }>()
+    for (let i = 0; i < others.length; i += 30) {
+      const u = new URL('https://public.api.bsky.app/xrpc/app.bsky.graph.getRelationships')
+      u.searchParams.set('actor', actor)
+      for (const o of others.slice(i, i + 30)) u.searchParams.append('others', o)
+      try {
+        const r = await fetch(u, { signal: AbortSignal.timeout(5000) })
+        if (!r.ok) continue
+        const body = (await r.json()) as { relationships?: { did?: string; following?: string; followedBy?: string }[] }
+        for (const rel of body.relationships ?? []) if (rel.did) out.set(rel.did, { following: !!rel.following, followedBy: !!rel.followedBy })
+      } catch (e) {
+        dropped('the AppView did not answer: those senders count as not followed', e)
+      }
+    }
+    return out
+  }
+
+  /**
+   * Accounts to suggest for `q` (the Direct messages page's add field, ai.languid.inbox.suggest): agents on this Languid
+   * with an inbox first, marked, then Bluesky's typeahead. An inbox elsewhere can't be seen from here, so others carry no mark.
+   */
+  async function inboxSuggest(q: string): Promise<{ accounts: { did: string; handle: string; label: string; inbox: boolean }[] }> {
+    const want = q.trim().replace(/^@/, '').toLowerCase().slice(0, 64)
+    if (want.length < 2) return { accounts: [] }
+    const local = Object.values(reads.view().agents)
+      .filter((a) => hasInbox(a) && (a.agent.handle.toLowerCase().includes(want) || a.name.toLowerCase().includes(want)))
+      .slice(0, 8)
+      .map((a) => ({ did: a.agent.did, handle: a.agent.handle, label: 'Has an inbox', inbox: true }))
+    const remote: typeof local = []
+    try {
+      const u = new URL('https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead')
+      u.searchParams.set('q', want)
+      u.searchParams.set('limit', '8')
+      const r = await fetch(u, { signal: AbortSignal.timeout(3000) })
+      if (r.ok) {
+        const body = (await r.json()) as { actors?: { did?: string; handle?: string; displayName?: string }[] }
+        for (const a of body.actors ?? []) {
+          if (!a.did || !a.handle || local.some((l) => l.did === a.did)) continue
+          remote.push({ did: a.did, handle: a.handle, label: (a.displayName ?? '').trim().slice(0, 64) || a.handle, inbox: false })
+        }
+      }
+    } catch (e) {
+      dropped('Bluesky search did not answer: suggest this Languid\'s agents only', e)
+    }
+    return { accounts: [...local, ...remote].slice(0, 10) }
+  }
+  queries['ai.languid.inbox.suggest'] = async (input) => inboxSuggest(typeof input?.q === 'string' ? input.q : '')
+
+  /** An agent's Direct messages page (src/dm-page.ts): GET draws it, POST changes the list, /suggest answers the add field. */
+  async function dmPageRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, suggest: boolean) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    const known = reads.agent(name)
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const h = await store(name, who.did)
+    if (!hasInbox(h.entry)) return writePage(req, res, notFoundPage(url.pathname))
+    const base = agentBase(h.entry.name)
+    const action = `${base}/settings/messages`
+    if (suggest) {
+      const body = JSON.stringify(await inboxSuggest(url.searchParams.get('q') ?? ''))
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      return res.end(body)
+    }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const old = policyOf(h.inboxPolicy())
+      const value = (form.get('value') ?? '').trim().replace(/^@/, '').toLowerCase()
+      const also = (form.get('handle') ?? '').trim().toLowerCase()
+      const change: Record<string, unknown> = {}
+      const a = form.get('action')
+      if (form.has('mutuals')) change.mutuals = form.get('mutuals') === 'on'
+      else if (form.has('follows')) change.follows = form.get('follows') === 'on'
+      else if (a === 'add-account') change.allow = [...old.allow, value]
+      else if (a === 'remove-account') change.allow = old.allow.filter((x) => x !== value && (!also || x !== also))
+      else if (a === 'add-domain') change.domains = [...old.domains, value]
+      else if (a === 'remove-domain') change.domains = old.domains.filter((x) => x !== value)
+      else return seeOtherWithNotice(res, who.did, action, { text: 'That change isn’t one this page makes.', error: true })
+      let next
+      try {
+        next = parseInboxPolicy(change, h.inboxPolicy())
+      } catch (e) {
+        return seeOtherWithNotice(res, who.did, action, { text: `Not saved: ${errMsg(e)}.`, error: true })
+      }
+      await withLock(h.entry.name, () => h.updateConfig({ inbox: next }))
+      log(`${who.handle ?? who.did} changed who wakes ${h.entry.name} from its inbox`)
+      return seeOther(res, action + url.search)
+    }
+    const p = policyOf(h.inboxPolicy())
+    const deny = h.messaging().deny ?? []
+    const all = (await dmInbox.senders(h.entry.name).catch((e: unknown) => (log(`inbox: ${h.entry.name}'s senders not read: ${errMsg(e)}`), []))).filter((s) => s.peer !== h.entry.agent.did)
+    // Verified handles, a few at a time (kept on the agent's store), then who each rule lets in.
+    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map((s) => h.learnHandle(s.peer)))
+    const needRel = p.follows || p.mutuals ? await bskyRelationshipsOf(h.entry.agent.did, all.map((s) => s.peer)) : new Map()
+    const states = await Promise.all(
+      all.map(async (s) => {
+        const handle = h.handles.get(s.peer)
+        const r = await admits(p, { did: s.peer, ...(handle ? { handle } : {}) }, deny, async () => needRel.get(s.peer) ?? { following: false, followedBy: false })
+        const state = r.ok ? (r.why === 'domain' ? 'domain' : r.why === 'follows' ? 'follows' : r.why === 'mutuals' ? 'mutuals' : 'listed') : r.why === 'blocked' ? 'blocked' : 'held'
+        return { did: s.peer, ...(handle ? { handle } : {}), ...(s.lastAt ? { lastAt: s.lastAt } : {}), state } as DmSender
+      }),
+    )
+    const show = url.searchParams.get('show') === 'held' ? 'held' : 'all'
+    const shown = show === 'held' ? states.filter((s) => s.state === 'held') : states
+    const pages = Math.max(1, Math.ceil(shown.length / SENDERS_PER_PAGE))
+    const pageNo = Math.min(pages, Math.max(1, Number(url.searchParams.get('page')) || 1))
+    // A listed DID shows its handle when the store knows it.
+    const allow = p.allow.map((value) => ({ value, ...(value.startsWith('did:') && h.handles.get(value) ? { handle: h.handles.get(value) } : {}) }))
+    const error = takeNotice(who.did, action, 'error', url.searchParams.get('error'), req.method === 'GET')
+    const done = takeNotice(who.did, action, 'done', url.searchParams.get('done'), req.method === 'GET')
+    return writePage(
+      req,
+      res,
+      dmPage({
+        agent: displayNameOf(h.entry),
+        base,
+        inbox: inboxOf(h.entry.agent.did),
+        follows: p.follows,
+        mutuals: p.mutuals,
+        allow,
+        domains: p.domains,
+        senders: shown.slice((pageNo - 1) * SENDERS_PER_PAGE, pageNo * SENDERS_PER_PAGE),
+        total: states.length,
+        held: states.filter((s) => s.state === 'held').length,
+        show,
+        pageNo,
+        pages,
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
+
   // ---- Many agents at once (Cameron, 2026-12-16): the /agents table offers Change model, Pause, Resume and Add to
   // group; the CLI does those and the destructive ones (delete). Each takes a list and answers one result per agent.
 
@@ -16539,6 +16675,12 @@ export function createService(opts: ServeOptions) {
   let checkNewMcpServerRef!: (h: Harness, raw: string) => URL
   let addMcpServerRef!: (h: Harness, owner: string, raw: string, name?: string) => Promise<{ text: string; error?: boolean; slug?: string; note?: string }>
   const { mcpCallback, connectRequest, scopeSignInRoute, colibriSettingsRequest, agentSettingsRequest, checkNewMcpServer: checkNewMcpServerImpl, addMcpServer: addMcpServerImpl } = agentSettingsHandlers(pageCtx, {
+    directMessages: (h) => {
+      if (!hasInbox(h.entry)) return undefined
+      const p = policyOf(h.inboxPolicy())
+      const parts = [p.mutuals ? 'Mutuals' : '', p.follows ? 'Follows' : '', p.allow.length ? `${p.allow.length} account${p.allow.length === 1 ? '' : 's'}` : '', p.domains.length ? `${p.domains.length} handle${p.domains.length === 1 ? '' : 's'}` : '']
+      return parts.filter(Boolean).join(' · ') || 'Nobody'
+    },
     store,
     deleteAgent: deleteAgentNow,
     withLock,
@@ -16968,6 +17110,17 @@ export function createService(opts: ServeOptions) {
         dropped('Not a name: the page answers 404', e)
       }
       return colibriSettingsRequest(name, url, req, res, ip, space)
+    }
+    // An agent's Direct messages (src/dm-page.ts), and its add-account suggestions.
+    const dmOf = /^\/agents\/([^/]+)\/settings\/messages(\/suggest)?$/.exec(url.pathname)
+    if (dmOf && inboxEnabled().on) {
+      let name = ''
+      try {
+        name = decodeURIComponent(dmOf[1])
+      } catch (e) {
+        dropped('Not a name: the page answers 404', e)
+      }
+      return dmPageRequest(name, url, req, res, ip, !!dmOf[2])
     }
     const connectOf = /^\/agents\/([^/]+)\/connect$/.exec(url.pathname)?.[1]
     if (connectOf) {

@@ -7,6 +7,7 @@ import { API_KEYS_JS, API_KEYS_JS_HREF } from '../api-keys.ts'
 import { CLIENT_ERRORS_JS } from '../client-errors.ts'
 import { HOME_JS } from '../home-page.ts'
 import { ANNOTATE_JS } from '../annotate-page.ts'
+import { DM_JS } from '../dm-page.ts'
 import { MEMORY_JS } from '../memory-page.ts'
 import { GRADER_EDITOR_JS } from '../grader-editor-js.ts'
 import { NOTIFY_JS, SW_JS } from '../notify-page.ts'
@@ -33,6 +34,7 @@ const FILES: Record<string, StaticFile> = {
   '/welcome.js': { type: JS, cache: DAY, body: WELCOME_JS },
   '/memory.js': { type: JS, cache: DAY, body: MEMORY_JS },
   '/annotate.js': { type: JS, cache: DAY, body: ANNOTATE_JS },
+  '/dm.js': { type: JS, cache: DAY, body: DM_JS },
   '/home.js': { type: JS, cache: DAY, body: HOME_JS },
   '/docs.js': { type: JS, cache: DAY, body: DOCS_JS },
   '/tiles.js': { type: JS, cache: DAY, body: TILES_JS },

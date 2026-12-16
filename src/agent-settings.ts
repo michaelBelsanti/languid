@@ -111,6 +111,8 @@ export interface SettingsView {
   sub?: SettingsSection | 'rules' | 'scripts'
   /** The apps it's in, for the Apps row: "Bluesky, Tangled", and whether one needs a sign-in. */
   apps?: { names: string[]; needsSignIn?: boolean }
+  /** Direct messages (src/dm-page.ts): its row's value, for an agent with an inbox. */
+  dm?: string
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
   notice?: Notice
@@ -1026,7 +1028,9 @@ export function agentSettingsPage(v: SettingsView): Page {
   const href = (id: SettingsSection) => (id === 'apps' ? `${base}/apps` : `${settingsPath}/${id}`)
   const indexRows = SETTINGS_SECTIONS.map(
     (id) =>
-      `<li><a class="k-row" href="${href(id)}"><span class="k-main"><span class="k-title">${label(id)}</span><span class="k-sub">${esc(values[id][0])}</span></span>${values[id][1]}${CHEVRON}</a></li>`,
+      `<li><a class="k-row" href="${href(id)}"><span class="k-main"><span class="k-title">${label(id)}</span><span class="k-sub">${esc(values[id][0])}</span></span>${values[id][1]}${CHEVRON}</a></li>` +
+      // Direct messages (src/dm-page.ts) sits after Permissions, for an agent with an inbox.
+      (id === 'permissions' && v.dm ? `<li><a class="k-row" href="${settingsPath}/messages"><span class="k-main"><span class="k-title">Direct messages</span><span class="k-sub">${esc(v.dm)}</span></span>${CHEVRON}</a></li>` : ''),
   ).join('')
   return page(
     200,

@@ -53,6 +53,8 @@ import type { ScopeChange } from '../scope-change.ts'
 export const atprotoConnected = (h: Harness, c: ConnectionEntry) => !!c.reads?.length && c.reads.every((n) => h.policy().rules.some((r) => isXrpcRule(r) && r.xrpc === n && r.effect === 'allow'))
 
 export interface AgentSettingsDeps {
+  /** The Direct messages row's value for an agent with an inbox (src/dm-page.ts); undefined without one. */
+  directMessages?: (h: Harness) => string | undefined
   store: (agent: unknown, owner: string | null) => Promise<Harness>
   withLock: <T>(agent: string, fn: () => Promise<T>) => Promise<T>
   /** Make a rubric-aware agent's <graders> block again (or drop it, off). */
@@ -1478,6 +1480,7 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         policyRules: h.policy().rules,
+        ...(deps.directMessages?.(h) ? { dm: deps.directMessages(h) } : {}),
         messaging: await (async () => {
           const m = h.messaging()
           const named = (ds: string[] = []) => Promise.all(ds.map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) })))

@@ -602,7 +602,19 @@ export function createInbox(deps: InboxDeps) {
     }
   }
 
-  return { ensure, catchUp, readWriter, confirmRegistration, notifySpaceUpdate, start, renew, send, runEnded, read, seenOf, index }
+  /** Everyone who has written to the agent's inbox, from the agent's seen records, newest message first (the Direct messages page). */
+  async function senders(agent: string): Promise<{ peer: string; lastAt?: number; thread?: string }[]> {
+    const out: { peer: string; lastAt?: number; thread?: string }[] = []
+    for (const r of await (await seenRepo(agent)).list<SeenRecord>(DM.seen)) {
+      const v = r.value
+      if (!v?.peer || !v.lastRkey) continue
+      const at = tidMs(v.lastRkey)
+      out.push({ peer: v.peer, ...(at !== undefined ? { lastAt: at } : {}), ...(v.thread ? { thread: v.thread } : {}) })
+    }
+    return out.sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))
+  }
+
+  return { senders, ensure, catchUp, readWriter, confirmRegistration, notifySpaceUpdate, start, renew, send, runEnded, read, seenOf, index }
 }
 
 export type Inbox = ReturnType<typeof createInbox>
