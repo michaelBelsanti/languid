@@ -21,7 +21,7 @@ CI runs on our own Tangled spindle, `spindle.languid.ai` (did:web), on cumulus, 
 - **Files:** config `~/.config/spindle/spindle.env` (from `spindle.env.example`, nothing secret); signing key `~/.config/spindle/spindle-key.pem` and tunnel token `~/.config/spindle/tunnel.token`, both mode 0600; state, logs and cache in `~/.local/share/spindle`. Bitwarden keeps the signing key (`SPINDLE_SIGNING_KEY_PEM_B64`); lose both copies and the spindle needs a new identity.
 - **Status and restart:** `systemctl --user status spindle spindle-tunnel spindle-cpucap`, `journalctl --user -u spindle -f`, `systemctl --user restart spindle`. Health: `curl https://spindle.languid.ai/_health`.
 - **Install or update:** `deploy/spindle/install.sh` builds whatever is missing (the spindle in a `nixos/nix` container, since cumulus has no Nix; git from source), writes the config and restarts the units. `--rebuild` pulls Tangled's latest source and rebuilds the spindle. The tunnel and its DNS record come from `just secrets run -- deploy/spindle/tunnel-setup.sh`, which needs `CLOUDFLARE_API_TOKEN` to hold Cloudflare Tunnel: Edit as well as DNS: Edit.
-- **Fall back to the shared spindle:** in Tangled, cameron.stream/languid → Settings → Pipelines, pick `spindle.tangled.network` again. Nothing in the repo names a spindle, and `just deploy-host`'s CI wait reads tangled.org, so deploys work either way. Expect its queue and its 15-minute limit back.
+- **Fall back to the shared spindle:** in Tangled, cameron.stream/languid → Settings → Pipelines, pick `spindle.tangled.network` again. Nothing in the repo names a spindle, and `just deploy-host`'s CI check reads tangled.org, so it works either way. Expect its queue and its 15-minute limit back.
 
 ## Self-host image
 
