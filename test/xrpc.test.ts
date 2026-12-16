@@ -233,9 +233,9 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
     },
   }
   const made = await run(`
-    const a = await tools.com_atproto_repo_createRecord({ collection: 'com.example.note', record: { text: 'one', $type: 'wrong' } })
-    await tools.com_atproto_repo_putRecord({ collection: 'com.example.note', rkey: 'fixed', record: { text: 'two' } })
-    await tools.com_atproto_repo_putRecord({ collection: 'com.example.note', rkey: 'fixed', record: { text: 'three' } })
+    const a = await tools.com_atproto_repo_createRecord({ repo: 'self', collection: 'com.example.note', record: { text: 'one', $type: 'wrong' } })
+    await tools.com_atproto_repo_putRecord({ repo: 'self', collection: 'com.example.note', rkey: 'fixed', record: { text: 'two' } })
+    await tools.com_atproto_repo_putRecord({ repo: 'self', collection: 'com.example.note', rkey: 'fixed', record: { text: 'three' } })
     const got = await tools.com_atproto_repo_getRecord({ collection: 'com.example.note', rkey: 'fixed' })
     const listed = await tools.com_atproto_repo_listRecords({ collection: 'com.example.note' })
     return { a, got: got.value, n: listed.records.length }`)
@@ -246,9 +246,9 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   const reloaded = new Harness(state, entry, session, models)
   await reloaded.load()
   assert.equal((reloaded.spaceRecords().get('com.example.note') ?? []).length, 2, 'the writes are in the space')
-  assert.equal((await run(`return await tools.com_atproto_repo_deleteRecord({ collection: 'com.example.note', rkey: 'fixed' })`)).value.deleted, true)
-  assert.equal((await run(`return await tools.com_atproto_repo_deleteRecord({ collection: 'com.example.note', rkey: 'fixed' })`)).value.deleted, false)
-  const dup = await run(`return await tools.com_atproto_repo_createRecord({ collection: 'com.example.note', rkey: '${made.value.a.uri.split('/').pop()}', record: {} })`)
+  assert.equal((await run(`return await tools.com_atproto_repo_deleteRecord({ repo: 'self', collection: 'com.example.note', rkey: 'fixed' })`)).value.deleted, true)
+  assert.equal((await run(`return await tools.com_atproto_repo_deleteRecord({ repo: 'self', collection: 'com.example.note', rkey: 'fixed' })`)).value.deleted, false)
+  const dup = await run(`return await tools.com_atproto_repo_createRecord({ repo: 'self', collection: 'com.example.note', rkey: '${made.value.a.uri.split('/').pop()}', record: {} })`)
   assert.match(dup.text, /RecordAlreadyExists/)
   // Its own public repo, by handle or DID.
   const pubWrite = await run(`
@@ -309,17 +309,17 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   const ownPublic = await run(`return await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: '${NSID.agentOwner}', rkey: 'self' })`)
   assert.match(ownPublic.text, /denied: .*never allowed/)
   // A rule naming a record key allows that key only.
-  assert.equal((await run(`return await tools.com_atproto_repo_putRecord({ collection: 'com.example.pinned', rkey: 'only', record: {} })`)).isError, false)
-  assert.match((await run(`return await tools.com_atproto_repo_putRecord({ collection: 'com.example.pinned', rkey: 'other', record: {} })`)).text, /no policy rule allows it/)
+  assert.equal((await run(`return await tools.com_atproto_repo_putRecord({ repo: 'self',  collection: 'com.example.pinned', rkey: 'only', record: {} })`)).isError, false)
+  assert.match((await run(`return await tools.com_atproto_repo_putRecord({ repo: 'self',  collection: 'com.example.pinned', rkey: 'other', record: {} })`)).text, /no policy rule allows it/)
   // "approve" asks the owner through the run's approval hook, one question per write.
   const ask = (code: string) => runScript(fresh, code, undefined, undefined, xrpcCall.value.callId)
   const xrpcCall = fresh.calls.find((c) => c.value.tool === 'xrpc')!
-  assert.match((await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: {} })`)).text, /needs owner approval, which is not available in this session/)
+  assert.match((await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ repo: 'self',  collection: 'com.example.ask', record: {} })`)).text, /needs owner approval, which is not available in this session/)
   const asked: any[] = []
   fresh.hooks.approve = async (call) => (asked.push(call), asked.length === 1 ? true : 'not this one')
   const approved = await ask(`
-    await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 1 } })
-    return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 2 } })`)
+    await tools.com_atproto_repo_createRecord({ repo: 'self',  collection: 'com.example.ask', record: { n: 1 } })
+    return await tools.com_atproto_repo_createRecord({ repo: 'self',  collection: 'com.example.ask', record: { n: 2 } })`)
   assert.equal(approved.isError, true)
   assert.match(approved.text, /not approved: not this one/)
   assert.deepEqual(approved.calls.map((c) => c.status), ['ok', 'denied'])
@@ -336,7 +336,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
       signal?.addEventListener('abort', () => ((withdrawn = true), resolve(false)), { once: true })
       setTimeout(() => stop.abort(), 10)
     })
-  const stopped = await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 3 } })`, stop.signal, undefined, xrpcCall.value.callId)
+  const stopped = await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ repo: 'self',  collection: 'com.example.ask', record: { n: 3 } })`, stop.signal, undefined, xrpcCall.value.callId)
   assert.equal(stopped.isError, true)
   assert.equal(withdrawn, true)
   assert.match(stopped.text, /hadn't answered the approval for com\.atproto\.repo\.createRecord when the script stopped, so that call didn't run/)

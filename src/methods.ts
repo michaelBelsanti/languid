@@ -624,21 +624,40 @@ export const MAX_RECORD_BYTES = 64 * 1024
 const NSID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
 const RKEY_RE = /^[A-Za-z0-9._:~-]{1,512}$/
 
-const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. Bluesky records (app.bsky.*) always go to your public repo. A Tangled repository\'s DID writes there, as you.')
+const writeRepoParam = str('"self": your private space. Your DID or handle: your public repo, which anyone and other apps (Bluesky, Delvetown) read. A Tangled repository\'s DID: that repository. Required outside ai.languid.*, where omitting it means "self".')
 
 /** Whether `repo` names the agent's own public repo. */
 const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo === self.did || repo.replace(/^@/, '').toLowerCase() === self.handle.toLowerCase())
 
 /**
- * Whether a write goes to the agent's private space: repo omitted or "self", except for a Bluesky record (app.bsky.*),
- * which only means something in the public repo (2026-12-08: Void wrote its post into its space, the PDS refused it, and
- * it asked its owner for a space permission it didn't need).
+ * Whether a write goes to the agent's private space: repo "self" (or, for an ai.languid.* record, left out). Writes go
+ * exactly where the agent says, with no routing underneath (Cameron, 2026-12-16: routing a Bluesky record to the public
+ * repo was "trying to be too clever"; agents do better when they're told the truth). A record of another app's type with
+ * no repo is refused before anything is asked or written (repoChoice), so the agent picks.
  */
-export const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo) && !(typeof args?.collection === 'string' && args.collection.startsWith('app.bsky.'))
+export const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo)
+
+/**
+ * Why a write can't go ahead without naming its repo: a collection outside ai.languid.* (another app's records: Bluesky,
+ * Delvetown, any other) with repo left out. Nothing is written; the agent chooses public or private.
+ */
+export function repoChoice(args: { repo?: unknown; collection?: unknown } | undefined, did: string): string | undefined {
+  const repo = args?.repo
+  const collection = typeof args?.collection === 'string' ? args.collection : ''
+  if (!(repo === undefined || repo === null || repo === '') || !collection || collection.startsWith('ai.languid.')) return undefined
+  return `Nothing was written. ${collection} belongs to another app, so choose where it goes: repo: "${did}" publishes to your public repo, where anyone can read it, or repo: "self" keeps it in your private space.`
+}
+
+/** Where a write went, in plain words, for its result. */
+const whereWritten = (args: { repo?: unknown } | undefined, self: Self) =>
+  writesSelf(args) ? 'Saved privately in your space. Other apps and people can\'t see it.' : isOwn(args?.repo, self) ? 'Published to your public repo. Anyone can read it, and apps like Bluesky and Delvetown see it.' : undefined
 
 function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
   const collection = typeof args?.collection === 'string' ? args.collection : undefined
   const rkey = typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined
+  // No repo for another app's record: refused before anyone is asked, so the agent chooses.
+  const choose = repoChoice(args, self.did)
+  if (choose) throw new Error(choose)
   // A Bluesky post that's too long is refused before anyone is asked to approve it.
   if (collection === POST_COLLECTION && typeof args?.record?.text === 'string') checkPostLength(args.record.text)
   if (writesSelf(args)) return { repo: 'self', collection, rkey, write: true }
@@ -684,7 +703,7 @@ function recordOf(args: any, collection: string): Record<string, unknown> {
   return value
 }
 
-const writeOut: Schema = obj({ uri: str('Record URI'), cid: str('Record CID') }, ['uri'])
+const writeOut: Schema = obj({ uri: str('Record URI'), cid: str('Record CID'), where: str('Where it went, in plain words: your private space or your public repo') }, ['uri'])
 const writeShape: MethodShape = { collection: true, repos: ['self', 'network'], write: true }
 
 /** A write to the agent's own public repo, through its PDS session. */
@@ -699,8 +718,8 @@ const createRecord: Method = {
   nsid: 'com.atproto.repo.createRecord',
   kind: 'procedure',
   description:
-    'Create a record in your own space, or in your own public repo (where other atproto apps, like Bluesky or atstore, read it), or a Tangled repository. Omit rkey for a new TID. ' +
-    'A Bluesky post is collection app.bsky.feed.post in your public repo, record { text (at most 300 graphemes), reply?: { root, parent } as { uri, cid } }: createdAt is added, and @handles and links become mentions and links unless you pass facets.',
+    'Create a record where repo says: your private space, your public repo (where other atproto apps read it) or a Tangled repository. Omit rkey for a new TID. ' +
+    'A Bluesky post is collection app.bsky.feed.post with repo your DID, record { text (at most 300 graphemes), reply?: { root, parent } as { uri, cid } }: createdAt is added, and @handles and links become mentions and links unless you pass facets.',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key; omit for a new TID'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'record']),
   output: writeOut,
   target: writeTarget,
@@ -709,20 +728,23 @@ const createRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, false)
     let record = recordOf(args, collection)
+    const choose = repoChoice(args, ctx.store.entry.agent.did)
+    if (choose) throw new Error(choose)
     if (writesForeign(args, ctx.store)) return knotWrite(ctx, 'com.atproto.repo.createRecord', args, { collection, ...(rkey ? { rkey } : {}), record })
     if (collection === POST_COLLECTION && !writesSelf(args)) record = await finishPost(record)
+    const where = whereWritten(args, { did: ctx.store.entry.agent.did, handle: ctx.store.entry.agent.handle })
     if (writesSelf(args)) {
       const r = await ctx.store.putOtherRecord(collection, rkey ?? tid(), record, true)
-      return { uri: r.uri, cid: r.cid }
+      return { uri: r.uri, cid: r.cid, where }
     }
-    return publicWrite(ctx, createRecord.nsid, { collection, ...(rkey ? { rkey } : {}), record })
+    return { ...(await publicWrite(ctx, createRecord.nsid, { collection, ...(rkey ? { rkey } : {}), record })), where }
   },
 }
 
 const putRecord: Method = {
   nsid: 'com.atproto.repo.putRecord',
   kind: 'procedure',
-  description: 'Create or replace the record at a key, in your own space or your own public repo (where other atproto apps, like Bluesky or atstore, read it).',
+  description: 'Create or replace the record at a key, where repo says: your private space or your public repo (where other atproto apps read it).',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'rkey', 'record']),
   output: writeOut,
   target: writeTarget,
@@ -731,20 +753,23 @@ const putRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
     let record = recordOf(args, collection)
+    const choose = repoChoice(args, ctx.store.entry.agent.did)
+    if (choose) throw new Error(choose)
     if (writesForeign(args, ctx.store)) return knotWrite(ctx, 'com.atproto.repo.putRecord', args, { collection, rkey, record })
     if (collection === POST_COLLECTION && !writesSelf(args)) record = await finishPost(record)
+    const where = whereWritten(args, { did: ctx.store.entry.agent.did, handle: ctx.store.entry.agent.handle })
     if (writesSelf(args)) {
       const r = await ctx.store.putOtherRecord(collection, rkey, record, false)
-      return { uri: r.uri, cid: r.cid }
+      return { uri: r.uri, cid: r.cid, where }
     }
-    return publicWrite(ctx, putRecord.nsid, { collection, rkey, record })
+    return { ...(await publicWrite(ctx, putRecord.nsid, { collection, rkey, record })), where }
   },
 }
 
 const deleteRecord: Method = {
   nsid: 'com.atproto.repo.deleteRecord',
   kind: 'procedure',
-  description: 'Delete a record from your own space, or from your own public repo.',
+  description: 'Delete a record from where repo says: your private space or your public repo.',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key') }, ['collection', 'rkey']),
   output: obj({ deleted: { type: 'boolean', description: 'False if there was no such record' } }, ['deleted']),
   target: writeTarget,
@@ -752,6 +777,8 @@ const deleteRecord: Method = {
   async run(args, ctx) {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
+    const choose = repoChoice(args, ctx.store.entry.agent.did)
+    if (choose) throw new Error(choose.replace('Nothing was written', 'Nothing was deleted').replace(/so choose where it goes: .*$/, 'so say which: repo: "' + ctx.store.entry.agent.did + '" for your public repo, or repo: "self" for your private space.'))
     if (writesSelf(args)) return { deleted: await ctx.store.deleteOtherRecord(collection, rkey) }
     if (writesForeign(args, ctx.store)) {
       await knotWrite(ctx, 'com.atproto.repo.deleteRecord', args, { collection, rkey })

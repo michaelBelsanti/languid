@@ -266,7 +266,7 @@ export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPo
     post,
     '<instructions>\n' +
       `${DATA_NOTE}\n` +
-      `Use your judgement about whether to answer. To reply on ${a.name}, create ${/^[aeiou]/.test(a.post) ? 'an' : 'a'} ${a.post} record in your own repo (com.atproto.repo.createRecord) with text${a.maxLen ? ` (at most ${a.maxLen} characters)` : ''}, createdAt, and ` +
+      `Use your judgement about whether to answer. To reply on ${a.name}, create ${/^[aeiou]/.test(a.post) ? 'an' : 'a'} ${a.post} record in your public repo (com.atproto.repo.createRecord with repo "${o.self}") with text${a.maxLen ? ` (at most ${a.maxLen} characters)` : ''}, createdAt, and ` +
       `reply ${escText(JSON.stringify({ root, parent }))}. ` +
       'Nothing you write here is posted unless you create that record. Creating it asks your principal first when your rules say so, with the post shown to them to approve, so create it rather than asking them in your reply.\n' +
       '</instructions>',

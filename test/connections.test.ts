@@ -91,7 +91,7 @@ test('a Delvetown mention reads like a Bluesky one, answered with a town.delve.f
   })!
   const turn = bskyTurn(n, { self: 'did:plc:void', parents: [], owner: 'did:plc:owner', app: 'delve' })
   assert.match(turn, /<channel_message app="delve" reason="mention" uri="at:\/\/did:plc:wolf\/town\.delve\.feed\.post\/3abc" cid="bafyreiabc" url="https:\/\/delve\.town\/profile\/did:plc:wolf\/post\/3abc"/)
-  assert.match(turn, /To reply on Delvetown, create a town\.delve\.feed\.post record in your own repo \(com\.atproto\.repo\.createRecord\) with text, createdAt, and reply/)
+  assert.match(turn, /To reply on Delvetown, create a town\.delve\.feed\.post record in your public repo \(com\.atproto\.repo\.createRecord with repo "did:plc:void"\) with text, createdAt, and reply/)
   assert.doesNotMatch(turn, /300 characters/)
   const m = bskyMessage(n, 'void', 'did:plc:void', 'did:plc:owner', [], 'delve')
   assert.equal(m.app, 'delve')

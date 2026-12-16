@@ -46,7 +46,8 @@ test('L2: every built-in tool declares its side effects; anything that sends is 
 test('L2: an eval script writes only the agent’s own records; a post answers as if done', () => {
   const create = { kind: 'procedure' as const, nsid: 'com.atproto.repo.createRecord' }
   assert.equal(evalWriteAllowed(create, { collection: 'app.bsky.feed.post', record: {} }), false)
-  assert.equal(evalWriteAllowed(create, { repo: 'self', collection: 'app.bsky.feed.post', record: {} }), false, 'a post goes public whatever repo says')
+  assert.equal(evalWriteAllowed(create, { repo: 'self', collection: 'app.bsky.feed.post', record: {} }), true, 'repo self is the private space for every type: the scratch copy')
+  assert.equal(evalWriteAllowed(create, { repo: 'did:plc:agent', collection: 'app.bsky.feed.post', record: {} }), false, 'its public repo')
   assert.equal(evalWriteAllowed(create, { collection: 'app.bsky.graph.follow', record: {} }), false)
   assert.equal(evalWriteAllowed(create, { repo: 'self', collection: 'com.example.note', record: {} }), true, 'its own space: the scratch copy')
   assert.equal(evalWriteAllowed(create, { repo: 'did:plc:someone', collection: 'com.example.note', record: {} }), false)

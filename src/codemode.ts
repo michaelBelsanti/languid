@@ -4,7 +4,7 @@
 // Each call is checked against the policy before its handler runs, and recorded. The sandbox has no
 // fetch, timers, modules or process, so a script reaches nothing but these methods.
 
-import { writesSelf } from './methods.ts'
+import { repoChoice, writesSelf } from './methods.ts'
 import { evalRun } from './eval-guard.ts'
 import { CodemodeSandbox, renderDeclarations, toCodemodeIdentifier, type CodemodeTool } from '@earendil-works/pi-codemode'
 import { serviceLabel } from './atproto/service-proxy.ts'
@@ -72,8 +72,8 @@ export function describeCall(req: PolicyRequest): string {
 export function evalWriteAllowed(m: Pick<Method, 'kind' | 'nsid'>, args: unknown): boolean {
   if (m.kind !== 'procedure') return true
   if (/^ai\.languid\.(memory|thread)\./.test(m.nsid)) return true
-  // A record write into the agent's own space (its scratch copy in a trial), never its public repo (app.bsky.*, or repo not self).
-  return ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord'].includes(m.nsid) && writesSelf(args as never)
+  // A record write into the agent's own space (its scratch copy in a trial), never its public repo; one with no repo writes nothing.
+  return ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord'].includes(m.nsid) && writesSelf(args as never) && !repoChoice(args as never, '')
 }
 
 function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, calls: NestedCall[], turn: Set<string> | undefined, signal: AbortSignal | undefined, callId: string | undefined, asked: Asked, approve?: ScriptApproval | null): CodemodeTool {

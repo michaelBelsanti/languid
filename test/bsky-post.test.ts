@@ -40,15 +40,18 @@ test('finishPost adds createdAt and facets, and keeps facets the agent gave', as
   await assert.rejects(finishPost({ text: 'x'.repeat(301) }, resolve), /at most 300 graphemes/)
 })
 
-test('a Bluesky record with no repo goes to the public repo, not the private space', async () => {
-  // 2026-12-08: Void wrote its post into its space, the PDS refused it, and it asked its owner for a permission it didn't need.
+test('a Bluesky record goes where repo says; with no repo, nothing is written and the agent is told to choose', async () => {
+  // 2026-12-08: Void wrote its post into its space and the PDS refused it. 2026-12-16: routing it to the public repo was
+  // "trying to be too clever" (Cameron): the agent names the repo, and is told when it doesn't.
   const { methodByNsid } = await import('../src/methods.ts')
   const self = { did: 'did:plc:void', handle: 'void.comind.network' }
   for (const nsid of ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord']) {
     const m = methodByNsid.get(nsid)!
-    const post = m.target!({ collection: 'app.bsky.feed.post', rkey: 'x', record: { text: 'hi' } }, self as never)
+    assert.throws(() => m.target!({ collection: 'app.bsky.feed.post', rkey: 'x', record: { text: 'hi' } }, self as never), /Nothing was written\. app\.bsky\.feed\.post belongs to another app[^]*repo: "did:plc:void"[^]*repo: "self"/, nsid)
+    const post = m.target!({ repo: 'did:plc:void', collection: 'app.bsky.feed.post', rkey: 'x', record: { text: 'hi' } }, self as never)
     assert.equal(post.repo, 'network', nsid)
     assert.equal(post.foreign, undefined, nsid)
-    assert.equal(m.target!({ collection: 'com.example.note', rkey: 'x', record: {} }, self as never).repo, 'self', nsid)
+    assert.equal(m.target!({ repo: 'self', collection: 'app.bsky.feed.post', rkey: 'x', record: { text: 'hi' } }, self as never).repo, 'self', nsid)
+    assert.equal(m.target!({ collection: 'ai.languid.file', rkey: 'x', record: {} }, self as never).repo, 'self', nsid)
   }
 })

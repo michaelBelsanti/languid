@@ -84,7 +84,7 @@ test('public profile putRecord refreshes a cached initial only after success, ev
     session: { call: async () => { if (fail) throw new Error('rejected'); return { cid: 'ok' } } },
     onProfileChanged: (did: string) => { refreshed = avatars.profileChanged(did) },
   } } as unknown as MethodContext
-  const put = () => METHODS.find(m => m.nsid === 'com.atproto.repo.putRecord')!.run({ collection: 'app.bsky.actor.profile', rkey: 'self', record: { avatar: { ref: { $link: CID } } } }, ctx)
+  const put = () => METHODS.find(m => m.nsid === 'com.atproto.repo.putRecord')!.run({ repo: DID, collection: 'app.bsky.actor.profile', rkey: 'self', record: { avatar: { ref: { $link: CID } } } }, ctx)
   await assert.rejects(put(), /rejected/)
   assert.equal(refreshed, undefined)
   assert.equal(avatars.src(DID), undefined)
