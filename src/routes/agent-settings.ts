@@ -4,7 +4,7 @@ import http from 'node:http'
 import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model, type Models, } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, type Harness, } from '../harness.ts'
 import { IDLE_LIMITS, } from '../compaction.ts'
-import { agentSession, checkHandle, deactivateAgent, ensureBotLabel, handleDomain, hasBotLabel, isOpsAgent, knownAccounts, moveHandle, OPS_AGENT_KEPT, removeBotLabel, resolveHandle, } from '../manager.ts'
+import { agentSession, checkHandle, ensureBotLabel, handleDomain, hasBotLabel, isOpsAgent, knownAccounts, moveHandle, OPS_AGENT_KEPT, removeBotLabel, resolveHandle, } from '../manager.ts'
 import type { Actor } from '../atproto/space.ts'
 import { XrpcError, } from '../atproto/xrpc.ts'
 import { flexPrice } from '../flex-lane.ts'
@@ -70,6 +70,8 @@ export interface AgentSettingsDeps {
   agentComputers: (owner: string, agent: string) => Promise<{ name: string; online: boolean; allowed: boolean }[]>
   attachComputer: (owner: string, name: string, agents: string[]) => Promise<unknown>
   detachComputer: (owner: string, name: string, agents: string[]) => Promise<unknown>
+  /** Delete an agent: stop its runs, deactivate its account, forget it (server.ts deleteAgentNow); when it can be purged. */
+  deleteAgent: (name: string, by: { did: string; handle?: string }) => Promise<Date>
   migrated: (h: Harness) => Promise<SpaceRecord<Machine>[]>
   setJobWakeups: (h: Harness, enabled: boolean, owner: string) => Promise<unknown>
   setMemoryAfter: (h: Harness, enabled: boolean, owner: string) => Promise<unknown>
@@ -116,12 +118,12 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
   const {
     store, withLock, refreshRubric, ownerActor, ownerModels, keepRunnable, hostedModel, flexClient, offeredTo, noteRecentModel,
     connectionOf, reasoningOf, refreshRunners, agentComputers, attachComputer, detachComputer,
-    migrated, setJobWakeups, setMemoryAfter, deleteArchivedThread, mcpHost,
+    migrated, deleteAgent, setJobWakeups, setMemoryAfter, deleteArchivedThread, mcpHost,
     pendingConnects, protocol, serviceOrigin, serviceRaised, ops, resumeGranted, grantCovers,
     expandScopes, scopesToSignIn, keepScopes, metadataCacheMs: METADATA_CACHE_MS, ownerDomain,
-    handleOfDid, groups, colibriAs, colibriListener, discord, telegram,
+    handleOfDid, groups, colibriAs, colibriListener,
     requireThread, runs, taskEntry, pickingUp, recoveringThread, permissionsOf, feedbackDestination,
-    telemetryOf, workIndex, stores, loadedStores, storeSpaces, storeLastUsed, telemetries, wakeupRetry,
+    telemetryOf,
   } = deps
 
   async function mcpView(h: Harness, owner: string, computers: { name: string; online: boolean; allowed: boolean }[], o: { cachedOnly?: boolean } = {}) {
@@ -1237,21 +1239,8 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
           const handle = h.entry.agent.handle
           const typed = (form.get('confirm') ?? '').trim().replace(/^@/, '').toLowerCase()
           if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
-          const purgeAfter = await withLock(name, async () => {
-            // Stop its runs first, so nothing writes while its account goes.
-            for (const r of runs.list()) if (r.agent === name && r.status === 'running') await runs.controls(r.id)?.stop(true)
-            const { purgeAfter } = await deactivateAgent(readState(), name)
-            workIndex.purge(h.entry.space)
-            discord.forgetAgent(name)
-            telegram.forgetAgent(name)
-            stores.delete(name)
-            loadedStores.delete(name)
-            storeSpaces.delete(name)
-            storeLastUsed.delete(name)
-            telemetries.delete(name)
-            wakeupRetry.delete(name)
-            return purgeAfter
-          })
+          // Its runs stop, its account is deactivated and the service forgets it: the same steps as `languid agent delete`.
+          const purgeAfter = await deleteAgent(name, { did: who.did, handle: who.handle })
           log(`${who.handle} deleted ${name} (${h.entry.agent.did}) from settings; its account is deactivated until ${purgeAfter.toISOString()}`)
           const deletedName = displayNameOf(h.entry).slice(0, 80)
           issueNotice(who.did, '/', 'deleted', deletedName)

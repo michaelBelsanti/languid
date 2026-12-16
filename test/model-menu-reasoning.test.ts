@@ -57,6 +57,7 @@ test('GPT-6.3 Astra never offers thinking level off in chat picker or agent sett
           handle: 'scout.test',
           handleDomain: '.test',
           did: 'did:plc:test',
+          sub: 'model',
           model: { provider, id: m.id },
           models: [{ provider, id: m.id, name: m.name, contextWindow: m.contextWindow, levels }],
           reasoning: incoming,

@@ -108,7 +108,7 @@ test('Delvetown on the agent’s Apps: its wakes and abilities, and a Network ro
   // A wake off: saved in the sealed config, the others stay on, and the listener reads the agent's notifications.
   const saved = await post({ wake: 'quote', value: 'off' })
   assert.equal(saved.status, 303)
-  assert.match(saved.headers.get('location') ?? '', new RegExp(`^/settings/apps/delvetown\\?done=.*&agent=${entry.name}$`))
+  assert.match(saved.headers.get('location') ?? '', new RegExp(`^/agents/[^/]+/apps/delvetown\\?done=`))
   assert.equal(loadState().agents[entry.name].delve?.listen, true)
   html = await delvePage()
   assert.match(html, /aria-checked="false" aria-label="[^"]+ wakes on quotes"/)

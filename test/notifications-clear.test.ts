@@ -1,4 +1,4 @@
-// Clear all on /notifications: one POST archives every notification the owner sees (read and hidden, kept
+// Clear all on the Inbox's Updates (/inbox?view=updates; its forms post to /notifications): one POST archives every notification the owner sees (read and hidden, kept
 // under Archived), says how many, and leaves approvals alone. No dev stack needed.
 
 import assert from 'node:assert/strict'
@@ -52,24 +52,32 @@ test('Clear all archives every notification in one POST and leaves approvals', a
       }),
     writePage: (_req: http.IncomingMessage, res: http.ServerResponse, p: { status: number; body: string }) => res.writeHead(p.status, { 'content-type': 'text/html' }).end(p.body),
     seeOther: (res: http.ServerResponse, location: string) => res.writeHead(303, { location }).end(),
-    seeOtherWithNotice: (res: http.ServerResponse, _did: string, path: string, notice: { text: string; error?: boolean }) => {
+    seeOtherWithNotice: (res: http.ServerResponse, _did: string, path: string, notice: { text: string; error?: boolean }, suffix = '') => {
       notices.push({ path, ...notice })
-      res.writeHead(303, { location: `${path}?done=${encodeURIComponent(notice.text)}` }).end()
+      res.writeHead(303, { location: `${path}?done=${encodeURIComponent(notice.text)}${suffix}` }).end()
     },
     takeNotice: (_did: string, _path: string, _kind: string, text: string | null | undefined) => text ?? undefined,
   } as unknown as PageCtx
-  const [route] = notificationsRoutes(ctx, { opsMessages: ops })
-  const server = http.createServer((req, res) => void route.handle(new URL(req.url ?? '/', 'http://x'), req, res, '127.0.0.1'))
+  const routes = notificationsRoutes(ctx, { opsMessages: ops })
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x')
+    const route = routes.find((r) => r.match(url, req))
+    if (!route) return void res.writeHead(404).end()
+    void route.handle(url, req, res, '127.0.0.1')
+  })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   t.after(() => server.close())
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const clear = () => fetch(`${base}/notifications`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base }, body: 'action=clear' })
 
-  assert.match(await (await fetch(`${base}/notifications`)).text(), /name="action" value="clear"/, 'Clear all shows while there are notifications')
+  const old = await fetch(`${base}/notifications`, { redirect: 'manual' })
+  assert.deepEqual([old.status, old.headers.get('location')], [301, '/inbox?view=updates'], 'the old address moves to the Inbox\'s Updates')
+  assert.match(await (await fetch(`${base}/inbox?view=updates`)).text(), /name="action" value="clear"/, 'Clear all shows while there are notifications')
 
   const r = await clear()
   assert.equal(r.status, 303)
-  assert.deepEqual(notices, [{ path: '/notifications', text: 'Cleared 24 notifications' }])
+  assert.equal(r.headers.get('location'), `/inbox?done=${encodeURIComponent('Cleared 24 notifications')}&view=updates`)
+  assert.deepEqual(notices, [{ path: '/inbox', text: 'Cleared 24 notifications' }])
   assert.equal((await ops.for(alice.did)).length, 0)
   assert.equal((await ops.archivedFor(alice.did)).length, 24, 'archived, not deleted')
   assert.ok((await ops.archivedFor(alice.did)).every((m) => ops.isRead(alice.did, m.rkey)), 'and read')
@@ -79,7 +87,7 @@ test('Clear all archives every notification in one POST and leaves approvals', a
   assert.deepEqual((await ops.for(bob)).map((m) => m.rkey).includes(bobs.rkey), true)
   assert.deepEqual(records.get(`${APPROVAL}/a1`), { status: 'pending', tool: 'shell' }, 'the approval is untouched')
 
-  const html = await (await fetch(`${base}/notifications?done=${encodeURIComponent('Cleared 24 notifications')}`)).text()
+  const html = await (await fetch(`${base}/inbox?done=${encodeURIComponent('Cleared 24 notifications')}&view=updates`)).text()
   assert.match(html, /Cleared 24 notifications/)
   assert.doesNotMatch(html, /value="clear"/, 'nothing left to clear, so no button')
 

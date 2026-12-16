@@ -16281,6 +16281,7 @@ export function createService(opts: ServeOptions) {
   let addMcpServerRef!: (h: Harness, owner: string, raw: string, name?: string) => Promise<{ text: string; error?: boolean; slug?: string; note?: string }>
   const { mcpCallback, connectRequest, scopeSignInRoute, colibriSettingsRequest, agentSettingsRequest, checkNewMcpServer: checkNewMcpServerImpl, addMcpServer: addMcpServerImpl } = agentSettingsHandlers(pageCtx, {
     store,
+    deleteAgent: deleteAgentNow,
     withLock,
     refreshRubric,
     ownerActor,

@@ -77,7 +77,7 @@ const rec = (over: Partial<RunRecord> = {}): RunRecord => ({
   modelCalls: 2, inputTokens: 12_000, outputTokens: 400, cachedTokens: 0, costUsdMicros: 30_000, chargedUsdMicros: 31_500, toolCalls: 3, approvals: { asked: 2, approved: 1, denied: 1, auto: 0 }, createdAt: '2026-11-20T10:00:42.000Z', ...over,
 })
 
-test('the Activity tab reads each run in words', () => {
+test('the Runs view of Threads (Activity until 2026-12-16) reads each run in words', () => {
   assert.equal(duration(400), 'under 1s')
   assert.equal(duration(134_000), '2m 14s')
   assert.equal(duration(3_780_000), '1h 3m')
@@ -105,7 +105,13 @@ test('the Activity tab reads each run in words', () => {
   assert.match(html, /Asked you twice/)
   assert.match(html, /Failed/)
   assert.match(html, /model &#60;overloaded&#62;/, 'errors are escaped')
-  assert.match(html, /href="\/agents\/scout\/activity\?before=a">Older/)
+  assert.match(html, /<title>Threads · Languid<\/title>/)
+  assert.match(html, /<h1(?: class="dup")?>Threads<\/h1>/)
+  assert.match(html, /<a href="\/agents\/scout\/threads">Threads<\/a><a href="\/agents\/scout\/threads\?view=runs" aria-current="page">Runs<\/a>/, 'Threads | Runs, with Runs current')
+  assert.match(html, /<a href="\/agents\/scout\/threads\?view=runs&show=failed">Failed<\/a>/)
+  assert.match(html, /<a href="\/agents\/scout\/threads\?view=runs" aria-current="true">All<\/a>/)
+  assert.match(html, /href="\/agents\/scout\/threads\?view=runs&before=a">Older/)
+  assert.doesNotMatch(html, /\/agents\/scout\/activity/, 'nothing links to the old address')
 })
 
 test('live runs: one active run per thread, kept by id until pruned', () => {

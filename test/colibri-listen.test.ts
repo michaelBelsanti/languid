@@ -466,7 +466,7 @@ test('the settings page: one change at a time, and a page with a row per channel
   const sp = { did: COMMUNITY, name: 'The Ring', default: 'off' as const, channels: [{ space: CHANNEL, name: 'general', level: 'all' as const }, { space: ELSEWHERE, name: 'random' }], threads: true, typing: true, instructions: 'Be <brief>' }
   // The overview: a row per Space with how many channels it takes part in, opening the Space's page; then joining.
   const index = colibriSettingsPage({ agent: 'Void', base: '/agents/void.comind.network', spaces: [sp, { ...sp, did: 'did:plc:quiet', name: 'Quiet', channels: [{ space: ELSEWHERE, name: 'x' }] }], join: true, leave: false }).body
-  assert.match(index, /<a class="k-row" href="\/agents\/void\.comind\.network\/settings\/colibri\/did%3Aplc%3Acommunity0000000000000000"><span class="k-main"><span class="k-title">The Ring<\/span><\/span><span class="k-meta">1 channel<\/span>/)
+  assert.match(index, /<a class="k-row" href="\/agents\/void\.comind\.network\/apps\/colibri\/did%3Aplc%3Acommunity0000000000000000"><span class="k-main"><span class="k-title">The Ring<\/span><\/span><span class="k-meta">1 channel<\/span>/)
   assert.match(index, /Quiet<\/span><\/span><span class="k-meta">Off</)
   assert.ok(!index.includes('#general') && !index.includes('Instructions'))
   assert.match(index, /aria-checked="false"[^]*Leave Spaces|Leave Spaces[^]*aria-checked="false"/)
@@ -474,7 +474,7 @@ test('the settings page: one change at a time, and a page with a row per channel
   // A Space's page: its channels, New channels, the switches and Instructions.
   const html = colibriSpacePage({ agent: 'Void', base: '/agents/void.comind.network', space: sp }).body
   assert.match(html, /<h1>The Ring<\/h1>/)
-  assert.match(html, /<a href="\/agents\/void\.comind\.network\/settings\/colibri">Colibri<\/a>/)
+  assert.match(html, /<a href="\/agents\/void\.comind\.network\/apps\/colibri">Colibri<\/a>/)
   assert.match(html, /<select class="c-menu" name="level" data-submit aria-label="#general"><option value="off">Off<\/option><option value="mentions">Mentions<\/option><option value="all" selected>All<\/option><\/select>/)
   // A dot for a channel it listens in; Off rows (random, New channels) muted, with no dot.
   assert.match(html, /<div class="c-row"><span class="k-title"><span class="c-dot" aria-hidden="true"><\/span>#general/)

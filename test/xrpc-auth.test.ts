@@ -469,7 +469,9 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
     body: new URLSearchParams({ action: 'service-add', service: 'api.delve.town', effect: 'allow' }),
   })
   assert.equal(addService.status, 303)
-  const settingsHtml = await (await fetch(`${url}/agents/${entry.name}/settings?tab=records`, { headers: { cookie } })).text()
+  // Services, methods, sites and writes are on Settings → Permissions → More rules (/settings/rules).
+  assert.match(addService.headers.get('location')!, /^\/agents\/[^/]+\/settings\/rules\?done=/, 'a rule saves back to More rules')
+  const settingsHtml = await (await fetch(`${url}/agents/${entry.name}/settings/rules`, { headers: { cookie } })).text()
   assert.ok(settingsHtml.includes('id="services"'))
   assert.ok(settingsHtml.includes('api.delve.town'))
   assert.ok(settingsHtml.includes('did:web:api.delve.town'))
@@ -490,7 +492,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.equal(addMethod.status, 303)
   const nsRule = (await client.getPermissions()).policy.rules.find((r) => isXrpcRule(r) && r.xrpc === 'app.bsky.feed.*')
   assert.ok(nsRule)
-  assert.match(await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text(), /<code>app\.bsky\.feed\.\*<\/code>/)
+  assert.match(await (await fetch(`${url}/agents/${entry.name}/settings/rules`, { headers: { cookie } })).text(), /<code>app\.bsky\.feed\.\*<\/code>/)
   const removeMethod = await fetch(`${url}/agents/${entry.name}/settings`, {
     method: 'POST',
     redirect: 'manual',
@@ -501,7 +503,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.ok(!(await client.getPermissions()).policy.rules.some((r) => isXrpcRule(r) && r.xrpc === 'app.bsky.feed.*'))
 
   // The list of abilities (abilities.ts): one form, a row per thing the agent can do; only changed rows are written.
-  const listed = await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text()
+  const listed = await (await fetch(`${url}/agents/${entry.name}/settings/permissions`, { headers: { cookie } })).text()
   assert.match(listed, /id="abilities"/)
   assert.match(listed, /name="ab:bluesky-read" value="always" checked/)
   assert.match(listed, /name="approval" value="auto" checked/, 'never chosen, with credit: Auto')
@@ -516,12 +518,14 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.ok(after.some((r) => r.collection === 'app.bsky.feed.like' && r.repo === 'network' && r.effect === 'allow'))
   assert.ok(after.some((r) => r.xrpc === 'chat.bsky.*' && r.effect === 'deny'))
   assert.equal(after.filter((r) => r.xrpc === 'app.bsky.*').length, 1, 'an unchanged row writes nothing new')
-  const relisted = await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text()
+  const relisted = await (await fetch(`${url}/agents/${entry.name}/settings/permissions`, { headers: { cookie } })).text()
   assert.match(relisted, /name="ab:bluesky-post" value="always" checked/)
   assert.match(relisted, /name="ab:bluesky-chat" value="never" checked/)
   assert.match(relisted, /name="approval" value="ask" checked/, 'a choice of Ask first is saved, not left to the default')
   // Its rows don't show again under More rules.
-  assert.doesNotMatch(relisted.slice(relisted.indexOf('id="writes"')), /<code>app\.bsky\.feed\.like<\/code><span class="tag/)
+  const rules = await (await fetch(`${url}/agents/${entry.name}/settings/rules`, { headers: { cookie } })).text()
+  assert.ok(rules.includes('id="writes"'))
+  assert.doesNotMatch(rules.slice(rules.indexOf('id="writes"')), /<code>app\.bsky\.feed\.like<\/code><span class="tag/)
 
   // Remove the Delvetown rule via settings.
   const delRule = perms.policy.rules.find((r) => isServiceRule(r) && r.service === 'did:web:api.delve.town')!
@@ -566,7 +570,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.ok((await client.getPermissions()).policy.rules.some((r) => isXrpcRule(r) && r.xrpc === 'com.atproto.sync.getRepoStatus' && r.effect === 'allow'))
 
   // 5. A web page no search found and nobody sent: pi is offered Always allow for its site, and the owner's answer puts
-  // the site on the agent's list (Settings → Permissions, Sites).
+  // the site on the agent's list (Settings → Permissions → More rules, Sites).
   const fetchId = 'pi_call_2'
   const fetchRec = await client.recordMessage(piThread, {
     role: 'assistant',
@@ -584,7 +588,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
     return { approved: true, always: true }
   })
   assert.deepEqual(fetchQuestion?.always, { domain: 'releases.invalid' })
-  const sites = await (await fetch(`${url}/agents/${encodeURIComponent(entry.name)}/settings?tab=permissions`, { headers: { cookie } })).text()
+  const sites = await (await fetch(`${url}/agents/${encodeURIComponent(entry.name)}/settings/rules`, { headers: { cookie } })).text()
   assert.match(sites, /<code>releases\.invalid<\/code>/)
   saveState(loadState()) // keep state clean
 })

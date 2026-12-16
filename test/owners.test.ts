@@ -596,10 +596,14 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const cloud = Object.values(loadState().runners).find((r) => r.name === 'languid-cloud')
     assert.equal(cloud?.owner, made.did, 'the computer is registered for its owner')
     const billingHtml = await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text()
-    assert.match(billingHtml, /0\.0 of 100 hours<\/span><span class="k-note">languid-cloud · Asleep/)
     assert.match(billingHtml, />Cancel<\/button>/)
     assert.doesNotMatch(billingHtml, /Subscribe · \$3\/month/, 'no volume to buy')
-    assert.match(billingHtml, /<span>10 GB<\/span><span class="k-note">Included/)
+    assert.match(billingHtml, /href="\/settings\/compute\/languid">Compute</, 'Billing keeps the plan and points to Compute')
+    // Its hours, state and volume are on Settings → Compute.
+    const sandboxHtml = await (await fetch(`${url}/settings/compute/languid`, { headers: { cookie: session } })).text()
+    assert.match(sandboxHtml, /<span>languid-cloud<\/span><span class="k-note">Asleep/)
+    assert.match(sandboxHtml, /0\.0 of 100 hours<\/span>/)
+    assert.match(sandboxHtml, /<span>10 GB at <code>\/workspace<\/code><\/span>/)
     assert.equal((await signed(sub('canceled'))).status, 200)
     assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month/)
     // The installation owner can give a sandbox from /admin, and take it back; Stripe isn't involved.

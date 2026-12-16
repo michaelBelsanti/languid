@@ -251,7 +251,7 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
 
   let { status, html } = await view()
   assert.equal(status, 200)
-  assert.match(html, /<a href="[^"]+\/routines" aria-current="page">Routines<\/a>/)
+  assert.match(html, /<a class="rb" href="[^"]+\/routines" title="Routines" data-nav="routines" aria-current="page">/, 'Routines is current in the rail')
   assert.match(html, /<div class="k-zero fill">.*<h2>No routines yet<\/h2><p>Like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/routines\?new">New routine<\/a><\/div>/)
   assert.doesNotMatch(html, /name="name" required/, 'the page is the list')
   assert.match((await view(`${list}?new`)).html, /name="name" required maxlength="200" value=""/)
@@ -347,17 +347,20 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
   assert.equal(r.location.searchParams.get('done'), 'Saved.')
   assert.equal((await machines()).find((m) => m.rkey === watcher.rkey)!.value.trigger?.type, 'recordWritten')
 
-  // Memory after conversations: a setting on the agent's Settings page, its routine not listed.
+  // Memory after conversations: a switch on the agent's Memory page (saved through Settings, back to Memory), its routine not listed.
   const settings = `${url}/agents/${handle}/settings`
-  const setMemory = (on: boolean) => post({ action: 'memory', ...(on ? { memoryAfter: 'on' } : {}) }, settings)
-  assert.doesNotMatch((await view(`${settings}?tab=threads`)).html, /name="memoryAfter" value="on" checked/)
+  const memoryPage = `${url}/agents/${handle}/memory`
+  const setMemory = (on: boolean) => post({ action: 'memory', to: `/agents/${handle}/memory`, ...(on ? { memoryAfter: 'on' } : {}) }, settings)
+  const memorySwitch = /<form method="post" action="[^"]+\/settings"><input type="hidden" name="action" value="memory"><input type="hidden" name="to" value="[^"]+\/memory"><input type="hidden" name="memoryAfter" value="(on|off)"><button type="submit" class="k-sw" role="switch" aria-checked="(true|false)" aria-label="Update memory after conversations">/
+  assert.equal((await view(memoryPage)).html.match(memorySwitch)?.[2], 'false')
   r = await setMemory(true)
+  assert.equal(r.location.pathname, `/agents/${handle}/memory`, 'back to the Memory page')
   assert.match(r.location.searchParams.get('done') ?? '', /updates memory after conversations/)
   const mem = (await machines()).filter((m) => m.value.name === MEMORY_MACHINE.name)
   assert.equal(mem.length, 1)
   assert.equal(mem[0].value.enabled, true)
   assert.equal(mem[0].value.trigger?.type, 'threadSettled')
-  assert.match((await view(`${settings}?tab=threads`)).html, /name="memoryAfter" value="on" checked/)
+  assert.equal((await view(memoryPage)).html.match(memorySwitch)?.[2], 'true')
   assert.doesNotMatch((await view()).html, /m-open-row"[^>]*>Memory<\/a>/, 'not on the Routines page')
   await setMemory(false)
   assert.equal((await machines()).find((m) => m.rkey === mem[0].rkey)!.value.enabled, false)

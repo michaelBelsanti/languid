@@ -72,7 +72,7 @@ test('MCP Connections not added yet are one click each under Settings → Tools'
         { id: 'github', name: 'GitHub', what: 'Repositories', auth: 'Token' },
         { id: 'context7', name: 'Context7', what: 'Current library docs', auth: 'No sign-in' },
       ],
-      tab: 'tools',
+      sub: 'tools',
     }).body,
   )
   assert.match(html, /GitHub<\/span><span class="k-sub">Repositories · Token/)
