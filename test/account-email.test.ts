@@ -152,7 +152,8 @@ test('credit check: first pass only marks, then one email per crossing, reset by
   assert.equal(sent[0].to, 'a@mail.test')
   assert.match(sent[0].subject, /running low/)
   assert.match(sent[0].text, /\$0\.80/)
-  assert.match(sent[0].text, /https:\/\/languid\.test\/billing/)
+  assert.match(sent[0].text, /https:\/\/languid\.test\/settings\/models/)
+  assert.doesNotMatch(sent[0].text, /Add credit|\/billing/)
   // Again, and after a restart: nothing new.
   assert.deepEqual(await run(), { sent: 0, marked: 0 })
 
@@ -160,6 +161,8 @@ test('credit check: first pass only marks, then one email per crossing, reset by
   await run()
   assert.equal(sent.length, 2)
   assert.match(sent[1].subject, /used up/)
+  assert.match(sent[1].text, /https:\/\/languid\.test\/settings\/models/)
+  assert.doesNotMatch(sent[1].text, /Add credit|\/billing/)
   assert.deepEqual(await run(), { sent: 0, marked: 0 })
 
   // Adding credit is a new credit total: the next crossing emails again.

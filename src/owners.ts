@@ -216,7 +216,7 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined
   const spent = ownerSpent(state, did)
-  if (left <= 0) return `you've used your $${state.owners![did].budgetUsd} of Languid credit ($${spent.toFixed(2)} spent); add credit on Billing (/billing), or connect your own key on Model connections (/settings/models)`
+  if (left <= 0) return `you've used your $${state.owners![did].budgetUsd} of Languid credit ($${spent.toFixed(2)} spent); connect your own account or key on Model connections (/settings/models)`
   // A model with no price (a subscription login, say) can't be metered.
   if (!model.cost || (model.cost.input === 0 && model.cost.output === 0)) return 'that model has no price this service can meter, so it is not available to accounts with a budget'
   return undefined
@@ -307,7 +307,10 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
     }
     // What the call is for (run, Machine, source), as it is now: the result arrives later.
     const tag = usageTag.getStore()
-    if (step && tag?.run) tag.run.lastStepOwnKey = ownKey
+    if (step && tag?.run) {
+      tag.run.lastStepOwnKey = ownKey
+      tag.run.lastStepProvider = model.provider
+    }
     const stream = models.streamSimple(model, context, options)
     const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
     let counted = false

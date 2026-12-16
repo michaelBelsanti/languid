@@ -82,7 +82,8 @@ A run is one reply your agent is working on ([Developer API](developer-api.md)).
 
 | Status and `error` | What happened | What to do |
 | --- | --- | --- |
-| `402 BudgetExhausted` | Your credit ran out, so your agent can't reply and the request can't run. | Add credit on [Billing](/billing). |
+| `402 BudgetExhausted` | The request needs Languid credit. | For chat, switch to a model on [your own account](/settings/models). |
+| `402` from your OpenRouter key | Your balance or key limit is too low for this request. | Check [OpenRouter credits](https://openrouter.ai/settings/credits) and [key limits](https://openrouter.ai/settings/keys), or switch models. |
 | `429 FairUseLimit` | Your agent took as many model steps today as this server's daily limit per agent allows. | Try again after 00:00 UTC. |
 | `429 TooManyRuns` | You have too many runs going at once. | Wait for one to finish. |
 | `429 QueueFull` | Too many messages are waiting in that thread. | Wait for your agent to work through them. |

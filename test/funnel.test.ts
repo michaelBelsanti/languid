@@ -3,7 +3,27 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failedSignups, firstSessionOf, Funnel, funnelRows, type FunnelEvent } from '../src/funnel.ts'
+import { failedSignups, firstSessionOf, Funnel, funnelRows, inModelSetup, type FunnelEvent } from '../src/funnel.ts'
+
+test('model setup counts the first view, submission and connected return, not ordinary settings changes', async () => {
+  const f = new Funnel(async () => ({ list: async () => [], put: async () => undefined }) as never)
+  const who = 'did:plc:test'
+  const submit = () => f.record('model-setup-attempted', who, { when: inModelSetup })
+  await submit()
+  assert.deepEqual(await f.list(), [])
+  for (let i = 0; i < 2; i++) {
+    await f.record('model-setup-opened', who)
+    await submit()
+    await f.record('model-setup-connected', who, { when: inModelSetup })
+  }
+  const events = await f.list()
+  assert.deepEqual(events.map((e) => e.step), ['model-setup-opened', 'model-setup-attempted', 'model-setup-connected'])
+  const [row] = funnelRows([{ did: who, handle: 'user.test' }], events)
+  assert.equal(row.modelSetupAttempted, events[1].createdAt)
+  assert.equal(row.modelSetupConnected, events[2].createdAt)
+  await f.record('first-agent-form-opened', who)
+  assert.equal(inModelSetup(await f.list()), false)
+})
 
 test('funnel rows: first time per step, last failure, older owners', () => {
   const ev = (step: FunnelEvent['step'], owner: string, createdAt: string, detail?: string): FunnelEvent => ({ step, owner, createdAt, ...(detail ? { detail } : {}) })
@@ -55,8 +75,8 @@ test('funnel rows: sign-in derived from sessions, steps from before recording, f
   assert.ok(!old.unrecorded?.includes('signedIn'))
   assert.equal(bf.signedIn, '2026-11-18T11:02:00Z')
   assert.equal(bf.signedInDerived, true)
-  // Signed up after: a dot means not reached.
-  assert.equal(neu.unrecorded, undefined)
+  // Signed up after the original funnel, but before it counted model setup.
+  assert.deepEqual(neu.unrecorded, ['modelSetupOpened', 'modelSetupAttempted', 'modelSetupConnected'])
   assert.equal(neu.signedIn, undefined)
   assert.deepEqual(neu.screens, ['use', 'work'])
   assert.deepEqual(neu.lastAgentFailure, { at: '2026-11-21T10:03:00Z', detail: 'AgentNotCreated: no' })

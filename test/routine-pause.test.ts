@@ -95,6 +95,7 @@ test('a credit pause has its own card, with Resume', () => {
   ])
   const html = inboxPage({ items: [], paused: cards.slice(0, 1), now: Date.now() }).body
   assert.match(html, /finch’s routines are paused · OpenRouter key has no credit/)
+  assert.equal(html.match(/href="https:\/\/openrouter\.ai\/settings\/credits" target="_blank" rel="noopener noreferrer"/g)?.length, 1)
   assert.match(html, /<form method="post" action="\/inbox"><input type="hidden" name="agent" value="finch"><input type="hidden" name="provider" value="openrouter"><button name="action" value="resume-routines" class="yes">Resume<\/button><\/form>/)
   assert.doesNotMatch(html, /Reconnect/)
 })

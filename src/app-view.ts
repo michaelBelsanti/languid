@@ -3,7 +3,7 @@
 // ai.languid.routines.list; the words match what the web chat says.
 
 import type { MachineTrigger } from './records.ts'
-import { describeRunError, type RunErrorView } from './run-error.ts'
+import { describeRunError, type ErrorSource, type RunErrorView } from './run-error.ts'
 import type { RunRecord } from './runs.ts'
 import { triggerWords } from './machines.ts'
 import { approvalLink, recordQuestion } from './record-card.ts'
@@ -114,11 +114,12 @@ export type AppItem =
     /** How many steps, and how many failed ("3 steps · 1 failed"). */
     stepsLabel?: string
     /** A plain label (src/run-error.ts), never a raw code. */ error?: string; /** 'action' when the owner has to fix something. */ errorTone?: 'quiet' | 'action'
+    errorLink?: RunErrorView['link']
   }
 
 /** Before folding: a message's words precede its own calls. */
 export type AppMessage = Exclude<AppItem, { kind: 'reply' }>
-  | { kind: 'assistant'; text: string; at: string; calls: AppStep[]; stopReason?: string; errorMessage?: string; id?: string }
+  | ({ kind: 'assistant'; text: string; at: string; calls: AppStep[]; stopReason?: string; errorMessage?: string; id?: string } & ErrorSource)
 export type AppRunEnd = Pick<RunRecord, 'status' | 'startedAt' | 'finishedAt' | 'error'>
 
 /** A retry can leave several failed messages, or a run can fail without writing one. Only the
@@ -130,7 +131,7 @@ export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: bo
   let steps: AppStep[] = []
   function reply(at: string, text: string, failed?: RunErrorView, message?: string) {
     const fold = steps.length ? { stepsTitle: stepsTitle(steps), stepsLabel: stepsLabel(steps) } : {}
-    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(message ? { message } : {}), ...fold, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
+    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(message ? { message } : {}), ...fold, ...(failed ? { error: failed.label, errorTone: failed.tone, ...(failed.link ? { errorLink: failed.link } : {}) } : {}) })
     steps = []
   }
   for (const [i, m] of messages.entries()) {
@@ -145,7 +146,7 @@ export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: bo
       if (end && (end.finishedAt < m.at || (m.kind === 'assistant' ? end.startedAt > m.at : end.startedAt < m.at))) end = undefined
       const saved = m.kind === 'assistant' ? m : undefined
       if (end?.status === 'stopped' || (!end && saved?.stopReason === 'aborted')) failed = describeRunError('stopped')
-      else if (end?.status === 'error' || (!end && saved?.stopReason === 'error')) failed = describeRunError(end?.error ?? saved?.errorMessage)
+      else if (end?.status === 'error' || (!end && saved?.stopReason === 'error')) failed = describeRunError(end?.error ?? saved?.errorMessage, saved?.stopReason === 'error' ? saved : undefined)
     }
     if (m.kind !== 'assistant') items.push(m)
     else {

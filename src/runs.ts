@@ -91,6 +91,7 @@ export class RunTally {
   ownKey = false
   /** For failure attribution only: unlike ownKey, set even for a rejected step with no usage. */
   lastStepOwnKey?: boolean
+  lastStepProvider?: string
   /** A step ran on the flexible lane, or one waits there (src/flex-lane.ts). */
   flexible = false
   deferred = false

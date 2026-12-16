@@ -28,7 +28,7 @@ import { aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type About
 import { managedPrice, returnOwnerInvite, takeOwnerInvite, houseModels, findOwnerInvite, HANDLE_LABEL, inviteRef, MIN_PASSWORD, ownerSpent, } from '../owners.ts'
 import { clientErrorEvent } from '../client-errors.ts'
 import { routeTemplate, } from '../visits.ts'
-import { Funnel, signupOwner, type FunnelEvent, type FunnelStep } from '../funnel.ts'
+import { Funnel, inModelSetup, signupOwner, type FunnelEvent, type FunnelStep } from '../funnel.ts'
 import { OpsLog, } from '../ops.ts'
 import { Analytics } from '../analytics/index.ts'
 import { NAV_ITEMS } from '../analytics-events.ts'
@@ -365,6 +365,10 @@ export function onboardingHandlers(ctx: PageCtx, deps: OnboardingDeps) {
         // The welcome page's Credit step connects in its own card (creditStepPage): answer back there, not here.
         const welcome = form.get('from') === 'welcome'
         if (action && SEARCH_ACTIONS.includes(action)) return await searchSettings(action, form)
+        // Include More options, where the forms lack from=welcome. Never record the form or the provider.
+        if (action && ['connect', 'grok-connect', 'claude-save', 'openrouter-connect', 'openrouter-save', 'gemini-save', 'vertex-save', 'sail-save', 'custom-save', 'modal-save'].includes(action)) {
+          funnelStep('model-setup-attempted', who.did, { when: inModelSetup })
+        }
         if (action === 'connect') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)

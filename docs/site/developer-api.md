@@ -290,7 +290,7 @@ Check `error` in your code; `message` is for people and can change.
 | --- | --- | --- |
 | `400 InvalidRequest` | A field is missing or has the wrong type. | Read `message`, fix the request, and send it again. |
 | `401 AuthRequired` | The key is missing, mistyped, revoked or expired. | Check the `Authorization` header, or make a new key on [Settings → API keys](/settings/api-keys). |
-| `402 BudgetExhausted` | Your credit ran out, so your agent can't reply. | Add credit on [Billing](/billing). |
+| `402 BudgetExhausted` | The selected model needs Languid credit. | Choose a model on [your own account](/settings/models). |
 | `404 AgentNotFound` | None of your agents has that name. | Use a name from `ai.languid.session.get`. |
 | `404 RunNotFound` | The run ID is wrong, or Languid restarted and no longer has the run. | Open the thread in Languid to see the reply. |
 | `409 NotWaiting` | The approval was already answered or expired. | List approvals again. |

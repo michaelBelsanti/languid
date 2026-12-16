@@ -361,7 +361,7 @@ export async function review(call: { tool: string; argumentsJson: string; reques
 export function autoRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   if (ownDecisionServer(env)) return undefined
   const left = budgetLeft(state, did)
-  return left !== undefined && left <= 0 ? 'Auto needs credit; add more on Billing' : undefined
+  return left !== undefined && left <= 0 ? 'Auto needs credit on Languid. Choose Ask instead.' : undefined
 }
 
 /** What the classifier's tokens cost Languid at OpenRouter, in US dollars. */

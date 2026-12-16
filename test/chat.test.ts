@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { skipWithoutStack } from './stack.ts'
 import { waitFor } from './wait.ts'
 
@@ -70,7 +71,12 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models })
+  const { ChatGPTConnections } = await import('../src/chatgpt.ts')
+  const { OpenRouterConnections } = await import('../src/model-keys.ts')
+  const account = Object.assign(createModels(), { listCredentials: async () => [], hasConfiguredAuth: () => false })
+  const chatgpt = new ChatGPTConnections(async () => account as unknown as ModelRuntime)
+  const openrouter = new OpenRouterConnections()
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, chatgpt, openrouter, models: async () => models })
   await svc.listen()
   const stopRunner = new AbortController()
   t.after(async () => {
@@ -553,6 +559,28 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   stopRunner.abort() // its token stops working once the computer is removed
   await client.removeComputer('box')
   assert.deepEqual(await client.listPermissions(), [])
+
+  // An owner-funded OpenRouter call can fail without using any tokens. The live run and the
+  // stored message agree, even after the thread changes models. No real key or network provider.
+  const router = fauxProvider({ provider: 'openrouter', models: [{ id: 'local-test' }] })
+  account.setProvider(router.provider)
+  t.mock.method(openrouter, 'has', (did: string) => did === alice.did)
+  router.setResponses([fauxAssistantMessage([], { stopReason: 'error', errorMessage: '402 Payment Required' })])
+  assert.equal((await post('/model', { provider: 'openrouter', model: 'local-test' })).status, 200)
+  const rejected = await (await post('/send', { text: 'try another model' })).json() as { thread: string; run: string }
+  const failure = await until(rejected.run, (st) => st.status !== 'running')
+  assert.equal(failure.errorLink?.href, 'https://openrouter.ai/settings/credits', failure.error)
+  assert.equal(failure.retry, true)
+  assert.equal(failure.switchModel, true)
+  assert.equal((await post('/model', { provider: 'faux', model: 'faux-1', thread: rejected.thread })).status, 200)
+  const reopen = async () => (await page(`?thread=${rejected.thread}`)).text()
+  assert.match(await reopen(), /Not enough OpenRouter credit<\/span><a href="https:\/\/openrouter.ai\/settings\/credits"[^]*?data-switch-model[^]*?data-resume/)
+  faux.setResponses([fauxAssistantMessage([fauxText('Recovered.')])])
+  const resumed = await (await post('/resume', { thread: rejected.thread })).json() as { run: string }
+  assert.equal((await until(resumed.run, (st) => st.status !== 'running')).status, 'done')
+  const recovered = await reopen()
+  assert.match(recovered, /Recovered\./)
+  assert.doesNotMatch(recovered, /Not enough OpenRouter credit|data-resume/)
 
   // A page for an agent that doesn't exist, or a thread that doesn't.
   assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)

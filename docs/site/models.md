@@ -4,12 +4,11 @@ Choose which AI model your agent runs on, and who pays for it. Each agent runs o
 
 | who pays | price | setup |
 |---|---|---|
-| Your Languid [credit](#pay-with-languid-credit) | Provider's price plus 5% | None |
 | Your own account | The provider bills you | [Bring your own account](#bring-your-own-account) |
+| Your own model server | You cover the server costs | [Connect a server](#connect-your-own-model-server) |
+| Existing Languid [credit](#pay-with-languid-credit) | Provider's price plus 5% | None |
 
-Different agents can pay in different ways.
-
-Before your first agent, buy credit or connect a model: your ChatGPT or Grok plan, an API key, or your own server. New agents run on Inkling 2 Small, paid from your credit.
+Before making your first agent, connect a plan, an API key or a model server. You can also [run Languid yourself](/docs/self-host). If you already have Languid credit, you can use the models below without connecting an account.
 
 ## Models Languid hosts
 
@@ -60,9 +59,9 @@ Credit is money you add to your Languid account ahead of time. Using Languid's m
 
 - **See what's left:** **Credit** in the account menu, at the foot of the rail.
 - **See what spent it:** [Usage](/usage), also linked from Billing.
-- **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Payments**.
+- **See past payments:** [Billing](/billing) lists them under **Payments**.
 
-When your credit runs out, agents on Languid's models stop answering until you add more. Agents on your own accounts keep working.
+When your credit runs out, switch to a model on [your own account](#bring-your-own-account). Agents already using your accounts keep working.
 
 ### What spent your credit
 
@@ -174,6 +173,7 @@ One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
 - **Have a key already?** Paste it under **Sign in with OpenRouter** and choose **Connect**.
 - **Cap spending:** give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
+- **Not enough OpenRouter credit:** check [OpenRouter credits](https://openrouter.ai/settings/credits) and your key's limit. Languid credit can't pay for your OpenRouter key. Return to the thread and choose **Retry**, or choose **Switch model** first to use a different connection.
 
 ### Connect your own model server
 
@@ -325,4 +325,4 @@ Pick your agents' search service under [Web search](/settings/models#search) on 
 | Your own Brave Search, Exa, Tavily, Parallel or Kagi key | No credit. Apps you sign in to can search with your key too. |
 
 - **Test** checks a saved key with its service.
-- When your credit runs out, search on Languid stops until you add more on [Billing](/billing).
+- When Languid credit runs out, connect your own search key to keep searching.

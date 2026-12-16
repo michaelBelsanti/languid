@@ -196,7 +196,7 @@ import type { ElicitAction } from './mcp-elicit.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_PATH, } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
-import { failedSignups, firstSessionOf, Funnel, type FunnelEvent, type FunnelStep } from './funnel.ts'
+import { failedSignups, firstSessionOf, Funnel, type FunnelEvent, type FunnelStep, inModelSetup } from './funnel.ts'
 import { computerEvent, errorEvent, type Kind, OpsLog, type OpsEvent, opsLogText, opsSince, OpsSpace, reportEvent, RETENTION_DAYS } from './ops.ts'
 import { checkQuery, durationHours, ERROR_STATUS_COLLECTION, ERROR_STATUSES, errorDetailText, errorListText, getError, listErrors, type ErrorQuery, type ErrorStatusRecord } from './error-stream.ts'
 import { Analytics } from './analytics/index.ts'
@@ -410,7 +410,7 @@ const MAX_AGENTS_PER_OWNER = Number(getEnv('LANGUID_MAX_AGENTS_PER_OWNER') ?? 5)
 const OPEN_SIGNIN = getEnv('LANGUID_OPEN_SIGNIN') === '1'
 /**
  * What an owner who comes in without an invite may spend to start, in US dollars: none (Cameron, 2026-12-07: open it up
- * "but not give anyone credit"), so they buy credit or connect a model before their first agent (needsCreditOrModel).
+ * "but not give anyone credit"), so they connect a model before their first agent (needsCreditOrModel).
  * LANGUID_OPEN_SIGNIN_CREDIT_USD overrides.
  */
 export const OPEN_SIGNIN_CREDIT_USD = (() => {
@@ -569,6 +569,7 @@ export interface Run {
   /** How the error reads: 'action' when the owner has to fix something (sign in, credit), and where (src/run-error.ts). */
   errorTone?: RunErrorView['tone']
   errorLink?: RunErrorView['link']
+  switchModel?: boolean
   startedAt: string
   finishedAt?: string
   /** The client the run came from (`web`, `discord`, `api`…): tasks and MCP watches it starts carry it on. */
@@ -4412,13 +4413,14 @@ export function createService(opts: ServeOptions) {
         else if (!stopped) {
           const raw = errMsg(e)
           // Plain words for the person; the raw error stays in the log line and the run record.
-          const shown = describeRunError(raw)
+          const shown = describeRunError(raw, { provider: tally.lastStepProvider ?? model.provider, errorOnOwnKey: tally.lastStepOwnKey })
+          if (shown.switchModel) run.switchModel = true
           run.error = shown.label
           run.errorTone = shown.tone
           if (shown.link) run.errorLink = shown.link
           run.rawError = raw
           // A thread with a message still to answer, or tool results the model hasn't seen, can be picked up again.
-          if (h.pending(th) || h.canContinue(th)) run.retry = true
+          if (threadDriver(h, th) === 'chat' && (h.pending(th) || h.canContinue(th))) run.retry = true
           // Its wakeup is still open, so the sweep would start it again on the next tick: back off,
           // and report only the first failure of a streak.
           const failures = o.machine ? backOffWakeups(name) : 1
@@ -5632,6 +5634,7 @@ export function createService(opts: ServeOptions) {
       run.status = 'error'
       run.rawError = errMsg(e)
       const shown = describeRunError(run.rawError)
+      if (shown.switchModel) run.switchModel = true
       run.error = shown.label
       run.errorTone = shown.tone
       if (shown.link) run.errorLink = shown.link
@@ -10717,7 +10720,7 @@ export function createService(opts: ServeOptions) {
     })
     if (!auth) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
     const left = budgetLeft(reads.view(), caller.did) ?? Infinity
-    if (left <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
+    if (left <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; model.complete uses Languid credit, not a connected model account')
     // No more output than the credit left can pay for, so one call can't run far past it.
     const perToken = managedPrice((model.cost?.output ?? 0) / 1_000_000)
     let outTokens: number | undefined = typedMaxTokens
@@ -11456,7 +11459,7 @@ export function createService(opts: ServeOptions) {
         return did === installOwner(st) || isAdmin(did, installOwner(st)) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
       },
       // Open sign-in (LANGUID_OPEN_SIGNIN=1): anyone whose PDS supports Spaces comes in as an owner
-      // with OPEN_SIGNIN_CREDIT_USD to start (none by default): the welcome page asks them to buy credit or connect a model first.
+      // with OPEN_SIGNIN_CREDIT_USD to start (none by default): the welcome page asks them to connect a model first.
       ...(OPEN_SIGNIN
         ? {
             admit: ({ did, handle }: { did: string; handle: string }) => {
@@ -13105,8 +13108,9 @@ export function createService(opts: ServeOptions) {
       // after signing in"): it's in Settings, About you.
       // No agent yet: only the welcome page, full screen: name the agent, then straight into its first chat.
       if (!names.length) {
-        // No credit and no model connection (open sign-in): buy credit or connect a model first.
+        // No credit and no model connection (open sign-in): connect a model first.
         if (await needsCreditOrModel(who.did, state)) {
+          if (consume && !query.has('connect')) funnelStep('model-setup-opened', who.did, { when: until('first-agent') })
           // A connection in progress, in the card (connect=…): a plan's device code, Claude's key field, OpenRouter's sign-in.
           const openrouterOn = !!('origin' in signIn ? signIn.origin : opts.url)
           const asked = query.get('connect')
@@ -13131,7 +13135,12 @@ export function createService(opts: ServeOptions) {
         const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64) || suggestions[0] || ''
         const handle = handleFromName(query.get('handle') || name)
         const domain = await ownerDomain().catch(() => '')
-        if (req.method === 'GET') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
+        if (consume) {
+          if (chatgpt.has(who.did, CODEX) || ownKeys(who.did).length) {
+            funnelStep('model-setup-connected', who.did, { when: inModelSetup })
+          }
+          funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
+        }
         const paid = await familiarCheckoutBack(who.did, query.get('familiar_session'))
         return writePage(req, res, welcomePage({
           ...(newAgentRefusal(who.did)?.error === ACCOUNTS_CLOSED.error ? { hosted: false } : {}),
@@ -13227,7 +13236,7 @@ export function createService(opts: ServeOptions) {
           messages.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...sender })
         }
       } else {
-        messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage, id: m.rkey })
+        messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage, provider: m.value.provider, errorOnOwnKey: m.value.errorOnOwnKey, id: m.rkey })
       }
     }
     // Messages waiting for a client's turn to end (startRunNow): in the thread for every app already, as their sender sent them.
@@ -13292,7 +13301,7 @@ export function createService(opts: ServeOptions) {
           }
         })
       // Stored as thrown ("UND_ERR_SOCKET error"); the page shows the plain label (src/run-error.ts).
-      const error = m.value.stopReason === 'aborted' ? describeRunError('stopped') : m.value.stopReason === 'error' ? describeRunError(m.value.errorMessage) : undefined
+      const error = m.value.stopReason === 'aborted' ? describeRunError('stopped') : m.value.stopReason === 'error' ? describeRunError(m.value.errorMessage, m.value) : undefined
       all.push({ role: 'assistant', text, at: m.value.createdAt, calls, ...(text ? { rkey: m.rkey } : {}), ...(error ? { error } : {}) })
     }
     const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
@@ -14974,6 +14983,7 @@ export function createService(opts: ServeOptions) {
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
+      ...(thread && !live && threadDriver(h, thread) === 'chat' && (h.pending(thread) || h.canContinue(thread)) ? { retry: true } : {}),
       ...(h.config.evals?.grade ? { grades: thread ? await chatGrades(h, thread) : { marks: {} } } : {}),
       tasks: thread ? allTasks().filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
       machineCard: await machineCardContext(h, caller.did, zone),
@@ -15132,7 +15142,7 @@ export function createService(opts: ServeOptions) {
     } else if (end?.value.stopReason === 'aborted') status = 'stopped'
     else if (end?.value.stopReason === 'error') {
       status = 'error'
-      error = describeRunError(end.value.errorMessage).label
+      error = describeRunError(end.value.errorMessage, end.value).label
     } else if (h.pending(thread)) status = 'waiting'
     else status = 'no_reply'
     const truncated = reply.length > MCP_MAX_REPLY

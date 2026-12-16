@@ -321,7 +321,7 @@ export const ONBOARDING_DESCRIPTION = "Setup steps to walk your principal throug
 
 /** What the onboarding block says about the model. Before 2026-12-08 it named Inkling 2 Small and Languid credit, wrong for an owner on their own model. */
 export const ONBOARDING_MODEL_STEP =
-  "My model (optional). <environment> shows which one I run on. They can switch in the chat's Model menu, buy Languid credit on Billing, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections."
+  "My model: switch in chat's Model menu. Add plans, keys or servers in Model connections. OpenRouter credit: https://openrouter.ai/settings/credits. Self-host: /docs/self-host."
 /** The model step as the block said it before 2026-12-08, rewritten on load (AgentStore.migrateBlocks). */
 export const OLD_ONBOARDING_MODEL_STEP =
   "My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections."
@@ -837,6 +837,8 @@ export interface Message {
   model?: string
   stopReason?: string
   errorMessage?: string
+  /** The failed step used the owner's connection. Absent on older replies and when unknown. */
+  errorOnOwnKey?: boolean
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }
   /**
    * Assistant only: what the model call saw (src/trace.ts): the system prompt, tools and permissions

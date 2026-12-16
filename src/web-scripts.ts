@@ -2348,8 +2348,14 @@ ${MODEL_PICKER_JS}
         return 'Set for this thread'
       }
       const slash = value.indexOf('/')
-      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread, reasoning, speed })
-      return 'Set for this thread'
+      const retry = log.querySelector('.run-end button[data-resume]:enabled')
+      if (retry) retry.disabled = true
+      try {
+        await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread, reasoning, speed })
+        return 'Set for this thread'
+      } finally {
+        if (retry) retry.disabled = false
+      }
     },
   })
 
@@ -3258,6 +3264,15 @@ ${ATTACHMENTS_JS}
       if (st.errorLink && st.errorLink.href) {
         const a = row.appendChild(el('a', '', st.errorLink.text))
         a.href = st.errorLink.href
+        if (a.protocol === 'https:' && a.origin !== location.origin) {
+          a.target = '_blank'
+          a.rel = 'noopener noreferrer'
+        }
+      }
+      if (st.retry && st.switchModel) {
+        const change = row.appendChild(el('button', '', 'Switch model'))
+        change.type = 'button'
+        change.dataset.switchModel = ''
       }
       if (st.retry) {
         const b = row.appendChild(el('button', '', 'Retry'))
@@ -3441,7 +3456,7 @@ ${ATTACHMENTS_JS}
   // While the service is still picking the thread up itself (503), ask again until its run is there.
   async function pickUp(box, tries = 0) {
     if (run) return
-    const b = box.querySelector('button')
+    const b = box.querySelector('button[data-resume]')
     if (b) b.disabled = true
     try {
       const body = { thread }
@@ -3465,6 +3480,11 @@ ${ATTACHMENTS_JS}
     }
   }
   log.addEventListener('click', (ev) => {
+    if (ev.target.closest('button[data-switch-model]')) {
+      ev.stopPropagation()
+      document.getElementById('model')?.click()
+      return
+    }
     const b = ev.target.closest('button[data-resume]')
     if (b) pickUp(b.closest('.resume'))
   })

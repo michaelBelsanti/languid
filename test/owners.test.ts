@@ -187,7 +187,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.doesNotMatch(robinHome, /Connect a model\./)
 
   // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit to start.
-  // Nothing would pay for their agent's runs, so the welcome page asks for credit or a model before the agent.
+  // Nothing would pay for their agent's runs, so the welcome page asks for a model before the agent.
   const creditStep = '<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a></div>'
   process.env.LANGUID_OPEN_SIGNIN = '1'
   try {
@@ -206,17 +206,17 @@ test('owner invites, sign-up, and budgets', async (t) => {
     addWebSession({ did: wren.did, handle: 'wren.languid.test' }, wrenWeb)
     const wrenCookie = { ...html, cookie: `languid_session=${wrenWeb}` }
     const gated = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
-    assert.ok(gated.includes(creditStep), 'the credit step, with its two buttons')
+    assert.ok(gated.includes(creditStep), 'the model step has More options')
     assert.match(gated, /<h1>Connect a model\.<\/h1>/)
     // A button per connection: the plans and OpenRouter start their sign-in with next=/, Claude opens its key form.
-    // A tile per way: Languid's credit, the plans start their sign-in in the card, Claude and OpenRouter open theirs.
-    assert.match(gated, /<li class="wide"><a class="wl-prov" href="\/billing\?next=\/"><svg class="logo"[\s\S]*?<b>Languid credit<\/b><small>Buy credit<\/small><\/span><\/a><details class="wl-info"><summary aria-label="About Languid credit">/)
+    assert.match(gated, /<a class="wl-prov" href="\/docs\/self-host"><svg[^]*?<b>Self-host<\/b><small>Run Languid yourself<\/small>/)
+    assert.doesNotMatch(gated, /Buy credit|href="\/billing|wl-info/)
     for (const action of ['connect', 'grok-connect']) assert.match(gated, new RegExp(`name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/"><button class="wl-prov"><svg`), action)
     for (const p of ['claude', 'openrouter']) assert.match(gated, new RegExp(`<a class="wl-prov" href="/\\?connect=${p}"><svg`), p)
 
     assert.match(gated, /<li class="now" aria-current="step"><span class="dot"><\/span>Model<\/li><li><span class="dot"><\/span>Agent<\/li>/)
     assert.doesNotMatch(gated, /action="\/agents\/new"/)
-    // Both buttons open for an owner with no agent yet.
+    // Billing remains available to owners with no agent yet.
     for (const to of ['/billing', '/settings/models']) assert.equal((await fetch(`${url}${to}`, { redirect: 'manual', headers: wrenCookie })).status, 200, to)
     // The agent form posted anyway goes back to the step, and makes no agent.
     const forced = await fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: `languid_session=${wrenWeb}` }, body: new URLSearchParams({ where: 'new', name: 'Pip', handle: 'pip' }) })
@@ -661,7 +661,7 @@ test('metered models refuse calls past the budget and add up what calls cost, pl
   // Over budget: refused before any call.
   assert.throws(() => m.streamSimple(priced as any, {} as any), BudgetError)
   assert.equal(calls, 2)
-  assert.match(budgetRefusal(state, 'did:x', priced)!, /used your \$1 of Languid credit.*\/billing/)
+  assert.match(budgetRefusal(state, 'did:x', priced)!, /used your \$1 of Languid credit.*\/settings\/models/)
   // A model with no price can't be metered, so budgeted owners can't use it.
   state.owners['did:x'].budgetUsd = 100
   assert.match(budgetRefusal(state, 'did:x', { cost: { input: 0, output: 0 } })!, /no price/)

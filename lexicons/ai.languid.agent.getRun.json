@@ -60,6 +60,22 @@
               "type": "string",
               "description": "What went wrong, when status is error."
             },
+            "errorLink": {
+              "type": "ref",
+              "ref": "ai.languid.thread.getItems#errorLink"
+            },
+            "errorTone": {
+              "type": "string",
+              "knownValues": ["quiet", "action"]
+            },
+            "retry": {
+              "type": "boolean",
+              "description": "The failed thread can be resumed."
+            },
+            "switchModel": {
+              "type": "boolean",
+              "description": "Offer the thread's model picker before retrying."
+            },
             "events": {
               "type": "array",
               "items": {

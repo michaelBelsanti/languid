@@ -73,7 +73,7 @@ export const canTranscribe = (env: NodeJS.ProcessEnv = processEnv()) => !!transc
 export function transcribeRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = processEnv()): string | undefined {
   if (transcribeEndpoint(env)?.own) return undefined
   const left = budgetLeft(state, did)
-  return left !== undefined && left <= 0 ? "you've used your credit on this service, so voice messages are off until you add more (Billing)" : undefined
+  return left !== undefined && left <= 0 ? "you've used your credit on this service, so voice messages are off. Send text instead." : undefined
 }
 
 /** What a transcription gave: its text, length, which model (as usage shows it), and what the provider says it cost (USD), when it says. */

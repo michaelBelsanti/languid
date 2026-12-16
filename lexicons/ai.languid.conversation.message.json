@@ -129,6 +129,10 @@
             "type": "string",
             "description": "Assistant turns: what went wrong, when the call failed."
           },
+          "errorOnOwnKey": {
+            "type": "boolean",
+            "description": "Failed model call: whether the owner's own connection paid for this step, when known."
+          },
           "usage": {
             "type": "ref",
             "ref": "ai.languid.conversation.defs#usage",

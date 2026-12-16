@@ -111,7 +111,7 @@ export function estimateReservationUsd(model: string, speed: Speed, req: { syste
 /** Why `did` may not start a call now, or undefined if they may. */
 export function inferenceRefusal(state: StateView, did: string, additionalUsd = 0): string | undefined {
   const left = budgetLeft(state, did)
-  return left !== undefined && (left <= 0 || left < additionalUsd) ? "you've used your credit on this service; add more on Billing (/billing)" : undefined
+  return left !== undefined && (left <= 0 || left < additionalUsd) ? "you've used your credit on this service; for chat, connect your own Sail key on Model connections (/settings/models/sail)" : undefined
 }
 
 /** Charge `did` for a finished call and add it to their usage under `agent`. Returns what they were charged. */

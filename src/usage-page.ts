@@ -388,7 +388,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
   const f = v.filter
   const range = `<nav class="range" aria-label="Period">${USAGE_RANGES.map((d) => `<a href="${esc(`/usage?${new URLSearchParams({ days: String(d), ...(f ? { agent: f.text } : {}) })}`)}"${d === v.range ? ' aria-current="page"' : ''}>${rangeName(d)}</a>`).join('')}</nav>`
   const credit = v.credit
-    ? `<div class="stat"><span class="label">Credit left</span><span class="num">${usd(v.credit.left)}</span><small>of ${usd(v.credit.budget)} · <a href="/billing">Add credit</a></small></div>`
+    ? `<div class="stat"><span class="label">Credit left</span><span class="num">${usd(v.credit.left)}</span><small>of ${usd(v.credit.budget)} · <a href="/billing">Billing</a></small></div>`
     : `<div class="stat"><span class="label">Credit</span><span class="num">No limit</span><small>&nbsp;</small></div>`
   const stats =
     `<section class="stats" aria-label="${esc(rangeName(v.range))}">` +

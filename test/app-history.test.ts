@@ -39,7 +39,13 @@ test('return only safe words, including for a stored message alone and failure b
   const history = appHistory([you(1), failed], [], false)
   assert.deepEqual(history[1], { kind: 'reply', text: '', at: at(4), steps: 0, calls: [], error: 'Connection dropped', errorTone: 'quiet' })
   const early = { kind: 'reply', text: '', at: at(1), steps: 0, calls: [] }
-  assert.deepEqual(appHistory([you(1)], [{ ...limit, error: '401 private detail' }], false).at(-1), { ...early, error: 'Model sign-in failed', errorTone: 'action' })
+  assert.deepEqual(appHistory([you(1)], [{ ...limit, error: '401 private detail' }], false).at(-1), { ...early, error: 'Model sign-in failed', errorTone: 'action', errorLink: { href: '/settings/models', text: 'Model connections' } })
+  const error = { ...failed, provider: 'openrouter', errorMessage: '402 private detail' }
+  for (const ends of [[], [{ ...limit, error: 'model error: 402 private detail' }]]) {
+    assert.deepEqual(appHistory([you(1), error], ends, false).at(-1), {
+      ...early, at: at(4), error: 'Not enough OpenRouter credit', errorTone: 'action', errorLink: { href: 'https://openrouter.ai/settings/credits', text: 'OpenRouter credits' },
+    })
+  }
   assert.deepEqual(appHistory([you(1)], [{ ...limit, status: 'stopped' }], false).at(-1), { ...early, error: 'Stopped', errorTone: 'quiet' })
   assert.deepEqual(appHistory([you(1), { ...failed, text: 'Partial', stopReason: 'aborted' }], [], false).at(-1),
     { ...early, text: 'Partial', at: at(4), error: 'Stopped', errorTone: 'quiet' })

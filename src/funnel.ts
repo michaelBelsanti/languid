@@ -33,6 +33,9 @@ export const FUNNEL_STEPS = [
   'about-done',
   'about-skipped',
   'onboarded',
+  'model-setup-opened',
+  'model-setup-attempted',
+  'model-setup-connected',
   'first-agent-form-opened',
   'first-agent-failed',
   'first-agent',
@@ -49,10 +52,14 @@ const REPEAT_GAP_MS = 10 * 60_000
 
 /** When the funnel began recording (Nov 19): owners who signed up before may have reached steps it never saw. */
 export const FUNNEL_SINCE = '2026-11-19T19:38:00Z'
+export const MODEL_SETUP_SINCE = '2026-12-16T16:30:00Z'
 /** Steps added later, and when they began. */
 const STEP_SINCE: Partial<Record<FunnelStep, string>> = {
   'onboarding-opened': '2026-11-20T10:00:00Z',
   'first-agent-form-opened': '2026-11-20T10:00:00Z',
+  'model-setup-opened': MODEL_SETUP_SINCE,
+  'model-setup-attempted': MODEL_SETUP_SINCE,
+  'model-setup-connected': MODEL_SETUP_SINCE,
 }
 export const stepSince = (step: FunnelStep) => STEP_SINCE[step] ?? FUNNEL_SINCE
 
@@ -72,6 +79,9 @@ export interface FunnelEvent {
   detail?: string
   createdAt: string
 }
+
+/** Only the first setup flow, not later changes to a model connection in Settings. */
+export const inModelSetup = (mine: FunnelEvent[]) => mine.some((e) => e.step === 'model-setup-opened') && !mine.some((e) => e.step === 'first-agent-form-opened' || e.step === 'first-agent')
 
 export class Funnel {
   private events?: Promise<FunnelEvent[]>
@@ -144,6 +154,9 @@ export interface FunnelRow {
   signedIn?: string
   onboardingOpened?: string
   onboarded?: string
+  modelSetupOpened?: string
+  modelSetupAttempted?: string
+  modelSetupConnected?: string
   firstAgentFormOpened?: string
   firstAgent?: string
   firstChat?: string
@@ -160,7 +173,7 @@ export interface FunnelRow {
 }
 
 /** The row fields that hold when a step was first reached. */
-export type FunnelTime = 'signedUp' | 'signInStarted' | 'signedIn' | 'onboardingOpened' | 'onboarded' | 'firstAgentFormOpened' | 'firstAgent' | 'firstChat'
+export type FunnelTime = 'signedUp' | 'signInStarted' | 'signedIn' | 'onboardingOpened' | 'onboarded' | 'modelSetupOpened' | 'modelSetupAttempted' | 'modelSetupConnected' | 'firstAgentFormOpened' | 'firstAgent' | 'firstChat'
 
 const FIELD: Partial<Record<FunnelStep, FunnelTime>> = {
   'signed-up': 'signedUp',
@@ -168,6 +181,9 @@ const FIELD: Partial<Record<FunnelStep, FunnelTime>> = {
   'signed-in': 'signedIn',
   'onboarding-opened': 'onboardingOpened',
   onboarded: 'onboarded',
+  'model-setup-opened': 'modelSetupOpened',
+  'model-setup-attempted': 'modelSetupAttempted',
+  'model-setup-connected': 'modelSetupConnected',
   'first-agent-form-opened': 'firstAgentFormOpened',
   'first-agent': 'firstAgent',
   'first-chat': 'firstChat',

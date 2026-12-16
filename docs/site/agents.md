@@ -318,7 +318,7 @@ Task threads stay out of the thread list. Your agent can still read them. Clear 
 
 Your agent can search the web and read pages, for anything newer than what the model was trained on. For example: "What changed in the latest Node.js release?"
 
-- **Cost:** each search uses a little [credit](/settings/credits), at the search service's price plus 5%, and shows on [Usage](/usage). Add credit on [Billing](/billing).
+- **Cost:** searches on Languid use [credit](/settings/credits) at the search service's price plus 5%. See [Usage](/usage).
 - **Your own key:** add Brave Search, Exa, Tavily, Parallel or Kagi under **Web search** on [Model connections](/settings/models). Those searches cost no Languid credit. See [Web search](models.md#choose-a-web-search-service).
 - **Reading pages:** your agent opens ordinary web pages right away. A link with a query string (the part after `?`) opens right away only when it came from your agent's own searches, from you, or from a site you allowed; otherwise it asks first in your [Inbox](/inbox), since a query can carry your information to the site. Your agent never follows instructions found in pages.
 - **On their own:** your agent searches and reads pages whenever a task calls for it, without you asking.

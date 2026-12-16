@@ -139,6 +139,8 @@ export interface ChatView {
   hidden: number
   /** The thread's last run was cut off by a restart, with calls that never finished: chat.js can pick it up. 'pending': the service is about to resume it on its own. */
   interrupted?: boolean | 'pending'
+  /** The final failed turn still has an unanswered message or unseen results. */
+  retry?: boolean
   /** Tasks started in this thread whose results haven't come back yet: the page waits for them. */
   tasks?: number
   /** A run still going on this thread: render its calls and approvals, then poll from `since`. */
@@ -755,7 +757,8 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
 export function runEndHtml(e: RunErrorView, retry = false): string {
   return (
     `<div class="run-end ${e.tone}${retry ? ' resume' : ''}"${e.detail ? ` title="${esc(e.detail)}"` : ''}>${ICON_RUN_END}<span class="what">${esc(e.label)}</span>` +
-    (e.link ? `<a href="${esc(e.link.href)}">${esc(e.link.text)}</a>` : '') +
+    (e.link ? `<a href="${esc(e.link.href)}"${e.link.href.startsWith('https://') ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(e.link.text)}</a>` : '') +
+    (retry && e.switchModel ? '<button type="button" data-switch-model>Switch model</button>' : '') +
     (retry ? '<button type="button" data-resume>Retry</button>' : '') +
     '</div>'
   )
@@ -876,7 +879,7 @@ function workHtml(steps: WorkStep[], working: string, live: boolean): string {
  * the agent said after its last call is the reply, the only thing with 👍/👎 and copy. Failures happen
  * all the time: the fold counts them and stays closed (Cameron, 2026-11-27).
  */
-function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', working = workingLabel('Your agent'), active = false, grades?: ChatGrades): string {
+function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', working = workingLabel('Your agent'), active = false, grades?: ChatGrades, retry = false): string {
   const gradeOf = (rkey: string) => grades?.marks[rkey] ?? (grades?.pending === rkey ? ('pending' as const) : undefined)
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
@@ -909,7 +912,7 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
       const graded = i === said.length - 1 && s.rkey ? gradeOf(s.rkey) : undefined
       html += (graded && s.rkey ? gradeMarginHtml(s.rkey, graded) : '') + `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey, graded) : '')
     })
-    if (endError && !liveTurn) html += runEndHtml(endError)
+    if (endError && !liveTurn) html += runEndHtml(endError, last && retry && endError.kind !== 'stopped')
     steps = []
     endError = undefined
   }
@@ -1114,7 +1117,7 @@ export function chatPage(v: ChatView): Page {
   const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run, v.grades)) +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run, v.grades, v.retry && !v.interrupted && !v.waiting)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, agentAskLabel({ name: shown, handle: v.handle, you: v.you }), a, v.machineCard, base)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '') +
     (v.waiting ? waitingHtml(v.waiting) : '')
@@ -1152,7 +1155,7 @@ export function chatPage(v: ChatView): Page {
       `<div class="menu-head"><b>Permissions</b><span>commands and file changes</span></div>` +
       approvalModes(v.autoApproval === 'no_credit').filter((m) => !(v.outside && m.value === 'allow')).map((m) => option(m.value, m.label, mode === m.value, '', m.note)).join('') +
       (v.outside ? `<p class="menu-note">Someone outside Languid wrote in this thread, so Allow all isn't offered here. Auto checks each step against what you asked.</p>` : '') +
-      (v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
+      (v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs Languid credit. For now, ${esc(shown)} asks you every time.</p>` : '') +
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''

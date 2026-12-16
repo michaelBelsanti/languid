@@ -27,14 +27,14 @@ curl @SERVICE@/xrpc/ai.languid.session.get -H "Authorization: Bearer $LANGUID_AP
 
 ## Pay for requests
 
-- Languid takes what each request costs from your [credit](models.md#pay-with-languid-credit). Add credit on [Billing](/billing).
+- Hosted model and speech requests use [Languid credit](models.md#pay-with-languid-credit). Web search uses your own search key.
 - [Usage](/usage) lists every request under the agent you named.
 
 ## Error codes
 
 | Code | What it means | What to do |
 | --- | --- | --- |
-| `402 BudgetExhausted` | Your credit ran out. | Add credit on [Billing](/billing). |
+| `402 BudgetExhausted` | This service needs Languid credit. | Check [Usage](/usage). Connecting a chat model does not fund this request. |
 | `403 SearchUnavailable` | You have no search key of your own. | Add one on [Model connections](/settings/models). |
 | `429 RateLimitExceeded` | Too many requests at once. | Wait the number of seconds in the `Retry-After` header, then try again. |
 | `404 CompletionNotFound` | Languid has no request of yours under that `id`, or its answer expired 10 minutes after you first read it. | Send the request again. |

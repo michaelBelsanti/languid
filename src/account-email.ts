@@ -100,12 +100,12 @@ const money = (usd: number) => `$${Math.max(0, usd).toFixed(2)}`
 
 export const creditLowEmail = (leftUsd: number, origin: string): Email => ({
   subject: 'Your Languid credit is running low',
-  text: `You have ${money(leftUsd)} of credit left. Your agents use credit for Languid's models; when it runs out, they stop until you add more.\n\nAdd credit: ${origin}/billing${footer(origin)}`,
+  text: `You have ${money(leftUsd)} of Languid credit left. To keep chatting when it runs out, switch to a model on your own plan, API key or server.\n\nModel connections: ${origin}/settings/models${footer(origin)}`,
 })
 
 export const creditOutEmail = (origin: string): Email => ({
   subject: 'Your Languid credit is used up',
-  text: `Your credit is used up, so your agents can't use Languid's models until you add more. Agents on your own ChatGPT, Claude or OpenRouter connection keep working.\n\nAdd credit: ${origin}/billing${footer(origin)}`,
+  text: `Your Languid credit is used up. Agents on your own connections keep working. For other agents, connect a plan, API key or server and choose its model in the chat.\n\nModel connections: ${origin}/settings/models${footer(origin)}`,
 })
 
 /** The one-time alpha notice, in an email (admin-only; the app no longer shows it). */

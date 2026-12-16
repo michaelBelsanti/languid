@@ -291,7 +291,7 @@ export function searchProviderFor(state: StateView, did: string, env: NodeJS.Pro
 export function searchRefusal(state: StateView, did: string): string | undefined {
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0
-    ? "your principal's Languid credit has run out, so web search on Languid is off until they add credit on Billing (/billing) or add their own search key under Web search on Model connections (/settings/models)"
+    ? "your principal's Languid credit has run out, so web search on Languid is off. They can add their own search key under Web search on Model connections (/settings/models#search-keys)"
     : undefined
 }
 

@@ -6,7 +6,7 @@
 // owners who turned on Share usage, under a pseudonym.
 
 import type { EventType } from './analytics/index.ts'
-import type { FunnelEvent, FunnelStep } from './funnel.ts'
+import { type FunnelEvent, type FunnelStep, MODEL_SETUP_SINCE } from './funnel.ts'
 import { RUN_FAILURES, type RunFailure, PLAN_CHANGES, REFERRERS } from './site-traffic.ts'
 import type { RunRecord } from './runs.ts'
 import { isModelNoCreditError, isModelSignInError } from './run-error.ts'
@@ -34,6 +34,9 @@ export const LANGUID_EVENTS: EventType[] = [
   essential('about.completed', 'Finished Getting to know you.', { once: true }),
   essential('about.skipped', 'Skipped Getting to know you.', { once: true }),
   essential('onboarding.completed', 'Finished or skipped onboarding.', { once: true, props: { skipped: { type: 'bool' } } }),
+  essential('model_setup.opened', 'Saw the model setup screen before making a first agent.', { once: true, since: MODEL_SETUP_SINCE }),
+  essential('model_setup.attempted', 'Submitted a model connection during setup.', { once: true, since: MODEL_SETUP_SINCE }),
+  essential('model_setup.connected', 'Returned from model setup with a connection.', { once: true, since: MODEL_SETUP_SINCE }),
   essential('first_agent.form_opened', 'Opened the form for a first agent.', { once: true }),
   essential('first_agent.failed', 'Making a first agent failed.', { fold: true, retentionDays: 90 }),
   essential('first_agent.created', 'Made a first agent.', { once: true }),
@@ -141,6 +144,9 @@ export function funnelAnalytics(e: FunnelEvent): { type: string; props: Record<s
     'about-done': () => ({ type: 'about.completed', props: {} }),
     'about-skipped': () => ({ type: 'about.skipped', props: {} }),
     onboarded: () => ({ type: 'onboarding.completed', props: { skipped: e.detail === 'skipped' } }),
+    'model-setup-opened': () => ({ type: 'model_setup.opened', props: {} }),
+    'model-setup-attempted': () => ({ type: 'model_setup.attempted', props: {} }),
+    'model-setup-connected': () => ({ type: 'model_setup.connected', props: {} }),
     'first-agent-form-opened': () => ({ type: 'first_agent.form_opened', props: {} }),
     'first-agent-failed': () => ({ type: 'first_agent.failed', props: {} }),
     'first-agent': () => ({ type: 'first_agent.created', props: {} }),

@@ -13,6 +13,7 @@ import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_INBOX, lowerFirst, mcpSub, page, scopeQuestionHtml, toast, xrpcQuestionHtml, type Page } from './web.ts'
 import { REQUEST_SCOPES } from './scope-change.ts'
 import type { RoutinePauseCard } from './routine-pause.ts'
+import { OPENROUTER_CREDITS } from './run-error.ts'
 import { type SpendCapCard, usd } from './spend-caps.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
 import { MESSAGE_METHOD } from './messaging.ts'
@@ -333,7 +334,9 @@ function pauseCards(list: RoutinePauseCard[]): string {
           `<li><div class="approval paused"><p class="need">${ICON_INBOX}Routines</p>` +
           (p.reason === 'credit'
             ? `<p class="q">${esc(p.agentName)}’s routines are paused · ${esc(p.connection)} key has no credit</p>` +
-              `<div class="buttons"><form method="post" action="/inbox"><input type="hidden" name="agent" value="${esc(p.agent)}"><input type="hidden" name="provider" value="${esc(p.provider)}"><button name="action" value="resume-routines" class="yes">Resume</button></form></div></div></li>`
+              `<div class="buttons">` +
+              (p.provider === 'openrouter' ? `<a class="k-btn" href="${OPENROUTER_CREDITS}" target="_blank" rel="noopener noreferrer">OpenRouter credits</a>` : '') +
+              `<form method="post" action="/inbox"><input type="hidden" name="agent" value="${esc(p.agent)}"><input type="hidden" name="provider" value="${esc(p.provider)}"><button name="action" value="resume-routines" class="yes">Resume</button></form></div></div></li>`
             : `<p class="q">${esc(p.agentName)}’s routines are paused</p>` +
               `<div class="buttons"><a class="yes k-btn" href="/settings/models">Reconnect ${esc(p.connection)}</a></div></div></li>`),
       )

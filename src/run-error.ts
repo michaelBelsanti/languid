@@ -29,14 +29,21 @@ export interface RunErrorView {
   tone: 'quiet' | 'action'
   /** Where the owner fixes it, for 'action'. */
   link?: { href: string; text: string }
+  /** Offer the thread's model picker beside Retry. */
+  switchModel?: boolean
   /** The error as stored, cut short: for a tooltip or a log, never the label. */
   detail?: string
 }
 
 const DETAIL_CHARS = 300
+export const OPENROUTER_CREDITS = 'https://openrouter.ai/settings/credits'
+const connections = { href: '/settings/models', text: 'Model connections' }
+
+/** The failed step, never today's thread setting or an earlier call that happened to use a key. */
+export type ErrorSource = { provider?: string; errorOnOwnKey?: boolean }
 
 /** The plain-language view of a stored run error (a code, a message, or both). Unknown errors read "Reply failed". */
-export function describeRunError(raw: string | undefined | null): RunErrorView {
+export function describeRunError(raw: string | undefined | null, source: ErrorSource = {}): RunErrorView {
   const m = String(raw ?? '').trim()
   const detail = m ? (m.length > DETAIL_CHARS ? `${m.slice(0, DETAIL_CHARS)}…` : m) : undefined
   const view = (kind: RunErrorKind, label: string, extra: Partial<RunErrorView> = {}): RunErrorView => ({ kind, label, tone: 'quiet', ...extra, ...(detail ? { detail } : {}) })
@@ -44,8 +51,26 @@ export function describeRunError(raw: string | undefined | null): RunErrorView {
   if (limit) return view('stopped', limit[1])
   if (/^(?:stopped|aborted|model aborted\b.*)$|\bAbortError\b|aborted by (?:the )?user|request was aborted|\bcancel+ed\b/i.test(m)) return view('stopped', 'Stopped')
   if (/\brestart(?:ed|ing)?\b|redeploy|shutting down|SIGTERM|draining/i.test(m)) return view('restart', 'Interrupted by a restart')
-  if (/BudgetExhausted|FamiliarPaused|\bcredit\b|insufficient (?:funds|balance|credits?)|payment required|\b402\b|billing|quota/i.test(m)) return view('credit', 'Out of credit', { tone: 'action', link: { href: '/billing', text: 'Add credit' } })
-  if (/no credentials for|\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|api[ _-]?key|authenticat|sign-?in|OAuth|(?:token|session) (?:has )?expired|expired (?:token|session)|permission denied/i.test(m)) return view('signin', 'Model sign-in failed', { tone: 'action', link: { href: '/settings/models', text: 'Model connections' } })
+  const action = { tone: 'action', link: connections, switchModel: true } as const
+  const reason = m.replace(/^model error:\s*/i, '')
+  if (/^(?:SpendCapReached\b|paused until 00:00 UTC)|reached the daily credit cap/i.test(reason)) return view('credit', 'Daily cap reached until 00:00 UTC')
+  if (/^Languid's credit covers/i.test(reason)) return view('credit', 'Connect your own model account', action)
+  if (/^(?:BudgetExhausted\b|you've used your \$[\d.]+ of Languid credit|you've used your credit on this service|your credit is used up)/i.test(reason)) return view('credit', 'Out of credit', action)
+  if (/FamiliarPaused/.test(m)) return view('credit', 'Agent account paused', { tone: 'action', link: { href: '/billing', text: 'Billing' } })
+  if (source.provider === 'openai-codex' || (!source.provider && /\bCodex\b/i.test(m))) {
+    if (/usage[ _-]limit|usage cap/i.test(m)) return view('rate', 'ChatGPT usage limit reached', action)
+    if (/not supported|unsupported model/i.test(m)) return view('provider', 'Model unavailable on this ChatGPT plan', action)
+  }
+  if (/^(?:HTTP\s+)?429\b/i.test(reason)) return view('rate', 'Rate limited')
+  if (/^(?:HTTP\s+)?402\b|\bcredits?\b|insufficient (?:funds|balance)|payment required|billing|quota/i.test(reason)) {
+    // A hosted key's provider balance is the host's problem. Old messages have a provider but no payer.
+    if (source.errorOnOwnKey === false) return view('provider', 'Hosted model unavailable', action)
+    if (source.provider === 'openrouter' || (!source.provider && /\bopenrouter\b/i.test(reason))) {
+      return view('credit', 'Not enough OpenRouter credit', { ...action, link: { href: OPENROUTER_CREDITS, text: 'OpenRouter credits' } })
+    }
+    return view('credit', 'Check model credit', action)
+  }
+  if (/no credentials for|\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|api[ _-]?key|authenticat|sign-?in|OAuth|(?:token|session) (?:has )?expired|expired (?:token|session)|permission denied/i.test(m)) return view('signin', 'Model sign-in failed', action)
   // A PDS refusing the run's writes (com.atproto.*: 429), not the model: the owner's PDS write allowance ran out.
   if (/\bcom\.atproto\.[\w.]+: 429\b/.test(m)) return view('rate', 'PDS is limiting writes')
   if (/rate.?limit|too many requests|\b429\b/i.test(m)) return view('rate', 'Rate limited')

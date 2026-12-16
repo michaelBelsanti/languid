@@ -251,6 +251,10 @@
           "type": "string",
           "description": "Why the run stopped, in plain words."
         },
+        "errorLink": {
+          "type": "ref",
+          "ref": "#errorLink"
+        },
         "errorTone": {
           "type": "string",
           "description": "action when the owner has to fix something.",
@@ -275,6 +279,15 @@
           "type": "ref",
           "ref": "#grade"
         }
+      }
+    },
+    "errorLink": {
+      "type": "object",
+      "description": "Where to fix a failed reply: a service path or the provider's HTTPS settings page.",
+      "required": ["href", "text"],
+      "properties": {
+        "href": { "type": "string" },
+        "text": { "type": "string" }
       }
     },
     "step": {

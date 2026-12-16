@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isConnectionError } from './run-error.ts'
 import { readableModelError } from './model-errors.ts'
 import type { SpaceAccessHost } from './space-access.ts'
-import type { RunRecord } from './runs.ts'
+import { currentRun, type RunRecord } from './runs.ts'
 import { validChatProof, type ChatProof } from './chat-proof.ts'
 import os from 'node:os'
 import { hasTempPath, PASTED_IMAGE, readableTurn, stripTempPaths } from './thread-names.ts'
@@ -3112,6 +3112,10 @@ export class AgentStore {
       stopReason: msg.stopReason,
       usage: { input: msg.usage.input, output: msg.usage.output, cacheRead: msg.usage.cacheRead, cacheWrite: msg.usage.cacheWrite },
       createdAt: now(),
+    }
+    if (msg.stopReason === 'error') {
+      const run = currentRun()
+      if (run?.lastStepOwnKey !== undefined && run.lastStepProvider === msg.provider) message.errorOnOwnKey = run.lastStepOwnKey
     }
     if (extra.wakeup) message.wakeup = extra.wakeup
     if (extra.contextEnd) message.contextEnd = extra.contextEnd

@@ -402,9 +402,9 @@ function accountMenu(handle: string, others: { did: string; handle: string; avat
   // nothing), the initial shows through, never a broken image.
   const pic = (h: string, avatar?: string) => (avatar ? `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}<img src="${esc(avatar)}" alt="" width="30" height="30" decoding="async"></span>` : initial(h))
   const mine = pic(handle, more.avatar)
-  // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
+  // Keep existing balances accessible. An empty balance points to the owner's model connections.
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
-  const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/billing">Add credit</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
+  const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/settings/models">Model connections</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
   return (
     `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account" class="rb">${NAV_ACCOUNT}<span class="rl">${esc(handle)}</span></summary>` +
     `<div class="menu">${balance}${balance ? '<hr>' : ''}` +

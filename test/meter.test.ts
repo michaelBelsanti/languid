@@ -142,8 +142,10 @@ test('a step refused before usage keeps its funding for run analytics; auxiliary
   assert.equal(tally.ownKey, false)
   assert.throws(() => call('together', false), /402/)
   assert.equal(tally.lastStepOwnKey, true)
+  assert.equal(tally.lastStepProvider, 'own')
   assert.throws(() => call('together', true), /402/)
   assert.equal(tally.lastStepOwnKey, false)
+  assert.equal(tally.lastStepProvider, 'together')
 })
 
 test('a failed step counts, and the fair-use limit refuses the next step but not other calls', async (t) => {

@@ -99,6 +99,9 @@ test('analytics: Languid\'s event types are valid, and funnel steps map onto the
   const did = 'did:plc:abc'
   const cases: [Omit<FunnelEvent, 'createdAt'>, string | undefined][] = [
     [{ step: 'signed-up', owner: did }, 'signup.completed'],
+    [{ step: 'model-setup-opened', owner: did }, 'model_setup.opened'],
+    [{ step: 'model-setup-attempted', owner: did }, 'model_setup.attempted'],
+    [{ step: 'model-setup-connected', owner: did }, 'model_setup.connected'],
     [{ step: 'signed-in', owner: did, detail: 'web' }, 'signin.completed'],
     [{ step: 'signed-in', owner: did, detail: 'backfill' }, undefined],
     [{ step: 'sign-up-failed', owner: 'invite:abc' }, undefined],
@@ -114,6 +117,7 @@ test('analytics: Languid\'s event types are valid, and funnel steps map onto the
     if (a) assert.equal(r.check(a.type, a.props).ok, true, `${a.type} ${JSON.stringify(a.props)}`)
   }
   assert.deepEqual(funnelAnalytics({ step: 'first-chat', owner: did, detail: 'telegram', createdAt: SINCE })?.props, { via: 'other' })
+  assert.deepEqual(funnelAnalytics({ step: 'model-setup-attempted', owner: did, detail: 'private', createdAt: SINCE })?.props, {})
   // The lexicons load, and a batch and a rollup as written are valid records.
   const dir = path.resolve(import.meta.dirname, '../lexicons')
   const lex = new Lexicons(fs.readdirSync(dir).filter((f) => f.startsWith(`${ANALYTICS_NS}.`)).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))))

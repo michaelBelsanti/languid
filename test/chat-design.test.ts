@@ -324,10 +324,10 @@ test('the account icon opens the credit, Send feedback, Docs and Source, then ac
   assert.match(foot, /<div class="menu"><a class="act bal-row" href="\/billing"><span>Credit<\/span><span class="bal">\$4\.50<\/span><\/a><hr><a class="act" href="\/feedback\?from=%2Fagents%2Fscout" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="act" href="\/docs" data-nav="docs" target="_blank" rel="noopener"><svg[^]*?Docs<\/a>/)
   assert.match(foot, /Add another account[^]*?Sign out/)
   assert.doesNotMatch(foot, /href="\/usage"|href="\/profile"|href="\/admin"/)
-  // Out of credit: a quiet Add credit to Billing, no alarm.
+  // No balance: point at the owner's own accounts and servers.
   const broke = appRail({ handle: 'me.test', agents, path: '/', creditUsd: 0 })
-  assert.match(broke, /<a class="act bal-row" href="\/billing">Add credit<\/a>/)
-  assert.doesNotMatch(broke, /Out of credit/)
+  assert.match(broke, /<a class="act bal-row" href="\/settings\/models">Model connections<\/a>/)
+  assert.doesNotMatch(broke, /Out of credit|Add credit/)
 })
 
 test('Settings has one sub-nav in groups, the next setup step by name while setup is not done, and Admin only for admins', () => {

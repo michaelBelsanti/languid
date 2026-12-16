@@ -145,7 +145,7 @@ function backgroundSection(b: ModelsView['background']): string {
   ) + `</div>`
 }
 
-/** The model Languid's credit pays for, as the list's first row. */
+/** The model Languid's credit pays for, after the owner's connections. */
 function houseRow(s: ModelsView['summary']): string {
   if (!s.house) return ''
   const left = s.creditLeft === undefined ? '' : `<span class="k-meta">$${s.creditLeft.toFixed(2)} left</span>`
@@ -155,7 +155,6 @@ function houseRow(s: ModelsView['summary']): string {
 /** The page's main column. */
 export function modelsPage(v: ModelsView): string {
   const list = `<ul class="k-list">` +
-    houseRow(v.summary) +
     planRow('ChatGPT', v.chatgpt, { connect: 'connect', disconnect: 'disconnect', site: 'OpenAI', failed: 'Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.' }) +
     planRow('Grok', v.grok, { connect: 'grok-connect', disconnect: 'grok-disconnect', site: 'xAI', failed: 'Couldn’t connect. The code may have expired, or the sign-in was declined.' }) +
     keyRow('claude', v.claude, 'API key') +
@@ -164,6 +163,7 @@ export function modelsPage(v: ModelsView): string {
     keyRow('vertex', v.vertex ?? { status: 'disconnected' }, 'API key') +
     keyRow('sail', v.sail ?? { status: 'disconnected' }, 'API key') +
     ownServerRows(v.servers) +
+    houseRow(v.summary) +
     `</ul>`
   return KIT_CSS + MODELS_CSS +
     `<div class="m-page">` +

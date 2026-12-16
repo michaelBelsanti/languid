@@ -57,7 +57,7 @@ export function webSearchSection(s: SearchSettingsView): string {
       )
     : ''
   const credit = s.creditOut
-    ? `<p class="k-notice error" role="alert">Your Languid credit has run out, so your agents can't search. <a href="/billing">Add credit on Billing</a>, or add your own key below.</p>`
+    ? `<p class="k-notice error" role="alert">Your Languid credit has run out. To keep searching, <a href="#search-keys">add your own search key</a>.</p>`
     : ''
   return `<div id="search">${section('Web search', toast(s.notice) + credit + picker)}</div>` +
     `<div id="search-keys">${section('Search keys', (keyRows ? `<ul class="k-list">${keyRows}</ul>` : '') + add)}</div>`

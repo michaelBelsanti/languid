@@ -14,8 +14,9 @@ const base: ModelsView = {
   summary: { house: 'Inkling 2 Small', creditLeft: 3.2 },
 }
 
-test('Model connections is one list: Languid first, then one row per connection, each with one state and one action', () => {
+test('Model connections lists personal connections before the hosted balance, each with one state and one action', () => {
   const empty = modelsPage(base)
+  assert.ok(empty.indexOf('/settings/models/own-server') < empty.indexOf('k-title">Languid<'))
   assert.doesNotMatch(empty, /What your agents run on|Billed by the provider|Paste a key instead|Your plan’s limits apply/)
   assert.equal(empty.match(/<h2>Connections<\/h2>/g)?.length, 1)
   assert.match(empty, /<span class="k-title">Languid<\/span><span class="k-sub">Inkling 2 Small<\/span><\/span><span class="k-meta">\$3\.20 left<\/span><a class="k-btn" href="\/billing">Billing<\/a>/)
