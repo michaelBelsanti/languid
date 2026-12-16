@@ -14,16 +14,18 @@ index 804b208..004fe76 100644
  
 diff --git a/spindle/supersede.go b/spindle/supersede.go
 new file mode 100644
-index 0000000..8acf0e2
+index 0000000..2840d20
 --- /dev/null
 +++ b/spindle/supersede.go
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,67 @@
 +package spindle
 +
-+// Languid's patch (deploy/spindle/patches in cameron.stream/languid): a push cancels the unfinished
-+// workflows of earlier push pipelines on the same repository and ref, so only the newest commit on a
-+// busy branch gets a full run. Cancelled workflows show as cancelled, never as passed. The refs it
-+// applies to are SPINDLE_SUPERSEDE_PUSH_REFS (comma-separated, e.g. refs/heads/main); unset, it is off.
++// Languid's patch (deploy/spindle/patches in cameron.stream/languid): a push cancels the workflows of
++// earlier push pipelines on the same repository and ref that are still waiting for a slot, so a burst of
++// pushes runs only its newest commit. A workflow already running is left to finish: with pushes coming
++// faster than a run takes, cancelling those too would never let main get a result. Cancelled workflows
++// show as cancelled, never as passed. The refs it applies to are SPINDLE_SUPERSEDE_PUSH_REFS
++// (comma-separated, e.g. refs/heads/main); unset, it is off.
 +
 +import (
 +	"context"
@@ -65,13 +67,14 @@ index 0000000..8acf0e2
 +				continue
 +			}
 +			wid := models.WorkflowId{PipelineId: p.ID, Name: wf.Name}
-+			if st, err := s.db.GetStatus(wid); err == nil && st.IsFinish() {
++			if st, err := s.db.GetStatus(wid); err == nil && (st.IsFinish() || st == models.StatusKindRunning) {
 +				continue
 +			}
 +			if err := s.db.StatusCancelled(wid, reason, -1, s.n); err != nil {
 +				s.l.Warn("supersede: cancelling failed", "workflow", wid.String(), "err", err)
 +				continue
 +			}
++			// Between the status read and the cancel it may have started: stop it as the cancel API does.
 +			engine.CancelWorkflow(wid)
 +			for _, eng := range s.engs {
 +				if err := eng.DestroyWorkflow(ctx, wid); err != nil {
