@@ -51,6 +51,9 @@ export function guardStream(model: Model<Api>, inner: (signal: AbortSignal) => A
       finish({ type: 'error', reason: 'error', error })
       stop.abort(new Error('model stream stalled'))
     }, ms)
+    // A watchdog, not work: a stream that is really going holds the process up by its own socket. Without this, a
+    // stream that never ends kept a stopping process (and every test file with one) alive for the whole 10 minutes.
+    timer.unref?.()
   }
   const ended = (message: string) => {
     if (finished) return
