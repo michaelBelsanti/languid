@@ -28,6 +28,7 @@ import { writeFileAtomic } from './durable.ts'
 import { getEnv } from './config.ts'
 import { AGENT_MARKER } from './account-writes.ts'
 import { dropped } from './dropped.ts'
+import { tidMs } from './atproto/tid.ts'
 import type { ToolOutcome } from './store-types.ts'
 
 export const DM = {
@@ -178,7 +179,6 @@ export interface SeenRecord {
   updatedAt: string
 }
 
-const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/
 const RENEW_EARLY_MS = 2 * 60_000
 const RETRY_MS = 5 * 60_000 + RENEW_EARLY_MS
 const MAX_PAGES = 5
@@ -324,7 +324,7 @@ export function createInbox(deps: InboxDeps) {
       cursor = out.cursor
       if (!cursor || !out.records.length) break
     }
-    const fresh = all.filter((r) => TID.test(r.rkey) && (!seen?.lastRkey || r.rkey > seen.lastRkey)).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+    const fresh = all.filter((r) => tidMs(r.rkey) !== undefined && (!seen?.lastRkey || r.rkey > seen.lastRkey)).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
     if (!fresh.length) {
       if (repoRev) await putSeen(agent, writer, { repoRev })
       return

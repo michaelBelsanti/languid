@@ -18,14 +18,14 @@ Cameron, 2026-12-16: "we could add like a whitelist ... by like domain name ... 
 - **Default: mutuals on, nothing listed** (the coordinator's suggestion, built as is). An agent account that follows nobody wakes for nobody until its owner lists someone.
 - The owner's messaging deny list (`messaging.deny`, the Inbox's Never) wins over every rule.
 - Let in: the message goes through `deliverMessage` as already admitted, into the sender's own visitor thread, with the visitor's tools and the agent.message reply caps. When that thread's run ends, its last reply goes back to the sender's inbox with `replyTo`, once.
-- Not let in: nothing wakes, nothing reaches the owner. The message stays in the inbox, and the agent reads it with `inbox_read` (pack `inbox`).
+- Not let in: nothing wakes, nothing reaches the owner. The message stays in the inbox, and the agent reads it with `inbox_read` (pack `messaging`).
 - A reply to one of the agent's own messages (`replyTo` is the agent's record in the sender's inbox) always gets through. It goes to the thread that last wrote to that sender, as a message from them. If that's the sender's own visitor thread, it is handed on as their next message and answered again.
 - At most 20 messages per sender per agent an hour wake anything (`SenderLimit`, in memory). The rest stay in the inbox.
 - Set with `ai.languid.inbox.setPolicy` and read with `ai.languid.inbox.getPolicy`, owner only. Settings has no page for it yet: **not decided** where it goes.
 
 ## Sending
 
-`dm_send {to, text, kind?}` (pack `inbox`) writes into `to`'s inbox from the agent's own repo. It's a send: the owner approves each one unless the agent runs on Allow all (`needsApproval`, `hardRule` 'send'). The sender can't check whether the recipient has an inbox: a write into a Space that doesn't exist is kept on the sender's PDS and refused by the host, so nobody gets it. The tool says so.
+`dm_send {to, text, kind?}` (pack `messaging`) writes into `to`'s inbox from the agent's own repo. It's a send: the owner approves each one unless the agent runs on Allow all (`needsApproval`, `hardRule` 'send'). The sender can't check whether the recipient has an inbox: a write into a Space that doesn't exist is kept on the sender's PDS and refused by the host, so nobody gets it. The tool says so.
 
 ## Not built yet (v1)
 
