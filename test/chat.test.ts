@@ -28,7 +28,7 @@ const freePort = () =>
 test('owners chat with their agents in the browser', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-chat-'))
   const { loadState, saveState } = await import('../src/state.ts')
-  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createAgent, ensureOwner, deleteAccount, resolveHandle } = await import('../src/manager.ts')
   const { connect, register } = await import('../src/runner.ts')
   const { createService } = await import('../src/server.ts')
   const { LanguidClient } = await import('../src/client.ts')
@@ -91,7 +91,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // this service can't call (an anthropic model with no Anthropic key, here).
   const houseBefore = process.env.LANGUID_HOUSE_MODELS
   process.env.LANGUID_HOUSE_MODELS = 'anthropic/claude-haiku-5-5,faux/faux-2'
-  const picked = await new LanguidClient(url, token, entry.name).createAgent(`d${sfx}`)
+  const picked = await new LanguidClient(url, token, entry.name).createAgent({ name: `d${sfx}` })
   if (houseBefore === undefined) delete process.env.LANGUID_HOUSE_MODELS
   else process.env.LANGUID_HOUSE_MODELS = houseBefore
   t.after(() => deleteAccount(pds, picked.did).catch(() => {}))
@@ -122,8 +122,23 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const base = `${url}/agents/${entry.agent.handle}`
   const page = (q = '', c: string | null = cookie) => fetch(`${base}${q}`, { redirect: 'manual', headers: c ? { cookie: c, accept: 'text/html' } : { accept: 'text/html' } })
   // An agent on a model its owner can't run moves to the default when its chat opens; nothing says "unavailable".
-  const stale = await new LanguidClient(url, token, entry.name).createAgent(`e${sfx}`, { provider: 'anthropic', model: 'claude-haiku-5-5' })
+  const stale = await new LanguidClient(url, token, entry.name).createAgent({ name: `e${sfx}` }, { provider: 'anthropic', model: 'claude-haiku-5-5' })
   t.after(() => deleteAccount(pds, stale.did).catch(() => {}))
+  // `languid agent create` sends the full handle: a bare name is refused with the handle it would want,
+  // a full one makes that handle, and the installation owner (an admin) may take a reserved name.
+  const owned = new LanguidClient(url, token, entry.name)
+  await assert.rejects(owned.createAgent({ handle: `g${sfx}` }), /full handle, like g[0-9a-f]+\.test/)
+  await assert.rejects(owned.createAgent({ handle: `g${sfx}.example.com` }), /ending in \.test/)
+  const full = await owned.createAgent({ handle: `g${sfx}.test` })
+  t.after(() => deleteAccount(pds, full.did))
+  assert.equal(full.handle, `g${sfx}.test`)
+  assert.equal(full.name, `g${sfx}`)
+  const gone = await resolveHandle(pds, 'support.test')
+  if (gone) await deleteAccount(pds, gone)
+  const support = await owned.createAgent({ handle: 'support.test' })
+  t.after(() => deleteAccount(pds, support.did))
+  assert.equal(support.handle, 'support.test')
+  assert.equal(await resolveHandle(pds, 'support.test'), support.did)
   const staleHtml = await (await fetch(`${url}/agents/${stale.handle}`, { headers: { cookie, accept: 'text/html' } })).text()
   assert.doesNotMatch(staleHtml, /unavailable|claude-haiku-5-5/)
   assert.notEqual((await new LanguidClient(url, token, stale.name).describe()).model.provider, 'anthropic')

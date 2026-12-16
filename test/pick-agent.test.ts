@@ -57,7 +57,7 @@ test('languid chat without an agent lists yours or says how to make one', { skip
 
   const none = await run(clientHome, ['chat'])
   assert.notEqual(none.code, 0)
-  assert.match(none.out, /you have no agents yet; make one with: languid agent create <name>/)
+  assert.match(none.out, /you have no agents yet; make one with: languid agent create <handle>/)
   assert.match((await run(clientHome, ['agent', 'list'])).out, /no agents yet/)
 
   for (const n of ['a', 'b']) await createAgent(loadState(), `pk${n}${sfx}`)

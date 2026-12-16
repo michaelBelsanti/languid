@@ -110,7 +110,7 @@ fly deploy . -a <service-app> --config deploy/fly/host.toml
 # the installation owner, and a first agent
 fly ssh console -a <service-app> -C "languid init you.<domain>"
 fly ssh console -a <service-app> -C "languid admin publish-lexicon"
-fly ssh console -a <service-app> -C "languid agent create scout --model openrouter/deepseek/deepseek-v4-flash"
+fly ssh console -a <service-app> -C "languid agent create scout.<your handle domain> --model openrouter/deepseek/deepseek-v4-flash"
 ```
 
 `publish-lexicon` publishes the agent space type from the owner's repo and prints the TXT record to add (`_lexicon.space.languid.ai` for languid's NSIDs). Without it, every OAuth sign-in is refused. After that, the service republishes it itself whenever it starts with a changed collection list, so a deploy that adds or renames a collection needs no step of its own. `publish-lexicon` needs the owner's password, so it runs on the service's host, not from a client signed in with `languid login`. `publish-lexicon eval`, `publish-lexicon conversation` and `publish-lexicon tool` publish those lexicon groups the same way (`_lexicon.eval.languid.ai`, `_lexicon.conversation.languid.ai`, `_lexicon.tool.languid.ai`); the service doesn't publish those itself.

@@ -272,7 +272,7 @@ docker run -d --name languid --restart unless-stopped -p 127.0.0.1:2590:2590 \
 docker exec languid languid init --existing you.example.com
 ```
 
-`curl http://127.0.0.1:2590/xrpc/_health` shows `{"ok":true}` once Languid is up. Then open Languid, sign in as that account, and make your first agent. For a new owner account, run `languid init you.example.com` and then `docker exec languid languid agent create scout --model openrouter/deepseek/deepseek-v4-flash`.
+`curl http://127.0.0.1:2590/xrpc/_health` shows `{"ok":true}` once Languid is up. Then open Languid, sign in as that account, and make your first agent. For a new owner account, run `languid init you.example.com` and then `docker exec languid languid agent create scout.<your handle domain> --model openrouter/deepseek/deepseek-v4-flash`.
 
 `docker restart` keeps the settings the container started with. After editing `languid.env`, run `docker rm -f languid` and the `docker run` command again. `./selfhost/install.sh` does this for you.
 

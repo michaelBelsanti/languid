@@ -252,11 +252,11 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
 
   // Bob creates an agent. Its space is his: the service makes it as him, through his sign-in.
   lapsed = true
-  await assert.rejects(bobClient.createAgent(`bb${sfx}`), /OwnerSignInRequired/)
+  await assert.rejects(bobClient.createAgent({ name: `bb${sfx}` }), /OwnerSignInRequired/)
   lapsed = false
-  await assert.rejects(bobClient.createAgent(entry.name), /AgentNameTaken/)
-  await assert.rejects(bobClient.createAgent('Not A Name'), /AgentNotCreated/)
-  const bobAgent = await bobClient.createAgent(`bb${sfx}`)
+  await assert.rejects(bobClient.createAgent({ name: entry.name }), /AgentNameTaken/)
+  await assert.rejects(bobClient.createAgent({ name: 'Not A Name' }), /AgentNotCreated/)
+  const bobAgent = await bobClient.createAgent({ name: `bb${sfx}` })
   made.push(bobAgent.did)
   assert.equal(bobAgent.space, `at:space/${bob.did}/${NSID.spaceAgent}/bb${sfx}`)
   assert.equal(loadState().authorities, undefined, 'no authority account is made')
@@ -268,9 +268,9 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
   const bobSession = await Session.login(pds, bobAccount.did, bobAccount.password)
   const members = await bobSession.call('com.atproto.memberspace.listMembers', { params: { space: bobAgent.space } })
   assert.deepEqual(members.members.map((x: any) => x.did).sort(), [bob.did, bobAgent.did].sort())
-  await assert.rejects(bobClient.createAgent(`bc${sfx}`), /AgentLimit/)
+  await assert.rejects(bobClient.createAgent({ name: `bc${sfx}` }), /AgentLimit/)
   // The installation's own token creates agents for the installation owner, with no limit.
-  const own = await new LanguidClient(url, token, '').createAgent(`oc${sfx}`)
+  const own = await new LanguidClient(url, token, '').createAgent({ name: `oc${sfx}` })
   made.push(own.did)
   assert.equal(own.space, `at:space/${alice.did}/${NSID.spaceAgent}/oc${sfx}`)
 

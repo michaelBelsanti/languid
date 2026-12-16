@@ -60,7 +60,7 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 
 | command | what it does |
 |---|---|
-| `languid agent create <name>` | Make an agent. `--model provider/id` picks the model |
+| `languid agent create <handle>` | Make an agent with that full handle, like `scout.languid.ai`. `--model provider/id` picks the model |
 | `languid agent create-many <file>` | Make or update many agents from a JSON, TOML or CSV file: each one's model, instructions, daily credit cap and routines. Rerunning it changes only what differs. `--dry-run` says what it would do. See [Run 50 agents on 50 models](fleet.md) |
 | `languid agent cap <handle> [usd\|off]` | Show, set or remove an agent's [daily credit cap](fleet.md#set-a-daily-cap). The agent never sees it |
 | `languid usage --by agent` | What each agent spent today, on any key, with its cap. `--days <n>` for more days; `--json` prints it as JSON |

@@ -52,7 +52,7 @@ import { authFingerprint, clearFailures, clearRoutine, countFailure, markPaused,
 import { addPausedRoutines, agentPauseOf, dropPausedRoutines, isPaused, pauseAgent, resumeAgent, type PauseDeps, type PauseResult, type ResumeResult } from './agent-pause.ts'
 import { idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { accountOnPds, adoptOpsAgent, agentSession, createAgent, createLinkedAgent, createSelfAgent, deactivateAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setOwnerSignIn, setSelfAgentSessions } from './manager.ts'
+import { accountOnPds, adoptOpsAgent, agentNameFromHandle, agentSession, createAgent, createLinkedAgent, createSelfAgent, deactivateAgent, DELETE_GRACE_DAYS, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setOwnerSignIn, setSelfAgentSessions } from './manager.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { rateLimitMessage, Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
@@ -7374,8 +7374,18 @@ export function createService(opts: ServeOptions) {
       return {}
     },
     // Create an agent for the caller: its account on this PDS, its space under the caller's own DID.
-    'ai.languid.agent.create': async ({ name, model }, caller) => {
-      if (typeof name !== 'string' || !name) throw invalid('name is required')
+    // `handle` is the full handle ("design.languid.ai"), as the CLI sends it; a bare one is refused so the
+    // handle it gets is never a guess. `name` alone (older CLIs, the web) still makes <name><domain>.
+    'ai.languid.agent.create': async ({ name: bare, handle, model }, caller) => {
+      let name = bare
+      if (typeof handle === 'string' && handle) {
+        try {
+          name = agentNameFromHandle(handle, await handleDomain(reads.pds()))
+        } catch (e) {
+          throw new XrpcHttpError(400, 'InvalidHandle', errMsg(e))
+        }
+      }
+      if (typeof name !== 'string' || !name) throw invalid('handle is required')
       const modelObj = model && typeof model === 'object' ? (model as Record<string, unknown>) : undefined
       if (model !== undefined && (typeof modelObj?.provider !== 'string' || typeof modelObj?.model !== 'string')) throw invalid('model must be { provider, model }')
       const typedModel = typeof modelObj?.provider === 'string' && typeof modelObj?.model === 'string' ? { provider: modelObj.provider, model: modelObj.model } : undefined
@@ -12824,6 +12834,8 @@ export function createService(opts: ServeOptions) {
         entry = await createAgent(state, name, {
           model: model ?? (await defaultModelFor(caller.did, state)),
           owner,
+          // Admins may give their agents reserved names (support, help, design: checkHandle, createAccount).
+          admin: isAdmin(caller.did, installOwner(state)),
           ...(ownerAbout ? { ownerAbout } : {}),
           ...(onboarding ? { onboarding } : {}),
         })

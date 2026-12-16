@@ -14,13 +14,34 @@ const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => fals
 test('handles can be moved; reserved names are refused', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-handles-'))
   const { loadState } = await import('../src/state.ts')
-  const { checkHandle, createAccount, deleteAccount, ensureOwner, moveHandle, rehandle, resolveHandle } = await import('../src/manager.ts')
+  const { agentNameFromHandle, checkHandle, createAccount, deleteAccount, ensureOwner, moveHandle, rehandle, resolveHandle } = await import('../src/manager.ts')
   const { Session } = await import('../src/atproto/xrpc.ts')
 
   assert.throws(() => checkHandle('pds.languid.ai'), /reserved/)
   assert.throws(() => checkHandle('WWW.languid.ai'), /reserved/)
   checkHandle('scout.languid.ai')
   await assert.rejects(createAccount(pds, 'admin.test'), /reserved/)
+  // Staff names are an admin's to give; host names are no one's.
+  assert.throws(() => checkHandle('support.languid.ai'), /only an admin/)
+  checkHandle('support.languid.ai', { admin: true })
+  assert.throws(() => checkHandle('pds.languid.ai', { admin: true }), /host names/)
+
+  // A full handle names the agent; a bare name or another domain is refused with the handle to use.
+  assert.equal(agentNameFromHandle('Design.languid.ai', '.languid.ai'), 'design')
+  assert.equal(agentNameFromHandle('@design.languid.ai', '.languid.ai'), 'design')
+  assert.throws(() => agentNameFromHandle('design', '.languid.ai'), /full handle, like design\.languid\.ai/)
+  assert.throws(() => agentNameFromHandle('design.bsky.social', '.languid.ai'), /like design\.languid\.ai/)
+
+  // "design" is only on the PDS's own reserved list: refused for anyone else, made for an admin
+  // (a throwaway handle, then the admin updateAccountHandle).
+  const held = await resolveHandle(pds, 'design.test')
+  if (held) await deleteAccount(pds, held)
+  await assert.rejects(createAccount(pds, 'design.test'), /only an admin/)
+  const design = await createAccount(pds, 'design.test', undefined, { admin: true })
+  t.after(() => deleteAccount(pds, design.did))
+  assert.equal(design.handle, 'design.test')
+  assert.equal(await resolveHandle(pds, 'design.test'), design.did)
+  await Session.reuse(pds, design.did, design.password)
 
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()

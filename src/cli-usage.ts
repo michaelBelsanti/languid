@@ -76,7 +76,7 @@ export const COMMANDS: Record<string, string[]> = {
   ],
   agent: [
     'languid agent list [--json]  your agents',
-    'languid agent create <name> [--model provider/id]  make an agent',
+    'languid agent create <handle> [--model provider/id]  make an agent with that full handle, like scout.languid.ai',
     'languid agent create-many <file> [--dry-run]  make or update many agents from a JSON, TOML or CSV file: each agent\'s model, instructions, daily credit cap and routines',
     '    rerunning the same file changes nothing; routines are matched by name; guide: https://languid.ai/docs/fleet',
     'languid agent cap <handle> [usd|off]  show, set or remove an agent\'s daily credit cap: past it, the agent waits until 00:00 UTC and never sees the cap',

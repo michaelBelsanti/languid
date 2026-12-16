@@ -550,9 +550,12 @@ export class LanguidClient {
     return this.get<AgentInfo>('ai.languid.agent.describe')
   }
 
-  /** Create an agent for the signed-in owner. Its space is created under the owner's own DID. */
-  createAgent(name: string, model?: { provider: string; model: string }) {
-    return xrpc<{ name: string; did: string; handle: string; space: string }>(this.url, 'ai.languid.agent.create', { body: { name, model }, headers: this.headers, ledger: this.ledger })
+  /**
+   * Create an agent for the signed-in owner. Its space is created under the owner's own DID. `{ handle }` is the
+   * full handle it gets, which the service checks; `{ name }` gets the service's handle domain.
+   */
+  createAgent(who: { name: string } | { handle: string }, model?: { provider: string; model: string }) {
+    return xrpc<{ name: string; did: string; handle: string; space: string }>(this.url, 'ai.languid.agent.create', { body: { ...who, model }, headers: this.headers, ledger: this.ledger })
   }
 
   /** Agent spaces a failed create left under the signed-in owner's DID: what each holds, or (`remove`) delete the empty ones. */

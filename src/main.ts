@@ -234,7 +234,7 @@ function requireAgent(state: ReturnType<typeof loadState>, name: string | undefi
   const known = Object.keys(state.agents)
   // A signed-in computer keeps no agents of its own: the command reads the PDS directly, so it runs only where the service does.
   if (!known.length && !state.owner && activeServer(state).token) throw new UsageError(`languid ${cmd} runs only on the computer that hosts your Languid service`, cmd)
-  const hint = known.length ? `yours: ${Object.values(state.agents).map((a) => a.agent.handle).join(', ')}` : 'no agents yet; create one with: languid agent create <name>'
+  const hint = known.length ? `yours: ${Object.values(state.agents).map((a) => a.agent.handle).join(', ')}` : 'no agents yet; create one with: languid agent create <handle>'
   if (!name) throw new UsageError(`missing <handle> argument (${hint})`, cmd)
   if (!state.agents[name]) throw new UsageError(`you have no agent ${name.includes('.') ? 'with the handle' : 'named'} ${name} (${hint})`, cmd)
   return getAgent(state, name)
@@ -474,12 +474,16 @@ async function parseModel(spec: string, cmd: string) {
  * Make an agent for the owner. A signed-in client has no accounts of its own, so the service creates
  * it with the owner's sign-in; on the service host it's created directly.
  */
-async function makeAgent(state: ReturnType<typeof loadState>, name: string, model?: { provider: string; model: string }) {
+async function makeAgent(state: ReturnType<typeof loadState>, who: string | { handle: string }, model?: { provider: string; model: string }) {
+  const named = typeof who === 'string' ? { name: who } : who
   if (!state.owner && (await serviceUp(state))) {
-    const made = await clientFromState(state, '').createAgent(name, model)
-    return { name: made.name ?? name, handle: made.handle, did: made.did, space: made.space }
+    const made = await clientFromState(state, '').createAgent(named, model)
+    return { name: made.name ?? ('name' in named ? named.name : made.handle), handle: made.handle, did: made.did, space: made.space }
   }
-  const a = await (await import('./manager.ts')).createAgent(state, name, { model })
+  // On the service host: the installation owner, who is its admin.
+  const m = await import('./manager.ts')
+  const name = 'name' in named ? named.name : m.agentNameFromHandle(named.handle, await m.handleDomain(state.pds))
+  const a = await m.createAgent(state, name, { model, admin: true })
   return { name: a.name, handle: a.agent.handle, did: a.agent.did, space: a.space }
 }
 
@@ -520,7 +524,7 @@ async function fetchOwnerAgentHandles(state: ReturnType<typeof loadState>): Prom
 
 /** The handles of the owner's agents, for messages: "; yours: a.example, b.example", or how to make one. */
 function yourHandles(agents: OwnerAgent[]): string {
-  return agents.length ? `; yours: ${agents.map((a) => a.handle).join(', ')}` : '; you have no agents yet, make one with: languid agent create <name>'
+  return agents.length ? `; yours: ${agents.map((a) => a.handle).join(', ')}` : '; you have no agents yet, make one with: languid agent create <handle>'
 }
 
 /** The owner's agent with this handle (a leading @ is fine), if any. */
@@ -578,7 +582,7 @@ async function acpCommand(arg: string | undefined) {
     }
     const remembered = rememberedAgent(state)
     const hit = list.find((a) => a.name === remembered) ?? list[0]
-    if (!hit) throw new UsageError(`you have no agents yet; make one at ${activeServer(state).url} or with: languid agent create <name>`, 'acp')
+    if (!hit) throw new UsageError(`you have no agents yet; make one at ${activeServer(state).url} or with: languid agent create <handle>`, 'acp')
     return hit
   }
   const connect = async (name?: string) => {
@@ -645,7 +649,7 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
     throw new UsageError(
       agents.length
         ? `which agent? yours: ${agents.map((a) => a.handle).join(', ')}; open one with: languid chat <handle> (remembered after the first time)`
-        : 'you have no agents yet; make one with: languid agent create <name>',
+        : 'you have no agents yet; make one with: languid agent create <handle>',
       'chat',
     )
   }
@@ -666,7 +670,7 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
     } else {
       console.log("You don't have an agent yet.")
       const ans = (await rl.question('Make one now? [Y/n] ')).trim().toLowerCase()
-      if (ans && ans !== 'y' && ans !== 'yes') throw new UsageError('no agent to talk to; make one with: languid agent create <name>', 'chat')
+      if (ans && ans !== 'y' && ans !== 'yes') throw new UsageError('no agent to talk to; make one with: languid agent create <handle>', 'chat')
     }
     return await askNewAgent(state, rl)
   } finally {
@@ -704,7 +708,7 @@ async function askNewAgent(state: ReturnType<typeof loadState>, rl: readline.Int
 async function ensureAgentForSetup(state: ReturnType<typeof loadState>, service: string): Promise<void> {
   const agents = await ownerAgentsOrUnknown(state)
   if (!agents || agents.length) return
-  const how = `make one at ${service} or with: languid agent create <name>, then run languid computer setup again`
+  const how = `make one at ${service} or with: languid agent create <handle>, then run languid computer setup again`
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error(`you have no agents yet, and this computer runs tools for your agents; ${how}`)
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
   try {
@@ -1032,7 +1036,7 @@ async function switchCommand(state: ReturnType<typeof loadState>, rest: string[]
     }
   } else {
     const { agents, unreachable } = await allAgents(savedLogins(state), cur)
-    if (!agents.length) throw new UsageError(unreachable.length ? `couldn't reach ${unreachable.map((l) => l.handle).join(', ')}; sign in again with: languid login <handle>` : 'you have no agents yet; make one with: languid agent create <name>', 'account')
+    if (!agents.length) throw new UsageError(unreachable.length ? `couldn't reach ${unreachable.map((l) => l.handle).join(', ')}; sign in again with: languid login <handle>` : 'you have no agents yet; make one with: languid agent create <handle>', 'account')
     const isCurrent = (a: AccountAgent) => sameLogin(a.login, cur) && a.name === state.defaultAgent
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
       agents.forEach((a) => console.log(`${isCurrent(a) ? '*' : ' '} ${agentLabel(a)}`))
@@ -2152,7 +2156,7 @@ async function main() {
         if (!password) throw new UsageError('the account\'s password is required (or set LANGUID_OWNER_PASSWORD)', 'init')
         const owner = await (await import('./manager.ts')).adoptOwner(state, handle, password)
         console.log(`owner ${owner.handle} ${owner.did}`)
-        console.log(c.dim('sign in with your own handle and password. next: languid agent create <name>'))
+        console.log(c.dim('sign in with your own handle and password. next: languid agent create <handle>'))
         return
       }
       const user = (getEnv('USER') ?? 'owner').toLowerCase().replace(/[^a-z0-9-]/g, '')
@@ -2172,7 +2176,7 @@ async function main() {
       console.log(`owner ${owner.handle} ${owner.did}`)
       // Shown once: the owner signs in with it, and state.json keeps it sealed when LANGUID_SECRET_KEY is set.
       console.log(`password ${owner.password}`)
-      console.log(c.dim('save the password in a password manager; you sign in with it. next: languid agent create <name>'))
+      console.log(c.dim('save the password in a password manager; you sign in with it. next: languid agent create <handle>'))
       return
     }
 
@@ -2308,11 +2312,12 @@ async function main() {
         return console.log(r.dailyUsd === undefined ? `${name} has no daily credit cap now.` : `${name} may spend $${r.dailyUsd.toFixed(2)} a day (UTC). Past it, ${name}'s runs wait until 00:00 UTC. ${name} doesn't see this.`)
       }
       if (rest[0] === 'create') {
-        const name = rest[1]
-        if (!name) throw new UsageError('missing <name> argument', 'agent')
+        // The full handle (design.languid.ai): the service says whether it can be made, and refuses a bare name.
+        const handle = rest[1]
+        if (!handle) throw new UsageError('missing <handle> argument, like scout.languid.ai', 'agent')
         let model
         if (values.model) model = await parseModel(values.model, 'agent')
-        const made = await makeAgent(state, name, model)
+        const made = await makeAgent(state, { handle }, model)
         console.log(`agent      ${made.handle} ${made.did}`)
         console.log(`space      ${made.space}`)
         return
@@ -2365,7 +2370,7 @@ async function main() {
         if (signedInOnly && !activeServer(state).token) throw new Error('not signed in; run: languid login')
         if (signedInOnly || (!state.owner && (await serviceUp(state)))) {
           const names = await fetchOwnerAgents(state)
-          if (!names.length) return console.log(values.json ? '[]' : c.dim('no agents yet; create one with: languid agent create <name>'))
+          if (!names.length) return console.log(values.json ? '[]' : c.dim('no agents yet; create one with: languid agent create <handle>'))
           const infos = await Promise.all(names.map((n) => clientFromState(state, n).describe().catch((e) => {
             console.error(c.dim(`  ${n}: ${e instanceof Error ? e.message : e}`))
             return undefined
@@ -2384,7 +2389,7 @@ async function main() {
         }
         const agents = Object.values(state.agents)
         if (values.json) return console.log(JSON.stringify(agents.map((a) => ({ name: a.name, did: a.agent.did, space: a.space })), null, 2))
-        if (!agents.length) console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
+        if (!agents.length) console.log(c.dim('no agents yet; create one with: languid agent create <handle>'))
         for (const a of agents) console.log(`${a.name}\t${a.agent.did}\t${a.space}`)
         return
       }

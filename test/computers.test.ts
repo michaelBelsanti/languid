@@ -106,7 +106,7 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
   assert.deepEqual((await client.describe()).computers, ['joined'])
 
   // Agents created after registration start with no computers; attach without replacing the token.
-  const later = await client.createAgent(`later${sfx}`)
+  const later = await client.createAgent({ name: `later${sfx}` })
   extraAgents.push(later.did)
   const laterClient = new LanguidClient(serviceUrl, token, later.name)
   assert.deepEqual((await laterClient.describe()).computers, [])

@@ -184,16 +184,36 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
 
 /**
  * Names that can't be handles. With a handle domain like ".languid.ai", a handle is also a hostname
- * beside the PDS and the site, so an account must not be able to take one of theirs.
+ * beside the PDS and the site, so an account must not be able to take one of theirs: not even an admin's.
  */
-const RESERVED = new Set(
-  ('pds www api app admin root languid mail smtp imap ftp ns1 ns2 docs blog status help support about ' +
-    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc ops sites training').split(' '),
+const HOSTS = new Set(
+  ('pds www api app mail smtp imap ftp ns1 ns2 cdn static assets dev test staging plc relay appview xrpc sites auth oauth').split(' '),
 )
 
-export function checkHandle(handle: string) {
+/**
+ * Names that would pass for Languid itself or its staff (support.languid.ai answering people, say). Only an
+ * admin may give one to an agent (Cameron, 2026-12-16: design, support and help agents of his own).
+ */
+const STAFF = new Set(('admin root languid docs blog status help support about login signup account accounts ops training').split(' '))
+
+/** Refuses a handle whose first label is reserved: a host name always, a staff name unless `admin`. */
+export function checkHandle(handle: string, opts: { admin?: boolean } = {}) {
   const label = handle.split('.')[0].toLowerCase()
-  if (RESERVED.has(label)) throw new Error(`"${label}" is a reserved name; choose another`)
+  if (HOSTS.has(label)) throw new Error(`"${label}" is reserved for one of Languid's own host names; choose another`)
+  if (STAFF.has(label) && !opts.admin) throw new Error(`"${label}" is a reserved name: it could pass for Languid or its staff, so only an admin can use it; choose another`)
+}
+
+/**
+ * The agent name a full handle gives, on a PDS whose handles end in `domain` (".languid.ai"):
+ * "design.languid.ai" is "design". A bare name is refused, so no one has to guess which handle it becomes.
+ */
+export function agentNameFromHandle(input: string, domain: string): string {
+  const handle = input.trim().replace(/^@/, '').toLowerCase()
+  const dot = handle.indexOf('.')
+  if (dot < 0) throw new Error(`give the agent's full handle, like ${handle}${domain}`)
+  const name = handle.slice(0, dot)
+  if (handle.slice(dot) !== domain) throw new Error(`agents made here get a handle ending in ${domain}, like ${name}${domain}`)
+  return name
 }
 
 /** Change an account's handle on its PDS (and so in its DID document). */
@@ -245,13 +265,36 @@ export async function rehandle(state: State, domain: string, apply: boolean) {
   return moves
 }
 
-export async function createAccount(pds: string, handle: string, password = crypto.randomBytes(24).toString('base64url'), opts: { reserved?: boolean } = {}): Promise<Account> {
-  if (!opts.reserved) checkHandle(handle)
-  const { code } = await xrpc(pds, 'com.atproto.server.createInviteCode', { body: { useCount: 1 }, headers: adminAuth() })
-  const res = await xrpc(pds, 'com.atproto.server.createAccount', {
-    body: { handle, email: `${handle}@languid.invalid`, password, inviteCode: code },
-  })
-  return { handle, did: res.did, password }
+/** The PDS's own reserved-handle refusal (@atproto/pds reservedSubdomains), not a taken handle. */
+const pdsReserved = (e: unknown) => e instanceof XrpcError && e.error === 'HandleNotAvailable' && /reserved/i.test(e.message)
+
+/**
+ * Make an account on this installation's PDS. `admin` lets an admin's agent take a name reserved by
+ * Languid's staff list (checkHandle) or by the PDS's own list: the PDS refuses a reserved handle at
+ * createAccount, so the account is made under a throwaway handle and moved with the admin
+ * updateAccountHandle, which the reference PDS lets take any valid handle (allowAnyValid).
+ */
+export async function createAccount(pds: string, handle: string, password = crypto.randomBytes(24).toString('base64url'), opts: { reserved?: boolean; admin?: boolean } = {}): Promise<Account> {
+  if (!opts.reserved) checkHandle(handle, { admin: opts.admin })
+  const make = async (h: string) => {
+    const { code } = await xrpc(pds, 'com.atproto.server.createInviteCode', { body: { useCount: 1 }, headers: adminAuth() })
+    return (await xrpc(pds, 'com.atproto.server.createAccount', { body: { handle: h, email: `${h}@languid.invalid`, password, inviteCode: code } })).did as string
+  }
+  try {
+    return { handle, did: await make(handle), password }
+  } catch (e) {
+    const label = handle.split('.')[0]
+    if (!pdsReserved(e)) throw e
+    if (!opts.admin && !opts.reserved) throw new Error(`"${label}" is a name the PDS keeps for itself; only an admin can use it. Choose another`)
+  }
+  const did = await make(`tmp-${crypto.randomBytes(5).toString('hex')}${handle.slice(handle.indexOf('.'))}`)
+  try {
+    await xrpc(pds, 'com.atproto.admin.updateAccountHandle', { body: { did, handle }, headers: adminAuth() })
+  } catch (e) {
+    await deleteAccount(pds, did).catch((e) => dropped('deleting an account whose reserved handle could not be set', e))
+    throw e
+  }
+  return { handle, did, password }
 }
 
 export async function ensureOwner(state: State, handle: string): Promise<Account> {
@@ -614,6 +657,8 @@ export async function createAgent(
     ownerAbout?: string
     /** The onboarding block's value (onboardingMemory), pinned for the agent to walk the owner through setup. */
     onboarding?: string
+    /** The caller is an admin: they may take a reserved name (checkHandle, createAccount). */
+    admin?: boolean
   } = {},
 ): Promise<AgentEntry> {
   if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
@@ -632,7 +677,7 @@ export async function createAgent(
   if (takenDid && state.ops?.did === takenDid) {
     throw new Error(`can't create agent "${name}": ${handle} is this installation's reserved ops service account; choose another name`)
   }
-  checkHandle(handle)
+  checkHandle(handle, { admin: opts.admin })
   if (takenDid) {
     const known = knownAccounts(state).some((a) => a.did === takenDid) || !!state.owners?.[takenDid]
     if (known) {
@@ -651,7 +696,7 @@ export async function createAgent(
     if (!(e instanceof XrpcError)) throw e
     if (e.error !== 'SpaceNotFound') throw new Error(`can't create a space as ${owner.handle}: ${e.message}. Their PDS has to support atproto Spaces.`)
   }
-  const agent = await createAccount(state.pds, handle)
+  const agent = await createAccount(state.pds, handle, undefined, { admin: opts.admin })
   let space: string
   let agentSession: Session
   try {
