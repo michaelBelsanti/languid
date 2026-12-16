@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, agentHead, APP_RAIL, agentSwitch, appRail, chatPage, feedbackHtml, NAV_JS, page as appPage, SETTINGS_NAV, settingsNav, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
+import { ago, agentGear, APP_RAIL, agentSwitch, appRail, chatPage, feedbackHtml, NAV_JS, page as appPage, SETTINGS_NAV, settingsNav, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
 
 /** A page as the browser styles it: the shared stylesheet it links (src/static-css.ts), in its place. */
 const styled = (body: unknown) => String(body).replace(`<link rel="stylesheet" href="${STYLE_HREF}">`, () => `<style>${STYLE_CSS}</style>`)
@@ -145,8 +145,10 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   assert.deepEqual(marked('/agents/scout/threads'), ['Threads'])
   assert.deepEqual(marked('/agents/scout/memory'), ['Memory'])
   assert.deepEqual(marked('/agents/scout/routines'), ['Routines'])
-  assert.deepEqual(marked('/agents/scout/activity'), [])
-  for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/computers', '/discord/123', '/whats-new', '/settings/apps']) assert.deepEqual(marked(path), ['Settings'], path)
+  assert.deepEqual(marked('/agents/scout/apps/bluesky'), ['Apps'])
+  assert.deepEqual(marked('/agents/scout/evals'), ['Evals'])
+  assert.deepEqual(marked('/notifications'), ['Inbox'])
+  for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/plans', '/computers', '/discord/123', '/whats-new', '/settings/apps']) assert.deepEqual(marked(path), ['Settings'], path)
   // Elsewhere the rail's links go to the remembered agent; an agent's page names that agent in the header's switcher, which
   // lists every agent, Waiting for approval on one that waits. No agent circle in the rail (Cameron, 2026-12-08).
   assert.match(appRail({ handle: 'me.test', agents, path: '/', agent: 'other' }), /href="\/agents\/other\/memory"/)
@@ -154,22 +156,23 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary title="Switch agent" data-nav="switch-agent"><span class="name">scout<\/span><svg class="caret"/)
   assert.match(agentSwitch({ handle: 'me.test', agents, path: '/' }), /<a class="acct agent waiting" href="\/agents\/other" title="other\.test"><span class="name">other<\/span><span class="state">Waiting for approval<\/span><\/a>/)
   assert.equal(agentSwitch({ handle: 'me.test', agents: [], path: '/' }), '')
-  // Agent settings first in the menu, for the agent the page is about, apart from the list (Cameron, 2026-12-16: hard to find).
-  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/other/memory' }), /<div class="menu"><a class="act" href="\/agents\/other\/settings" data-nav="agent-settings"><svg[^]*?<\/svg>Agent settings<\/a><hr><a class="acct agent idle" href="\/agents\/scout"/)
+  // The switcher is agents only: the agent's Settings is the header's gear (agentGear).
+  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/other/memory' }), /<div class="menu"><a class="acct agent idle" href="\/agents\/scout"/)
+  assert.doesNotMatch(agentSwitch({ handle: 'me.test', agents, path: '/agents/other/memory' }), /Agent settings/)
   // With no agent, the circle is New agent, and there are no agent pages to go to.
   const none = appRail({ handle: 'me.test', agents: [], path: '/' })
   assert.match(none, /<a class="rail-av new" href="\/agents\/new" title="New agent">/)
   assert.doesNotMatch(none, /\/threads|\/memory|\/routines/)
 })
 
-test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines, Bluesky, then Settings and the account', () => {
+test('the rail: the snail, Home, Inbox with its count, the agent’s pages, Bluesky, then Settings and the account', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test' }]
   const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout', inbox: 2, creditUsd: 3.5 })
   // The snail once, at the top; no shell anywhere else on the rail.
   assert.equal(rail.match(/class="logo"/g)?.length, 1)
   assert.doesNotMatch(rail, /class="shell/)
   assert.doesNotMatch(rail, /id="agent-switch"/)
-  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout/threads', '/agents/scout/memory', '/agents/scout/routines', '/bluesky', '/settings'])
+  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout/threads', '/agents/scout/memory', '/agents/scout/routines', '/agents/scout/apps', '/agents/scout/evals', '/bluesky', '/settings'])
   // On the chat page, Threads is the one marked; it goes to the threads page, not the palette.
   assert.match(rail, /<a class="rb" href="\/agents\/scout\/threads" title="Threads" data-nav="threads" aria-current="page" data-base="\/agents\/scout">/)
   assert.doesNotMatch(rail, /data-find/)
@@ -304,14 +307,15 @@ test('wide, the chat sits in the middle of the window and the sidebar stays at t
   assert.doesNotMatch(html, /body\.wide \.app-nav\.thread-panel\{left:/)
 })
 
-test('the account icon opens the credit, Notifications, Send feedback, Docs and Source, then accounts and Sign out', () => {
+test('the account icon opens the credit, Send feedback, Docs and Source, then accounts and Sign out; unread updates count on the Inbox', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, inbox: 2, notices: 3 })
   const foot = rail.slice(rail.indexOf('<div class="rail-foot">'))
-  // Notifications gets a button only while something is unread; Settings carries no dot (What's new's dot is inside Settings).
-  assert.match(foot, /^<div class="rail-foot"><button type="button" class="rb rail-labels" hidden aria-expanded="false" title="Show labels">[^]*?<span class="rl">Show labels<\/span><\/button><a class="rb" href="\/notifications"[^>]*>[^]*?<span class="state count" title="3 unread">3<\/span><\/a><a class="rb" href="\/settings"[^>]*>[^]*?<span class="rl">Settings<\/span><\/a>/)
-  assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/' }), /class="rb" href="\/notifications"/)
-  assert.match(foot, /<div class="menu"><a class="act bal-row" href="\/billing"><span>Credit<\/span><span class="bal">\$4\.50<\/span><\/a><hr><a class="act" href="\/notifications" data-nav="notifications"><svg[^]*?Notifications<\/a><a class="act" href="\/feedback\?from=%2Fagents%2Fscout" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="act" href="\/docs" data-nav="docs" target="_blank" rel="noopener"><svg[^]*?Docs<\/a>/)
+  // Updates (Notifications until 2026-12-16) count on the Inbox; the foot has Settings and the account, no bell.
+  assert.match(foot, /^<div class="rail-foot"><button type="button" class="rb rail-labels" hidden aria-expanded="false" title="Show labels">[^]*?<span class="rl">Show labels<\/span><\/button><a class="rb" href="\/settings"[^>]*>[^]*?<span class="rl">Settings<\/span><\/a>/)
+  assert.match(rail, /href="\/inbox"[^>]*>[^]*?<span class="state count" title="2 waiting on you, 3 unread">5<\/span>/)
+  assert.doesNotMatch(rail, /href="\/notifications"/)
+  assert.match(foot, /<div class="menu"><a class="act bal-row" href="\/billing"><span>Credit<\/span><span class="bal">\$4\.50<\/span><\/a><hr><a class="act" href="\/feedback\?from=%2Fagents%2Fscout" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="act" href="\/docs" data-nav="docs" target="_blank" rel="noopener"><svg[^]*?Docs<\/a>/)
   assert.match(foot, /Add another account[^]*?Sign out/)
   assert.doesNotMatch(foot, /href="\/usage"|href="\/profile"|href="\/admin"/)
   // Out of credit: a quiet Add credit to Billing, no alarm.
@@ -323,13 +327,15 @@ test('the account icon opens the credit, Notifications, Send feedback, Docs and 
 test('Settings has one sub-nav in groups, the next setup step by name while setup is not done, and Admin only for admins', () => {
   const nav = settingsNav('/computers', { news: true, setup: 'computer' })
   assert.match(settingsNav('/usage', { setup: 'tools' }), /<h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect your tools<\/a>/)
-  assert.match(nav, /^<nav class="set-nav" aria-label="Settings"><h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect this computer<\/a><h2>Account<\/h2><a href="\/profile">About you<\/a><a href="\/settings\/notifications">Notifications<\/a><a href="\/settings\/layout">Layout<\/a><h2>Connections<\/h2><a href="\/settings\/models">Models<\/a><a href="\/computers" aria-current="page">Computers<\/a><a href="\/settings\/apps">Apps<\/a><a href="\/settings\/api-keys">API keys<\/a><a href="\/analytics">Languid Analytics<\/a><h2>Money<\/h2><a href="\/usage">Usage<\/a><a href="\/billing">Billing<\/a><h2>Languid<\/h2><a href="\/whats-new">What’s new<span class="dot"/)
+  assert.match(nav, /^<nav class="set-nav" aria-label="Settings"><h2>Setup<\/h2><a class="finish" href="\/\?setup=show">Connect this computer<\/a><h2>Account<\/h2><a href="\/profile">About you<\/a><a href="\/settings\/notifications">Notifications<\/a><a href="\/settings\/layout">Layout<\/a><h2>Agents<\/h2><a href="\/agents\/new">New agent<\/a><h2>Connections<\/h2><a href="\/settings\/models">Models<\/a><a href="\/computers" aria-current="page">Computers<\/a><a href="\/settings\/apps">Chat apps<\/a><a href="\/settings\/api-keys">API keys<\/a><h2>Money<\/h2><a href="\/billing">Billing<\/a><a href="\/usage">Usage<\/a><h2>Languid<\/h2><a href="\/whats-new">What’s new<span class="dot"/)
   assert.doesNotMatch(nav, /\/admin/)
   assert.match(settingsNav('/admin', { admin: true }), /<a href="\/admin" aria-current="page">Admin<\/a>/)
   assert.doesNotMatch(settingsNav('/usage'), /class="finish"/)
   // The owner's agents, each to its own Settings, after Account (Cameron, 2026-12-16: agent settings were hard to find).
-  assert.match(settingsNav('/usage', { agents: [{ name: 'scout', label: 'Scout' }, { name: 'x', label: '<b>' }] }), /<a href="\/settings\/layout">Layout<\/a><h2>Agents<\/h2><a class="agent" href="\/agents\/scout\/settings">Scout<\/a><a class="agent" href="\/agents\/x\/settings">&#60;b&#62;<\/a><h2>Connections/)
-  assert.doesNotMatch(settingsNav('/usage', { agents: [] }), /<h2>Agents/)
+  assert.match(settingsNav('/usage', { agents: [{ name: 'scout', label: 'Scout' }, { name: 'x', label: '<b>' }] }), /<a href="\/settings\/layout">Layout<\/a><h2>Agents<\/h2><a class="agent" href="\/agents\/scout\/settings">Scout<\/a><a class="agent" href="\/agents\/x\/settings">&#60;b&#62;<\/a><a href="\/agents\/new">New agent<\/a><h2>Connections/)
+  // Plans is a page of Billing; Docs is in the account menu, not here.
+  assert.match(settingsNav('/plans'), /<a href="\/billing" aria-current="page">Billing<\/a>/)
+  assert.doesNotMatch(settingsNav('/usage'), /href="\/docs"/)
 })
 
 test('on a computer, a header with nothing to say is not drawn: the page starts at the top', () => {
@@ -353,15 +359,18 @@ test('a Settings page keeps its sub-nav in a column at the left on a computer, a
   assert.doesNotMatch(html, /\.settings-shell>\.set-nav\{display:none\}/)
 })
 
-test('an agent page has its name, handle and computers, and one tab rail over its seven pages', () => {
-  const head = agentHead('scout', 'routines', { displayName: 'Scout', handle: 'scout.test', computers: [{ name: 'clipper', online: true }] })
-  assert.match(head, /^<div class="agent-head"><h1>Scout<\/h1><p class="meta">scout\.test · Works on clipper<\/p><\/div><nav class="tab-rail" aria-label="Agent pages">/)
-  assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Apps', 'Routines', 'Activity', 'Evals', 'Records', 'Settings'])
-  assert.match(head, /<a href="\/agents\/scout\/routines" aria-current="page">Routines<\/a>/)
-  // A name that is the handle isn't said twice: the line under it has only the computers.
-  const own = agentHead('void-comind-network', 'evals', { displayName: 'void.comind.network', handle: 'void.comind.network', computers: [{ name: 'clipper', online: true }] })
-  assert.match(own, /<h1>void\.comind\.network<\/h1><p class="meta">Works on clipper<\/p>/)
-  assert.match(styled(chatPage(view).body), /\.tab-rail\{display:flex;[^}]*overflow-x:auto/)
+test('an agent page has no head or tab row: its pages are in the rail, and a gear in the header opens its Settings', () => {
+  const agents = [{ name: 'scout', handle: 'scout.test' }]
+  const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout/apps/bluesky' })
+  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout/threads', '/agents/scout/memory', '/agents/scout/routines', '/agents/scout/apps', '/agents/scout/evals', '/bluesky', '/settings'])
+  assert.match(rail, /<a class="rb" href="\/agents\/scout\/apps" title="Apps" data-nav="apps" aria-current="page">/)
+  // Runs is a view of Threads.
+  assert.match(appRail({ handle: 'me.test', agents, path: '/agents/scout/threads' }), /href="\/agents\/scout\/threads" title="Threads" data-nav="threads" aria-current="page"/)
+  // Analytics only once the owner has a project.
+  assert.doesNotMatch(rail, /href="\/analytics"/)
+  assert.match(appRail({ handle: 'me.test', agents, path: '/', analytics: true }), /href="\/analytics" title="Analytics"/)
+  assert.equal(agentGear('scout'), '<a class="top-gear" href="/agents/scout/settings" title="Settings" aria-label="Settings" data-nav="agent-settings">' + agentGear('scout').slice(agentGear('scout').indexOf('<svg')))
+  assert.match(agentGear('scout', true), /aria-current="page"/)
 })
 
 test('the top bar and composer keep still: the chat page has no rubber-band overscroll to pull them off the edges', () => {

@@ -119,7 +119,9 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   let html = await view()
   assert.match(html, new RegExp(`${entry.agent.handle.replace(/\./g, '\\.')}`))
   assert.match(html, /name="computer" value="box" checked/)
-  assert.match(html, /uses the default rules/)
+  // Script permissions is a page of its own, a row on Permissions.
+  assert.match(html, /href="\/agents\/[^"]+\/settings\/scripts"><span class="k-main"><span class="k-title">Script permissions<\/span><span class="k-sub">Default rules/)
+  assert.match(await (await fetch(`${url}/agents/${entry.agent.handle}/settings/scripts`, { headers: { cookie, accept: 'text/html' } })).text(), /uses the default rules/)
   // One page: every group in order, an index of them beside it, and ?tab= (old links) marks the group it starts at.
   const general = await tabView()
   assert.deepEqual([...general.matchAll(/<section class="grp" id="g-([a-z]+)"><h2>([A-Za-z]+)/g)].map((m) => m[2]), SETTINGS_TABS.map((t) => t.label))
@@ -134,8 +136,8 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.equal(passwordScript.status, 200)
   assert.match(passwordScript.headers.get('content-type')!, /^text\/javascript/)
   assert.match(await passwordScript.text(), /querySelector\('#app-passwords'\)/)
-  // The agent's page links here: its tab rail, on every one of its pages.
-  assert.match(await (await fetch(`${url}/agents/${entry.agent.handle}/memory`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`<nav class="tab-rail"[^>]*>[^]*?href="/agents/${entry.agent.handle}/settings">Settings</a>`))
+  // The agent's pages link here: the gear in the header, on every one of its pages.
+  assert.match(await (await fetch(`${url}/agents/${entry.agent.handle}/memory`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`<a class="top-gear" href="/agents/${entry.agent.handle}/settings"`))
 
   // Only from this service's own page.
   assert.equal((await post({ action: 'prompt', systemPrompt: 'evil' }, 'https://evil.example')).status, 403)
@@ -240,12 +242,16 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
   await post({ action: 'jobs' })
   assert.doesNotMatch(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
-  // Rubric-aware: the graders in the agent's prompt, off by default.
-  assert.match(await fresh(), /<section class="card" id="graders"><h3>Graders<\/h3>[^]*?name="rubricAware" value="on">/)
-  await post({ action: 'rubric', rubricAware: 'on' })
-  assert.match(await fresh(), /name="rubricAware" value="on" checked/)
-  await post({ action: 'rubric' })
-  assert.doesNotMatch(await fresh(), /name="rubricAware" value="on" checked/)
+  // Rubric-aware (the graders in the agent's prompt) and memory after conversations moved to Evals and Memory: their
+  // switches post here and go back there.
+  assert.doesNotMatch(await fresh(), /id="graders"|name="rubricAware"|name="memoryAfter"/)
+  const rubric = await post({ action: 'rubric', rubricAware: 'on', to: `/agents/${entry.agent.handle}/evals` })
+  assert.match(rubric.headers.get('location')!, new RegExp(`^/agents/${entry.agent.handle.replace(/\./g, '\\.')}/evals\\?`))
+  await post({ action: 'rubric', rubricAware: 'off' })
+  const mem = await post({ action: 'memory', memoryAfter: 'on', to: `/agents/${entry.agent.handle}/memory` })
+  assert.match(mem.headers.get('location')!, /\/memory\?/)
+  assert.match(await (await fetch(`${url}/agents/${entry.agent.handle}/memory`, { headers: { cookie, accept: 'text/html' } })).text(), /role="switch" aria-checked="true" aria-label="Update memory after conversations"/)
+  await post({ action: 'memory', memoryAfter: 'off', to: `/agents/${entry.agent.handle}/memory` })
 
   // A display name: saved to its public profile, shown above its handle in the chat, the sidebar and Home.
   r = await post({ action: 'name', displayName: '  Scout   the  Second ' })
@@ -344,6 +350,8 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   await assert.rejects(client.setPolicy({ rules: [{ method: '', effect: 'allow' }] } as any), /method/)
   assert.equal((await client.setPolicy(null)).defaultPolicy, true)
 
+  // Script permissions and More rules are pages of their own (/settings/scripts, /settings/rules).
+  const sub = async (p: string) => (await fetch(`${url}/agents/${entry.agent.handle}/settings/${p}`, { headers: { cookie, accept: 'text/html' } })).text()
   // Script permissions: bad JSON and bad rules refused; good rules saved; back to the default.
   r = await post({ action: 'policy', policy: '{nope' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /not valid JSON/)
@@ -351,28 +359,28 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(r.headers.get('location')!, /error=/)
   r = await post({ action: 'policy', policy: JSON.stringify({ rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' }] }) })
   assert.match(r.headers.get('location')!, /done=/)
-  assert.match(await fresh(), /uses custom rules/)
+  assert.match(await sub('scripts'), /uses custom rules/)
   await post({ action: 'policy-default' })
-  assert.match(await fresh(), /uses the default rules/)
+  assert.match(await sub('scripts'), /uses the default rules/)
 
   // Record writes: the default asks before any collection; add one (first, so it decides), see it listed, refuse languid's own, remove it.
-  assert.match(await fresh(), /id="writes"[^]*?<code>\*<\/code><span class="tag">asks first<\/span>/)
+  assert.match(await sub('rules'), /id="writes"[^]*?<code>\*<\/code><span class="tag">asks first<\/span>/)
   r = await post({ action: 'write-add', collection: ' com.example.note ', rkey: '', where: 'network', effect: 'approve' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /may write com\.example\.note, asking you first/)
-  assert.match(r.headers.get('location')!, /#writes$/)
-  html = await fresh()
+  assert.match(r.headers.get('location')!, /\/settings\/rules\?.*#writes$/)
+  html = await sub('rules')
   assert.match(html, /<code>com\.example\.note<\/code><span class="tag">asks first<\/span><small>Create, replace and delete this kind of data on the public account/)
-  assert.match(html, /uses custom rules/)
+  assert.match(await sub('scripts'), /uses custom rules/)
   r = await post({ action: 'write-add', collection: 'ai.languid.agent.config', where: 'self', effect: 'allow' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /ai\.languid/)
   r = await post({ action: 'write-add', collection: 'com.example.note', where: 'network', effect: 'allow' })
-  html = await fresh()
+  html = await sub('rules')
   assert.equal(html.match(/<code>com\.example\.note<\/code>/g)!.length, 1, 'the same rule with a new effect replaces the old one')
   assert.match(html, /<code>com\.example\.note<\/code><span class="tag on">allowed/)
   const rule = JSON.stringify({ method: 'com.atproto.repo.*Record', collection: 'com.example.note', repo: 'network', effect: 'allow' })
   r = await post({ action: 'write-remove', rule })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /no longer write com\.example\.note/)
-  assert.match(await fresh(), /uses the default rules/, 'back to the default')
+  assert.match(await sub('scripts'), /uses the default rules/, 'back to the default')
 
   // Handle: a new label under the same domain; the DID stays, and the agent still signs in.
   const oldHandle = entry.agent.handle

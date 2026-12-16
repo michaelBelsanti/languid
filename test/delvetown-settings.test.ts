@@ -31,7 +31,7 @@ test('the notification a post makes for an agent: reply, quote, mention, or none
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Network routine skips what the wakes answer', { skip: skipWithoutStack(up) }, async (t) => {
+test('Delvetown on the agent’s Apps: its wakes and abilities, and a Network routine skips what the wakes answer', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-delvetown-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
@@ -78,32 +78,30 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   await client.setModel(faux.provider.id, faux.getModel().id)
 
   const cookie = { cookie: `languid_session=${ownerWeb}` }
-  const delvePage = async (agent = entry.name) => (await fetch(`${url}/settings/apps/delvetown?agent=${agent}`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  // Not joined: the agent with the invite form, no settings, and a change for the agent is refused.
+  const delvePage = async () => (await fetch(`${url}/agents/${entry.agent.handle}/apps/delvetown`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  const appsPage = async () => (await fetch(`${url}/agents/${entry.agent.handle}/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  const back = `/agents/${entry.agent.handle}/apps/delvetown`.replace(/\./g, '\\.').replace(/\//g, '\\/')
+  // Not joined: the agent's page has the invite form, no settings, and a change for the agent is refused.
   let html = await delvePage()
-  assert.match(html, new RegExp(`id="agent-${entry.name}"`))
-  assert.doesNotMatch(html, new RegExp(`id="agent-${other.name}"`), 'one agent per page')
-  assert.match(html, new RegExp(`<p class="b-who">${entry.agent.handle.replace(/\./g, '\\.')}</p>`))
-  assert.match(await delvePage(other.name), new RegExp(`id="agent-${other.name}"`))
-  assert.match(html, /<input type="hidden" name="action" value="mcp-connection"><input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="\/settings\/apps\/delvetown"><input name="invite" placeholder="Invite code"[^>]*><button>Join<\/button>/)
+  assert.match(html, new RegExp(`<input type="hidden" name="action" value="mcp-connection"><input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="${back}"><input name="invite" placeholder="Invite code"[^>]*><button>Join</button>`))
   assert.doesNotMatch(html, /wakes on replies/)
-  const notJoined = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  assert.match(notJoined, /href="\/settings\/apps\/delvetown\?agent=[^"]+"[\s\S]*?Delvetown<\/span><span class="k-sub">Join with an invite/)
+  // The agent's Apps: Delvetown is always a row, opening its page.
+  assert.match(await appsPage(), /href="\/agents\/[^"]+\/apps\/delvetown"[\s\S]*?Delvetown<\/span><span class="k-sub">Join</)
   const post = (body: Record<string, string>) => fetch(`${url}/settings/apps/delvetown`, { method: 'POST', redirect: 'manual', headers: { ...cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ agent: entry.name, ...body }) })
   assert.equal((await post({ wake: 'quote', value: 'off' })).status, 404)
 
   // In Delvetown already (joined in the browser), not connected here: the row says so, and the page offers Connect, no invite.
   member = true
-  const joinedElsewhere = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  assert.match(joinedElsewhere, /Delvetown<\/span><span class="k-sub">[^<]* · Joined · Not connected/)
+  assert.match(await appsPage(), /Delvetown<\/span><span class="k-sub">Joined · Connect</)
   html = await delvePage()
-  assert.match(html, />Joined<\/h2>[\s\S]*<input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="\/settings\/apps\/delvetown"><button>Connect<\/button>/)
+  assert.match(html, new RegExp(`>Joined</h2>[^]*<input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="${back}"><button>Connect</button>`))
   assert.doesNotMatch(html, /name="invite"/)
 
   // Connected: Delve's read rules, as connecting adds them.
   const c = connection('delve')!
   await client.setPolicy({ rules: c.reads!.map((n) => xrpcRule(n, 'allow')) } as never)
   html = await delvePage()
+  assert.match(html, />Wakes on<\/h2>/)
   assert.match(html, /aria-checked="true" aria-label="[^"]+ wakes on quotes"/)
   assert.match(html, /Post and reply[\s\S]*Like[\s\S]*Repost[\s\S]*Follow/)
   assert.match(html, /Disconnect/)
@@ -118,9 +116,12 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   // An ability: a policy rule, as Bluesky's rows write theirs.
   assert.equal((await post({ ability: 'delve-post', choice: 'always' })).status, 303)
   assert.match(await delvePage(), /<option value="always" selected>Always<\/option>/)
-  // Settings → Apps links the agent's Delvetown row here, with what wakes it.
-  const apps = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  assert.match(apps, /href="\/settings\/apps\/delvetown\?agent=[^"]+"[\s\S]*?Wakes on mentions and replies · Posts without asking/)
+  // The agent's Apps links its Delvetown row here, with what wakes it; the old address moves here.
+  const apps = await (await fetch(`${url}/agents/${entry.agent.handle}/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  assert.match(apps, /href="\/agents\/[^"]+\/apps\/delvetown"[\s\S]*?Wakes on mentions and replies · Posts without asking/)
+  const old = await fetch(`${url}/settings/apps/delvetown?agent=${entry.name}`, { redirect: 'manual', headers: { ...cookie, accept: 'text/html' } })
+  assert.equal(old.status, 301)
+  assert.match(old.headers.get('location') ?? '', /\/apps\/delvetown$/)
   // Every wake off: nothing to listen for.
   for (const r of ['mention', 'reply']) assert.equal((await post({ wake: r, value: 'off' })).status, 303)
   assert.equal(loadState().agents[entry.name].delve?.listen, undefined)

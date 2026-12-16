@@ -162,8 +162,8 @@ export function agentAppsRoutes(ctx: PageCtx, deps: AgentAppsDeps): Route[] {
         const render = (v: Omit<Parameters<typeof accountAppsPage>[0], 'hub'>, apps: AccountApp[]) => {
           if (!slug) return accountAppsPage({ ...v, ...(hub ? { hub } : {}) })
           const title = known_?.name ?? apps.find((x) => x.id === appNamespace(slug))?.name
-          // An app with neither settings nor records on this account has no page.
-          if (!title || (!settings && !known_ && !apps.some((x) => x.id === slug))) return notFoundPage(url.pathname)
+          // An app with neither settings for this agent (Delvetown before it joins) nor records on its account has no page.
+          if (!title || (!settings && !apps.some((x) => x.id === appNamespace(slug)))) return notFoundPage(url.pathname)
           return accountAppPage({ ...v, slug, title, ...(settings ? { settings } : {}) })
         }
         let a: OperatedAccount

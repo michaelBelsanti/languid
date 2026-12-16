@@ -30,6 +30,11 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
     const state = reads.view()
     const since = state.owners?.[who.did]?.createdAt
     if (req.method === 'POST' && url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
+    // The feed's own address moved to the Inbox's Updates (2026-12-16); its forms still post here.
+    if (url.pathname === NOTIFICATIONS_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(301, { location: `${UPDATES_PATH}${url.searchParams.has('archived') ? '&archived' : ''}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
     return formPage(ctx, req, res, {
       actions: {
         clear: async () => {
@@ -66,11 +71,6 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
           const archived = (await opsMessages.archivedFor(who.did, since)).some((x) => x.rkey === one)
           if (req.method === 'GET') await opsMessages.markRead(who.did, one).catch((e: any) => log(`notifications: marking read failed: ${e?.message ?? e}`))
           return writePage(req, res, notificationPage(m, { archived, ...(state.ops.handle ? { from: state.ops.handle } : {}) }))
-        }
-        // The feed's own address moved to the Inbox's Updates (2026-12-16).
-        if (url.pathname === NOTIFICATIONS_PATH) {
-          res.writeHead(301, { location: `${UPDATES_PATH}${url.searchParams.has('archived') ? '&archived' : ''}`, 'cache-control': 'no-store' })
-          return res.end()
         }
         if (url.pathname !== '/inbox') return writePage(req, res, notFoundPage(url.pathname))
         const archivedList = await opsMessages.archivedFor(who.did, since)

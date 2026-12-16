@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { appOf, clearAppsCache, countCollection, countLabel, getOwnRecord, groupApps, kindName, listApps, listOwnRecords, ownRecordUri, readApps } from '../src/account-apps.ts'
-import { accountAppsPage } from '../src/account-apps-page.ts'
+import { accountAppPage, accountAppsPage } from '../src/account-apps-page.ts'
 import type { PdsCall } from '../src/atproto/xrpc.ts'
 import { methodByNsid, type MethodContext } from '../src/methods.ts'
 import { decide, DEFAULT_POLICY, withBuiltins } from '../src/policy.ts'
@@ -136,28 +136,26 @@ test('the account methods read the agent’s own session, are always allowed, an
   clearAppsCache()
 })
 
-test('the Apps tab: a row per app with its count and gates, opening to its kinds; an empty account says No apps yet', () => {
-  const html = String(
-    accountAppsPage({
-      agent: 'scout',
-      did: self.did,
-      zone: 'UTC',
-      apps: groupApps([
-        { nsid: 'app.bsky.feed.post', name: 'Posts', count: 1000, capped: true, latest: '2026-12-03T10:00:00.000Z' },
-        { nsid: 'app.bsky.graph.follow', name: 'Follows', count: 612 },
-      ]),
-    }).body,
-  )
+test('the Apps page: a row per app to its own page; an app’s page has its kinds with counts and gates', () => {
+  const apps = groupApps([
+    { nsid: 'app.bsky.feed.post', name: 'Posts', count: 1000, capped: true, latest: '2026-12-03T10:00:00.000Z' },
+    { nsid: 'app.bsky.graph.follow', name: 'Follows', count: 612 },
+    { nsid: 'ing.dasl.masl', name: 'Tiles', count: 2, latest: '2026-12-04T10:00:00.000Z' },
+  ])
+  const html = String(accountAppsPage({ agent: 'scout', did: self.did, zone: 'UTC', apps }).body)
   assert.ok(html.includes(AGENT_HEAD('apps')))
-  assert.match(html, /<span>App<\/span><span class="aa-n">Items<\/span><span class="aa-g">Read<\/span><span class="aa-g">Write<\/span><span class="aa-g">Delete<\/span>/)
-  assert.match(html, /<details><summary class="aa-row"><span class="aa-name"><b>Bluesky<\/b><small><span class="aa-cnt">1,612\+ · <\/span>Updated 3 Dec 2026<\/small><\/span><span class="aa-n">1,612\+<\/span><span class="aa-g inh">Always<\/span>/)
-  assert.match(html, /<div class="aa-row aa-kind"><span class="aa-name"><a href="\/agents\/scout\/records\/repo\/did%3Aplc%3Ame\/app\.bsky\.feed\.post">Posts<\/a><code>app\.bsky\.feed\.post<\/code><\/span><span class="aa-n">1,000\+<\/span><span class="aa-g inh">Always<\/span>/)
-  assert.match(html, /@media\(max-width:47\.99rem\)\{\.aa-row\{/)
-  assert.doesNotMatch(html, /No apps yet/)
+  // Bluesky always has a row; an app known only by its records opens its own page by namespace.
+  assert.match(html, /href="\/agents\/scout\/apps\/bluesky"/)
+  assert.match(html, /href="\/agents\/scout\/apps\/ing\.dasl"[^]*Web Tiles<\/span><span class="k-sub">2 · Updated 4 Dec 2026 · Write /)
+  const page = String(accountAppPage({ agent: 'scout', did: self.did, zone: 'UTC', apps, slug: 'bluesky', title: 'Bluesky' }).body)
+  assert.match(page, /<span>Kind<\/span><span class="aa-n">Items<\/span><span class="aa-g">Read<\/span><span class="aa-g">Write<\/span><span class="aa-g">Delete<\/span>/)
+  assert.match(page, /<b>All Bluesky items<\/b><\/span><span class="aa-n">1,612\+<\/span><span class="aa-g inh">Always<\/span>/)
+  assert.match(page, /<div class="aa-row aa-kind"><span class="aa-name"><a href="\/agents\/scout\/records\/repo\/did%3Aplc%3Ame\/app\.bsky\.feed\.post">Posts<\/a><code>app\.bsky\.feed\.post<\/code><\/span><span class="aa-n">1,000\+<\/span><span class="aa-g inh">Always<\/span>/)
+  assert.doesNotMatch(page, /ing\.dasl\.masl/)
+  assert.match(page, /@media\(max-width:47\.99rem\)\{\.aa-row\{/)
 
-  const empty = String(accountAppsPage({ agent: 'scout', did: self.did, apps: [] }).body)
-  assert.match(empty, /<p class="k-empty">No apps yet<\/p>/)
+  const empty = String(accountAppPage({ agent: 'scout', did: self.did, apps: [], slug: 'bluesky', title: 'Bluesky' }).body)
+  assert.match(empty, /<p class="k-empty">No items yet<\/p>/)
   const failed = String(accountAppsPage({ agent: 'scout', did: self.did, apps: [], error: "Couldn't read this account's apps." }).body)
   assert.match(failed, /Couldn&#39;t read this account&#39;s apps\.|Couldn't read this account's apps\./)
-  assert.doesNotMatch(failed, /No apps yet/)
 })

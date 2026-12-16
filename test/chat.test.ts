@@ -296,7 +296,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.equal(oldPath.status, 308)
   assert.match(oldPath.headers.get('location') ?? '', /\/evals\?run=x$/)
   const evalsPage = await (await page('/evals?tab=cases')).text()
-  assert.match(evalsPage, /<nav class="tab-rail" aria-label="Agent pages">[^]*?<a href="[^"]+\/evals" aria-current="page">Evals<\/a>/)
+  assert.match(evalsPage, /<a class="rb" href="[^"]+\/evals" title="Evals" data-nav="evals" aria-current="page">/)
   // The list is short: each case links to its own page, which has the rest.
   assert.match(evalsPage, new RegExp(`<a class="k-row" href="/agents/[^"]+/evals/cases/saved-${lastReply}"><span class="sp-glyph" aria-hidden="true"><svg[^]*?</svg></span><span class="k-main"><span class="k-title">[^<]+</span>`))
   assert.match(evalsPage, /<p class="cc-head">Not checked yet<\/p><p class="sp-sub">One test from your feedback<\/p>/)

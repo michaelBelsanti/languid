@@ -6,7 +6,7 @@ import { agentSettingsPage } from '../src/agent-settings.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
-import { APP_AGENT, APP_RAIL, agentSwitch, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, agentHead, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_AGENT, APP_RAIL, agentSwitch, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -377,7 +377,7 @@ test('agent Settings on a phone: one row of tabs, groups in a menu, controls fin
   const html = String(agentSettingsPage({
     agent: 'scout', handle: 'scout.test', handleDomain: '.test', did: 'did:plc:x', tab: 'tools', model: { provider: 'languid', id: 'inkling' },
     models: [{ provider: 'languid', id: 'inkling', name: 'Inkling' }], systemPrompt: '', compaction: {}, wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
-  }).body).replace(APP_RAIL, '').replace(/<!--languid:agent-head:([a-z]+)-->/, (_m, tab) => agentHead('scout', tab, { handle: 'scout.test' }))
+  }).body).replace(APP_RAIL, '').replace(/<!--languid:agent-head:[a-z]+-->/, '')
   const open = async (o: { width: number; touch: boolean }) => {
     const page = await browser.newPage({ viewport: { width: o.width, height: 800 }, isMobile: o.touch, hasTouch: o.touch })
     await page.route('http://chat.test/**', async (route) => {

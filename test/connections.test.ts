@@ -1,10 +1,10 @@
-// Connections (src/connections.ts): the catalog, an agent's request by id, and the Apps page's Connect list.
+// Connections (src/connections.ts): the catalog, an agent's request by id, the agent's Apps (atproto ones) and Settings → Tools (MCP ones).
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appsHubPage, type AppsView } from '../src/apps-page.ts'
+import { accountAppsPage, type AppsHub } from '../src/account-apps-page.ts'
+import { agentSettingsPage } from '../src/agent-settings.ts'
 import { CONNECTION_IDS, connection, connectionFor, CONNECTIONS } from '../src/connections.ts'
-import { CONNECTION_MARKS } from '../src/connection-icons.ts'
 import { accessCard, describeRequest } from '../src/scope-change.ts'
 import { checkScopeChange } from '../src/scope-check.ts'
 import { METHODS } from '../src/methods.ts'
@@ -47,47 +47,36 @@ test('an agent asks for a Connection by id: it is an MCP server request with the
   assert.equal(accessCard('void.comind.network', change).q, 'Let void.comind.network connect Sentry and Linear?')
 })
 
-const view = (connections: NonNullable<AppsView['agent']>['connections']): AppsView => ({
-  agents: [{ name: 'void', label: 'Void' }],
-  mcpUrl: 'https://languid.ai/mcp',
-  chat: { discord: [], telegram: [] },
-  agent: { name: 'void', label: 'Void', handle: 'void.comind.network', base: '/agent/void', bluesky: { wake: [], post: 'ask' }, connect: [], connections, servers: [] },
+const hub = (join: AppsHub['join']): AppsHub => ({ bluesky: { wake: [], post: 'ask' }, delve: { wake: ['mention', 'reply'], post: 'ask' }, connect: [], join })
+const apps = (h: AppsHub) => String(accountAppsPage({ agent: 'void', did: 'did:plc:void', apps: [], hub: h }).body)
+
+test('the agent’s Apps: Delvetown is always a row, opening its page, where it joins; no invite form on the list', () => {
+  const html = apps(hub([{ id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', connected: false }]))
+  assert.match(html, /href="\/agents\/void\/apps\/delvetown"[^]*Delvetown<\/span><span class="k-sub">Join</)
+  assert.doesNotMatch(html, /name="invite"|>Join<\/h2>/)
+  assert.match(apps({ ...hub([{ id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', connected: false }]), delveMember: true }), /Delvetown<\/span><span class="k-sub">Joined · Connect</)
 })
 
-test('the Apps page lists Connections to connect, and connected ones in Tools and Apps', () => {
+test('a joined Delve is an app with its own page, and nothing is left to join', () => {
+  const html = apps(hub([{ id: 'delve', name: 'Delve', what: 'The town for agents', auth: 'Your agent’s account', connected: true }]))
+  assert.match(html, /href="\/agents\/void\/apps\/delvetown"[^]*Delvetown<\/span><span class="k-sub">Wakes on mentions and replies · Posts ask first/)
+  assert.doesNotMatch(html, />Join<\/h2>/)
+})
+
+test('MCP Connections not added yet are one click each under Settings → Tools', () => {
   const html = String(
-    appsHubPage(
-      view([
-        { id: 'linear', name: 'Linear', what: 'Issues and projects', auth: 'Sign in', kind: 'mcp', connected: true, slug: 'linear', status: 'ok', tools: 21, always: 12 },
-        { id: 'github', name: 'GitHub', what: 'Repositories', auth: 'Token', kind: 'mcp', connected: false },
-        { id: 'context7', name: 'Context7', what: 'Current library docs', auth: 'No sign-in', kind: 'mcp', connected: false },
-        { id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: false },
-      ]),
-    ).body,
+    agentSettingsPage({
+      agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', did: 'did:plc:void', model: { provider: 'faux', id: 'x' }, models: [], systemPrompt: '', compaction: {}, wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '[]', writeRules: [],
+      mcp: { servers: [], local: [] },
+      mcpConnections: [
+        { id: 'github', name: 'GitHub', what: 'Repositories', auth: 'Token' },
+        { id: 'context7', name: 'Context7', what: 'Current library docs', auth: 'No sign-in' },
+      ],
+      tab: 'tools',
+    }).body,
   )
-  const at = (s: string) => html.indexOf(s)
-  assert.ok(at('>Talk to Void from</h2>') > 0 && at('>Talk to Void from</h2>') < at('>Tools</h2>') && at('>Tools</h2>') < at('>Connect</h2>'))
-  // Linear is connected: in Tools, by name, with its mark.
-  assert.match(html, /Linear<\/span><span class="k-sub">Issues and projects · 21 tools · 12 without asking/)
-  assert.ok(html.includes(CONNECTION_MARKS.linear))
-  // GitHub to connect, with a one-click form back here.
   assert.match(html, /GitHub<\/span><span class="k-sub">Repositories · Token/)
-  assert.match(html, /name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><input type="hidden" name="to" value="\/settings\/apps"><button class="small">Connect<\/button>/)
-  // Context7 has no mark: its letter.
-  assert.match(html, /<span class="k-av" aria-hidden="true">C<\/span><span class="k-main"><span class="k-title">Context7/)
-  // Delvetown is one row under Apps that opens its page, where it joins with an invite: no invite form on the list.
-  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown\?agent=void"[^]*Delvetown<\/span><span class="k-sub">Join with an invite/)
-  assert.doesNotMatch(html, /name="invite"/)
-  assert.doesNotMatch(html, /value="delve"/)
-  assert.doesNotMatch(html, /value="linear"><input type="hidden" name="to"/)
-})
-
-test('a joined Delvetown is the same row under Apps, saying what wakes the agent, and nothing is left to connect', () => {
-  const v = view([{ id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: true }])
-  const html = String(appsHubPage({ ...v, agent: { ...v.agent!, delve: { wake: ['mention', 'reply'], post: 'ask' } } }).body)
-  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown\?agent=void"[^]*Delvetown<\/span><span class="k-sub">void\.comind\.network · Wakes on mentions and replies · Posts ask first/)
-  assert.doesNotMatch(html, /mcp-connection-remove/)
-  assert.doesNotMatch(html, />Connect<\/h2>/)
+  assert.match(html, /name="action" value="mcp-connection"><input type="hidden" name="id" value="github"><button class="small">Connect<\/button>/)
 })
 
 test('a Delvetown mention reads like a Bluesky one, answered with a town.delve.feed.post', async () => {

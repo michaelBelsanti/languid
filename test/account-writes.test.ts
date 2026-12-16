@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupApps } from '../src/account-apps.ts'
-import { accountAppsPage, blueskyLabelPage, changeRows } from '../src/account-apps-page.ts'
+import { accountAppPage, accountAppsPage, blueskyLabelPage, changeRows } from '../src/account-apps-page.ts'
 import { gateAt, needsBlueskyLabel, nextGate, resolveGate, setGate, withBotLabel, type AccountGates } from '../src/account-gates.ts'
 import { AGENT_MARKER, applyWrites, inverseOf, parseWrites, planWrites, toUndo, undoChanges, writesSentence, type AccountChange, type ChangeLog, type WriteEnv } from '../src/account-writes.ts'
 import type { PdsCall } from '../src/atproto/xrpc.ts'
@@ -235,7 +235,7 @@ test('the approval card says what the batch does and shows each write, with a fi
   assert.match(html, /1 more/)
 })
 
-test('the Apps tab: Write and Delete cells cycle and inherit faint, Bluesky leads to the label page, changes have Undo', () => {
+test('an app’s page: Write and Delete cells cycle and inherit faint, Bluesky leads to the label page, changes have Undo', () => {
   const apps = groupApps([
     { nsid: 'app.bsky.feed.post', name: 'Posts', count: 3 },
     { nsid: 'sh.tangled.repo.issue', name: 'Repo issue', count: 2 },
@@ -244,19 +244,29 @@ test('the Apps tab: Write and Delete cells cycle and inherit faint, Bluesky lead
   const at = '2026-12-10T10:00:00.000Z'
   const ch = (rkey: string, v: Partial<AccountChange>): { rkey: string; value: AccountChange } => ({ rkey, value: { uri: 'at://did:plc:me/app.bsky.graph.listitem/a', action: 'create', approval: 'asked', status: 'applied', createdAt: at, ...v } })
   const changes = [ch('c3', { uri: 'at://did:plc:me/sh.tangled.repo.issue/x', action: 'update', run: 'r2' }), ch('c2', { run: 'r1' }), ch('c1', { run: 'r1' })]
-  const html = String(accountAppsPage({ agent: 'scout', did: 'did:plc:me', apps, gates, changes, zone: 'UTC', open: 'sh.tangled' }).body)
-  assert.match(html, /<form id="aa-gate" method="post" action="\/agents\/scout\/apps"><input type="hidden" name="action" value="gate"><\/form>/)
+  const page = (slug: string, title: string) => String(accountAppPage({ agent: 'scout', did: 'did:plc:me', apps, gates, changes, zone: 'UTC', slug, title }).body)
+  const bsky = page('bluesky', 'Bluesky')
+  const tangled = page('tangled', 'Tangled')
+  // A gate pressed on an app's page comes back to that page.
+  assert.match(tangled, /<form id="aa-gate" method="post" action="\/agents\/scout\/apps"><input type="hidden" name="action" value="gate"><input type="hidden" name="back" value="tangled"><\/form>/)
   // Bluesky while read only: Never, and pressing it asks for Always (the server sends it to the label page).
-  assert.match(html, /<button class="aa-g inh" form="aa-gate" name="set" value="app\.bsky\.\*\|write\|always" aria-label="Write for Bluesky: Never \(inherited\)\. Change to Always">Never<\/button>/)
+  assert.match(bsky, /<button class="aa-g inh" form="aa-gate" name="set" value="app\.bsky\.\*\|write\|always" aria-label="Write for Bluesky: Never \(inherited\)\. Change to Always">Never<\/button>/)
   // Tangled's Write is the owner's (ink), its Delete inherited (faint); the next press after Always is Ask.
-  assert.match(html, /<button class="aa-g" form="aa-gate" name="set" value="sh\.tangled\.\*\|write\|ask"[^>]*>Always<\/button>/)
-  assert.match(html, /value="sh\.tangled\.\*\|delete\|never" aria-label="Delete for Tangled: Ask \(inherited\)\. Change to Never">Ask<\/button>/)
-  assert.match(html, /<details open><summary class="aa-row"><span class="aa-name"><b>Tangled<\/b>/)
-  assert.match(html, /value="sh\.tangled\.repo\.issue\|write\|ask" aria-label="Write for Tangled Repo issue: Always \(inherited\)/)
-  // Recent changes: a run of two is one row with Undo run; a single change has Undo.
-  assert.match(html, />Recent changes<\/h2>/)
-  assert.match(html, /<span class="k-title">Changed a repo issue<\/span><span class="k-sub">Tangled · 10 Dec, 10:00<\/span>.*name="action" value="undo"><input type="hidden" name="change" value="c3"><button>Undo<\/button>/)
-  assert.match(html, /<span class="k-title">Added 2 list members<\/span>.*name="action" value="undo-run"><input type="hidden" name="run" value="r1"><button>Undo run<\/button>/)
+  assert.match(tangled, /<button class="aa-g" form="aa-gate" name="set" value="sh\.tangled\.\*\|write\|ask"[^>]*>Always<\/button>/)
+  assert.match(tangled, /value="sh\.tangled\.\*\|delete\|never" aria-label="Delete for Tangled: Ask \(inherited\)\. Change to Never">Ask<\/button>/)
+  assert.match(tangled, /<b>All Tangled items<\/b>/)
+  assert.match(tangled, /value="sh\.tangled\.repo\.issue\|write\|ask" aria-label="Write for Tangled Repo issue: Always \(inherited\)/)
+  // Each page has only its own app's kinds and changes.
+  assert.doesNotMatch(tangled, /app\.bsky\.feed\.post/)
+  // Recent changes: a run of two is one row with Undo run; a single change has Undo; both come back to the page.
+  assert.match(tangled, />Recent changes<\/h2>/)
+  assert.match(tangled, /<span class="k-title">Changed a repo issue<\/span><span class="k-sub">Tangled · 10 Dec, 10:00<\/span>.*name="action" value="undo"><input type="hidden" name="back" value="tangled"><input type="hidden" name="change" value="c3"><button>Undo<\/button>/)
+  assert.doesNotMatch(tangled, /list members/)
+  assert.match(bsky, /<span class="k-title">Added 2 list members<\/span>.*name="action" value="undo-run"><input type="hidden" name="back" value="bluesky"><input type="hidden" name="run" value="r1"><button>Undo run<\/button>/)
+  // The Apps page: a row per app to its page, with what it may write.
+  const hubHtml = String(accountAppsPage({ agent: 'scout', did: 'did:plc:me', apps, gates, changes, zone: 'UTC' }).body)
+  assert.match(hubHtml, /href="\/agents\/scout\/apps\/bluesky"/)
+  assert.match(hubHtml, />Recent changes<\/h2>/)
   assert.match(changeRows([ch('u1', { undoneBy: 'u2' })], '/agents/scout'), /Undone/)
   assert.doesNotMatch(changeRows([ch('u1', { undoneBy: 'u2' })], '/agents/scout'), /<button>/)
   assert.match(changeRows([], '/agents/scout'), /<p class="k-empty">No changes yet<\/p>/)
@@ -305,8 +315,8 @@ test('the Apps tab’s forms: a Bluesky write goes to the label page; confirming
   const asked = await post({ action: 'gate', set: 'app.bsky.*|write|always' })
   assert.equal(asked.location, '/agents/scout/apps/bluesky-label?key=app.bsky.*&act=write&gate=always')
   assert.equal(gates, undefined)
-  // Tangled saves straight away and comes back with Tangled open.
-  assert.equal((await post({ action: 'gate', set: 'sh.tangled.*|delete|never' })).location, '/agents/scout/apps?open=sh.tangled')
+  // Tangled saves straight away and comes back to the page it was pressed on.
+  assert.equal((await post({ action: 'gate', set: 'sh.tangled.*|delete|never', back: 'tangled' })).location, '/agents/scout/apps/tangled')
   assert.deepEqual(gates, { rules: { 'sh.tangled.*': { delete: 'never' } } })
   // Confirming: the bot label on the profile, its other fields kept, logged; then Bluesky writes are on.
   const labelled = await post({ action: 'label-bluesky', key: 'app.bsky.*', act: 'write', gate: 'always' })
