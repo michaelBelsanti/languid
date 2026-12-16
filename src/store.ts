@@ -387,6 +387,8 @@ export class AgentStore {
 
   private get stubbed() { return this.hydrator.stubbed }
   private get cutAt() { return this.hydrator.cutAt }
+  /** The agent committed a public profile change; refresh the service's picture cache. */
+  onProfileChanged?: (did: string) => void
   /** Told of each read-back: how many records, how long, and whether it paged (the service logs slow ones). */
   onHydrated?: (e: { thread: string; records: number; ms: number; paged: boolean }) => void
 

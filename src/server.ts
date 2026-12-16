@@ -2180,6 +2180,7 @@ export function createService(opts: ServeOptions) {
             return batches
           })
         }
+        st.onProfileChanged = (did) => { void avatars.profileChanged(did) }
         st.onCompacted = (e) => {
           const message = `${e.trigger} compaction of thread ${e.thread} on ${e.provider}/${e.model} (${e.via === 'context' ? 'cached request' : 'transcript fallback'}): ${e.tokensBefore} -> ${e.tokensAfter} tokens, ${e.messages} messages summarized; input ${e.usage.input}, cache read ${e.usage.cacheRead}, cache write ${e.usage.cacheWrite}, output ${e.usage.output}`
           log(`${entry.name}: ${message}`)

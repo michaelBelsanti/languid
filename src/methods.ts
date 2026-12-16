@@ -674,7 +674,10 @@ const writeShape: MethodShape = { collection: true, repos: ['self', 'network'], 
 
 /** A write to the agent's own public repo, through its PDS session. */
 async function publicWrite(ctx: MethodContext, nsid: string, body: Record<string, unknown>) {
-  return ctx.store.session.call<{ uri: string; cid: string }>(nsid, { body: { repo: ctx.store.entry.agent.did, ...body } })
+  const did = ctx.store.entry.agent.did
+  const result = await ctx.store.session.call<{ uri: string; cid: string }>(nsid, { body: { repo: did, ...body } })
+  if (body.collection === 'app.bsky.actor.profile' && body.rkey === 'self') ctx.store.onProfileChanged?.(did)
+  return result
 }
 
 const createRecord: Method = {

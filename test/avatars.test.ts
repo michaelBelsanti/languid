@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { METHODS, type MethodContext } from '../src/methods.ts'
 import { Avatars, imageType } from '../src/avatars.ts'
 import { AVATAR_CACHE, AVATAR_IMMUTABLE, avatarPathDid, avatarRoutes } from '../src/routes/avatars.ts'
 import type { PageCtx } from '../src/routes/ctx.ts'
@@ -17,7 +18,7 @@ const CID = 'bafkreia6dexf3tujhdxtbxqcek33nt6wcpfqboaxrzise27m53ttjsepym'
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)])
 
 /** A PDS with DID's profile (avatar CID) and NOPIC's (no avatar); counts blob fetches. */
-async function fakePds(o: { blob?: Buffer } = {}) {
+async function fakePds(o: { blob?: Buffer; picture?: () => boolean } = {}) {
   const hits = { blob: 0, record: 0 }
   const server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://x')
@@ -29,6 +30,7 @@ async function fakePds(o: { blob?: Buffer } = {}) {
     if (u.pathname === '/xrpc/com.atproto.repo.getRecord') {
       hits.record++
       const repo = u.searchParams.get('repo')
+      if (repo === DID && o.picture && !o.picture()) return json(200, { value: {} })
       if (repo === DID) return json(200, { uri: 'x', cid: 'y', value: { $type: 'app.bsky.actor.profile', avatar: { $type: 'blob', ref: { $link: CID }, mimeType: 'image/png', size: PNG.length } } })
       if (repo === NOPIC) return json(200, { uri: 'x', cid: 'y', value: { $type: 'app.bsky.actor.profile', displayName: 'No pic' } })
       return json(400, { error: 'RecordNotFound', message: 'no record' })
@@ -63,6 +65,37 @@ async function routeServer(avatars: Avatars, signedIn: boolean, limited = false)
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   return { base, close: () => new Promise<void>((r) => server.close(() => r())) }
 }
+
+test('public profile putRecord refreshes a cached initial only after success, even with an older lookup pending', async (t) => {
+  const pds = await fakePds({ picture: () => pds.hits.record >= 3 })
+  const dir = tmpDir()
+  const avatars = new Avatars({ dir, localPds: () => pds.url })
+  t.after(async () => {
+    await pds.close()
+    avatars.flush()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await avatars.ready(DID, 5000)
+  assert.equal(avatars.src(DID), undefined)
+  let fail = true
+  let refreshed: Promise<void> | undefined
+  const ctx = { store: {
+    entry: { agent: { did: DID } },
+    session: { call: async () => { if (fail) throw new Error('rejected'); return { cid: 'ok' } } },
+    onProfileChanged: (did: string) => { refreshed = avatars.profileChanged(did) },
+  } } as unknown as MethodContext
+  const put = () => METHODS.find(m => m.nsid === 'com.atproto.repo.putRecord')!.run({ collection: 'app.bsky.actor.profile', rkey: 'self', record: { avatar: { ref: { $link: CID } } } }, ctx)
+  await assert.rejects(put(), /rejected/)
+  assert.equal(refreshed, undefined)
+  assert.equal(avatars.src(DID), undefined)
+  fail = false
+  const older = avatars.profileChanged(DID)
+  await put()
+  assert.equal(avatars.src(DID), `/avatar/${DID}`)
+  await Promise.all([older, refreshed])
+  assert.equal(avatars.src(DID), `/avatar/${DID}?v=${CID}`)
+  assert.equal(pds.hits.record, 3)
+})
 
 test('imageType knows raster images by their bytes and refuses SVG and text', () => {
   assert.equal(imageType(PNG), 'image/png')

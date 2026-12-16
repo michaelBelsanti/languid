@@ -149,11 +149,29 @@ export class Avatars {
 
   /** One lookup of `did` at a time; it never rejects. */
   private refresh(did: string): Promise<void> {
-    let p = this.pending.get(did)
-    if (!p) {
-      p = this.lookup(did).finally(() => this.pending.delete(did))
-      this.pending.set(did, p)
+    return this.pending.get(did) ?? this.enqueue(did)
+  }
+
+  /** A committed profile write supersedes even a fresh negative cache entry. Serialize with any
+   * older lookup: it may already be writing the same blob file, but must not get the last word. */
+  profileChanged(did: string): Promise<void> {
+    if (!AVATAR_DID.test(did)) return Promise.resolve()
+    this.index.delete(did)
+    return this.enqueue(did, this.pending.get(did))
+  }
+
+  private enqueue(did: string, previous?: Promise<void>): Promise<void> {
+    const next = async () => {
+      if (previous) {
+        await previous
+        this.index.delete(did)
+      }
+      await this.lookup(did)
     }
+    const p = next().finally(() => {
+      if (this.pending.get(did) === p) this.pending.delete(did)
+    })
+    this.pending.set(did, p)
     return p
   }
 
