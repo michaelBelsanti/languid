@@ -291,6 +291,35 @@ export function gradeMarginHtml(message: string, mark: GradeMark | 'pending'): s
   return at(`<div class="grades" aria-label="${esc(label)}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${of ? `${pct}%` : 'n/a'}</span></div>${listHtml(rows, na)}</div>`)
 }
 
+/**
+ * A reply's grade for apps (ai.languid.thread.getItems): the rows and words the web's margin draws, as data, so an app
+ * only lays them out. `label` is the tag ("67%", "Not graded", or the arc while `pending`).
+ */
+export interface AppGrade {
+  pending?: true
+  label: string
+  /** Every grader passed (a check), or one failed (an X); absent when nothing was graded. */
+  passed?: boolean
+  /** The list's head: "2 of 3 passed", "None applied", or why it wasn't graded. */
+  head?: string
+  rows?: ({ text: string; passed: boolean; item?: true } | { text: string; group: true })[]
+  /** "2 checks not applicable", and the graders it counts. */
+  na?: { label: string; titles: string[] }
+}
+
+export function appGrade(mark: GradeMark | 'pending'): AppGrade {
+  if (mark === 'pending') return { pending: true, label: 'Evals' }
+  if (mark.skipped) return { label: 'Not graded', head: mark.enable?.graders.length ? turnOnLabel(mark.enable.graders.length) : (mark.link ?? mark.skipped) }
+  const { passed, of, failed, na, pct, rows } = gradeRows(mark)
+  return {
+    label: of ? `${pct}%` : 'n/a',
+    ...(of ? { passed: !failed } : {}),
+    head: of ? `${passed} of ${of} passed` : 'None applied',
+    rows: rows.map((r) => ('group' in r ? { text: r.text, group: true as const } : { text: r.text, passed: r.passed, ...(r.item ? { item: true as const } : {}) })),
+    ...(na.length ? { na: { label: `${na.length} ${na.length === 1 ? 'check' : 'checks'} not applicable`, titles: na.map((x) => x.title) } } : {}),
+  }
+}
+
 /** A reply's grade for the chat to put in as it comes: the reply, and the service's markup (thin clients). */
 export function gradeView(message: string, mark: GradeMark | 'pending') {
   return { message, html: gradeHtml(mark), margin: gradeMarginHtml(message, mark), ...(mark === 'pending' ? { pending: true } : {}) }

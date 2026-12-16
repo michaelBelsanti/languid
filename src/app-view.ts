@@ -105,6 +105,10 @@ export type AppItem =
   /** What the agent said, and the steps (tool calls) it took since the last thing it said, folded as the web chat folds them. */
   | {
     kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]
+    /** The reply's message record key: what its grade and feedback are keyed by. */
+    message?: string
+    /** Its grade against the agent's evals, as the web's margin draws it (src/chat-page.ts appGrade). */
+    grade?: import('./chat-page.ts').AppGrade
     /** The fold's line as the web chat words it: the step running now, else the latest ("Read the ops log"). */
     stepsTitle?: string
     /** How many steps, and how many failed ("3 steps · 1 failed"). */
@@ -114,7 +118,7 @@ export type AppItem =
 
 /** Before folding: a message's words precede its own calls. */
 export type AppMessage = Exclude<AppItem, { kind: 'reply' }>
-  | { kind: 'assistant'; text: string; at: string; calls: AppStep[]; stopReason?: string; errorMessage?: string }
+  | { kind: 'assistant'; text: string; at: string; calls: AppStep[]; stopReason?: string; errorMessage?: string; id?: string }
 export type AppRunEnd = Pick<RunRecord, 'status' | 'startedAt' | 'finishedAt' | 'error'>
 
 /** A retry can leave several failed messages, or a run can fail without writing one. Only the
@@ -124,9 +128,9 @@ export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: bo
   let cursor = 0
   const items: AppItem[] = []
   let steps: AppStep[] = []
-  function reply(at: string, text: string, failed?: RunErrorView) {
+  function reply(at: string, text: string, failed?: RunErrorView, message?: string) {
     const fold = steps.length ? { stepsTitle: stepsTitle(steps), stepsLabel: stepsLabel(steps) } : {}
-    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...fold, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
+    items.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(message ? { message } : {}), ...fold, ...(failed ? { error: failed.label, errorTone: failed.tone } : {}) })
     steps = []
   }
   for (const [i, m] of messages.entries()) {
@@ -146,7 +150,7 @@ export function appHistory(messages: AppMessage[], runs: AppRunEnd[], active: bo
     if (m.kind !== 'assistant') items.push(m)
     else {
       if (m.text) {
-        reply(m.at, m.text, m.calls.length ? undefined : failed)
+        reply(m.at, m.text, m.calls.length ? undefined : failed, m.id)
         if (!m.calls.length) failed = undefined
       }
       steps.push(...m.calls)

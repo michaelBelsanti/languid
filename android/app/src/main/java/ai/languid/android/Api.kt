@@ -86,8 +86,22 @@ sealed interface Turn {
         val text: String, val steps: Int, val calls: List<Call> = emptyList(), val error: String? = null, val errorTone: String? = null,
         /** The fold line as the service words it: the step running now or the latest, and "3 steps · 1 failed". */
         val stepsTitle: String = "", val stepsLabel: String = "",
+        /** Its grade against the agent's evals, as the web's margin draws it. */
+        val grade: Grade? = null,
     ) : Turn
 }
+
+/**
+ * A reply's grade in the service's words: the tag (`label`: "67%", "Not graded", or "Evals" while `pending`), whether
+ * every grader passed, the list's head ("2 of 3 passed"), each grader's line, and the ones that didn't apply.
+ */
+data class Grade(
+    val pending: Boolean, val label: String, val passed: Boolean?, val head: String,
+    val rows: List<GradeRow>, val naLabel: String, val naTitles: List<String>,
+)
+
+/** One line of a grade: a grader and whether it passed, or (`group`) an old eval's name over its items. */
+data class GradeRow(val text: String, val passed: Boolean, val group: Boolean, val item: Boolean)
 
 /** A step in a finished turn as the service words it: what it did, the call itself, the tool and computer, done, failed or running, and its output cut short. */
 data class Call(val what: String, val call: String, val where: String, val status: String, val output: String?)
@@ -155,7 +169,7 @@ data class RunStatus(
  * A thread as getItems lays it out: its entries, the run answering in it now and what the thread says about it
  * (Working, Waiting for approval), how many older entries were left out, and the message box's placeholder.
  */
-data class Items(val turns: List<Turn>, val run: String?, val hidden: Int, val activity: String? = null, val placeholder: String = "")
+data class Items(val turns: List<Turn>, val run: String?, val hidden: Int, val activity: String? = null, val placeholder: String = "", val gradesPending: Boolean = false)
 
 private fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key, "")
 private fun JSONObject.strOrNull(key: String): String? = if (has(key) && !isNull(key)) optString(key) else null
@@ -334,7 +348,7 @@ class Client(val login: Login) {
         val v = get("ai.languid.thread.getItems", "agent" to agent, "thread" to thread)
         return Items(
             turnsOf(v.optJSONArray("items") ?: JSONArray()), v.str("run").ifEmpty { null }, v.optInt("hidden", 0),
-            v.optJSONObject("activity")?.str("label")?.ifBlank { null }, v.str("placeholder"),
+            v.optJSONObject("activity")?.str("label")?.ifBlank { null }, v.str("placeholder"), v.optBoolean("gradesPending", false),
         )
     }
 
@@ -351,11 +365,23 @@ class Client(val login: Login) {
                         List(calls.length()) { i -> calls.getJSONObject(i) }.map { c -> Call(c.str("what"), c.str("call"), c.str("where"), c.str("status"), c.strOrNull("output")) },
                         it.strOrNull("error"), it.strOrNull("errorTone"),
                         it.str("stepsTitle"), it.str("stepsLabel"),
+                        it.optJSONObject("grade")?.let(::gradeOf),
                     )
                 }
                 else -> null
             }
         }
+
+    private fun gradeOf(g: JSONObject): Grade {
+        val rows = g.optJSONArray("rows") ?: JSONArray()
+        val na = g.optJSONObject("na")
+        val titles = na?.optJSONArray("titles") ?: JSONArray()
+        return Grade(
+            g.optBoolean("pending", false), g.str("label"), if (g.has("passed")) g.optBoolean("passed") else null, g.str("head"),
+            List(rows.length()) { rows.getJSONObject(it) }.map { GradeRow(it.str("text"), it.optBoolean("passed"), it.optBoolean("group"), it.optBoolean("item")) },
+            na?.str("label").orEmpty(), List(titles.length()) { titles.optString(it) },
+        )
+    }
 
     /** Send a message. No `approval` field: the service applies the agent's own Permissions setting. */
     fun send(agent: String, thread: String?, prompt: String, images: List<Picture> = emptyList(), computer: String? = null): Started {

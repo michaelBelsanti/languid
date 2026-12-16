@@ -133,6 +133,14 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   assert.match(mark.html, /<li class="pass" title="[^"]*"><span class="g-mark"[^]*?>Answers in grams<\/a><\/li>/, 'linked to its grader')
   assert.match(mark.html, /<li class="fail" title="[^"]*"><span class="g-mark"[^]*?>One word<\/a><\/li>/)
   assert.match(mark.html, />50%<\/button>/)
+  // Apps get the same grade as data on the reply it belongs to (thread.getItems), in the service's words.
+  const graded = (await client().threadItems(sent.thread)).items.find((it) => it.kind === 'reply' && it.message === mark.message)
+  assert.ok(graded?.kind === 'reply' && graded.grade, 'the reply carries its grade')
+  assert.equal(graded.grade.label, '50%')
+  assert.equal(graded.grade.passed, false)
+  assert.equal(graded.grade.head, '1 of 2 passed')
+  assert.deepEqual(graded.grade.rows?.map((r) => ('passed' in r ? `${r.text}:${r.passed}` : r.text)).sort(), ['Answers in grams:true', 'One word:false'])
+  assert.equal(graded.grade.na?.label, '1 check not applicable')
   // Every grader opens from the Graders list and from the margin, read out of a case or stored (2026-12-14: they 404'd).
   const clickThrough = async (why: string) => {
     const list = await (await evalsAt('')).text()

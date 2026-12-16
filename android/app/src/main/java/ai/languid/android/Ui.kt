@@ -676,9 +676,61 @@ fun AgentTurn(t: Turn.Agent, going: Boolean = false, final: Boolean = true) {
         }
         if (t.text.isNotBlank()) {
             Markdown(t.text)
-            if (final) CopyButton(t.text)
+            val grade = t.grade
+            if (final || grade != null) {
+                var showGrade by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (final) CopyButton(t.text)
+                    grade?.let { GradeTag(it, showGrade) { showGrade = !showGrade } }
+                }
+                if (grade != null) AnimatedVisibility(showGrade, enter = fadeIn(quick()) + expandVertically(quick()), exit = fadeOut(quick()) + shrinkVertically(quick())) { GradeList(grade) }
+            }
         }
         t.error?.let { Text(it, T.sm.copy(color = if (t.errorTone == "action") c.fg else c.muted)) }
+    }
+}
+
+/** A reply's grade as a tag beside Copy, as the web's phone layout has it: the check or X and the share passed; the arc while grading. */
+@Composable
+fun GradeTag(g: Grade, open: Boolean, onClick: () -> Unit) {
+    val c = T.c
+    val canOpen = !g.pending && (g.rows.isNotEmpty() || g.head.isNotBlank() || g.naTitles.isNotEmpty())
+    Row(
+        Modifier.height(28.dp).clip(Pill).border(1.dp, if (open) c.fg else c.line, Pill).let { if (canOpen) it.clickable(onClick = onClick) else it }.padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        when {
+            g.pending -> Running(c.muted, 13.dp)
+            g.passed != null -> Glyph(if (g.passed) Icons.done else Icons.x, c.fg, 13.dp)
+        }
+        Text(g.label, T.xs.copy(color = if (g.passed != null) c.fg else c.muted, fontWeight = FontWeight.Medium))
+    }
+}
+
+/** The grade opened: its head, each grader with its mark, and the ones that didn't apply, folded. */
+@Composable
+fun GradeList(g: Grade) {
+    val c = T.c
+    var na by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp).clip(Panel).border(1.dp, c.line, Panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Evals", T.label.copy(color = c.muted))
+            if (g.head.isNotBlank()) Text(g.head, T.xs.copy(color = c.muted))
+        }
+        g.rows.forEach { r ->
+            if (r.group) Text(r.text, T.xs.copy(color = c.muted), maxLines = 2)
+            else Row(Modifier.padding(start = if (r.item) 12.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(16.dp, 20.dp), contentAlignment = Alignment.Center) { Glyph(if (r.passed) Icons.done else Icons.x, if (r.passed) c.muted else c.fg, 14.dp) }
+                Text(r.text, T.sm.copy(color = if (r.passed) c.muted else c.fg), Modifier.weight(1f))
+            }
+        }
+        if (g.naTitles.isNotEmpty()) {
+            Row(Modifier.clip(Pill).clickable { na = !na }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(g.naLabel, T.xs.copy(color = c.muted))
+                Glyph(Icons.down, c.muted, 12.dp, Modifier.graphicsLayer { rotationZ = if (na) 180f else 0f })
+            }
+            if (na) g.naTitles.forEach { Text(it, T.xs.copy(color = c.faint), Modifier.padding(start = 12.dp)) }
+        }
     }
 }
 

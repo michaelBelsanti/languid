@@ -80,6 +80,10 @@
             "placeholder": {
               "type": "string",
               "description": "The message box's placeholder: Message <agent>, Answer <agent> when it asked you something, Add to the queue while a run goes."
+            },
+            "gradesPending": {
+              "type": "boolean",
+              "description": "A reply is being graded: ask again for its grade."
             }
           }
         }
@@ -243,6 +247,14 @@
         "stepsLabel": {
           "type": "string",
           "description": "How many steps, and how many failed: \"3 steps · 1 failed\"."
+        },
+        "message": {
+          "type": "string",
+          "description": "The reply's message record key, which its grade is keyed by."
+        },
+        "grade": {
+          "type": "ref",
+          "ref": "#grade"
         }
       }
     },
@@ -331,6 +343,57 @@
         },
         "running": {
           "type": "boolean"
+        }
+      }
+    },
+    "grade": {
+      "type": "object",
+      "description": "A reply's grade against the agent's evals, as the web chat's margin draws it.",
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "pending": {
+          "type": "boolean",
+          "description": "Still being graded."
+        },
+        "label": {
+          "type": "string",
+          "description": "The tag: \"67%\", \"n/a\", \"Not graded\", or \"Evals\" while pending."
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "Every grader passed; false when one failed; absent when none applied."
+        },
+        "head": {
+          "type": "string",
+          "description": "The list's head: \"2 of 3 passed\", \"None applied\", or why it wasn't graded."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "unknown",
+            "description": "{ text, passed, item? } for a grader, or { text, group: true } for an old eval's name over its items."
+          }
+        },
+        "na": {
+          "type": "object",
+          "description": "The graders that didn't apply.",
+          "required": [
+            "label",
+            "titles"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "titles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

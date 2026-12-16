@@ -5973,7 +5973,18 @@ export function createService(opts: ServeOptions) {
       // Words for the open thread, so apps draw them: the run's state while one goes, and the message box's placeholder.
       const activity = live ? threadActivity(runs.approvalsWaiting(live.id)) : undefined
       const placeholder = composerPlaceholder(whoFor(h, caller.did), { running: !!live, awaiting: !!h.awaiting(thread) })
-      return { ...appItems(h, thread, caller.did, !!live || slow), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(activity ? { activity } : {}), placeholder, ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
+      // Each graded reply's grade, the same as the web's margin (chatGrades, /grades): apps ask again while one is pending.
+      const view = appItems(h, thread, caller.did, !!live || slow)
+      const gr = await chatGrades(h, thread)
+      if (gr) {
+        const { appGrade } = await import('./chat-page.ts')
+        view.items = view.items.map((it) => {
+          if (it.kind !== 'reply' || !it.message) return it
+          const mark = gr.pending === it.message ? 'pending' : gr.marks[it.message]
+          return mark ? { ...it, grade: appGrade(mark) } : it
+        })
+      }
+      return { ...view, ...(gr?.pending ? { gradesPending: true } : {}), ...(jobs.length ? { rexJobs: jobs } : {}), ...(live ? { run: live.id } : {}), ...(activity ? { activity } : {}), placeholder, ...(slow ? { waiting: { ...WAITING_SHOWN, speed: 'slow' as const } } : {}) }
     },
     // The agent's threads, most recently active first (pi's /threads).
     // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
@@ -13092,7 +13103,7 @@ export function createService(opts: ServeOptions) {
           messages.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...sender })
         }
       } else {
-        messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage })
+        messages.push({ kind: 'assistant', text, at, calls: calls.get(m.rkey) ?? [], stopReason: m.value.stopReason, errorMessage: m.value.errorMessage, id: m.rkey })
       }
     }
     // Messages waiting for a client's turn to end (startRunNow): in the thread for every app already, as their sender sent them.

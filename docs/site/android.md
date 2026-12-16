@@ -20,6 +20,8 @@ To update, download and install the file again. Your sign-in stays.
 
 An open thread keeps itself current: messages and replies from your other devices and routines show up on their own. While the agent works, its steps stay open under what it has said so far. Messages you send meanwhile show as **Queued** until the agent reads them.
 
+When your agent's replies are graded against its evals, a reply's grade shows beside **Copy**: the share of graders it passed. Tap it to see each grader, passed or not.
+
 Under a reply, **N steps** opens the agent's work: each step's whole title, with the tool and computer under it. Tap a step to see what it ran and what came back.
 
 An approval request has **Allow**, **Deny** and, when there's a rule to save, **Always allow**. If you've allowed the same thing several times, Always allow comes first. A request to publish a site has **Preview**, which opens the draft in your browser.

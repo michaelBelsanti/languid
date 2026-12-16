@@ -368,7 +368,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             runJob?.cancel()
             runJob = viewModelScope.launch { follow(Started(run, t, 0), notify = false) }
         }
-        return changed || run != null
+        // A reply being graded: keep asking often until its grade is in.
+        return changed || run != null || got.gradesPending
     }
 
     /**
