@@ -77,7 +77,7 @@ written. It has no permission checkboxes and no daily-limit field.
   accounts in the socket's filter only when every routine names them), mirrored on the agent's state.json entry
   (`network`, by `syncNetwork` on create, update, delete and each sweep) so the listener needn't load every agent.
   A match is written to `network-listen.json` on the volume before it fires, with the cursor (a restart replays 5 s
-  before it); firing is `fireNow` under the agent lock within `dailyRuns`, key `recordKey(machine.uri, record
+  before it, or further back to a watch's own start when the socket hadn't had it, so a Delvetown connection made just before a post doesn't miss it); firing is `fireNow` under the agent lock within `dailyRuns`, key `recordKey(machine.uri, record
   uri)`, so a replay runs once. The prompt is the message, then the author (handle and DID) and the record's JSON
   (12 KB), labeled untrusted. The languid-stream app (`stream-firehose` branch, not deployed) would feed the same
   listener later; nothing about the trigger changes. `LANGUID_NETWORK_LISTEN=0` turns the socket off,

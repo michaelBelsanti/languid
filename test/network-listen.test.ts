@@ -12,6 +12,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@ear
 import { triggerWords, validateTrigger } from '../src/machines.ts'
 import {
   namesDid,
+  postNotification,
   NetworkListener,
   networkPrompt,
   parseCommit,
@@ -107,6 +108,50 @@ function fakeSocket() {
   }
   return { urls, socket, send: (data: string) => handlers.get('message')?.({ data }), closes: () => closed }
 }
+
+test('a watch that starts after the socket opened gets what came since it started, once; and a real Delvetown mention matches', async () => {
+  // Cameron's post on Delvetown, 2026-12-16 18:05:02, 16 s after spelunker connected: missed, because the socket only
+  // took the new watch at its next check and a socket starts from where it is.
+  const SPELUNKER = 'did:plc:rwxcjli3y2irycawamyon7jq'
+  const record = {
+    text: 'Testing @spelunker.languid.ai',
+    $type: 'town.delve.feed.post',
+    langs: ['en'],
+    facets: [{ $type: 'town.delve.richtext.facet', index: { byteEnd: 29, byteStart: 8 }, features: [{ did: SPELUNKER, $type: 'town.delve.richtext.facet#mention' }] }],
+    createdAt: '2026-12-16T18:05:02.257Z',
+  }
+  const delve = watch({ collection: POST, mentions: true }, { agent: 'spelunker', did: SPELUNKER, rkey: ':delvetown' })
+  assert.equal(postNotification(record, SPELUNKER), 'mention')
+  assert.ok(watchFires(delve, event(commit(POST, record, { did: 'did:plc:gfrmhdmjvxn2sjedzboeudef' }))))
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-network-since-'))
+  const file = path.join(dir, 'network-listen.json')
+  const now = Date.now()
+  let watches: NetworkWatch[] = [watch({ collection: 'town.delve.graph.follow', from: [BOB] }, { rkey: '3old' })]
+  const s = fakeSocket()
+  const host = (sock: ReturnType<typeof fakeSocket>) => ({ watches: () => watches, fire: async (): Promise<FireResult> => 'fired', log: () => undefined, socket: sock.socket, now: () => now })
+  const l = new NetworkListener(host(s), { file })
+  l.start()
+  // The socket runs a while: its cursor is now.
+  s.send(commit('town.delve.graph.follow', { subject: AGENT }, { did: ALICE, time: now * 1000 }))
+  // Delvetown connected 20 s ago: the socket reopens and goes back to then, not to its cursor.
+  watches = [...watches, { ...delve, since: now - 20_000 }]
+  l.ensure()
+  assert.equal(s.urls.length, 2)
+  assert.equal(Number(new URL(s.urls[1]).searchParams.get('cursor')), (now - 20_000) * 1000 - 5_000_000)
+  assert.deepEqual(new URL(s.urls[1]).searchParams.getAll('wantedCollections'), ['town.delve.feed.post', 'town.delve.graph.follow'])
+  // Nothing new: no reopening.
+  l.ensure()
+  assert.equal(s.urls.length, 2)
+  l.stop()
+  // A restart knows that watch already: it resumes at its cursor, not back at the watch's start.
+  const s2 = fakeSocket()
+  const l2 = new NetworkListener(host(s2), { file })
+  l2.start()
+  assert.equal(Number(new URL(s2.urls[0]).searchParams.get('cursor')), now * 1000 - 5_000_000)
+  l2.stop()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 test('the listener: one socket for what routines want, matches kept on the volume until fired, the cursor across a restart', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-network-'))

@@ -35,6 +35,11 @@ export interface NetworkWatch {
   did: string
   rkey: string
   trigger: NetworkTrigger
+  /**
+   * When it started listening (ms): a socket that opens, or reopens for it, after that goes back to then (at most a day),
+   * so what came in between isn't missed (2026-12-16: Cameron's mention 16 s after spelunker connected Delvetown).
+   */
+  since?: number
 }
 
 /** One record created, as Jetstream sent it. */
@@ -192,6 +197,8 @@ interface Pending {
 
 interface Saved {
   cursor?: number
+  /** The watches the socket had (agent/rkey), so a restart doesn't go back for them again. */
+  wired?: string[]
   seen?: string[]
   pending?: Pending[]
 }
@@ -215,6 +222,8 @@ export class NetworkListener {
   private ws: SocketLike | undefined
   /** The filter the open socket was made with: a different one reconnects at the cursor. */
   private filterKey = ''
+  /** The watches the open socket was made for (agent/rkey): one that's new goes back to its `since`. */
+  private wired = new Set<string>()
   private which = 0
   private stopped = true
   private working = false
@@ -243,6 +252,7 @@ export class NetworkListener {
       return
     }
     if (typeof s.cursor === 'number' && Number.isFinite(s.cursor)) this.cursor = s.cursor
+    this.wired = new Set(Array.isArray(s.wired) ? s.wired.filter((k): k is string => typeof k === 'string') : [])
     for (const k of Array.isArray(s.seen) ? s.seen : []) if (typeof k === 'string') this.remember(k)
     this.pending = (Array.isArray(s.pending) ? s.pending : []).filter((p) => isObj(p) && isObj(p.event) && typeof p.event.uri === 'string' && Array.isArray(p.todo))
   }
@@ -253,7 +263,7 @@ export class NetworkListener {
     this.saver = undefined
     if (!this.file) return
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
-    writeFileAtomicQuiet(this.file, JSON.stringify({ ...(this.cursor !== undefined ? { cursor: this.cursor } : {}), seen: this.seen, pending: this.pending } satisfies Saved))
+    writeFileAtomicQuiet(this.file, JSON.stringify({ ...(this.cursor !== undefined ? { cursor: this.cursor } : {}), wired: [...this.wired], seen: this.seen, pending: this.pending } satisfies Saved))
   }
 
   /** The cursor is written a few seconds after it moves (and on stop); matching events are written at once. */
@@ -277,11 +287,13 @@ export class NetworkListener {
   start() {
     if (!networkListenEnabled() || !this.stopped) return
     this.stopped = false
-    // Each minute: a routine changed elsewhere, and the waiting events tried again.
+    // Every 10 s: a routine or Delvetown setting changed elsewhere (cheap: it reads the host's state); each minute, the
+    // waiting events tried again.
+    let ticks = 0
     this.checker = setInterval(() => {
       this.ensure()
-      void this.work()
-    }, 60_000)
+      if (++ticks % 6 === 0) void this.work()
+    }, 10_000)
     this.checker.unref?.()
     this.ensure()
     void this.work()
@@ -303,7 +315,8 @@ export class NetworkListener {
     if (this.stopped) return
     const watches = this.host.watches()
     const key = JSON.stringify(socketFilter(watches))
-    if (watches.length && this.ws && key !== this.filterKey) {
+    const fresh = watches.some((w) => !this.wired.has(watchId(w)) && typeof w.since === 'number')
+    if (watches.length && this.ws && (key !== this.filterKey || fresh)) {
       const ws = this.ws
       this.ws = undefined
       ws.close(1000)
@@ -315,6 +328,7 @@ export class NetworkListener {
       ws.close(1000)
       // Nobody listens: a routine made later starts from then, not from now.
       this.cursor = undefined
+      this.wired = new Set()
       this.save()
     }
   }
@@ -322,12 +336,18 @@ export class NetworkListener {
   private url(): string {
     const list = NETWORK_JETSTREAMS()
     const base = list[this.which % list.length]
-    const f = socketFilter(this.host.watches())
+    const watches = this.host.watches()
+    const f = socketFilter(watches)
     this.filterKey = JSON.stringify(f)
     const q = new URLSearchParams()
     for (const c of f.collections) q.append('wantedCollections', c)
     for (const d of f.dids ?? []) q.append('wantedDids', d)
-    if (this.cursor !== undefined) q.set('cursor', String(Math.max(this.cursor - REWIND_US, this.now() * 1000 - MAX_REPLAY_US)))
+    // Back to the cursor, or further for a watch this socket hasn't had: to when it started. Replays are skipped by key,
+    // and firing checks the watch's own start too.
+    const starts = watches.filter((w) => !this.wired.has(watchId(w)) && typeof w.since === 'number' && Number.isFinite(w.since)).map((w) => w.since! * 1000)
+    this.wired = new Set(watches.map(watchId))
+    const from = Math.min(this.cursor ?? Number.POSITIVE_INFINITY, ...starts)
+    if (Number.isFinite(from)) q.set('cursor', String(Math.max(from - REWIND_US, this.now() * 1000 - MAX_REPLAY_US)))
     return `${base.replace(/\/+$/, '')}/subscribe?${q}`
   }
 

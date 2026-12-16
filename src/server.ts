@@ -14349,7 +14349,7 @@ export function createService(opts: ServeOptions) {
         Object.values(reads.view().agents).flatMap((a) => [
           ...(a.network ?? []).map((n) => ({ agent: a.name, did: a.agent.did, rkey: n.rkey, trigger: { collection: n.collection, ...(n.from ? { from: [...n.from] } : {}), ...(n.mentions ? { mentions: true as const } : {}) } })),
           // Delvetown wakes (wakeDelve): posts that name the agent, while it's connected.
-          ...(a.delve?.listen ? [{ agent: a.name, did: a.agent.did, rkey: DELVE_WATCH, trigger: { collection: 'town.delve.feed.post', mentions: true as const } }] : []),
+          ...(a.delve?.listen ? [{ agent: a.name, did: a.agent.did, rkey: DELVE_WATCH, trigger: { collection: 'town.delve.feed.post', mentions: true as const }, ...(a.delve.since && Number.isFinite(Date.parse(a.delve.since)) ? { since: Date.parse(a.delve.since) } : {}) }] : []),
         ]),
       fire: async (w, e) => {
         if (w.rkey === DELVE_WATCH) return wakeDelve(w.agent, e)
