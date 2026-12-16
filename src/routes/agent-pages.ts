@@ -59,6 +59,8 @@ export interface AgentPagesDeps {
   setGrading: (h: Harness, on: boolean) => Promise<unknown>
   /** Split the agent's cases into graders for good, once (src/graders.ts migrateRepo). */
   migrateGraders: (h: Harness, o?: { force?: boolean }) => Promise<unknown>
+  /** Grade a thread's latest reply again, now (after the owner turns graders on from the chat). */
+  regradeLatest: (h: Harness, thread: string) => boolean
   /** Shorthand titles for graders without one (Languid's house model). */
   titlesMade: (h: Harness) => Promise<number>
   /** Where the owner signs in again so graders can be saved, when their sign-in can't yet. */
@@ -79,7 +81,7 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
   const {
     isHttps, store, withLock, ownerActor, ownerModels, keepRunnable, ownerFunded, startRun, runs,
     machinesOf, createMachine, updateMachine, deleteMachine, syncHook, hookUrlOf,
-    pendingRequests, invalidateWatch, gradingView, migrateGraders, titlesMade, graderSignInUrl, setGrading, startDurableEval,
+    pendingRequests, invalidateWatch, gradingView, migrateGraders, regradeLatest, titlesMade, graderSignInUrl, setGrading, startDurableEval,
     askedSleep, sleepFailures, sleepRunning, sleepFailedFor, jobFailed,
   } = deps
 
@@ -795,6 +797,8 @@ export function agentPagesHandlers(ctx: PageCtx, deps: AgentPagesDeps) {
           }
           invalidateWatch(name, NSID.evalGrader)
           log(`${who.handle} turned on ${n} of ${name}'s graders from the chat`)
+          // Its latest reply is graded on them now, not only the next one.
+          if (at && n) regradeLatest(h, at.thread)
           return back({ text: n ? `Grading live replies on ${n === 1 ? 'one grader' : `${n} graders`}.` : 'Those graders are already on.' }, at)
         }
         if (action === 'grader-group') {

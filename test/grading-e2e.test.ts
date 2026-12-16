@@ -235,8 +235,11 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const off = await client().run('And for 1 kg?', { thread: sent.thread })
   await waitFor(async () => (await client().getRun(off.run)).status !== 'running', { label: 'the second run to finish' })
   let offer = ''
+  let offered = ''
   await waitFor(async () => {
-    offer = (await grades()).marks.find((m) => /Turn on 3 graders/.test(m.html))?.html ?? ''
+    const m = (await grades()).marks.find((x) => /Turn on 3 graders/.test(x.html))
+    offer = m?.html ?? ''
+    offered = m?.message ?? ''
     return !!offer
   }, { label: 'the Turn on offer', everyMs: 100 })
   const ticked = [...offer.matchAll(/<input type="checkbox" name="grader" value="([^"]+)" checked>/g)].map((m) => m[1].replace(/&amp;/g, '&'))
@@ -250,6 +253,8 @@ test('a finished turn is graded against the evals, shown beside the reply, and a
   const stored = await new SpaceRepo(owner, entry.space).list<{ enabled?: boolean }>(NSID.evalGrader)
   assert.deepEqual(stored.map((r) => r.value.enabled), [true, true, true])
   assert.doesNotMatch((await grades()).marks.map((m) => m.html).join(''), /Turn on/, 'on now: nothing left to offer')
+  // And that reply is graded on them now, not only the next one.
+  await waitFor(async () => (await grades()).marks.some((m) => m.message === offered && /aria-label="Evals \d+ of \d+ passed"/.test(m.html)), { label: 'the reply graded after Turn on', timeoutMs: 30_000 })
   // Not from this service's own page: refused.
   const cross = await fetch(`${url}/agents/${handle}/evals`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${web}`, origin: 'https://evil.invalid', 'content-type': 'application/x-www-form-urlencoded' }, body: form })
   assert.equal(cross.status, 403)

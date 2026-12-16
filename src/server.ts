@@ -3284,6 +3284,19 @@ export function createService(opts: ServeOptions) {
     keepGradeQueue()
     if (!grading) void drainGrades()
   }
+  /**
+   * Grade a thread's latest reply again, now (the chat's "Turn on N graders"): its last finished run goes on the queue
+   * and its "Not graded" note is dropped, so the margin waits for the grade. False when there's nothing to grade.
+   */
+  const regradeLatest = (h: Harness, thread: string): boolean => {
+    const rec = h.runRecords().find((r) => r.value.thread === thread && r.value.status === 'done' && r.value.kind !== 'helper')?.value
+    if (!rec || gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread && j.finishedAt === rec.finishedAt)) return false
+    const reply = h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)
+    if (reply) gradeSkips.delete(`${h.entry.name}|${reply.rkey}`)
+    const before = gradeQueue.length
+    queueGrade(h, rec)
+    return gradeQueue.length > before
+  }
   const drainGrades = async () => {
     grading = true
     try {
@@ -15825,6 +15838,7 @@ export function createService(opts: ServeOptions) {
     invalidateWatch,
     gradingView,
     migrateGraders,
+    regradeLatest,
     titlesMade,
     graderSignInUrl,
     setGrading,
