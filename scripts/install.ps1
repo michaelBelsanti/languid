@@ -99,9 +99,28 @@ function Test-NodeOk([string]$exe) {
 function Find-GitBash {
   @("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe", (Join-Path $OwnGit 'bin\bash.exe')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
+# The file's SHA-256 as lowercase hex. Get-FileHash lives in a script module that Windows PowerShell 5.1 can fail to
+# load, as under Git Bash (client 1.34.0); then .NET hashes the file, then certutil. Nothing found throws.
+function Get-Sha256([string]$path) {
+  if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) {
+    try { return (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant() } catch {}
+  }
+  try {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($path)
+    try { return ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant() } finally { $stream.Dispose(); $sha.Dispose() }
+  } catch {}
+  $certutil = 'certutil.exe'
+  if ($env:SystemRoot -and (Test-Path (Join-Path $env:SystemRoot 'System32\certutil.exe'))) { $certutil = Join-Path $env:SystemRoot 'System32\certutil.exe' }
+  try {
+    $hex = (& $certutil -hashfile $path SHA256) | ForEach-Object { ($_ -replace '\s', '').ToLowerInvariant() } | Where-Object { $_ -match '^[0-9a-f]{64}$' } | Select-Object -First 1
+    if ($LASTEXITCODE -eq 0 -and $hex) { return $hex }
+  } catch {}
+  Fail "could not compute a SHA-256 checksum of $path (no Get-FileHash, .NET SHA256 or certutil)"
+}
 function Get-Verified([string]$url, [string]$out, [string]$sha256) {
   try { Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing } catch { Fail "could not download ${url}: $($_.Exception.Message)" }
-  if ((Get-FileHash -Path $out -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha256.ToLowerInvariant()) { Remove-Item -Force $out -ErrorAction SilentlyContinue; Fail "checksum mismatch for $url" }
+  if ((Get-Sha256 $out) -cne $sha256.ToLowerInvariant()) { Remove-Item -Force $out -ErrorAction SilentlyContinue; Fail "checksum mismatch for $url" }
 }
 function Install-OwnNode {
   Say 'getting Node (this PC has no Node 22.18 or newer)...'
@@ -228,7 +247,7 @@ function Install-Languid {
   try {
     Say 'downloading languid...'
     try { Invoke-WebRequest -Uri $Tarball -OutFile $Tgz -UseBasicParsing } catch { Fail "could not download ${Tarball}: $($_.Exception.Message)" }
-    if ((Get-FileHash -Path $Tgz -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ReleaseSha256) { Fail 'release checksum mismatch; nothing changed' }
+    if ((Get-Sha256 $Tgz) -cne $ReleaseSha256) { Fail 'release checksum mismatch; nothing changed' }
     $script:LanguidStep = 'unpack'
     New-Item -ItemType Directory -Force -Path $New | Out-Null
     & tar -xzf $Tgz -C $New --strip-components=1

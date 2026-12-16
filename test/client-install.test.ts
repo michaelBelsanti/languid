@@ -54,7 +54,11 @@ test('Unix installer verifies archives, records version, locks, and restores fai
 })
 test('Windows installer verifies before extraction and records the same installation fields', () => {
   const ps1 = renderClientInstaller(fs.readFileSync(new URL('../scripts/install.ps1', import.meta.url), 'utf8'), 'https://example.test', { version: '1.2.3', revision: 'a'.repeat(40), sha256: 'b'.repeat(64), tarball: 'https://example.test/archive/' + 'a'.repeat(40) })
-  assert.ok(ps1.indexOf('Get-FileHash') < ps1.indexOf('& tar -xzf'))
+  assert.ok(ps1.indexOf('(Get-Sha256 $Tgz) -cne $ReleaseSha256') < ps1.indexOf('& tar -xzf'))
+  // Windows PowerShell 5.1 under Git Bash may not load Get-FileHash (client 1.34.0): .NET, then certutil, else it fails.
+  assert.doesNotMatch(ps1.replace(/# The file's SHA-256[\s\S]*?\n}\n/, ''), /Get-FileHash/)
+  assert.match(ps1, /\[System\.Security\.Cryptography\.SHA256\]::Create\(\)/); assert.match(ps1, /-hashfile \$path SHA256/)
+  assert.match(ps1, /Fail "could not compute a SHA-256 checksum/)
   assert.match(ps1, /client-install\.json/); assert.match(ps1, /\$Swapped -and -not \$Committed/)
   assert.doesNotMatch(ps1, /@(VERSION|SHA256|REVISION|SERVICE|TARBALL)@/)
   // A bare `npx` resolves to npx.ps1, which the default execution policy refuses (r-jt6iaa).
