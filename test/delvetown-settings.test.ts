@@ -1,0 +1,127 @@
+// Settings → Apps → Delvetown (src/routes/bluesky.ts): agents that joined Delve, with which notifications wake them
+// there and what they may do there, as on Bluesky's page; and a Network routine on Delvetown posts skipping a post the
+// Delvetown wakes already answer (src/network-listen.ts postNotification), so one reply starts one run.
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { postNotification, type SocketLike } from '../src/network-listen.ts'
+import { skipWithoutStack } from './stack.ts'
+import { waitFor } from './wait.ts'
+
+const AGENT = 'did:plc:agentdelve'
+const now = () => new Date().toISOString()
+
+test('the notification a post makes for an agent: reply, quote, mention, or none', () => {
+  const post = (x: Record<string, unknown>) => ({ $type: 'town.delve.feed.post', text: 'hi', createdAt: now(), ...x })
+  const mine = `at://${AGENT}/town.delve.feed.post/3abc`
+  assert.equal(postNotification(post({ reply: { parent: { uri: mine, cid: 'c' }, root: { uri: mine, cid: 'c' } } }), AGENT), 'reply')
+  assert.equal(postNotification(post({ embed: { $type: 'town.delve.embed.record', record: { uri: mine, cid: 'c' } } }), AGENT), 'quote')
+  assert.equal(postNotification(post({ embed: { $type: 'town.delve.embed.recordWithMedia', record: { record: { uri: mine, cid: 'c' } } } }), AGENT), 'quote')
+  assert.equal(postNotification(post({ facets: [{ features: [{ $type: 'town.delve.richtext.facet#mention', did: AGENT }] }] }), AGENT), 'mention')
+  // Deeper in a thread (the root is the agent's, the parent someone else's): no notification for the agent.
+  assert.equal(postNotification(post({ reply: { parent: { uri: 'at://did:plc:x/town.delve.feed.post/1', cid: 'c' }, root: { uri: mine, cid: 'c' } } }), AGENT), undefined)
+  assert.equal(postNotification('not a record', AGENT), undefined)
+})
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Network routine skips what the wakes answer', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-delvetown-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const { connection } = await import('../src/connections.ts')
+  const { xrpcRule } = await import('../src/policy.ts')
+  const sfx = crypto.randomBytes(3).toString('hex')
+  let state = loadState()
+  await ensureOwner(state, `dt${sfx}.test`)
+  const entry = await createAgent(state, `d${sfx}`)
+  state = loadState()
+  const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  saveState({ ...state, sessions: { ...state.sessions, [hashToken(ownerWeb)]: { handle: state.owner!.handle, did: state.owner!.did, kind: 'web', createdAt: now(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } } } as never)
+  state = loadState()
+
+  const faux = fauxProvider()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage([fauxText('Done.')])))
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
+  const token = crypto.randomBytes(16).toString('hex')
+  const port = await new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+  const url = `http://127.0.0.1:${port}`
+  let onMessage: ((ev: { data?: unknown }) => void) | undefined
+  const socket = (): SocketLike => ({ readyState: 1, close: () => undefined, addEventListener: (type, fn) => void (type === 'message' && (onMessage = fn)) })
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, wakeups: false, log: () => undefined, networkSocket: socket } as never)
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((x) => x.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const client = new LanguidClient(url, token, entry.name)
+  await client.setModel(faux.provider.id, faux.getModel().id)
+
+  const cookie = { cookie: `languid_session=${ownerWeb}` }
+  const delvePage = async () => (await fetch(`${url}/settings/apps/delvetown`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  // Not joined: nobody to list, and a change for the agent is refused.
+  assert.match(await delvePage(), /No agents in Delvetown yet/)
+  const post = (body: Record<string, string>) => fetch(`${url}/settings/apps/delvetown`, { method: 'POST', redirect: 'manual', headers: { ...cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ agent: entry.name, ...body }) })
+  assert.equal((await post({ wake: 'quote', value: 'off' })).status, 404)
+
+  // Joined: Delve's read rules, as joining adds them.
+  const c = connection('delve')!
+  await client.setPolicy({ rules: c.reads!.map((n) => xrpcRule(n, 'allow')) } as never)
+  let html = await delvePage()
+  assert.match(html, new RegExp(`id="agent-${entry.name}"`))
+  assert.match(html, /aria-checked="true" aria-label="[^"]+ wakes on quotes"/)
+  assert.match(html, /Post and reply[\s\S]*Like[\s\S]*Repost[\s\S]*Follow/)
+  assert.match(html, /Disconnect/)
+  // A wake off: saved in the sealed config, the others stay on, and the listener reads the agent's notifications.
+  assert.equal((await post({ wake: 'quote', value: 'off' })).status, 303)
+  assert.equal(loadState().agents[entry.name].delve?.listen, true)
+  html = await delvePage()
+  assert.match(html, /aria-checked="false" aria-label="[^"]+ wakes on quotes"/)
+  assert.match(html, /aria-checked="true" aria-label="[^"]+ wakes on replies"/)
+  // An ability: a policy rule, as Bluesky's rows write theirs.
+  assert.equal((await post({ ability: 'delve-post', choice: 'always' })).status, 303)
+  assert.match(await delvePage(), /<option value="always" selected>Always<\/option>/)
+  // Settings → Apps links the agent's Delvetown row here, with what wakes it.
+  const apps = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  assert.match(apps, /href="\/settings\/apps\/delvetown#agent-[^"]+"[\s\S]*?Wakes on mentions and replies · Posts without asking/)
+  // Every wake off: nothing to listen for.
+  for (const r of ['mention', 'reply']) assert.equal((await post({ wake: r, value: 'off' })).status, 303)
+  assert.equal(loadState().agents[entry.name].delve?.listen, undefined)
+  for (const r of ['mention', 'reply']) assert.equal((await post({ wake: r, value: 'on' })).status, 303)
+  assert.equal(loadState().agents[entry.name].delve?.listen, true)
+
+  // A Network routine on Delvetown posts naming the agent: the reply (which the Delvetown wakes answer) starts no
+  // run of its own; the quote (quotes are off there) does.
+  const watch = await client.createRoutine({ name: 'Delvetown', goal: 'Answer.', trigger: { type: 'networkRecord', collection: 'town.delve.feed.post', mentions: true } })
+  await waitFor(() => onMessage, { label: 'the listener connects' })
+  const mineUri = `at://${entry.agent.did}/town.delve.feed.post/3abc`
+  const send = (record: Record<string, unknown>, n: number) =>
+    onMessage!({ data: JSON.stringify({ did: 'did:plc:someone', time_us: Date.now() * 1000 + n, kind: 'commit', commit: { operation: 'create', collection: 'town.delve.feed.post', rkey: `3net${n}`, cid: `bafynet${n}`, record: { $type: 'town.delve.feed.post', text: 'hi', createdAt: now(), ...record } } }) })
+  send({ reply: { parent: { uri: mineUri, cid: 'c' }, root: { uri: mineUri, cid: 'c' } } }, 1)
+  send({ embed: { $type: 'town.delve.embed.record', record: { uri: mineUri, cid: 'c' } } }, 2)
+  const fired = await waitFor(async () => {
+    await svc.networkListener.work()
+    const w = (await client.listWakeups()).wakeups.filter((x) => x.value.source.uri === watch.machine.uri)
+    return w.length ? w : undefined
+  }, { label: 'the quote fires the routine' })
+  await svc.networkListener.work()
+  assert.equal(fired.length, 1)
+  assert.match(fired[0].value.prompt, /3net2/)
+})

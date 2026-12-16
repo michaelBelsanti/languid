@@ -711,7 +711,7 @@ export class AgentStore {
     if (this.config.messaging !== undefined) this.config = { ...this.config, messaging: undefined }
     // Nor what lets others in (members too) or spends credit on its own (Bluesky wake, Colibri, scheduled evals): a later putConfig
     // would seal them as the owner's.
-    for (const k of ['bskyWake', 'tangled', 'colibri', 'evals', 'members', 'accountGates'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
+    for (const k of ['bskyWake', 'delveWake', 'tangled', 'colibri', 'evals', 'members', 'accountGates'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
@@ -1144,12 +1144,12 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync' | 'speed'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'delveWake' | 'tangled' | 'accountGates' | 'backgroundSpeed' | 'importSync' | 'speed'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'tangled' in patch || 'accountGates' in patch || 'importSync' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'delveWake' in patch || 'tangled' in patch || 'accountGates' in patch || 'importSync' in patch })
     })
   }
 
@@ -1264,15 +1264,32 @@ export class AgentStore {
     }, key)
   }
 
-  /** Delve wakes it on mentions, replies and quotes while connected (src/connections.ts), from now on. */
+  /** Delve wakes it while connected (src/connections.ts), on the notifications its owner left on (all three at first), from now on. */
   setDelveListen(on: boolean) {
-    if (!!this.entry.delve?.listen === on) return
+    const listen = on && this.delveWakeReasons().size > 0
+    if (!!this.entry.delve?.listen === listen) return
     this.setBsky((b) => {
-      if (on) {
+      if (listen) {
         b.listen = true
         b.since = new Date().toISOString()
       } else delete b.listen
     }, 'delve')
+  }
+
+  /** Which Delvetown notifications wake it while Delve is connected: the sealed config's `delveWake`, all three when it has none. */
+  delveWakeReasons(): Set<BskyReason> {
+    const w = this.configTrusted ? this.config.delveWake : undefined
+    if (!w || typeof w !== 'object') return new Set(BSKY_WAKE_REASONS)
+    return new Set(BSKY_WAKE_REASONS.filter((r) => w[r] === true))
+  }
+
+  /** Turn waking on one kind of Delvetown notification on or off; the listener follows while Delve is connected. */
+  async setDelveWake(on: boolean, reason: BskyReason, connected: boolean) {
+    const next = this.delveWakeReasons()
+    if (on) next.add(reason)
+    else next.delete(reason)
+    await this.updateConfig({ delveWake: Object.fromEntries(BSKY_WAKE_REASONS.map((r) => [r, next.has(r)])) as Record<BskyReason, boolean> })
+    this.setDelveListen(connected)
   }
 
   setBskyRoute(root: string, thread: string, key: 'bsky' | 'delve' = 'bsky') {

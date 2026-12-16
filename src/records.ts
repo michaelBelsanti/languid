@@ -494,6 +494,8 @@ export interface AgentConfig {
   limitGuests?: boolean
   /** Which Bluesky notifications wake the agent (src/bsky-listen.ts): `true` (older configs) is all three. Off by default. Counted only in a config the service sealed. */
   bskyWake?: boolean | { mention?: boolean; reply?: boolean; quote?: boolean }
+  /** Which Delvetown notifications wake the agent while Delve is connected (src/connections.ts), as `bskyWake`. Absent: all three. Counted only in a config the service sealed. */
+  delveWake?: { mention?: boolean; reply?: boolean; quote?: boolean }
   /**
    * Tangled wakes (src/tangled-listen.ts): on, the repos (or accounts, every repo of theirs) it watches, and who may wake it by
    * mentioning it (default collaborators). Off by default. Counted only in a config the service sealed.

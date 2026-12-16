@@ -81,7 +81,7 @@ import { stateReader, type StateView } from './state-access.ts'
 import { ACCOUNTS_CLOSED, agentRefusal, FREE_HOSTED_AGENTS, pdsAccountsOpen, grandfatherFamiliars, hostedAgentsOf, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
-import { ABILITIES, abilityChoice, } from './abilities.ts'
+import { ABILITIES, abilityChoice, DELVE_ABILITIES } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { setExecPools } from './exec-check.ts'
 import { openRex, rexJobs } from './rex-service.ts'
@@ -252,7 +252,7 @@ import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.
 import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
-import { MAX_FROM, NetworkListener, networkPrompt, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
+import { MAX_FROM, NetworkListener, networkPrompt, postNotification, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -13710,6 +13710,8 @@ export function createService(opts: ServeOptions) {
       let n = woke
       const h = await store(agent, null)
       if (!h.entry.delve?.listen) return false
+      // Settings → Apps → Delvetown: the kinds its owner turned off don't wake it.
+      if (!h.delveWakeReasons().has(n.reason)) return `${n.reason === 'reply' ? 'replies' : `${n.reason}s`} are off in its Delvetown settings`
       const owner = h.entry.owner ?? reads.installOwner()
       if (!owner) throw new Error('the agent has no owner')
       const self = h.entry.agent.did
@@ -13871,6 +13873,10 @@ export function createService(opts: ServeOptions) {
           const since = Date.parse(m.value.enabledAt ?? m.value.createdAt)
           if (Number.isFinite(since) && Math.floor(e.timeUs / 1000) < since) return 'gone' as const
           if (!watchFires({ ...w, trigger: t }, e)) return 'gone' as const
+          // A post whose notification already wakes the agent (Delvetown or Bluesky wakes): that run answers it, not a second.
+          const wakes = e.collection === 'town.delve.feed.post' && h.entry.delve?.listen ? h.delveWakeReasons() : e.collection === 'app.bsky.feed.post' && h.entry.bsky?.listen ? h.bskyWakeReasons() : undefined
+          const kind = wakes && postNotification(e.record, h.entry.agent.did)
+          if (kind && wakes.has(kind)) return 'covered' as const
           if (runsToday(m, h.recordsOf<Wakeup>(NSID.wakeup), Date.now()) >= m.value.dailyRuns) return 'full' as const
           const prompt = networkPrompt(m.value.goal, e, handle && handle !== e.did ? handle : undefined)
           return (await fireNow(h, recordKey(m.uri, e.uri), m, prompt)) ? ('fired' as const) : ('repeat' as const)
@@ -14308,6 +14314,7 @@ export function createService(opts: ServeOptions) {
         base: agentBase(name),
         bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
         tangled: { on: h.tangledSettings().on, watching: h.tangledSettings().watch.length },
+        delve: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.delveWakeReasons().has(r)), post: abilityChoice(rules, DELVE_ABILITIES[0]) },
         ...(colibriEnabled()
           ? {
               colibri: {

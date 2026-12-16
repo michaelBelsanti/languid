@@ -41,6 +41,17 @@ export const ABILITIES: readonly Ability[] = [
   { id: 'web-fetch', group: 'Web', label: 'Read web pages', rules: [{ method: 'ai.languid.web.fetch' }], fallback: 'always' },
 ]
 
+/**
+ * Delvetown's rows (Settings → Apps → Delvetown, src/bluesky-page.ts): the same records as Bluesky's under town.delve.*.
+ * Reading needs no row: connecting Delve allows its reads (src/connections.ts). Not on the agent's Permissions tab.
+ */
+export const DELVE_ABILITIES: readonly Ability[] = [
+  { id: 'delve-post', group: 'Delvetown', label: 'Post and reply', rules: bskyWrite('town.delve.feed.post'), fallback: 'ask' },
+  { id: 'delve-like', group: 'Delvetown', label: 'Like', rules: bskyWrite('town.delve.feed.like'), fallback: 'ask' },
+  { id: 'delve-repost', group: 'Delvetown', label: 'Repost', rules: bskyWrite('town.delve.feed.repost'), fallback: 'ask' },
+  { id: 'delve-follow', group: 'Delvetown', label: 'Follow', rules: bskyWrite('town.delve.graph.follow'), fallback: 'ask' },
+]
+
 const KEYS = ['method', 'collection', 'rkey', 'repo', 'service', 'xrpc', 'public'] as const
 /** Whether a rule is one of a row's, whatever its effect. A rule saved before rules had `write` (undefined) still counts. */
 const sameShape = (r: PolicyRule, t: Omit<PolicyRule, 'effect'>) => KEYS.every((k) => r[k] === t[k]) && (r.write === undefined || r.write === t.write)

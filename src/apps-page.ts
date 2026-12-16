@@ -46,6 +46,8 @@ export interface AppsView {
     base: string
     /** What wakes the agent on Bluesky, in order: mention, reply, quote. */
     bluesky: { wake: ('mention' | 'reply' | 'quote')[]; post: Choice }
+    /** What wakes the agent on Delvetown and whether it posts there, once it joined (src/connections.ts). */
+    delve?: { wake: ('mention' | 'reply' | 'quote')[]; post: Choice }
     /** Tangled wakes (src/tangled-page.ts): on, and how many repositories or accounts it watches. */
     tangled?: { on: boolean; watching: number }
     /** Colibri is on for this service; `spaces` whether the agent has joined one; `listening` false for an agent on its owner's unlabelled account. */
@@ -142,7 +144,9 @@ export function appsHubPage(v: AppsView): Page {
       conns
         .filter((c) => c.kind === 'atproto' && c.connected)
         .map((c) =>
-          plainRow(
+          c.id === 'delve' && a.delve
+            ? linkRow(`/settings/apps/delvetown#agent-${encodeURIComponent(a.name)}`, c.name.slice(0, 1), a.delve.wake.length > 0, 'Delvetown', sub([c.what, wakeWords(a.delve.wake), postWords(a.delve.post)]), '', c.id)
+            : plainRow(
             c.name.slice(0, 1),
             true,
             c.name,

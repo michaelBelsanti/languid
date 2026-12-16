@@ -56,7 +56,7 @@ export interface SocketLike {
 }
 
 /** What a firing came to: a run queued, one already queued for that record, or the routine refused it. */
-export type FireResult = 'fired' | 'repeat' | 'gone' | 'full'
+export type FireResult = 'fired' | 'repeat' | 'gone' | 'full' | 'covered'
 
 export interface NetworkListenHost {
   /** Every enabled network routine now. */
@@ -130,6 +130,24 @@ export function watchFires(w: NetworkWatch, e: NetworkEvent): boolean {
   if (w.trigger.from && !w.trigger.from.includes(e.did)) return false
   if (w.trigger.mentions && !namesDid(e.record, w.did)) return false
   return true
+}
+
+/**
+ * The notification a post makes for `did` in a Bluesky-shaped app (Bluesky, Delvetown): a reply to its post, a quote of
+ * it, or a mention in a facet; undefined when none. A network routine on that app's posts skips one whose notification
+ * already wakes the agent (src/bsky-listen.ts), so one reply never starts two runs.
+ */
+export function postNotification(record: unknown, did: string): 'reply' | 'quote' | 'mention' | undefined {
+  if (!isObj(record)) return undefined
+  const inRepo = (uri: unknown) => typeof uri === 'string' && uri.startsWith(`at://${did}/`)
+  const reply = isObj(record.reply) ? record.reply : undefined
+  if (reply && isObj(reply.parent) && inRepo(reply.parent.uri)) return 'reply'
+  const embed = isObj(record.embed) ? record.embed : undefined
+  const quoted = embed && (isObj(embed.record) && isObj(embed.record.record) ? embed.record.record : embed.record)
+  if (isObj(quoted) && inRepo(quoted.uri)) return 'quote'
+  const facets = Array.isArray(record.facets) ? record.facets : []
+  for (const f of facets) for (const x of isObj(f) && Array.isArray(f.features) ? f.features : []) if (isObj(x) && x.did === did) return 'mention'
+  return undefined
 }
 
 /** A Jetstream message, read: its cursor, and the record when it's a create. Updates and deletes fire nothing. */

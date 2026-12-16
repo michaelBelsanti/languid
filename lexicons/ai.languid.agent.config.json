@@ -53,6 +53,10 @@
             "type": "unknown",
             "description": "Which Bluesky notifications wake the agent: an object { mention?, reply?, quote? } of booleans, or true (older records) for all three. Off by default."
           },
+          "delveWake": {
+            "type": "unknown",
+            "description": "Which Delvetown notifications wake the agent while Delve is connected: an object { mention?, reply?, quote? } of booleans. Absent: all three."
+          },
           "tangled": { "type": "ref", "ref": "#tangled" },
           "accountGates": { "type": "ref", "ref": "#accountGates" },
           "evals": { "type": "ref", "ref": "#evals" },
