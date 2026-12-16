@@ -7353,24 +7353,22 @@ export function createService(opts: ServeOptions) {
     // gets, with the same caps. Turns the owner's push channel on, as allowing it in a browser does.
     'ai.languid.notify.registerDevice': async ({ endpoint, keys, label }, caller) => {
       if (!vapidKeys()) throw new XrpcHttpError(501, 'NotConfigured', "push isn't set up on this service")
-      const state = readState()
       let device: { id: string; label: string }
       try {
-        device = addAppDevice(state, caller.did, { endpoint, keys }, typeof label === 'string' ? label : '')
+        device = editState((state) => {
+          const d = addAppDevice(state, caller.did, { endpoint, keys }, typeof label === 'string' ? label : '')
+          setOn(state, caller.did, 'push', true)
+          return d
+        })
       } catch (e) {
         throw invalid(errMsg(e))
       }
-      setOn(state, caller.did, 'push', true)
-      saveState(state)
       log(`${caller.handle ?? caller.did} registered a phone for push (${device.label})`)
       return { id: device.id }
     },
     'ai.languid.notify.unregisterDevice': async ({ endpoint }, caller) => {
       if (typeof endpoint !== 'string' || !endpoint) throw invalid('endpoint must be the push endpoint registered')
-      const state = readState()
-      const removed = removePushEndpoint(state, caller.did, endpoint)
-      if (removed) saveState(state)
-      return { removed }
+      return { removed: editState((state) => removePushEndpoint(state, caller.did, endpoint)) }
     },
     'ai.languid.thread.rename': async ({ agent, thread, title }, caller) => {
       const s = await store(agent, caller.did)
