@@ -1601,19 +1601,16 @@ const STYLE = [
     '.msgr .m-rows{flex:1;overflow-y:auto;padding:0 var(--s-2) var(--s-2);scrollbar-width:thin}' +
     '.msgr .m-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px var(--s-2);border-radius:14px;color:var(--fg);text-decoration:none;transition:background var(--fast)}' +
     '.msgr .m-item:hover .m-row{background:var(--tint)}.msgr .m-row[aria-current]{background:var(--tint2)}.msgr .m-item[hidden]{display:none}' +
-    // Each row's gear to the agent's Settings: on hover or focus, in place of the time, over the row's end on a solid pill; always on the open agent's row,
-    // which keeps room for it so its time and marks stay in view (a hover never resizes anything).
-    '.msgr .m-item{position:relative}.msgr .m-item:has(.m-row[aria-current]) .m-row{padding-right:48px}' +
-    '.msgr .m-set{position:absolute;right:var(--s-2);top:50%;transform:translateY(-50%);width:32px;height:32px;box-sizing:border-box;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg);color:var(--fg);visibility:hidden}' +
-    '.msgr .m-set svg{width:16px;height:16px}.msgr .m-set:hover{background:linear-gradient(var(--tint2),var(--tint2)) var(--bg)}.msgr .m-set:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}' +
-    '.msgr .m-item:is(:hover,:focus-within,:has(.m-row[aria-current])) .m-set{visibility:visible}' +
-    '.msgr .m-item:is(:hover,:focus-within):not(:has(.m-row[aria-current])) .m-t{visibility:hidden}' +
-    `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;border:1.5px solid var(--fg);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1;position:relative}` +
+    // Reserve the gear's width on the name line only. The preview spans both columns.
+    '.msgr .m-item{position:relative}.msgr .m-set{position:absolute;right:var(--s-2);top:6px;width:24px;height:24px;display:grid;place-items:center;border-radius:var(--r-pill);color:var(--fg);visibility:hidden}' +
+    '.msgr .m-set svg{width:16px;height:16px}.msgr .m-set:hover{background:var(--tint2)}.msgr .m-set:focus-visible{outline:1.5px solid var(--fg)}' +
+    '.msgr .m-item:is(:hover,:focus-within) .m-set{visibility:visible}.msgr .m-item:is(:hover,:focus-within) .m-t{visibility:hidden}' +
+    `.msgr .m-av{grid-row:span 2;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-pill);font-family:${DISPLAY};font-size:1rem;line-height:1;position:relative}` +
     // The picture covers the ring and the initial; with none (a transparent image) or a failed load, they show through.
-    '.msgr .m-av img{position:absolute;inset:-1.5px;width:calc(100% + 3px);height:calc(100% + 3px);max-width:none;border-radius:var(--r-pill);object-fit:cover}' +
+    '.msgr .m-av img{position:absolute;inset:0;width:100%;height:100%;max-width:none;border-radius:var(--r-pill);object-fit:cover}' +
     '.msgr .m-nm{font-size:.9375rem;font-weight:var(--w-medium);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '.msgr .m-t{justify-self:end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px}' +
-    '.msgr .m-spin{animation:rtspin 1s linear infinite}' +
+    '.msgr .m-t{min-width:24px;justify-content:flex-end;display:flex;align-items:center;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}.msgr .m-t svg{width:14px;height:14px}' +
+    '.msgr .m-spin{position:absolute;inset:-4px;width:44px;height:44px;animation:rtspin 1s linear infinite}' +
     '.msgr .m-pv{grid-column:2/4;font-size:.8125rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msgr .m-row.wait .m-pv{color:var(--fg)}' +
     '}',
   '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin,.msgr .m-spin{animation:none}}',
@@ -1679,7 +1676,7 @@ export const APP_RAIL = '<!--languid:app-rail-->'
 export const APP_LIST = '<!--languid:app-list-->'
 
 /** A plain arc that turns: a running agent in the Messenger column. */
-export const MSGR_ARC = '<svg class="m-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="Running"><path d="M12 4a8 8 0 0 1 8 8"/></svg>'
+export const MSGR_ARC = '<svg class="m-spin" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="Running"><path d="M22 2a20 20 0 0 1 20 20"/></svg>'
 
 /** Where the server puts the agent switcher (see agentSwitch) in an agent page's header, or nothing on other pages. */
 export const APP_AGENT = '<!--languid:app-agent-->'

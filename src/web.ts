@@ -286,19 +286,19 @@ export function messengerOrder(rows: MessengerRow[]): MessengerRow[] {
  * The Messenger column (Cameron, 2026-12-15: "like Grok Bot … talk to lots of agents easily"; a toggle in Settings → Layout):
  * beside the rail, every agent of the owner's, newest activity first, each with its picture over its initial (Cameron, 2026-12-16:
  * "can you add profile pics there please"; this list only), its name, a short time and its
- * last message on one line. Running: an arc in place of the time; waiting on the owner: the Inbox mark, and the line in ink.
- * A search field filters by name (NAV_JS). Each row has a gear to the agent's Settings, shown on hover or focus and always on the open
- * agent's row (Cameron, 2026-12-16: he and a tester hunted for agent settings). Hidden on a phone, where the drawer stays.
+ * last message on one line. Running: an arc around the avatar; waiting on the owner: the Inbox mark, and the line in ink.
+ * A search field filters by name (NAV_JS). Each row has a gear to the agent's Settings, shown over the time on hover or focus
+ * (Cameron, 2026-12-16: he and a tester hunted for agent settings). Hidden on a phone, where the drawer stays.
  */
 export function messengerColumn(rows: MessengerRow[], o: { current?: string; now?: number } = {}): string {
   const row = (r: MessengerRow) => {
-    const side = r.state === 'running' ? MSGR_ARC : r.state === 'waiting' ? ICON_INBOX.replace('aria-hidden="true"', 'role="img" aria-label="Waiting for approval"') : r.at ? esc(ago(r.at, o.now)) : ''
+    const side = r.state === 'waiting' ? ICON_INBOX.replace('aria-hidden="true"', 'role="img" aria-label="Waiting for approval"') : r.at ? esc(ago(r.at, o.now)) : ''
     const line = r.text ? `${r.you ? 'You: ' : ''}${r.text}` : r.handle
     const cls = ['m-row', r.state === 'waiting' ? 'wait' : ''].filter(Boolean).join(' ')
     return (
       `<div class="m-item" data-name="${esc(r.label.toLowerCase())} ${esc(r.handle.toLowerCase())}">` +
       `<a class="${cls}" href="${esc(agentBase(r.name))}" data-nav="messenger"${r.name === o.current ? ' aria-current="page"' : ''}>` +
-      `<span class="m-av" aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}${r.avatar ? `<img src="${esc(r.avatar)}" alt="" width="36" height="36" decoding="async" loading="lazy">` : ''}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>` +
+      `<span class="m-av"><span aria-hidden="true">${esc(initialOf(r.label).toUpperCase())}</span>${r.avatar ? `<img src="${esc(r.avatar)}" alt="" width="36" height="36" decoding="async" loading="lazy">` : ''}${r.state === 'running' ? MSGR_ARC : ''}</span><span class="m-nm">${esc(r.label)}</span><span class="m-t">${side}</span><span class="m-pv">${esc(line)}</span></a>` +
       `<a class="m-set" href="${esc(agentBase(r.name))}/settings" title="Settings" aria-label="Settings for ${esc(r.label)}" data-nav="messenger-settings">${NAV_GEAR}</a></div>`
     )
   }

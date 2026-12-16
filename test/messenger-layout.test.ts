@@ -32,10 +32,10 @@ test('the column lists agents newest first, unloaded ones last, with initial, ti
   assert.deepEqual(names, ['Void', 'Scout', 'Blip', 'Larry', 'Cold'])
   // The open agent is marked, and only it.
   assert.equal(html.match(/aria-current/g)?.length, 1)
-  assert.match(html, /<a class="m-row" href="\/agents\/void"[^>]*aria-current="page"><span class="m-av" aria-hidden="true">V<img /)
+  assert.match(html, /<a class="m-row" href="\/agents\/void"[^>]*aria-current="page"><span class="m-av"><span aria-hidden="true">V<\/span><img /)
   assert.match(html, /<span class="m-t">2m<\/span><span class="m-pv">It continues the earlier post\.<\/span>/)
-  // Running: an arc for the time. Waiting: the Inbox mark, the row marked so its line is in ink, and "You:" for the owner's words.
-  assert.match(html, /<span class="m-nm">Scout<\/span><span class="m-t"><svg class="m-spin"[^>]*aria-label="Running"/)
+  // Running: an arc around the avatar. Waiting: the Inbox mark, the row marked so its line is in ink, and "You:" for the owner's words.
+  assert.match(html, /<span class="m-av"><span aria-hidden="true">S<\/span><svg class="m-spin"[^>]*aria-label="Running"[^]*?<\/svg><\/span><span class="m-nm">Scout<\/span><span class="m-t">1h/)
   assert.match(html, /<a class="m-row wait" href="\/agents\/blip"[^]*?aria-label="Waiting for approval"[^]*?<span class="m-pv">You: post the launch thread<\/span>/)
   // Older than a week: the date. Not loaded: the handle and no time.
   assert.match(html, /<span class="m-t">Dec 1<\/span>/)
@@ -43,7 +43,7 @@ test('the column lists agents newest first, unloaded ones last, with initial, ti
   // Searchable by name and handle; names escaped.
   assert.match(html, /data-name="void void\.test"/)
   // Pictures (Cameron, 2026-12-16): over the initial, from the avatar proxy; none, and the initial alone.
-  assert.match(html, /<span class="m-av" aria-hidden="true">V<img src="\/avatar\/did:plc:void\?v=bafy" alt="" width="36" height="36" decoding="async" loading="lazy"><\/span>/)
+  assert.match(html, /<span class="m-av"><span aria-hidden="true">V<\/span><img src="\/avatar\/did:plc:void\?v=bafy" alt="" width="36" height="36" decoding="async" loading="lazy"><\/span>/)
   assert.equal(html.match(/<img /g)?.length, 1)
   assert.match(messengerColumn([{ name: 'x', label: '<b>', handle: 'x.test', text: '<i>' }]), /&#60;b&#62;[^]*&#60;i&#62;/)
   // Each row has a gear to that agent's Settings, beside the row's link, named for screen readers (Cameron, 2026-12-16).
@@ -155,15 +155,20 @@ test('on a computer the column sits beside the rail and moves the chat over; on 
       assert.equal(Math.round(m.acts.top), Math.round(m.crumb.top + (m.crumb.height - m.acts.height) / 2), `buttons beside the title (${where})`)
       assert.ok(m.acts.right <= size.width, `buttons on screen (${where})`)
       assert.ok(m.scroll <= 0, `no sideways scroll (${where})`)
-      // The gear: always on the open agent's row, clear of its time; on another row only on hover, the row's size unchanged.
-      const gear = await page.evaluate(() => {
-        const cur = document.querySelector('.m-item:has([aria-current])')!
-        const r = (e: Element) => e.getBoundingClientRect()
-        return { set: r(cur.querySelector('.m-set')!), t: r(cur.querySelector('.m-t')!), shown: getComputedStyle(cur.querySelector('.m-set')!).visibility, other: getComputedStyle(document.querySelector('.m-item:not(:has([aria-current])) .m-set')!).visibility }
-      })
-      assert.equal(gear.shown, 'visible', `gear on the open row (${where})`)
-      assert.ok(gear.t.right <= gear.set.left, `its time clear of the gear (${where})`)
-      assert.equal(gear.other, 'hidden', `no gear on other rows (${where})`)
+      const current = page.locator('.m-item:has([aria-current])')
+      const preview = current.locator('.m-pv')
+      const bounds = await preview.boundingBox()
+      assert.equal(await current.locator('.m-set').isVisible(), false)
+      await current.locator('.m-row').focus()
+      await page.keyboard.press('Tab')
+      assert.ok(await current.locator('.m-set').evaluate(el => el === document.activeElement))
+      assert.equal(await current.locator('.m-t').isVisible(), false)
+      assert.deepEqual(await preview.boundingBox(), bounds)
+      assert.ok((await current.locator('.m-set').boundingBox())!.y + 24 <= bounds!.y)
+      assert.ok(await page.locator('.m-spin').evaluate(el => {
+        const ring = el.getBoundingClientRect(), av = el.parentElement!.getBoundingClientRect()
+        return ring.left < av.left && ring.right > av.right && ring.top < av.top && ring.bottom > av.bottom
+      }))
       const larry = page.locator('.m-item', { has: page.locator('.m-nm', { hasText: 'Larry' }) })
       const before = await larry.boundingBox()
       await larry.hover()
