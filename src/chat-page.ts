@@ -171,6 +171,9 @@ export interface GradeMark {
   results: { title: string; item?: string; passed: boolean; text?: string; href?: string }[]
   /** The graders that didn't come up in this turn: left out of the list and the score, counted in one line that opens. */
   na?: { title: string; text?: string; href?: string }[]
+  /** Not graded, and why ("No graders on"): the service decides, the margin shows a quiet tag. `href`: where to fix it. */
+  skipped?: string
+  href?: string
 }
 
 /** A grade's lines as drawn: a grader with its mark, or (an old grade) an eval's name over its items. */
@@ -223,6 +226,7 @@ function naHtml(na: NonNullable<GradeMark['na']>): string {
  */
 export function gradeHtml(mark: GradeMark | 'pending'): string {
   if (mark === 'pending') return `<span class="grade-pop"><span class="grade-tag pending" aria-hidden="true">${GRADE_ARC}</span></span>`
+  if (mark.skipped) return `<span class="grade-pop"><span class="grade-tag skipped" title="${esc(mark.skipped)}">Not graded</span></span>`
   const { passed, of, failed, label, na, pct, rows } = gradeRows(mark)
   const score = of ? `${pct}%` : 'n/a'
   return (
@@ -248,6 +252,7 @@ const listHtml = (rows: GradeRow[], na: NonNullable<GradeMark['na']>) => {
 export function gradeMarginHtml(message: string, mark: GradeMark | 'pending'): string {
   const at = (inner: string) => `<div class="grade-at" data-message="${esc(message)}">${inner}</div>`
   if (mark === 'pending') return at(`<div class="grades pending" role="status" aria-label="Grading against evals"><div class="g-head"><span class="g-label">Evals</span>${GRADE_ARC}</div></div>`)
+  if (mark.skipped) return at(`<div class="grades skipped"><div class="g-head"><span class="g-label">Evals</span></div><p class="g-skip">${mark.href ? `<a href="${esc(mark.href)}">${esc(mark.skipped)}</a>` : esc(mark.skipped)}</p></div>`)
   const { of, label, na, pct, rows } = gradeRows(mark)
   return at(`<div class="grades" aria-label="${esc(label)}"><div class="g-head"><span class="g-label">Evals</span><span class="g-score">${of ? `${pct}%` : 'n/a'}</span></div>${listHtml(rows, na)}</div>`)
 }

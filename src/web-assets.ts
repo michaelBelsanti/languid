@@ -1451,6 +1451,7 @@ const STYLE = [
   'body.rt #log .grade-pop{position:relative;display:inline-flex;align-items:center}',
   'body.rt #log .feedback .grade-tag{display:inline-flex;align-items:center;gap:4px;width:auto;height:22px;margin-left:var(--s-2);padding:0 8px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg);font:inherit;font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}',
   'body.rt #log .feedback .grade-tag:hover,body.rt #log .feedback .grade-tag[aria-expanded=true]{border-color:var(--fg);color:var(--fg)}body.rt #log .feedback .grade-tag:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:2px}',
+  'body.rt #log .grades .g-skip{margin:0}body.rt #log .grades .g-skip a{color:inherit}body.rt #log .grade-tag.skipped{cursor:default}',
   'body.rt #log .grade-tag.pending{cursor:default}body.rt #log .grade-tag.some-failed{color:var(--fg)}body.rt #log .grade-tag svg{width:12px;height:12px}',
   // Its list: a popover under the tag, solid, one line a grader.
   'body.rt #log .grade-panel{position:absolute;z-index:30;top:calc(100% + 6px);left:var(--s-2);display:flex;flex-direction:column;gap:var(--s-2);width:18rem;max-width:calc(100vw - 2rem);max-height:22rem;overflow:auto;padding:var(--s-3) var(--s-4);border:1px solid var(--line);border-radius:var(--r-block);background:var(--bg);color:var(--fg);font-size:var(--t-sm);line-height:1.4;box-sizing:border-box;text-align:left}',

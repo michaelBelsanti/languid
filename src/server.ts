@@ -1235,7 +1235,7 @@ export function createService(opts: ServeOptions) {
   const WATCH_MS = 2 * 60_000
   const invalidateWatch = (agentName: string, collection: string) => {
     watchCache.delete(`${agentName}|${collection}`)
-    // A changed eval changes what replies are graded on (gradeQuestionsOf keeps them 10 minutes).
+    // A changed eval changes what replies are graded on (gradeQuestionsOf keeps them a minute).
     if (collection === NSID.evalCase || collection === NSID.evalGrader) {
       gradeQuestionsCache.delete(agentName)
       graderIndexCache.delete(agentName)
@@ -3239,7 +3239,9 @@ export function createService(opts: ServeOptions) {
   const gradeQuestionsOf = async (h: Harness, start = 0) => {
     const g = await import('./grading.ts')
     const had = gradeQuestionsCache.get(h.entry.name)
-    if (had && Date.now() - had.at < 10 * 60_000) return g.graderQuestions(had.graders, start)
+    // Kept a minute, and never an empty list: an agent turning its own graders on (enableGrader) writes no record this
+    // service watches, and a cached none skipped every reply for ten minutes after (cypress, 2026-12-16).
+    if (had && had.graders.length && Date.now() - had.at < 60_000) return g.graderQuestions(had.graders, start)
     const [evals, gr] = await Promise.all([import('./evals.ts'), import('./graders.ts')])
     const { graders } = await evals.agentEvals({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry, { holdout: true, authors: ['owner', 'holdout'] })
     const live = gr.liveGraders(graders)
@@ -3406,6 +3408,12 @@ export function createService(opts: ServeOptions) {
    * A thread's grades for the chat page (chat-page.ts gradeHtml), by the reply's rkey; with a reply of the thread
    * still waiting in the queue, the newest reply that has none is pending. Undefined with grading off.
    */
+  /** Replies a grade was skipped for, and why (the last 500), so their margin says "Not graded" instead of waiting. */
+  const gradeSkips = new Map<string, string>()
+  const noteSkip = (agent: string, rkey: string, why: string) => {
+    gradeSkips.set(`${agent}|${rkey}`, why)
+    if (gradeSkips.size > 500) gradeSkips.delete(gradeSkips.keys().next().value!)
+  }
   const chatGrades = async (h: Harness, thread: string): Promise<import('./chat-page.ts').ChatGrades | undefined> => {
     if (!h.config.evals?.grade) return undefined
     const grades = await cachedGrades(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${errMsg(e)}`), []))
@@ -3425,6 +3433,11 @@ export function createService(opts: ServeOptions) {
           results: g.results.filter(notReplay).map((r) => ({ title: r.title, ...(r.item ? { item: r.item } : {}), passed: r.passed, ...about(r) })),
           ...(g.notApplicable?.filter(notReplay).length ? { na: g.notApplicable.filter(notReplay).map((x) => ({ title: x.item ? `${x.title}: ${x.item}` : x.title, ...about(x) })) } : {}),
         }
+    for (const m of h.messages) {
+      if (m.value.thread !== thread || m.value.role !== 'assistant' || marks[m.rkey]) continue
+      const why = gradeSkips.get(`${h.entry.name}|${m.rkey}`)
+      if (why) marks[m.rkey] = { results: [], skipped: why, ...(why === 'No graders on' ? { href: `${agentBase(h.entry.name)}/evals` } : {}) }
+    }
     const waiting = gradeQueue.some((j) => j.name === h.entry.name && j.thread === thread)
     const last = waiting ? h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt)).at(-1)?.rkey : undefined
     return { marks, ...(last && !marks[last] ? { pending: last } : {}) }
@@ -3473,13 +3486,21 @@ export function createService(opts: ServeOptions) {
     const { AUTO_MODEL } = await import('./auto-approve.ts')
     // Decision models only (Cameron, 2026-12-10): pennies per thousand replies. No credit, no grading.
     // Each skip is logged: a reply that's never graded says why in the log (2026-12-14: grades missing with no trace).
-    if (!decisionUsable(reads.view(), job.owner)) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge or no credit`)
+    // Why a reply wasn't graded, kept for its margin: a skipped reply shows "Not graded", never a spinner (2026-12-16:
+    // cypress's margin spun forever, its graders all off).
+    const replyOf = async () => (await import('./grading.ts')).turnText(h, job.thread, job).reply?.rkey
+    const skip = async (why: string, line: string) => {
+      const rkey = await replyOf().catch((e: unknown) => void log(`grading: ${job.name}'s skipped reply not found: ${errMsg(e)}`))
+      if (rkey) noteSkip(job.name, rkey, why)
+      log(line)
+    }
+    if (!decisionUsable(reads.view(), job.owner)) return skip('No credit for grading', `grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge or no credit`)
     const judge = decisionJudge(job.owner, job.name)
-    if (!judge) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge`)
+    if (!judge) return skip('No judge', `grading: ${job.name}'s reply in ${job.thread} skipped: no decision judge`)
     const g = await import('./grading.ts')
     // A reply's finish time picks where the graders start: over the cap, each reply leaves out a different few.
     const { questions, skipped } = await gradeQuestionsOf(h, Math.floor((Date.parse(job.finishedAt) || Date.now()) / 1000))
-    if (!questions.length) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no enabled graders`)
+    if (!questions.length) return skip('No graders on', `grading: ${job.name}'s reply in ${job.thread} skipped: no enabled graders`)
     const turn = g.turnText(h, job.thread, job)
     if (!turn.reply) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: no reply in the run`)
     const asked = questions.filter((q) => !q.live)
@@ -3487,17 +3508,17 @@ export function createService(opts: ServeOptions) {
     const spent = gradeSpent.get(job.name)?.day === day ? gradeSpent.get(job.name)!.usd : 0
     const cost = asked.length ? g.gradeCost(turn.text, asked) : 0
     const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
-    if (spent + cost > cap) return log(`grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
+    if (spent + cost > cap) return skip('Daily grading limit reached', `grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
     gradeSpent.set(job.name, { day, usd: spent + cost })
     // One pick per judge question: pass, fail, or not something this turn is about (left out of the score).
-    if (asked.length && !judge.grade) return log(`grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
+    if (asked.length && !judge.grade) return skip('No judge', `grading: ${job.name}'s reply in ${job.thread} skipped: the judge can't grade`)
     const picks = asked.length && judge.grade ? await judge.grade(asked.map((q) => q.question), turn.text) : []
     // Code graders are decided by code on the turn's calls and reply, never asked.
     const answers = questions.map((q) => (q.live ? g.liveCode(q.live, turn.final, turn.calls, { events: turn.events, ...(job.via ? { via: job.via } : {}) }) : picks[asked.indexOf(q)]))
     const of = (q: (typeof questions)[number]) => ({ check: q.name, title: q.title, ...(q.item ? { item: q.item } : {}), ...(q.grader ? { grader: q.grader } : {}), ...(q.version ? { version: q.version } : {}) })
     const notApplicable = questions.filter((_, i) => answers[i] === 'na').map(of)
     const results = questions.flatMap((q, i) => (answers[i] === 'pass' || answers[i] === 'fail' ? [{ ...of(q), passed: answers[i] === 'pass' }] : []))
-    if (!results.length && !notApplicable.length) return log(`grading: ${job.name}'s reply in ${job.thread}: the judge gave no clear answer`)
+    if (!results.length && !notApplicable.length) return skip('The judge gave no clear answer', `grading: ${job.name}'s reply in ${job.thread}: the judge gave no clear answer`)
     const failed = results.filter((r) => !r.passed).length
     const grade: import('./grading.ts').Grade = {
       message: turn.reply.uri,

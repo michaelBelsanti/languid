@@ -50,6 +50,11 @@ test('the chat page: each graded reply has its graders and share passed in its r
   assert.match(h, />100%<\/button>/)
   // None applied: "n/a", still opens.
   assert.match(gradeHtml({ results: [], na: [{ title: 'Signs off' }] }), /aria-label="Evals: none applied"[^>]*data-grade-open>n\/a<\/button>/)
+  // Not graded (2026-12-16, cypress: no graders on): a quiet tag and the reason, never a spinner that never ends.
+  const skipped = { results: [], skipped: 'No graders on', href: '/agents/scout/evals' }
+  assert.equal(gradeHtml(skipped), '<span class="grade-pop"><span class="grade-tag skipped" title="No graders on">Not graded</span></span>')
+  assert.equal(gradeMarginHtml('r9', skipped), '<div class="grade-at" data-message="r9"><div class="grades skipped"><div class="g-head"><span class="g-label">Evals</span></div><p class="g-skip"><a href="/agents/scout/evals">No graders on</a></p></div></div>')
+  assert.doesNotMatch(gradeView('r9', skipped).html + gradeView('r9', skipped).margin, /spin|pending/)
   // A grade from before graders: an eval's name over its items, each with its own mark.
   const items = { results: [{ title: 'Voice', item: 'Plain words', passed: true }, { title: 'Voice', item: 'No exclamation marks', passed: false }] }
   assert.match(gradeHtml(items), /<li class="g-group" title="Voice">Voice<\/li><li class="pass g-item" title="Plain words">[^]*?<li class="fail g-item" title="No exclamation marks">/)
