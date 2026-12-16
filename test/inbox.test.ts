@@ -2,16 +2,32 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { admits, answersOwed, convoOf, DEFAULT_POLICY, handleMatches, inboxAllows, inboxEnabled, inboxOf, inboxScope, isInboxNotice, parsePolicy, policyOf, SenderLimit } from '../src/inbox.ts'
+import { admits, answersOwed, configOf, convoOf, DEFAULT_ACCEPT, handleMatches, inboxAllows, inboxEnabled, inboxOf, inboxScope, isInboxNotice, parseSettings, settingsOf, SenderLimit } from '../src/inbox.ts'
+
+const rules = (r: Parameters<typeof settingsOf>[0]) => settingsOf(r).accept
 
 const none = async () => ({ following: false, followedBy: false })
 
-test('the default lets in mutuals only', async () => {
-  assert.deepEqual(policyOf(undefined), { domains: [], allow: [], follows: false, mutuals: true })
-  const p = policyOf(undefined)
-  assert.equal((await admits(p, { did: 'did:plc:a' }, [], none)).ok, false)
-  assert.equal((await admits(p, { did: 'did:plc:a' }, [], async () => ({ following: true, followedBy: false }))).ok, false, 'a follow alone is not a mutual')
-  assert.deepEqual(await admits(p, { did: 'did:plc:a' }, [], async () => ({ following: true, followedBy: true })), { ok: true, why: 'mutuals' })
+test('by default mutuals and your other agents can message, and nobody wakes the agent', async () => {
+  const d = settingsOf(undefined)
+  assert.deepEqual(d.accept, { domains: [], allow: [], follows: false, mutuals: true, colleagues: true })
+  assert.equal(d.wake.on, false)
+  assert.equal((await admits(d.accept, { did: 'did:plc:a' }, [], none)).ok, false)
+  assert.equal((await admits(d.accept, { did: 'did:plc:a' }, [], async () => ({ following: true, followedBy: false }))).ok, false, 'a follow alone is not a mutual')
+  assert.deepEqual(await admits(d.accept, { did: 'did:plc:a' }, [], async () => ({ following: true, followedBy: true })), { ok: true, why: 'mutuals' })
+  assert.deepEqual(await admits(d.accept, { did: 'did:plc:a' }, [], none, () => true), { ok: true, why: 'colleague' })
+})
+
+test('a list saved before the split still wakes the agent, for the senders it lists', () => {
+  const legacy = settingsOf({ allow: ['did:plc:ops'], mutuals: true })
+  assert.deepEqual(legacy.accept.allow, ['did:plc:ops'])
+  assert.equal(legacy.wake.on, true)
+  assert.deepEqual(legacy.wake.allow, ['did:plc:ops'])
+  // Saved again, it takes the split shape, and stays as it was.
+  assert.deepEqual(settingsOf(configOf(legacy)), legacy)
+  // A split config with wakes off: who can message stays; nobody wakes.
+  const off = settingsOf({ allow: ['did:plc:ops'], wake: { on: false, allow: ['did:plc:ops'] } })
+  assert.equal(off.wake.on, false)
 })
 
 test('handle patterns: exact, or anything under a *.domain', () => {
@@ -24,7 +40,7 @@ test('handle patterns: exact, or anything under a *.domain', () => {
 })
 
 test('any rule admits; the messaging deny list wins; no follow lookup when not needed', async () => {
-  const p = policyOf({ domains: ['*.languid.ai'], allow: ['did:plc:listed', 'bob.test'], mutuals: true })
+  const p = rules({ domains: ['*.languid.ai'], allow: ['did:plc:listed', 'bob.test'], mutuals: true })
   let asked = 0
   const rel = async () => {
     asked++
@@ -36,20 +52,28 @@ test('any rule admits; the messaging deny list wins; no follow lookup when not n
   assert.equal(asked, 0)
   assert.deepEqual(await admits(p, { did: 'did:plc:listed' }, ['did:plc:listed'], rel), { ok: false, why: 'blocked' })
   // An unverified handle is no handle: only the DID counts.
-  assert.equal((await admits(policyOf({ domains: ['*.languid.ai'], mutuals: false }), { did: 'did:plc:x' }, [], rel)).ok, false)
+  assert.equal((await admits(rules({ domains: ['*.languid.ai'], mutuals: false }), { did: 'did:plc:x' }, [], rel)).ok, false)
   // A lookup that fails admits nobody.
-  assert.equal((await admits(policyOf({ follows: true }), { did: 'did:plc:x' }, [], async () => Promise.reject(new Error('down')))).ok, false)
-  assert.deepEqual(await admits(policyOf({ follows: true, mutuals: false }), { did: 'did:plc:x' }, [], async () => ({ following: true, followedBy: false })), { ok: true, why: 'follows' })
+  assert.equal((await admits(rules({ follows: true }), { did: 'did:plc:x' }, [], async () => Promise.reject(new Error('down')))).ok, false)
+  assert.deepEqual(await admits(rules({ follows: true, mutuals: false }), { did: 'did:plc:x' }, [], async () => ({ following: true, followedBy: false })), { ok: true, why: 'follows' })
 })
 
-test('the policy the owner sends: checked, tidied, the rest kept', () => {
-  const old = { domains: ['*.a.test'], mutuals: false }
-  assert.deepEqual(parsePolicy({ allow: ['@Bob.Test', 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', 'bob.test'] }, old), { domains: ['*.a.test'], allow: ['bob.test', 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'], follows: false, mutuals: false })
-  assert.deepEqual(parsePolicy({ follows: true, domains: [] }, old), { ...DEFAULT_POLICY, follows: true, mutuals: false })
-  assert.throws(() => parsePolicy({ domains: ['not a domain'] }, undefined), /domains/)
-  assert.throws(() => parsePolicy({ allow: ['*.wild.test'] }, undefined), /allow/)
-  assert.throws(() => parsePolicy({ mutuals: 'yes' }, undefined), /mutuals/)
-  assert.throws(() => parsePolicy({ allow: Array.from({ length: 201 }, (_, i) => `a${i}.test`) }, undefined), /200/)
+test('what the owner sends: who can message at the top, who wakes under wake; checked, tidied, the rest kept', () => {
+  const old = { domains: ['*.a.test'], mutuals: false, wake: { on: false } }
+  const a = parseSettings({ allow: ['@Bob.Test', 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', 'bob.test'] }, old)
+  assert.deepEqual(a.accept, { domains: ['*.a.test'], allow: ['bob.test', 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'], follows: false, mutuals: false, colleagues: true })
+  assert.equal(a.wake.on, false)
+  assert.deepEqual(parseSettings({ follows: true, domains: [] }, old).accept, { ...DEFAULT_ACCEPT, follows: true, mutuals: false })
+  const w = parseSettings({ wake: { on: true, allow: ['ops.languid.ai'] } }, old)
+  assert.deepEqual(w.wake, { on: true, domains: [], allow: ['ops.languid.ai'], follows: false, mutuals: false, colleagues: false })
+  assert.deepEqual(w.accept.domains, ['*.a.test'], 'who can message stays')
+  assert.throws(() => parseSettings({ domains: ['not a domain'] }, undefined), /domains/)
+  assert.throws(() => parseSettings({ allow: ['*.wild.test'] }, undefined), /allow/)
+  assert.throws(() => parseSettings({ mutuals: 'yes' }, undefined), /mutuals/)
+  assert.throws(() => parseSettings({ wake: { allow: ['*.x.test'] } }, undefined), /wake\.allow/)
+  assert.throws(() => parseSettings({ wake: { on: 'yes' } }, undefined), /wake\.on/)
+  assert.throws(() => parseSettings({ wake: [] }, undefined), /wake is an object/)
+  assert.throws(() => parseSettings({ allow: Array.from({ length: 201 }, (_, i) => `a${i}.test`) }, undefined), /200/)
 })
 
 test('the per-sender limit counts an hour per agent and sender', () => {

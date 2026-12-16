@@ -165,7 +165,7 @@ import { WakeupBackoff } from './wakeup-backoff.ts'
 import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
 import { dmPage, SENDERS_PER_PAGE, type DmSender } from './dm-page.ts'
-import { admits, createInbox, inboxAllows, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parsePolicy as parseInboxPolicy, policyOf } from './inbox.ts'
+import { admits, configOf, createInbox, inboxAllows, inboxEnabled, inboxOf, InboxIndex, isInboxNotice, parseSettings as parseInboxSettings, settingsOf as inboxSettingsOf, type Rules as InboxRulesSet } from './inbox.ts'
 import { GroupError, GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, agentCollectionScope, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
@@ -725,6 +725,15 @@ export function createService(opts: ServeOptions) {
   /** Whether an agent has an inbox: LANGUID_INBOX's scope (src/inbox.ts inboxAllows). */
   const hasInbox = (a: { agent: { did: string }; owner?: string; self?: boolean } | undefined): boolean =>
     !!a && inboxEnabled().on && inboxAllows({ did: a.agent.did, owner: a.owner, self: a.self }, { installOwner: reads.installOwner(), maintainers: maintainerAccountDids() })
+  /** Whether two DIDs are agents on this Languid with the same owner (colleagues, src/inbox.ts). */
+  const sameOwner = (a: string, b: string): boolean => {
+    if (a === b) return false
+    const agents = Object.values(reads.view().agents)
+    const of = (did: string) => agents.find((x) => x.agent.did === did)
+    const x = of(a)
+    const y = of(b)
+    return !!x && !!y && (x.owner ?? reads.installOwner()) === (y.owner ?? reads.installOwner())
+  }
   /** Inbox messages (src/inbox.ts): each agent's inbox Space, its notices, and who wakes it. */
   const dmInbox = createInbox({
     index: new InboxIndex(),
@@ -741,8 +750,9 @@ export function createService(opts: ServeOptions) {
     privateSpace: (agent) => reads.requireAgent(agent).space,
     policy: async (agent) => {
       const h = await store(agent, null)
-      return { policy: policyOf(h.inboxPolicy()), deny: h.messaging().deny ?? [] }
+      return { settings: inboxSettingsOf(h.inboxPolicy()), deny: h.messaging().deny ?? [] }
     },
+    colleague: (agentDid, did) => sameOwner(agentDid, did),
     relationship: (actor, other) => bskyRelationship(actor, other),
     verifiedHandle: (did) => verifiedHandle(did, reads.view().pds),
     deliver: async (agentDid, sender, text, clientMessageId, meta) => {
@@ -9341,15 +9351,13 @@ export function createService(opts: ServeOptions) {
   }
 
   // Whose inbox messages wake an agent (src/inbox.ts). Owner only: the agent never changes its own list.
+  /** One set of rules in words, for the policy's lines (a client shows them as they are). */
+  const rulesWords = (r: InboxRulesSet): string =>
+    [r.mutuals ? 'Bluesky mutuals' : '', r.follows ? 'accounts the agent follows on Bluesky' : '', r.colleagues ? 'your other agents' : '', ...r.allow, ...r.domains].filter(Boolean).join(', ') || 'nobody'
   const inboxView = async (h: Harness) => {
-    const p = policyOf(h.inboxPolicy())
-    const lines = [
-      'Anyone can write to this agent\'s inbox; only these senders wake it. It can read the rest itself.',
-      p.domains.length ? `Handles: ${p.domains.join(', ')}.` : 'No handles or domains listed.',
-      p.allow.length ? `Accounts: ${p.allow.join(', ')}.` : 'No accounts listed.',
-      p.mutuals && p.follows ? 'Accounts it follows on Bluesky.' : p.mutuals ? 'Accounts it follows that follow it back.' : p.follows ? 'Accounts it follows on Bluesky.' : 'Nobody by Bluesky follows.',
-    ]
-    return { inbox: inboxOf(h.entry.agent.did), ...p, lines }
+    const st = inboxSettingsOf(h.inboxPolicy())
+    const lines = [`Can message: ${rulesWords(st.accept)}.`, st.wake.on ? `Wakes ${h.entry.agent.handle}: ${rulesWords(st.wake)}.` : `Wakes ${h.entry.agent.handle}: nobody. Messages wait for the agent's next turn.`]
+    return { inbox: inboxOf(h.entry.agent.did), ...st.accept, wake: st.wake, lines }
   }
   queries['ai.languid.inbox.getPolicy'] = async (input, caller) => {
     const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
@@ -9360,12 +9368,12 @@ export function createService(opts: ServeOptions) {
     const h = await store(name, caller.did)
     let next
     try {
-      next = parseInboxPolicy((input ?? {}) as Record<string, unknown>, h.inboxPolicy())
+      next = configOf(parseInboxSettings((input ?? {}) as Record<string, unknown>, h.inboxPolicy()))
     } catch (e) {
       throw invalid(errMsg(e))
     }
     await withLock(h.entry.name, () => h.updateConfig({ inbox: next }))
-    log(`${caller.handle ?? caller.did} changed who wakes ${h.entry.name} from its inbox`)
+    log(`${caller.handle ?? caller.did} changed who can message ${h.entry.name}, and who wakes them`)
     return inboxView(h)
   }
 
@@ -9438,13 +9446,16 @@ export function createService(opts: ServeOptions) {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 16 * 1024))
-      const old = policyOf(h.inboxPolicy())
+      const now = inboxSettingsOf(h.inboxPolicy())
+      // Each form changes one set: who can message (accept) or who wakes the agent (wake).
+      const scope = form.get('scope') === 'wake' ? 'wake' : 'accept'
+      const old = now[scope]
       const value = (form.get('value') ?? '').trim().replace(/^@/, '').toLowerCase()
       const also = (form.get('handle') ?? '').trim().toLowerCase()
       const change: Record<string, unknown> = {}
       const a = form.get('action')
-      if (form.has('mutuals')) change.mutuals = form.get('mutuals') === 'on'
-      else if (form.has('follows')) change.follows = form.get('follows') === 'on'
+      const flip = (['mutuals', 'follows', 'colleagues', 'on'] as const).find((k) => form.has(k))
+      if (flip && (flip !== 'on' || scope === 'wake')) change[flip] = form.get(flip) === 'on'
       else if (a === 'add-account') change.allow = [...old.allow, value]
       else if (a === 'remove-account') change.allow = old.allow.filter((x) => x !== value && (!also || x !== also))
       else if (a === 'add-domain') change.domains = [...old.domains, value]
@@ -9452,34 +9463,41 @@ export function createService(opts: ServeOptions) {
       else return seeOtherWithNotice(res, who.did, action, { text: 'That change isn’t one this page makes.', error: true })
       let next
       try {
-        next = parseInboxPolicy(change, h.inboxPolicy())
+        next = configOf(parseInboxSettings(scope === 'wake' ? { wake: change } : change, h.inboxPolicy()))
       } catch (e) {
         return seeOtherWithNotice(res, who.did, action, { text: `Not saved: ${errMsg(e)}.`, error: true })
       }
       await withLock(h.entry.name, () => h.updateConfig({ inbox: next }))
-      log(`${who.handle ?? who.did} changed who wakes ${h.entry.name} from its inbox`)
+      log(`${who.handle ?? who.did} changed who can message ${h.entry.name}, and who wakes them`)
       return seeOther(res, action + url.search)
     }
-    const p = policyOf(h.inboxPolicy())
+    const st = inboxSettingsOf(h.inboxPolicy())
     const deny = h.messaging().deny ?? []
-    const all = (await dmInbox.senders(h.entry.name).catch((e: unknown) => (log(`inbox: ${h.entry.name}'s senders not read: ${errMsg(e)}`), []))).filter((s) => s.peer !== h.entry.agent.did)
-    // Verified handles, a few at a time (kept on the agent's store), then who each rule lets in.
-    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map((s) => h.learnHandle(s.peer)))
-    const needRel = p.follows || p.mutuals ? await bskyRelationshipsOf(h.entry.agent.did, all.map((s) => s.peer)) : new Map()
+    const me = h.entry.agent.did
+    const all = (await dmInbox.senders(h.entry.name).catch((e: unknown) => (log(`inbox: ${h.entry.name}'s senders not read: ${errMsg(e)}`), []))).filter((x) => x.peer !== me)
+    // Verified handles, a few at a time (kept on the agent's store), then what each set says of each sender.
+    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map((x) => h.learnHandle(x.peer)))
+    const follow = st.accept.follows || st.accept.mutuals || (st.wake.on && (st.wake.follows || st.wake.mutuals))
+    const rels = follow ? await bskyRelationshipsOf(me, all.map((x) => x.peer)) : new Map()
     const states = await Promise.all(
-      all.map(async (s) => {
-        const handle = h.handles.get(s.peer)
-        const r = await admits(p, { did: s.peer, ...(handle ? { handle } : {}) }, deny, async () => needRel.get(s.peer) ?? { following: false, followedBy: false })
-        const state = r.ok ? (r.why === 'domain' ? 'domain' : r.why === 'follows' ? 'follows' : r.why === 'mutuals' ? 'mutuals' : 'listed') : r.why === 'blocked' ? 'blocked' : 'held'
-        return { did: s.peer, ...(handle ? { handle } : {}), ...(s.lastAt ? { lastAt: s.lastAt } : {}), state } as DmSender
+      all.map(async (x) => {
+        const handle = h.handles.get(x.peer)
+        const who2 = { did: x.peer, ...(handle ? { handle } : {}) }
+        const rel = async () => rels.get(x.peer) ?? { following: false, followedBy: false }
+        const colleague = () => sameOwner(me, x.peer)
+        const acc = await admits(st.accept, who2, deny, rel, colleague)
+        const wakes = acc.ok && st.wake.on ? await admits(st.wake, who2, deny, rel, colleague) : undefined
+        const state: DmSender['state'] = acc.why === 'blocked' ? 'blocked' : !acc.ok ? 'not-accepted' : wakes?.ok ? 'wakes' : 'accepted'
+        return { ...who2, ...(x.lastAt ? { lastAt: x.lastAt } : {}), ...(x.unread && acc.ok ? { unread: x.unread } : {}), state } as DmSender
       }),
     )
-    const show = url.searchParams.get('show') === 'held' ? 'held' : 'all'
-    const shown = show === 'held' ? states.filter((s) => s.state === 'held') : states
+    const show = url.searchParams.get('show') === 'not-accepted' ? 'not-accepted' : 'all'
+    const shown = show === 'not-accepted' ? states.filter((x) => x.state === 'not-accepted') : states
     const pages = Math.max(1, Math.ceil(shown.length / SENDERS_PER_PAGE))
     const pageNo = Math.min(pages, Math.max(1, Number(url.searchParams.get('page')) || 1))
     // A listed DID shows its handle when the store knows it.
-    const allow = p.allow.map((value) => ({ value, ...(value.startsWith('did:') && h.handles.get(value) ? { handle: h.handles.get(value) } : {}) }))
+    const named = (list: string[]) => list.map((value) => ({ value, ...(value.startsWith('did:') && h.handles.get(value) ? { handle: h.handles.get(value) } : {}) }))
+    const view = (r: InboxRulesSet) => ({ follows: r.follows, mutuals: r.mutuals, colleagues: r.colleagues, allow: named(r.allow), domains: r.domains })
     const error = takeNotice(who.did, action, 'error', url.searchParams.get('error'), req.method === 'GET')
     const done = takeNotice(who.did, action, 'done', url.searchParams.get('done'), req.method === 'GET')
     return writePage(
@@ -9488,14 +9506,12 @@ export function createService(opts: ServeOptions) {
       dmPage({
         agent: displayNameOf(h.entry),
         base,
-        inbox: inboxOf(h.entry.agent.did),
-        follows: p.follows,
-        mutuals: p.mutuals,
-        allow,
-        domains: p.domains,
+        inbox: inboxOf(me),
+        accept: view(st.accept),
+        wake: { ...view(st.wake), on: st.wake.on },
         senders: shown.slice((pageNo - 1) * SENDERS_PER_PAGE, pageNo * SENDERS_PER_PAGE),
         total: states.length,
-        held: states.filter((s) => s.state === 'held').length,
+        notAccepted: states.filter((x) => x.state === 'not-accepted').length,
         show,
         pageNo,
         pages,
@@ -16174,6 +16190,7 @@ export function createService(opts: ServeOptions) {
       ? {
           inbox: {
             read: (agent: string, params: Record<string, unknown>) => dmInbox.read(agent, params),
+            unread: (agent: string) => dmInbox.unreadOf(agent),
             send: async (agent: string, thread: string, params: Record<string, unknown>) => {
               const to = typeof params.to === 'string' ? params.to.trim().replace(/^@/, '') : ''
               const text = typeof params.text === 'string' ? params.text : ''
@@ -16677,9 +16694,9 @@ export function createService(opts: ServeOptions) {
   const { mcpCallback, connectRequest, scopeSignInRoute, colibriSettingsRequest, agentSettingsRequest, checkNewMcpServer: checkNewMcpServerImpl, addMcpServer: addMcpServerImpl } = agentSettingsHandlers(pageCtx, {
     directMessages: (h) => {
       if (!hasInbox(h.entry)) return undefined
-      const p = policyOf(h.inboxPolicy())
-      const parts = [p.mutuals ? 'Mutuals' : '', p.follows ? 'Follows' : '', p.allow.length ? `${p.allow.length} account${p.allow.length === 1 ? '' : 's'}` : '', p.domains.length ? `${p.domains.length} handle${p.domains.length === 1 ? '' : 's'}` : '']
-      return parts.filter(Boolean).join(' · ') || 'Nobody'
+      const st = inboxSettingsOf(h.inboxPolicy())
+      const count = (r: InboxRulesSet) => [r.mutuals ? 'Mutuals' : '', r.follows ? 'Follows' : '', r.colleagues ? 'Your agents' : '', r.allow.length ? `${r.allow.length} account${r.allow.length === 1 ? '' : 's'}` : '', r.domains.length ? `${r.domains.length} handle${r.domains.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') || 'Nobody'
+      return `Can message: ${count(st.accept)} · Wakes: ${st.wake.on ? count(st.wake) : 'Off'}`
     },
     store,
     deleteAgent: deleteAgentNow,

@@ -18,7 +18,7 @@ test('a reply wakes the thread that wrote only for a message the agent sent, onc
   const { Session } = await import('../src/atproto/xrpc.ts')
   const { createAccount, deleteAccount } = await import('../src/manager.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
-  const { createInbox, InboxIndex, inboxOf, policyOf, DM } = await import('../src/inbox.ts')
+  const { createInbox, InboxIndex, inboxOf, settingsOf, DM } = await import('../src/inbox.ts')
   const { formatSpaceUri } = await import('../src/space-uri.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
@@ -62,7 +62,8 @@ test('a reply wakes the thread that wrote only for a message the agent sent, onc
     session: async (agent) => agents.get(agent)!.session,
     privateSpace: (agent) => agents.get(agent)!.space,
     // Nobody is on alice's list: mallory gets in only by a genuine reply.
-    policy: async () => ({ policy: policyOf({ mutuals: false }), deny: [] }),
+    policy: async () => ({ settings: settingsOf({ mutuals: false, colleagues: false, wake: { on: true } }), deny: [] }),
+    colleague: () => false,
     relationship: async () => ({ following: false, followedBy: false }),
     verifiedHandle: async () => undefined,
     deliver: async (_to, _from, text) => {

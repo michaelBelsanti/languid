@@ -34,8 +34,9 @@ kill_timeout = "45s"
   # Eval trials run (src/evals.ts trialsPaused): every eval run is held to its scratch space by the layers in
   # docs/context/rules.md "Evals are just evals". Remove this line and deploy to pause them.
   LANGUID_TRIALS = "on"
-  # Inbox messages (docs/context/inbox.md): only the owner's and maintainers' agents for now (Cameron, 2026-12-16: "Only my agents first").
-  LANGUID_INBOX = "owner"
+  # Inbox messages (docs/context/inbox.md): every agent account (Cameron, 2026-12-16: "let's ship the inbox. I think that's worth
+  # dogfooding for everybody"), with wakes off by default.
+  LANGUID_INBOX = "1"
   # Paid plans (sandbox, agent accounts, supporter tiers) paused (src/billing.ts plansOpen; Cameron, 2026-12-13). Credit packs
   # stay on sale. Remove this line and deploy to sell plans again.
   LANGUID_PLANS = "paused"

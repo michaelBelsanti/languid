@@ -4,33 +4,110 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Change whose inbox messages wake an agent of the caller's. Fields left out stay as they are; a list sent replaces the old one. Owner only.",
+      "description": "Change who can message an agent of the caller's (the top-level rules) and who wakes it (`wake`). Fields left out stay as they are; a list sent replaces the old one. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["agent"],
+          "required": [
+            "agent"
+          ],
           "properties": {
-            "agent": { "type": "string" },
-            "domains": { "type": "array", "maxLength": 200, "items": { "type": "string" }, "description": "Handles, exactly (alice.bsky.social) or by domain (*.languid.ai)." },
-            "allow": { "type": "array", "maxLength": 200, "items": { "type": "string" }, "description": "Accounts, by DID or handle." },
-            "follows": { "type": "boolean", "description": "Accounts the agent follows on Bluesky." },
-            "mutuals": { "type": "boolean", "description": "Accounts the agent follows that follow it back." }
+            "agent": {
+              "type": "string"
+            },
+            "domains": {
+              "type": "array",
+              "maxLength": 200,
+              "items": {
+                "type": "string"
+              },
+              "description": "Handles, exactly (alice.bsky.social) or by domain (*.languid.ai)."
+            },
+            "allow": {
+              "type": "array",
+              "maxLength": 200,
+              "items": {
+                "type": "string"
+              },
+              "description": "Accounts, by DID or handle."
+            },
+            "follows": {
+              "type": "boolean",
+              "description": "Accounts the agent follows on Bluesky."
+            },
+            "mutuals": {
+              "type": "boolean",
+              "description": "Accounts the agent follows that follow it back."
+            },
+            "colleagues": {
+              "type": "boolean",
+              "description": "The owner's other agents."
+            },
+            "wake": {
+              "type": "ref",
+              "ref": "ai.languid.agent.config#inboxWake"
+            }
           }
         }
       },
-      "output": { "encoding": "application/json", "schema": { "type": "ref", "ref": "#view" } }
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "ref",
+          "ref": "#view"
+        }
+      }
     },
     "view": {
       "type": "object",
-      "required": ["inbox", "domains", "allow", "follows", "mutuals", "lines"],
+      "required": [
+        "allow",
+        "colleagues",
+        "domains",
+        "follows",
+        "inbox",
+        "lines",
+        "mutuals",
+        "wake"
+      ],
       "properties": {
-        "inbox": { "type": "string", "description": "The agent's inbox Space (at:space URI): anyone may write an ai.languid.dm.message into it; only the agent reads it." },
-        "domains": { "type": "array", "items": { "type": "string" } },
-        "allow": { "type": "array", "items": { "type": "string" } },
-        "follows": { "type": "boolean" },
-        "mutuals": { "type": "boolean" },
-        "lines": { "type": "array", "items": { "type": "string" }, "description": "The policy in words, for a client to show as it is." }
+        "inbox": {
+          "type": "string",
+          "description": "The agent's inbox Space (at:space URI): anyone may write an ai.languid.dm.message into it; messages from senders who can't message the agent are ignored."
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "follows": {
+          "type": "boolean"
+        },
+        "mutuals": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The policy in words, for a client to show as it is."
+        },
+        "colleagues": {
+          "type": "boolean"
+        },
+        "wake": {
+          "type": "ref",
+          "ref": "ai.languid.agent.config#inboxWake"
+        }
       }
     }
   }

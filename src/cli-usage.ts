@@ -89,7 +89,7 @@ export const COMMANDS: Record<string, string[]> = {
     '    (the service can restore one for a while); without --yes it lists them and deletes nothing',
     'languid agent instructions <name> [--set "…" | --append "…" | --undo]  show or change the instructions; --undo restores the text before the last change',
     'languid agent grading <handle> on|off  grade each reply against the agent\'s evals (the same as languid grade on|off)',
-    'languid agent inbox <handle> [--allow a,b] [--domains "*.x.y"] [--follows on|off] [--mutuals on|off]  whose inbox messages wake the agent; anyone can write, only the agent reads',
+    'languid agent inbox <handle> [--allow a,b] [--domains "*.x.y"] [--follows on|off] [--mutuals on|off]  who can message the agent; the Direct messages page also sets who wakes them',
     'languid agent app-password list <handle>  app passwords that sign in as the agent',
     'languid agent app-password create|revoke <handle> <name>  make one, or stop one working',
     'languid agent export <handle> [--format atif]  every conversation as an ATIF trajectory, one JSON per line',

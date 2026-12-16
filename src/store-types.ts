@@ -106,6 +106,8 @@ export interface AgentLink {
   inbox?: {
     read(agent: string, params: Record<string, unknown>): Promise<ToolOutcome>
     send(agent: string, thread: string, params: Record<string, unknown>): Promise<ToolOutcome>
+    /** Accepted messages the agent hasn't read (src/inbox.ts unreadOf): for <environment>. */
+    unread?(agent: string): { count: number; from: string[] } | undefined
   }
 }
 

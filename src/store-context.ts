@@ -184,7 +184,7 @@ export function buildSystemSections(host: ContextHost, session: SessionOptions =
  * Where the agent's records are (Cameron, 2026-12-16: "we want to make sure that agents like know which records are where
  * so that they can write whatever they need to"): its private space, its public repo, and its inbox when it has one.
  */
-function whereThingsLive(host: Pick<ContextHost, 'entry' | 'agents'>): string {
+function whereThingsLive(host: Pick<ContextHost, 'entry' | 'agents' | 'handles'>): string {
   const did = host.entry.agent.did
   const lines: string[] = []
   // An eval trial runs on a scratch copy (`<agent>.eval.<key>`, src/evals.ts isTrialSpace): it names the agent's own space,
@@ -196,7 +196,12 @@ function whereThingsLive(host: Pick<ContextHost, 'entry' | 'agents'>): string {
       ? `your public repo: at://${did} (your principal's own account: what's there is public and theirs)`
       : `your public repo: at://${did} (only the public links between you and your principal; never write private things here)`,
   )
-  if (host.agents?.inbox && !host.entry.self) lines.push(`your inbox: ${inboxSpace(did)} (anyone writes, only you read). To message any account's inbox (dm_send) or read yours (inbox_read), call load_tools with { pack: "messaging" }`)
+  if (host.agents?.inbox && !host.entry.self) {
+    lines.push(`your inbox: ${inboxSpace(did)} (only messages from senders your principal accepts reach you). To message any account's inbox (dm_send) or read yours (inbox_read), call load_tools with { pack: "messaging" }`)
+    // Messages that didn't wake the agent (Cameron, 2026-12-16: "a passive check where they just like look at whatever's in that inbox").
+    const u = host.agents.inbox.unread?.(host.entry.name)
+    if (u) lines.push(`inbox unread: ${u.count} new message${u.count === 1 ? '' : 's'} from ${u.from.slice(0, 5).map((d) => host.handles.get(d) ?? d).join(', ')}${u.from.length > 5 ? ` and ${u.from.length - 5} more` : ''}. inbox_read reads them`)
+  }
   return lines.map((l) => `${l}\n`).join('')
 }
 

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Whose inbox messages wake an agent of the caller's, and its inbox's URI. Owner only.",
+      "description": "Who can message an agent of the caller's, who wakes it, and its inbox's URI. Owner only.",
       "parameters": {
         "type": "params",
         "required": ["agent"],

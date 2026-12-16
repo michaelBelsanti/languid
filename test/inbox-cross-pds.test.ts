@@ -36,7 +36,7 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
   process.env.LANGUID_GROUP_HOSTS = pds2!
   const { Session, xrpc } = await import('../src/atproto/xrpc.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
-  const { createInbox, InboxIndex, inboxOf, policyOf, DM } = await import('../src/inbox.ts')
+  const { createInbox, InboxIndex, inboxOf, settingsOf, DM } = await import('../src/inbox.ts')
   const { formatSpaceUri } = await import('../src/space-uri.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
@@ -59,6 +59,7 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
   const alice = await account(pds1, 'ia')
   const bob = await account(pds2!, 'ib')
   const carol = await account(pds1, 'ic')
+  const dave = await account(pds1, 'id')
   const agents = new Map([alice, bob].map((a) => [a.name, a]))
 
   // Where the PDSes send notices: a server on localhost (the beta PDS refuses IP-address hosts).
@@ -88,7 +89,7 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
   await new Promise<void>((r) => server.listen(port, 'localhost', r))
   t.after(async () => {
     server.close()
-    for (const a of [alice, bob, carol]) await a.session.call('com.atproto.space.deleteSpace', { body: { space: inboxOf(a.did) } }).catch(() => undefined)
+    for (const a of [alice, bob, carol, dave]) await a.session.call('com.atproto.space.deleteSpace', { body: { space: inboxOf(a.did) } }).catch(() => undefined)
     fs.rmSync(home, { recursive: true, force: true })
   })
 
@@ -106,7 +107,9 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
       session: async (agent) => agents.get(agent)!.session,
       privateSpace: (agent) => agents.get(agent)!.space,
       // Bob lets alice in by DID; nobody else, and nobody by follows.
-      policy: async (agent) => ({ policy: policyOf(agent === 'ib' ? { allow: [alice.did], mutuals: false } : { mutuals: false }), deny: [] }),
+      // Bob: alice and carol can message, only alice wakes him. Alice: nobody listed (bob's replies come back as replies).
+      policy: async (agent) => ({ settings: settingsOf(agent === 'ib' ? { allow: [alice.did, carol.did], mutuals: false, colleagues: false, wake: { on: true, allow: [alice.did] } } : { mutuals: false, colleagues: false, wake: { on: false } }), deny: [] }),
+      colleague: () => false,
       relationship: async () => ({ following: true, followedBy: true }),
       verifiedHandle: async () => undefined,
       deliver: async (to, from, text, id, meta) => {
@@ -136,14 +139,23 @@ test('a message between agents on two PDSes: notice, allowlist, reply, catch-up'
   await waitFor(() => delivered.some((d) => d.text === 'hi bob'), { label: "alice's message handed on", timeoutMs: 20_000, everyMs: 100 })
   assert.deepEqual(delivered.map((d) => [d.to, d.from, d.text]), [[bob.did, alice.did, 'hi bob']])
 
-  // Carol isn't on bob's list: her message wakes nothing, and stays in the inbox for bob's agent to read.
-  await new SpaceRepo(carol.session, inboxOf(bob.did)).create(DM.message, { to: bob.did, convo: 'x', text: 'from carol, unasked', createdAt: new Date().toISOString() })
-  await waitFor(async () => !!(await current!.seenOf('ib', carol.did))?.lastRkey, { label: "carol's message read", timeoutMs: 20_000, everyMs: 200 })
-  assert.equal(delivered.length, 1, 'carol woke nothing')
+  // Carol can message bob but doesn't wake him: unread, for his next turn. Dave can't message him: ignored, never shown.
+  await new SpaceRepo(carol.session, inboxOf(bob.did)).create(DM.message, { to: bob.did, convo: 'x', text: 'from carol, no hurry', createdAt: new Date().toISOString() })
+  await new SpaceRepo(dave.session, inboxOf(bob.did)).create(DM.message, { to: bob.did, convo: 'y', text: 'from dave, unasked', createdAt: new Date().toISOString() })
+  await waitFor(async () => !!(await current!.seenOf('ib', carol.did))?.lastRkey && !!(await current!.seenOf('ib', dave.did))?.lastRkey, { label: "carol's and dave's messages read", timeoutMs: 20_000, everyMs: 200 })
+  assert.equal(delivered.length, 1, 'neither woke bob')
+  assert.equal((await current.seenOf('ib', carol.did))?.unread, 1)
+  assert.equal((await current.seenOf('ib', dave.did))?.unread, undefined, 'an ignored message is never unread')
+  await waitFor(() => current!.unreadOf('ib')?.count === 1, { label: "bob's unread count", timeoutMs: 5_000, everyMs: 50 })
+  assert.deepEqual(current.unreadOf('ib'), { count: 1, from: [carol.did] })
   const read = await current.read('ib', {})
   assert.equal(read.isError, false, read.text)
-  assert.match(read.text, /from carol, unasked/)
+  assert.match(read.text, /from carol, no hurry/)
   assert.match(read.text, /hi bob/)
+  assert.doesNotMatch(read.text, /dave/, "an ignored sender's message never reaches the agent")
+  // Read: nothing unread any more.
+  assert.equal(current.unreadOf('ib'), undefined)
+  assert.equal((await current.seenOf('ib', carol.did))?.unread, 0)
   // Carol can't read bob's inbox, and alice's agent can't either: only bob reads it.
   const carolReads = await current.read('ia', { from: bob.did })
   assert.doesNotMatch(carolReads.text, /hi bob|carol/)

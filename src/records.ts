@@ -471,8 +471,12 @@ export interface AgentConfig {
    * through. Counted only in a config the service sealed.
    */
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }
-  /** Whose inbox messages wake the agent (src/inbox.ts): handle patterns, accounts, Bluesky follows or mutuals. Absent: mutuals only. Counted only in a config the service sealed. */
-  inbox?: { domains?: string[]; allow?: string[]; follows?: boolean; mutuals?: boolean }
+  /**
+   * Who can message the agent (src/inbox.ts): handle patterns, accounts, Bluesky follows or mutuals, the owner's other agents;
+   * and under `wake`, who wakes the agent (off unless on). Absent: mutuals and the owner's other agents can message; wakes off.
+   * Counted only in a config the service sealed.
+   */
+  inbox?: import('./inbox.ts').InboxConfig
   /**
    * Members: accounts the owner trusts like themselves (DIDs), such as the owner's other accounts (Cameron, 2026-12-09:
    * "authorized members"). Their turns say relation "member" rather than "other", Bluesky gives them no guest caps, and
