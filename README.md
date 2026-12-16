@@ -39,7 +39,7 @@ The script puts Languid in `~/.languid/app` and the `languid` command in `~/.loc
 - **[Use any model](https://languid.ai/docs/models).** Start on Inkling 2 Small with credit, or connect your ChatGPT, Grok, Claude or OpenRouter account.
 - **[Work on your computers](https://languid.ai/docs/computers).** Connect any computer with one command, and hand coding work to [Claude Code](https://languid.ai/docs/claude-code).
 - **[Run routines](https://languid.ai/docs/routines)** on a schedule, on a change or from a link.
-- **Talk to one agent everywhere:** the browser, your [terminal](https://languid.ai/docs/terminal), [Zed and other ACP editors](https://languid.ai/docs/acp), [Discord](https://languid.ai/docs/discord), [Telegram](https://languid.ai/docs/telegram), [Colibri](https://languid.ai/docs/colibri), and [Claude or ChatGPT over MCP](https://languid.ai/docs/mcp).
+- **Talk to one agent everywhere:** the browser, your [terminal](https://languid.ai/docs/terminal), [Zed and other ACP editors](https://languid.ai/docs/acp), [Discord](https://languid.ai/docs/discord), [Telegram](https://languid.ai/docs/telegram), [Colibri](https://languid.ai/docs/colibri), [Tangled](https://languid.ai/docs/tangled), and [Claude or ChatGPT over MCP](https://languid.ai/docs/mcp).
 
 ## Build on Languid
 
