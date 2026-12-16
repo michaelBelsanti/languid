@@ -376,6 +376,8 @@ test('a graceful stop lets a run going finish, then gives up on one that would n
   assert.equal(await svc.drain(500, 50), 1)
   assert.equal(await svc.interruptRuns('a test stop', 2000), 1)
   // The ops log says it goes on after the restart: an interruption, not a failure (2026-12-11: "2 run(s) cut off" read as two failed runs).
+  // Ops events wait in memory until a flush (this service has no ops timer): write them, then read them back.
+  await svc.ops.flush()
   const stopped = (await svc.ops.list()).events.find((e) => e.kind === 'boot' && e.message.startsWith('stopping: a test stop'))
   assert.match(stopped?.message ?? '', /\(1 run\(s\) going, to resume after the restart\)/)
 })
