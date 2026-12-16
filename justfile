@@ -190,11 +190,17 @@ unseal-local-state:
     @LANGUID_SECRETS_SEAL_KEY=1 deploy/secrets.sh run -- node scripts/unseal-local-state.ts
 
 # Refuse to deploy code that can't start: typecheck, then load the service's modules the way the image does
-# Tangled CI must have passed on this commit (scripts/ci-status.ts), waiting while it runs (LANGUID_CI_WAIT
-# seconds, 20 minutes). LANGUID_DEPLOY_SKIP_CI="<why>" skips it, for emergencies only.
+# Tangled CI on this commit (scripts/ci-status.ts). Off while the CI infra is being improved (Cameron, 2026-12-16):
+# it prints CI's status once, without waiting, and deploys. LANGUID_DEPLOY_REQUIRE_CI=1 turns the gate back on:
+# CI must have passed, waiting while it runs (LANGUID_CI_WAIT seconds, 20 minutes); then
+# LANGUID_DEPLOY_SKIP_CI="<why>" skips it, for emergencies only.
 _ci:
     #!/usr/bin/env sh
     set -eu
+    if [ -z "${LANGUID_DEPLOY_REQUIRE_CI:-}" ]; then
+      node scripts/ci-status.ts "$(git rev-parse HEAD)" || echo "(CI isn't required to deploy; LANGUID_DEPLOY_REQUIRE_CI=1 requires it)" >&2
+      exit 0
+    fi
     if [ -n "${LANGUID_DEPLOY_SKIP_CI:-}" ]; then
       echo "deploying WITHOUT a CI verdict for $(git rev-parse --short HEAD): $LANGUID_DEPLOY_SKIP_CI" >&2
       exit 0

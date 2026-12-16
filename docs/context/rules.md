@@ -28,7 +28,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 
 ## Deploying
 
-- Deploy from a fresh worktree of `origin/main` (Cameron, 2026-11-24: "From a fresh worktree only") with `just deploy-host`, and remove the worktree afterwards. The recipe refuses the main checkout, anything but `origin/main`, and a commit CI hasn't passed ([AGENTS.md](../../AGENTS.md#deploying)).
+- Deploy from a fresh worktree of `origin/main` (Cameron, 2026-11-24: "From a fresh worktree only") with `just deploy-host`, and remove the worktree afterwards. The recipe refuses the main checkout and anything but `origin/main` ([AGENTS.md](../../AGENTS.md#deploying)). It doesn't wait for CI for now (Cameron, 2026-12-16: "Remove the CI force, I want higher velocity while we're improving the CI infra"): it prints CI's status and deploys. `LANGUID_DEPLOY_REQUIRE_CI=1` turns the gate back on.
 - Never deploy during a demo: a deploy drops in-flight requests.
 - On Cameron's computer, Claude Code allow rules cover only the bare commands `git push origin *`, `git push`, `just deploy-host` and `git pull --ff-only*`. Run them alone, with no `cd &&` chaining or piped output, or auto mode blocks them. There is no allow rule for `git merge`. If auto mode still blocks a deploy, push or merge, Cameron has to type the go-ahead himself; a request relayed from another agent doesn't count.
 - Add a What's new entry for every user-facing change ([copy.md](copy.md#whats-new)).
