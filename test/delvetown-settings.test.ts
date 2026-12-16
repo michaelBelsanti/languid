@@ -44,6 +44,8 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   let state = loadState()
   await ensureOwner(state, `dt${sfx}.test`)
   const entry = await createAgent(state, `d${sfx}`)
+  // A second agent: the page shows one at a time, never a list of every agent.
+  const other = await createAgent(loadState(), `e${sfx}`)
   state = loadState()
   const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
   saveState({ ...state, sessions: { ...state.sessions, [hashToken(ownerWeb)]: { handle: state.owner!.handle, did: state.owner!.did, kind: 'web', createdAt: now(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } } } as never)
@@ -69,21 +71,24 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   await svc.listen()
   t.after(async () => {
     await svc.close()
-    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((x) => x.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    for (const did of [entry.agent.did, other.agent.did, ...Object.values(state.authorities ?? {}).map((x) => x.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   const client = new LanguidClient(url, token, entry.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
 
   const cookie = { cookie: `languid_session=${ownerWeb}` }
-  const delvePage = async () => (await fetch(`${url}/settings/apps/delvetown`, { headers: { ...cookie, accept: 'text/html' } })).text()
+  const delvePage = async (agent = entry.name) => (await fetch(`${url}/settings/apps/delvetown?agent=${agent}`, { headers: { ...cookie, accept: 'text/html' } })).text()
   // Not joined: the agent with the invite form, no settings, and a change for the agent is refused.
   let html = await delvePage()
   assert.match(html, new RegExp(`id="agent-${entry.name}"`))
+  assert.doesNotMatch(html, new RegExp(`id="agent-${other.name}"`), 'one agent per page')
+  assert.match(html, new RegExp(`<p class="b-who">${entry.agent.handle.replace(/\./g, '\\.')}</p>`))
+  assert.match(await delvePage(other.name), new RegExp(`id="agent-${other.name}"`))
   assert.match(html, /<input type="hidden" name="action" value="mcp-connection"><input type="hidden" name="id" value="delve"><input type="hidden" name="to" value="\/settings\/apps\/delvetown"><input name="invite" placeholder="Invite code"[^>]*><button>Join<\/button>/)
   assert.doesNotMatch(html, /wakes on replies/)
   const notJoined = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  assert.match(notJoined, /href="\/settings\/apps\/delvetown#agent-[^"]+"[\s\S]*?Delvetown<\/span><span class="k-sub">Join with an invite/)
+  assert.match(notJoined, /href="\/settings\/apps\/delvetown\?agent=[^"]+"[\s\S]*?Delvetown<\/span><span class="k-sub">Join with an invite/)
   const post = (body: Record<string, string>) => fetch(`${url}/settings/apps/delvetown`, { method: 'POST', redirect: 'manual', headers: { ...cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ agent: entry.name, ...body }) })
   assert.equal((await post({ wake: 'quote', value: 'off' })).status, 404)
 
@@ -103,7 +108,9 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   assert.match(html, /Post and reply[\s\S]*Like[\s\S]*Repost[\s\S]*Follow/)
   assert.match(html, /Disconnect/)
   // A wake off: saved in the sealed config, the others stay on, and the listener reads the agent's notifications.
-  assert.equal((await post({ wake: 'quote', value: 'off' })).status, 303)
+  const saved = await post({ wake: 'quote', value: 'off' })
+  assert.equal(saved.status, 303)
+  assert.match(saved.headers.get('location') ?? '', new RegExp(`^/settings/apps/delvetown\\?done=.*&agent=${entry.name}$`))
   assert.equal(loadState().agents[entry.name].delve?.listen, true)
   html = await delvePage()
   assert.match(html, /aria-checked="false" aria-label="[^"]+ wakes on quotes"/)
@@ -113,12 +120,18 @@ test('Delvetown in Settings → Apps: wakes and abilities per agent, and a Netwo
   assert.match(await delvePage(), /<option value="always" selected>Always<\/option>/)
   // Settings → Apps links the agent's Delvetown row here, with what wakes it.
   const apps = await (await fetch(`${url}/settings/apps`, { headers: { ...cookie, accept: 'text/html' } })).text()
-  assert.match(apps, /href="\/settings\/apps\/delvetown#agent-[^"]+"[\s\S]*?Wakes on mentions and replies · Posts without asking/)
+  assert.match(apps, /href="\/settings\/apps\/delvetown\?agent=[^"]+"[\s\S]*?Wakes on mentions and replies · Posts without asking/)
   // Every wake off: nothing to listen for.
   for (const r of ['mention', 'reply']) assert.equal((await post({ wake: r, value: 'off' })).status, 303)
   assert.equal(loadState().agents[entry.name].delve?.listen, undefined)
   for (const r of ['mention', 'reply']) assert.equal((await post({ wake: r, value: 'on' })).status, 303)
   assert.equal(loadState().agents[entry.name].delve?.listen, true)
+
+  // A fleet file's delvetown: true connects an agent that joined already; one that hasn't is refused, naming it.
+  assert.deepEqual((await client.applyAgent({ name: other.name, delvetown: true }, true)).changes, ['connect Delvetown'])
+  assert.deepEqual((await client.applyAgent({ name: other.name, delvetown: 'no' }, true)).changes, [])
+  await assert.rejects(client.applyAgent({ name: other.name, delvetown: true }), /isn’t in Delvetown yet/)
+  assert.deepEqual((await client.applyAgent({ name: entry.name, delvetown: true })).changes, [], 'connected already: nothing to do')
 
   // A Network routine on Delvetown posts naming the agent: the reply (which the Delvetown wakes answer) starts no
   // run of its own; the quote (quotes are off there) does.

@@ -253,7 +253,7 @@ import { appFeed, BskyService, bskyClientRoutes } from './routes/bluesky-client.
 import { BSKY_CLIENT_PATH } from './bluesky-client-page.ts'
 import { tangledRoutes } from './routes/tangled.ts'
 import { parseAtUri, TANGLED_API, TangledListener, tangledMessage, tangledTurn } from './tangled-listen.ts'
-import { delveInRepo, repoRecord } from './delvetown.ts'
+import { connectDelvetown, delveInRepo, repoRecord } from './delvetown.ts'
 import { DELVE_WATCH, MAX_FROM, NetworkListener, type NetworkEvent, networkPrompt, postNotification, type SocketLike as NetworkSocket, watchFires } from './network-listen.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { parseSpaceUri } from './space-uri.ts'
@@ -9187,6 +9187,10 @@ export function createService(opts: ServeOptions) {
     if (spec.instructions !== undefined && typeof spec.instructions !== 'string') throw invalid(`${name}: instructions is text`)
     const cap = Object.hasOwn(spec, 'dailyCapUsd') ? parseCap(spec.dailyCapUsd) : undefined
     if (Object.hasOwn(spec, 'dailyCapUsd') && cap === undefined) throw invalid(`${name}: dailyCapUsd is dollars a day, over 0 and up to ${MAX_DAILY_CAP}, or null for no cap`)
+    // A CSV cell is text: yes or true means connect, no or false leaves it.
+    if (typeof spec.delvetown === 'string' && /^(true|yes)$/i.test(spec.delvetown.trim())) spec.delvetown = true
+    if (typeof spec.delvetown === 'string' && /^(false|no|)$/i.test(spec.delvetown.trim())) spec.delvetown = false
+    if (spec.delvetown !== undefined && spec.delvetown !== true && spec.delvetown !== false && (typeof spec.delvetown !== 'string' || !spec.delvetown.trim())) throw invalid(`${name}: delvetown is true (joined already) or an invite code`)
     if (spec.routines !== undefined && !Array.isArray(spec.routines)) throw invalid(`${name}: routines is a list`)
     const routines = (spec.routines ?? []) as unknown[]
     if (routines.length > 50) throw invalid(`${name}: at most 50 routines`)
@@ -9229,6 +9233,14 @@ export function createService(opts: ServeOptions) {
     if (cap !== undefined && (spendCapOf(reads.view(), name)?.dailyUsd ?? null) !== cap) {
       changes.push(cap === null ? 'remove cap' : `cap $${cap}/day`)
       if (!dryRun) editState((s) => setSpendCap(s, name, cap))
+    }
+    // Delvetown (src/delvetown.ts): connected once, with its invite or because it joined already. Never undone here.
+    if (spec.delvetown !== undefined && spec.delvetown !== false && delveConn && !atprotoConnected(h, delveConn)) {
+      changes.push(typeof spec.delvetown === 'string' ? 'join Delvetown' : 'connect Delvetown')
+      if (!dryRun) {
+        const r = await connectDelvetown(h, typeof spec.delvetown === 'string' ? spec.delvetown.trim() : '', { pds: reads.view().pds, selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [], withLock, log })
+        if (r.error) throw invalid(`${name}: ${r.text.replace(/\.$/, '')}`)
+      }
     }
     const hooks: Record<string, string> = {}
     if (routines.length) {
@@ -15838,7 +15850,7 @@ export function createService(opts: ServeOptions) {
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
     ...layoutRoutes(pageCtx),
-    ...blueskyRoutes(pageCtx, { store, withLock, delveMember: (h) => delveMember(h.entry.name) }),
+    ...blueskyRoutes(pageCtx, { store, withLock, delveMember: (h) => delveMember(h.entry.name), currentAgent }),
     ...bskyClientRoutes(pageCtx, { ...bskyDeps, service: bskyService }),
     ...tangledRoutes(pageCtx, {
       store,

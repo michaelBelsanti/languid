@@ -76,7 +76,7 @@ test('the Apps page lists Connections to connect, and connected ones in Tools an
   // Context7 has no mark: its letter.
   assert.match(html, /<span class="k-av" aria-hidden="true">C<\/span><span class="k-main"><span class="k-title">Context7/)
   // Delvetown is one row under Apps that opens its page, where it joins with an invite: no invite form on the list.
-  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown#agent-void"[^]*Delvetown<\/span><span class="k-sub">Join with an invite/)
+  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown\?agent=void"[^]*Delvetown<\/span><span class="k-sub">Join with an invite/)
   assert.doesNotMatch(html, /name="invite"/)
   assert.doesNotMatch(html, /value="delve"/)
   assert.doesNotMatch(html, /value="linear"><input type="hidden" name="to"/)
@@ -85,7 +85,7 @@ test('the Apps page lists Connections to connect, and connected ones in Tools an
 test('a joined Delvetown is the same row under Apps, saying what wakes the agent, and nothing is left to connect', () => {
   const v = view([{ id: 'delve', name: 'Delvetown', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: true }])
   const html = String(appsHubPage({ ...v, agent: { ...v.agent!, delve: { wake: ['mention', 'reply'], post: 'ask' } } }).body)
-  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown#agent-void"[^]*Delvetown<\/span><span class="k-sub">void\.comind\.network · Wakes on mentions and replies · Posts ask first/)
+  assert.match(html, />Apps<\/h2>[^]*href="\/settings\/apps\/delvetown\?agent=void"[^]*Delvetown<\/span><span class="k-sub">void\.comind\.network · Wakes on mentions and replies · Posts ask first/)
   assert.doesNotMatch(html, /mcp-connection-remove/)
   assert.doesNotMatch(html, />Connect<\/h2>/)
 })

@@ -15,7 +15,7 @@
           "properties": {
             "spec": {
               "type": "unknown",
-              "description": "{ name, model?: \"provider/id\", instructions?, dailyCapUsd?: number | null, routines?: [{ name, prompt, every? | watch? (with from?, mentions?) | webhook? | trigger?, dailyRuns?, enabled?, model?, permissions? }] }"
+              "description": "{ name, model?: \"provider/id\", instructions?, dailyCapUsd?: number | null, delvetown?: true | \"<invite code>\" (connect, or join with an invite), routines?: [{ name, prompt, every? | watch? (with from?, mentions?) | webhook? | trigger?, dailyRuns?, enabled?, model?, permissions? }] }"
             },
             "dryRun": {
               "type": "boolean",

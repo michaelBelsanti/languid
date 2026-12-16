@@ -20,6 +20,8 @@ export interface BlueskyDeps {
   withLock: <T>(name: string, fn: () => Promise<T>) => Promise<T>
   /** Whether Delvetown has the agent as a member already (joined in the browser); undefined when it couldn't say. */
   delveMember?: (h: Harness) => Promise<boolean | undefined>
+  /** The owner's current agent (the header's switcher), when the page names none. */
+  currentAgent?: (names: string[], cookies: string | undefined) => string | undefined
 }
 
 /** One app's page: its rows, which agents it lists, and how its wakes are read and set. */
@@ -90,14 +92,17 @@ export function blueskyRoutes(ctx: PageCtx, deps: BlueskyDeps): Route[] {
           said = `${ability.label}: ${choice === 'always' ? 'Always' : choice === 'ask' ? 'Ask' : 'Never'}`
         }
       } catch (e: unknown) {
-        return seeOtherWithNotice(res, who.did, path, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true })
+        return seeOtherWithNotice(res, who.did, path, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true }, `&agent=${encodeURIComponent(name)}`)
       }
       if (said) log(`${who.handle} set ${name}'s ${app.name} settings: ${said}`)
-      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, `#agent-${encodeURIComponent(name)}`)
+      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, `&agent=${encodeURIComponent(name)}`)
     }
     const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
-    const stores = await Promise.all(mine.map((name) => deps.store(name, who.did)))
+    // One agent (Cameron, 2026-12-16: a list of every agent "does not scale to hundreds of agents"): `?agent=`, else the current one.
+    const wanted = url.searchParams.get('agent')
+    const one = wanted && mine.includes(wanted) ? wanted : (deps.currentAgent?.(mine, req.headers.cookie) ?? mine[0])
+    const stores = one ? [await deps.store(one, who.did)] : []
     const members = await Promise.all(stores.map(async (h) => (app.page.disconnect && !app.listed(h) && deps.delveMember ? (await deps.delveMember(h)) === true : false)))
     const agents = stores.map((h, i) => {
         const wake = app.wakes(h)

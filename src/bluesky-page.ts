@@ -56,6 +56,7 @@ const CSS =
   '.b-menu-form noscript button{margin-left:var(--s-2)}' +
   '.b-agent{margin:var(--s-6) 0 var(--s-3);font-size:var(--t-lg)}' +
   '.b-leave{margin:var(--s-4) 0 0}' +
+  '.b-who{margin:var(--s-1) 0 0;color:var(--muted);font-size:var(--t-sm)}' +
   '.b-join{display:flex;gap:var(--s-2);align-items:center;margin:0}.app-body>main .b-join input{flex:1 1 auto;min-width:0;max-width:20rem;margin:0}.b-join button{flex:none}' +
   '@media(max-width:47.99rem){.b-row{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
@@ -105,7 +106,7 @@ export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: st
       : '') +
     `</div>`
   const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
-  return page(200, `${app.title} · Languid`, `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>${esc(app.title)}</h1></div></div>${toast(v.notice)}${body}`, {
+  return page(200, `${app.title} · Languid`, `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>${esc(app.title)}</h1>${v.agents.length === 1 ? `<p class="b-who">${esc(v.agents[0].handle)}</p>` : ''}</div></div>${toast(v.notice)}${body}`, {
     app: true,
     settings: true,
   })

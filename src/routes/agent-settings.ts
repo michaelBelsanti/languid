@@ -21,13 +21,13 @@ import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from '../agent-settings.ts'
 import { validZone, } from '../schedules-page.ts'
 import { type SpaceRecord } from '../atproto/space.ts'
 import { resolveRepo, } from '../atproto/identity.ts'
-import { callAuthenticatedXrpc, parseServiceTarget, serviceLabel } from '../atproto/service-proxy.ts'
+import { serviceLabel } from '../atproto/service-proxy.ts'
 import { WHO_LABEL } from '../messaging.ts'
 import { DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, } from '../policy.ts'
 import { AgentMcp, McpHost, } from '../mcp-host.ts'
 import { checkMcpUrl, } from '../mcp-net.ts'
 import { clientMatches, CONNECT_APPS, ConnectError, connectApp, connectAppFor, consent, CookieJar, openAuthorize, pdsFetch, PendingConnects, submitHandle } from '../mcp-connect.ts'
-import { connection, DELVE_APPVIEW, type ConnectionEntry } from '../connections.ts'
+import { connection, type ConnectionEntry } from '../connections.ts'
 import { defaultMode, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from '../mcp-config.ts'
 import type { McpTool as RemoteTool } from '../mcp-client.ts'
 import { withSource } from '../usage.ts'
@@ -46,7 +46,7 @@ import { colibriBotLabelPage, colibriSettingsPage, colibriSpacePage, colibriSpac
 import { AgentTelemetry, scrub, TelemetryError, } from '../telemetry.ts'
 import { describeScope, } from '../scope-change.ts'
 import { checkScopeChange, lexiconPublished } from '../scope-check.ts'
-import { delveInRepo } from '../delvetown.ts'
+import { connectDelvetown } from '../delvetown.ts'
 
 import type { ScopeChange } from '../scope-change.ts'
 
@@ -233,42 +233,8 @@ export function agentSettingsHandlers(ctx: PageCtx, deps: AgentSettingsDeps) {
    * (town.delve.membership.join through its PDS to Delve's AppView); then its reads are allowed without asking.
    * Posts, likes and follows are records in the agent's own repo and ask as before.
    */
-  async function connectAtproto(h: Harness, c: ConnectionEntry, form: URLSearchParams): Promise<{ text: string; error?: boolean }> {
-    const call = (nsid: string, method: 'GET' | 'POST', body?: unknown) =>
-      callAuthenticatedXrpc({
-        session: h.session,
-        localPds: reads.view().pds,
-        nsid,
-        target: parseServiceTarget(DELVE_APPVIEW),
-        method,
-        ...(body ? { body } : {}),
-        selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
-        signal: AbortSignal.timeout(20_000),
-      })
-    const invite = (form.get('invite') ?? '').trim().slice(0, 200)
-    const why = (e: unknown) => (e instanceof XrpcError ? e.detail || e.error || `HTTP ${e.status}` : String((e as Error)?.message ?? e)).replace(/\.$/, '')
-    try {
-      if (invite) await call('town.delve.membership.join', 'POST', { inviteCode: invite, participation: 'aiSystem' })
-      // Joined already (in the browser): its repo holds Delvetown records, so connecting needs no invite.
-      else if (!(await delveInRepo(h.entry.agent.did, reads.view().pds))) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
-    } catch (e) {
-      if (!invite) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
-      log(`${h.entry.name}: ${c.name} join failed: ${why(e)}`)
-      return { text: `${c.name} didn’t take the invite: ${why(e)}.`, error: true }
-    }
-    const saved = await withLock(h.entry.name, async () => {
-      const rules = h.policy().rules.filter((r) => !(isXrpcRule(r) && c.reads!.includes(r.xrpc!)))
-      rules.unshift(...c.reads!.map((n) => xrpcRule(n, 'allow')))
-      if (rules.length > SETTINGS_LIMITS.policyRules) throw new Error(`at most ${SETTINGS_LIMITS.policyRules} rules`)
-      await h.updateConfig({ policy: { rules } })
-    }).then(
-      () => undefined,
-      (e: unknown) => (e instanceof Error ? e.message : String(e)),
-    )
-    if (saved) return { text: `${h.entry.agent.handle} joined ${c.name}, but its permissions weren’t saved: ${saved.replace(/\.$/, '')}.`, error: true }
-    h.setDelveListen(true)
-    log(`${h.entry.name}: connected ${c.name}${invite ? ' (joined with an invite)' : ''}`)
-    return { text: `${h.entry.agent.handle} is in ${c.name}, reading without asking. Posts and likes ask you first.` }
+  async function connectAtproto(h: Harness, _c: ConnectionEntry, form: URLSearchParams): Promise<{ text: string; error?: boolean }> {
+    return connectDelvetown(h, (form.get('invite') ?? '').trim(), { pds: reads.view().pds, selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [], withLock, log })
   }
 
   /** One of the Tools tab's forms. Returns the notice to show, or a URL to send the browser to (a sign-in). */

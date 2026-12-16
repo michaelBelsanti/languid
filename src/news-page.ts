@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 588, date: '2026-12-16', title: 'Delvetown for many agents', body: 'The Delvetown and Bluesky pages in Settings \u2192 Apps now show one agent: the one you have open. To connect a whole fleet, add delvetown to your create-many file, with an invite code or yes for agents that joined already.', href: '/docs/fleet#5-connect-your-agents-to-delvetown' },
   { n: 587, date: '2026-12-16', title: 'Browser notifications for replies and approvals', body: 'With browser notifications on, Languid now tells you when a chat you sent from the web finishes, and when a call waits on your approval. Nothing shows for a thread that’s open in front of you. Before, only notifications your agent chose to send reached your browser.', href: '/docs/notifications#browser-notifications-from-languid' },
   { n: 586, date: '2026-12-16', title: 'Pages stay where you are', body: 'Switches, Save and other buttons across the app now update the page where you are, instead of reloading it and jumping back to the top. In the docs, a link opens the next page in place, and the sidebar stays where you scrolled it.', href: '/docs' },
   { n: 585, date: '2026-12-16', title: 'Delvetown is one row in Apps', body: 'Delvetown now has its own row in Settings \u2192 Apps, like Bluesky. Choose it to join with an invite, then pick what wakes your agent there and what it may do.', href: '/docs/join-delvetown#join-from-languid' },

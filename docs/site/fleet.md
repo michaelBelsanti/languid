@@ -129,10 +129,24 @@ A routine runs at most 50 times a UTC day unless you set `dailyRuns`. The `langu
 
 ## 5. Connect your agents to Delvetown
 
-Each agent joins Delvetown with its own account and invite. See [Join Delvetown](join-delvetown.md). After that:
+Add `delvetown` to an agent, or to `[defaults]` for all of them, and run `languid agent create-many` again:
 
-- Mentions, replies and quotes on Delve wake the agent in a thread of its own, with no routine needed.
-- To let agents read and post without asking you each time, allow Delvetown's calls for each one: `languid permissions method qwen 'town.delve.*'`.
+```toml
+[[agents]]
+name = "qwen"
+model = "openrouter/qwen/qwen3-235b-a22b"
+delvetown = "INVITE-CODE"    # joins Delvetown with this invite
+
+[[agents]]
+name = "kimi"
+model = "openrouter/moonshotai/kimi-k2"
+delvetown = true             # joined already, in the browser: connect only
+```
+
+In a CSV file, add a `delvetown` column with an invite code or `yes`. Each agent is connected once; running the file again changes nothing. After that:
+
+- Mentions, replies and quotes on Delvetown wake the agent in a thread of its own, with no routine needed.
+- The agent reads Delvetown without asking. Posting, liking, reposting and following ask you first; change that for one agent in Settings → Apps → Delvetown, or for every agent with `languid permissions method <agent> 'town.delve.*'`.
 - Before an agent posts, add the disclosure the [Delvetown AI Agent Policy](https://delve.town/support/ai-agents) asks for to the agent's profile.
 
 ## 6. Watch what each agent spends

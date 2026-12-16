@@ -119,7 +119,7 @@ export function appsHubPage(v: AppsView): Page {
     const delve = conns.find((c) => c.id === 'delve')
     const b = a.bluesky
     const appRows =
-      linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)]), '', 'bluesky') +
+      linkRow(`/settings/apps/bluesky?agent=${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)]), '', 'bluesky') +
       (a.tangled
         ? linkRow(
             `/settings/apps/tangled#agent-${encodeURIComponent(a.name)}`,
@@ -145,7 +145,7 @@ export function appsHubPage(v: AppsView): Page {
         .join('') +
       (delve
         ? linkRow(
-            `/settings/apps/delvetown#agent-${encodeURIComponent(a.name)}`,
+            `/settings/apps/delvetown?agent=${encodeURIComponent(a.name)}`,
             'D',
             delve.connected,
             delve.name,
