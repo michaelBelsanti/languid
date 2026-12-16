@@ -196,9 +196,12 @@ test('begin: the check runs in the background, then says how it ended (without t
 
 test('the welcome card: a Modal tile, its form, and a waiting state that looks again', () => {
   const tiles = welcomePage({ name: '', creditStep: true, openrouter: true })
-  // Five tiles: Modal takes the third row whole rather than sit beside a gap.
-  assert.match(String(tiles.body), /<li class="wide"><a class="wl-prov" href="\/\?connect=modal"><svg[^>]*>.*?<\/svg><span><b>Modal<\/b><small>Your endpoint<\/small>/)
-  assert.match(String(welcomePage({ name: '', creditStep: true }).body), /<li><a class="wl-prov" href="\/\?connect=modal">/)
+  // Modal and Self-host share the last row. With no OpenRouter, Self-host fills the odd row.
+  assert.match(String(tiles.body), /<li><a class="wl-prov" href="\/\?connect=modal"><svg[^>]*>.*?<\/svg><span><b>Modal<\/b><small>Your endpoint<\/small>/)
+  assert.match(String(tiles.body), /<li><a class="wl-prov" href="\/docs\/self-host">/)
+  const fewer = String(welcomePage({ name: '', creditStep: true }).body)
+  assert.match(fewer, /<li><a class="wl-prov" href="\/\?connect=modal">/)
+  assert.match(fewer, /<li class="wide"><a class="wl-prov" href="\/docs\/self-host">/)
 
   const form = String(welcomePage({ name: '', creditStep: true, connecting: { provider: 'modal', error: 'A test message failed', values: { baseUrl: 'https://ws--app.modal.run', proxyKey: TOKEN } } }).body)
   assert.match(form, /name="action" value="modal-save"/)

@@ -52,7 +52,7 @@ const REPEAT_GAP_MS = 10 * 60_000
 
 /** When the funnel began recording (Nov 19): owners who signed up before may have reached steps it never saw. */
 export const FUNNEL_SINCE = '2026-11-19T19:38:00Z'
-export const MODEL_SETUP_SINCE = '2026-12-16T16:30:00Z'
+export const MODEL_SETUP_SINCE = '2026-12-16T16:50:00Z'
 /** Steps added later, and when they began. */
 const STEP_SINCE: Partial<Record<FunnelStep, string>> = {
   'onboarding-opened': '2026-11-20T10:00:00Z',
