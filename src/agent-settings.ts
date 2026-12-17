@@ -113,6 +113,8 @@ export interface SettingsView {
   apps?: { names: string[]; needsSignIn?: boolean }
   /** Direct messages (src/dm-page.ts): its row's value, for an agent with an inbox. */
   dm?: string
+  /** Who wakes it from its inbox ("Off", or its wake rules in short), for the People rows; with `dm`. */
+  dmWakes?: string
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
   notice?: Notice
@@ -293,6 +295,7 @@ const CSS =
   '.mcp-actions form{margin:0}' +
   '.mcp-field input{flex:1 1 14rem;min-width:0}' +
   '.rows input.member-add{flex:none;width:14rem;max-width:100%}' +
+  '.rows a.k-btn .k-chev{width:1rem;height:1rem;margin-right:calc(-1 * var(--s-1));color:var(--faint)}' +
   '#mcp>.k-tip,#mcp-local>.k-tip{margin:0 0 var(--s-3)}#mcp-local>.k-tip{margin:var(--s-3) 0 0}' +
   '.mcp-list{margin:0 0 var(--s-4)}.mcp-list>li>.k-row form{margin:0}' +
   'details.mcp-srv>summary{list-style:none;cursor:pointer}details.mcp-srv>summary::-webkit-details-marker{display:none}' +
@@ -896,6 +899,8 @@ export function agentSettingsPage(v: SettingsView): Page {
         : '',
       'members',
     ) +
+    // Who wakes it from its inbox (Cameron, 2026-12-16: "I don't see a way to configure wakes"): its rules are on Direct messages.
+    (v.dmWakes ? row(`Who wakes ${shown}`, `<a class="k-btn" href="${base}/settings/messages#wake-on">${esc(v.dmWakes)}${CHEVRON}</a>`, '', 'wakes') : '') +
     row('Limit guests', seg('limitGuests', 'Limit guests', v.limitGuests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'limit-guests')
   // Wakes on Bluesky and Colibri's channels are on the agent's Apps (2026-12-16).
   const sp = v.spaces ?? { groups: [], colibri: false }

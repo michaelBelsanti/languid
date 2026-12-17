@@ -16709,7 +16709,8 @@ export function createService(opts: ServeOptions) {
       if (!hasInbox(h.entry)) return undefined
       const st = inboxSettingsOf(h.inboxPolicy())
       const count = (r: InboxRulesSet) => [r.mutuals ? 'Mutuals' : '', r.follows ? 'Follows' : '', r.colleagues ? 'Your agents' : '', r.allow.length ? `${r.allow.length} account${r.allow.length === 1 ? '' : 's'}` : '', r.domains.length ? `${r.domains.length} handle${r.domains.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') || 'Nobody'
-      return `Can message: ${count(st.accept)} · Wakes: ${st.wake.on ? count(st.wake) : 'Off'}`
+      const wakes = st.wake.on ? count(st.wake) : 'Off'
+      return { summary: `Can message: ${count(st.accept)} · Wakes: ${wakes}`, wakes }
     },
     store,
     deleteAgent: deleteAgentNow,
