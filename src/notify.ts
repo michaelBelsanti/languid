@@ -14,6 +14,7 @@ import crypto from 'node:crypto'
 import { isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 import { processEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 export type ChannelId = 'discord' | 'telegram' | 'email' | 'push'
 
@@ -106,12 +107,12 @@ const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 export type ComailConfig = { key: string; did: string; from: string; smtp?: undefined } | { smtp: string; from: string }
 
 /**
- * The install's own public host name, from LANGUID_URL, on a self-hosted install (LANGUID_SELFHOST=1):
+ * The install's own public host name, from LANGUID_URL, on a self-hosted install (src/selfhost.ts):
  * what its email and push senders default to instead of languid.ai's. Null there when LANGUID_URL is
  * an IP address or localhost; undefined on the hosted service.
  */
 export function selfHostName(env: NodeJS.ProcessEnv = processEnv()): string | null | undefined {
-  if (env.LANGUID_SELFHOST !== '1') return undefined
+  if (!selfHosted(env)) return undefined
   let host: string
   try { host = new URL(env.LANGUID_URL?.trim() ?? '').hostname } catch { return null }
   return host.includes('.') && !/^[\d.]+$/.test(host) && !host.startsWith('[') && host !== 'localhost' ? host : null

@@ -4,12 +4,38 @@
 // simply keeps its first message as its name.
 
 import type { Models } from '@earendil-works/pi-ai'
+import { getEnv } from './config.ts'
 import { INKLING } from './models.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { readableTurn, stripTempPaths } from './thread-names.ts'
 
 /** The model that writes titles: the house Inkling 2 Small. */
 export const TITLE_MODEL = INKLING
+
+/**
+ * The model titles and Home's suggestions use, with its key: the house Inkling where this service has it, else the
+ * install's default model (LANGUID_DEFAULT_MODEL), so a self-hosted install without Inkling still names threads.
+ */
+export async function titleModel(models: Models, onMiss?: (reason: string) => void): Promise<{ model: NonNullable<ReturnType<Models['getModel']>> } | undefined> {
+  const candidates = [TITLE_MODEL, getEnv('LANGUID_DEFAULT_MODEL')?.trim()].filter((v): v is string => !!v && v.indexOf('/') > 0)
+  const why: string[] = []
+  for (const ref of [...new Set(candidates)]) {
+    const slash = ref.indexOf('/')
+    const model = models.getModel(ref.slice(0, slash) as any, ref.slice(slash + 1))
+    if (!model) {
+      why.push(`no model ${ref}`)
+      continue
+    }
+    const auth = await models.getAuth(model.provider as any).catch((e) => {
+      console.warn(`auto-title: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
+      return undefined
+    })
+    if (auth) return { model }
+    why.push(`no key for ${model.provider}`)
+  }
+  onMiss?.(why.join('; ') || 'no title model')
+  return undefined
+}
 
 export const MAX_TITLE = 60
 
@@ -56,14 +82,10 @@ export async function suggestTitle(
   const text = stripTempPaths(readableTurn(message))
   if (!text) return undefined
   try {
-    const slash = TITLE_MODEL.indexOf('/')
-    const model = models.getModel(TITLE_MODEL.slice(0, slash) as any, TITLE_MODEL.slice(slash + 1))
-    if (!model) return miss(`no model ${TITLE_MODEL}`)
-    const auth = await models.getAuth(model.provider as any).catch((e) => {
-      console.warn(`auto-title: getAuth(${model.provider}) failed: ${e instanceof Error ? e.message : e}`)
-      return undefined
-    })
-    if (!auth) return miss(`no key for ${model.provider}`)
+    let reason = ''
+    const picked = await titleModel(models, (r) => (reason = r))
+    if (!picked) return miss(reason)
+    const { model } = picked
     const reply = o.reply?.replace(/\s+/g, ' ').trim()
     const prompt = `First message:\n${text.slice(0, 4000)}` + (reply ? `\n\nReply:\n${reply.slice(0, 2000)}` : '')
     const signal = AbortSignal.timeout(o.timeoutMs ?? 20_000)

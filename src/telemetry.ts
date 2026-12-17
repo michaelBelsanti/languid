@@ -30,9 +30,10 @@ import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
 import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
 import { getEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 // A self-hosted install (selfhost/) never falls back to languid.ai's: only its own ops account, once it has one.
-let defaultRecipient = getEnv('LANGUID_SELFHOST') === '1' ? '' : 'ops.languid.ai'
+let defaultRecipient = selfHosted() ? '' : 'ops.languid.ai'
 /** The service sets this to its ops account's handle once it knows it (another handle domain in dev). */
 export function setTelemetryRecipient(handle: string) {
   defaultRecipient = handle

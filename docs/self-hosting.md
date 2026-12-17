@@ -276,7 +276,7 @@ docker exec languid languid init --existing you.example.com
 
 `docker restart` keeps the settings the container started with. After editing `languid.env`, run `docker rm -f languid` and the `docker run` command again. `./selfhost/install.sh` does this for you.
 
-**Without Docker.** Languid is a Node program, so with Node 22.18 or later and pnpm you can run it directly. Add `LANGUID_SELFHOST=1` to `languid.env`, then:
+**Without Docker.** Languid is a Node program, so with Node 22.18 or later and pnpm you can run it directly. Add `LANGUID_SELFHOST=1` to `languid.env`, then run the commands below. (With `LANGUID_URL` on a public address other than languid.ai, Languid counts itself self-hosted even without it; the flag also turns on your tailnet and sign-in links.)
 
 ```sh
 pnpm install --prod

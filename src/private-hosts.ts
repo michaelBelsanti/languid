@@ -12,6 +12,7 @@
 
 import net from 'node:net'
 import { getEnv, processEnv } from './config.ts'
+import { selfHostFlag } from './selfhost.ts'
 
 /** Tailscale's MagicDNS names and its CGNAT (IPv4) and ULA (IPv6) ranges. */
 export const TAILNET = ['*.ts.net', '100.64.0.0/10', 'fd7a:115c:a1e0::/48']
@@ -70,7 +71,7 @@ let warnedFly = false
 export function privateHosts(env: NodeJS.ProcessEnv = processEnv()): PrivateHosts {
   const fly = env.FLY_APP_NAME ?? ''
   const setting = env.LANGUID_PRIVATE_HOSTS?.trim() ?? ''
-  const selfhost = env.LANGUID_SELFHOST === '1'
+  const selfhost = selfHostFlag(env)
   const key = `${fly}\n${setting}\n${selfhost}`
   if (cached?.key === key) return cached.policy
   let policy: PrivateHosts

@@ -19,6 +19,7 @@ import { SpaceRepo } from './atproto/space.ts'
 import { formatSpaceUri } from './space-uri.ts'
 import { loadState } from './state.ts'
 import { getEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url')
 type Answer = Record<string, unknown> & { error?: string; message?: string; accessJwt?: string }
@@ -64,7 +65,7 @@ async function main(argv: string[]) {
   const [cmd, ...args] = argv
   const state = loadState()
   // languid.ai's group host by default; a self-hosted install names its own.
-  const host = getEnv('LANGUID_GROUP_HOST')?.trim() || (getEnv('LANGUID_SELFHOST') === '1' ? '' : 'https://languid-groups.fly.dev')
+  const host = getEnv('LANGUID_GROUP_HOST')?.trim() || (selfHosted() ? '' : 'https://languid-groups.fly.dev')
   if (cmd === 'whois') {
     const q = (args[0] ?? '').toLowerCase()
     if (!q) throw new Error('whois <text>')

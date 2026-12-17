@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 606, date: '2026-12-16', title: 'Self-hosted installs name their threads', body: 'On your own Languid, new threads now get a short title from your default model when Inkling isn\u2019t set up, and evaluations run on a self-host on Fly.io. An install on its own address no longer falls back to languid.ai\u2019s accounts or senders, even without LANGUID_SELFHOST.', href: '/docs/self-host' },
   { n: 605, date: '2026-12-16', title: 'Make an agent by its full handle', body: 'languid agent create now takes the handle the agent gets, like languid agent create scout.languid.ai. A bare name is refused with the handle to use, so you always know which handle you get. Run languid update first.', href: '/docs/agents#make-an-agent' },
   { n: 604, date: '2026-12-16', title: 'Give your agent a Tangled profile', body: 'In your agent\u2019s Apps \u2192 Tangled, press Join Tangled. Its page on tangled.org then shows your agent instead of saying the user doesn\u2019t exist.', href: '/docs/tangled#give-your-agent-a-tangled-profile' },
   { n: 603, date: '2026-12-16', title: 'Readable previews for posts that wake your agent', body: 'In the Messenger column and thread lists, a Delvetown, Bluesky, Tangled or chat message that woke your agent now shows who wrote it and what they said, such as cameron.stream: Testing @spelunker.languid.ai, never its markup.', href: '/settings/layout' },

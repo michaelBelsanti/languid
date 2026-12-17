@@ -49,6 +49,24 @@ test('the title comes from Inkling 2 Small, with room for its reasoning, and fai
   assert.equal(await suggestTitle(fakeModels('x').models, '   '), undefined)
 })
 
+test("without Inkling, a self-hosted install's default model writes titles", async () => {
+  const before = process.env.LANGUID_DEFAULT_MODEL
+  process.env.LANGUID_DEFAULT_MODEL = 'openrouter/deepseek/deepseek-v4-flash'
+  try {
+    const f = fakeModels('Weekend hiking plans')
+    f.models.getModel = (provider: string, id: string) => (provider === 'openrouter' ? { provider, id } : undefined)
+    assert.equal(await suggestTitle(f.models, 'help me plan a hike'), 'Weekend hiking plans')
+    assert.equal(`${f.calls[0].model.provider}/${f.calls[0].model.id}`, 'openrouter/deepseek/deepseek-v4-flash')
+    // Neither has a key: no title, and the miss names both.
+    const misses: string[] = []
+    assert.equal(await suggestTitle(fakeModels('x', false).models, 'hi', { onMiss: (r) => misses.push(r) }), undefined)
+    assert.match(misses[0], /no key for languid; no key for openrouter/)
+  } finally {
+    if (before === undefined) delete process.env.LANGUID_DEFAULT_MODEL
+    else process.env.LANGUID_DEFAULT_MODEL = before
+  }
+})
+
 test('an automatic title never replaces a name, and a name given by hand replaces it', async () => {
   const puts: any[] = []
   const store: any = Object.create(AgentStore.prototype)

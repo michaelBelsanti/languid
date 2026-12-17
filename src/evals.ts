@@ -51,6 +51,7 @@ import { agentWritten, gradersOfCases, readAsNew, storedGraders, withGraders, wi
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 import { dropped } from './dropped.ts'
 import { getEnv, processEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -534,9 +535,9 @@ export const TRIAL_NOT_IN_MEMORY = "a trial runs only on an in-memory copy of th
  */
 /**
  * Trials are paused on the hosted service (2026-12-10: eval trials looked to be posting to Bluesky for real) until
- * LANGUID_TRIALS=on. A laptop, a self-host and the tests run them as before.
+ * LANGUID_TRIALS=on. A laptop, a self-host (on Fly too: src/selfhost.ts) and the tests run them as before.
  */
-export const trialsPaused = (env: NodeJS.ProcessEnv = processEnv()) => !!env.FLY_APP_NAME && env.LANGUID_TRIALS !== 'on'
+export const trialsPaused = (env: NodeJS.ProcessEnv = processEnv()) => !!env.FLY_APP_NAME && !selfHosted(env) && env.LANGUID_TRIALS !== 'on'
 export const TRIALS_PAUSED = 'Trials are paused on this service while a leak is fixed.'
 
 export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {}): Promise<TrialOutcome> {

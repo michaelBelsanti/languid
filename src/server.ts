@@ -31,6 +31,7 @@ import { AnnotateError, annotateService } from './annotate-service.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 import { configureDropped, dropped } from './dropped.ts'
 import { getEnv, processEnv } from './config.ts'
+import { selfHostFlag, selfHosted } from './selfhost.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
@@ -390,7 +391,7 @@ const SIGN_IN_LINK_TTL_MS = 10 * 60_000
  * there without an atproto sign-in. Undefined unless LANGUID_SELFHOST=1, and never on Fly.
  */
 export function lanOrigin(env: NodeJS.ProcessEnv = processEnv()): string | undefined {
-  if (env.LANGUID_SELFHOST !== '1' || env.FLY_APP_NAME) return undefined
+  if (!selfHostFlag(env) || env.FLY_APP_NAME) return undefined
   const raw = env.LANGUID_LAN_URL?.trim()
   if (!raw) return undefined
   try {
@@ -6601,7 +6602,7 @@ export function createService(opts: ServeOptions) {
    * memory only, so a restart ends them all.
    */
   const signInLinks = new Map<string, { did: string; handle: string; expires: number }>()
-  const signInLinksOn = () => getEnv('LANGUID_SELFHOST') === '1' && !getEnv('FLY_APP_NAME')
+  const signInLinksOn = () => selfHostFlag() && !getEnv('FLY_APP_NAME')
   /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
   let mcpHostOnce: McpHost | undefined
   /** Connect knotless (and other apps) for hosted agents: walks waiting on their owner's approval (src/mcp-connect.ts). */
@@ -17549,7 +17550,7 @@ export function createService(opts: ServeOptions) {
         if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${errMsg(e)}`))
         // The ops agent and its Machines are the maintainer's tools for languid.ai; a self-hosted
         // install (selfhost/) doesn't get them, so nothing runs on its keys unasked.
-        if (getEnv('LANGUID_SELFHOST') !== '1')
+        if (!selfHosted())
           void ensureOpsAgent()
             .then(ensureMaintainerMachines)
             .catch((e) => log(`ops agent not set up: ${errMsg(e)}`))

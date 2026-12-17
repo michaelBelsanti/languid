@@ -7,7 +7,10 @@ const keys = { LANGUID_VAPID_PUBLIC_KEY: 'pub', LANGUID_VAPID_PRIVATE_KEY: 'priv
 const comail = { COMAIL_API_KEY: 'k', COMAIL_DID: 'did:plc:x' }
 
 test('the hosted service keeps languid.ai as its senders', () => {
-  assert.equal(selfHostName({ LANGUID_URL: 'https://agents.example.com' }), undefined)
+  assert.equal(selfHostName({ LANGUID_URL: 'https://languid.ai' }), undefined)
+  assert.equal(selfHostName({ LANGUID_URL: 'https://agents.example.com', LANGUID_SELFHOST: '0' }), undefined)
+  // A checkout run by hand on its own public address, without LANGUID_SELFHOST, is a self-hosted install too.
+  assert.equal(selfHostName({ LANGUID_URL: 'https://agents.example.com' }), 'agents.example.com')
   assert.equal(vapidKeys(keys)?.subject, 'https://languid.ai')
   assert.equal(comailConfig(comail)?.from, 'notifications@languid.ai')
 })

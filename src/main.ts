@@ -45,6 +45,7 @@ import { piCommand, piExtensionArgs } from './pi-themes.ts'
 import { dropped } from './dropped.ts'
 import { noop } from './noop.ts'
 import { checkEnv, getEnv, processEnv, setEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -2598,7 +2599,7 @@ async function main() {
         // A self-hosted install isn't the authority: other PDSes use languid.ai's record, and its own PDS can use
         // PDS_LEXICON_AUTHORITY_DID (docs/self-hosting.md). The check only misleads there (Andy's trial, 2026-12-03).
         const authority = spaceAgentLexicon().id.split('.').slice(0, -1).reverse().join('.')
-        if (!getEnv('LANGUID_SELFHOST')) import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
+        if (!selfHosted()) import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
           (rows) => rows.some((r) => r.join('') === `did=${state.owner!.did}`) || console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
           () => console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
         )

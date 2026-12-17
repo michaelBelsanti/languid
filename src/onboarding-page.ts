@@ -32,6 +32,7 @@ import { DOCS_JS_HREF, WELCOME_JS_HREF } from './web-scripts.ts'
 import { copyButton } from './ui-kit.ts'
 import { page } from './web.ts'
 import { getEnv, processEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 /**
  * New agent, on its own page (the switcher's last row): the welcome page's question and cards (accountChoices), so a
@@ -1125,17 +1126,11 @@ export const INVITES_FROM: string | undefined = getEnv('LANGUID_INVITES_FROM')?.
 
 /**
  * Whether this is languid.ai itself (or a dev checkout) rather than someone's self-hosted install,
- * whose pages shouldn't name Cameron. selfhost/ sets LANGUID_SELFHOST=1; otherwise a public URL other
- * than languid.ai's counts as self-hosted.
+ * whose pages shouldn't name Cameron (src/selfhost.ts: LANGUID_SELFHOST=1, or a public URL other
+ * than languid.ai's).
  */
 function officialService(env: NodeJS.ProcessEnv = processEnv()): boolean {
-  if (env.LANGUID_SELFHOST === '1') return false
-  try {
-    const host = new URL(env.LANGUID_URL?.trim() || 'https://languid.ai').hostname
-    return host === 'languid.ai' || host === '127.0.0.1' || host === 'localhost'
-  } catch {
-    return true
-  }
+  return !selfHosted(env)
 }
 
 const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">${esc(handle)}</a>`
