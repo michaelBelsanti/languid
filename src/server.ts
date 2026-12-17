@@ -32,6 +32,7 @@ import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domain
 import { configureDropped, dropped } from './dropped.ts'
 import { getEnv, processEnv } from './config.ts'
 import { selfHostFlag, selfHosted } from './selfhost.ts'
+import { makesAccounts, NO_ADMIN_PASSWORD } from './pds-admin.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
@@ -12682,6 +12683,8 @@ export function createService(opts: ServeOptions) {
 
   /** Why the owner may not make another agent here now, if they may not. The installation owner never hits a limit. */
   function newAgentRefusal(did: string, state: StateView = reads.view(), hostedHere = true, existing = false) {
+    // No admin password: no account can be made here, for the installation owner too.
+    if (hostedHere && !existing && !makesAccounts()) return { ...ACCOUNTS_CLOSED, message: NO_ADMIN_PASSWORD }
     if (did === installOwner(state)) return undefined
     if (hostedHere && !existing && !pdsAccountsOpen()) return { ...ACCOUNTS_CLOSED }
     const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === did).length

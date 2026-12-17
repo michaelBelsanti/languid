@@ -4,7 +4,8 @@
 # atcr.io/languid.ai/languid, once you `docker login atcr.io` with your handle and an app password;
 # otherwise it builds the image from this checkout.
 #
-#   ./selfhost/install.sh                       asks for your PDS, its admin password, an address and a model
+#   ./selfhost/install.sh                       asks for an address, a model, your handle and, optionally, your own PDS
+#   ./selfhost/install.sh --existing --owner you.bsky.social --yes      no PDS of your own
 #   ./selfhost/install.sh --pds https://pds.example.com --existing --owner you.example.com \
 #       --url https://agents.example.com --model-key OPENROUTER_API_KEY=sk-... --yes
 #   ./selfhost/install.sh --openai-url http://host.docker.internal:11434/v1 --openai-models qwen3:8b
@@ -19,8 +20,9 @@
 #
 # --existing makes an account you already have, on any PDS, the owner: you sign in to it with OAuth, and
 # Languid keeps no password (with LANGUID_OWNER_PASSWORD set, it keeps that password instead, for a PDS whose
-# Spaces take password sign-ins); --new-owner makes a new account instead; with neither, it asks. The PDS
-# admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD. It writes selfhost/languid.env
+# Spaces take password sign-ins); --new-owner makes a new account instead; with neither, it asks. --pds and its
+# admin password (a prompt, or LANGUID_PDS_ADMIN_PASSWORD) are optional: they let Languid make agent accounts on a
+# PDS you run. Without them it uses your own account's PDS and makes no accounts. It writes selfhost/languid.env
 # (mode 0600, git-ignored) and runs one container, `languid`, with its data in the volume languid_data.
 # See docs/self-hosting.md.
 set -euo pipefail
@@ -79,14 +81,20 @@ fi
 fresh=0
 if [ ! -f languid.env ]; then
   fresh=1
-  echo "Languid runs against a PDS you already run. It needs a PDS with Spaces (0.4.600 or later) and its"
-  echo "admin password: Languid makes your owner account and one account per agent there."
-  [ -n "$pds" ] || ask pds "PDS address (e.g. https://pds.example.com)"
-  [ -n "$pds" ] || die "a PDS address is required"
+  echo "Languid runs against your atproto account's PDS, such as Bluesky's, and needs no PDS of its own."
+  echo "If you run a PDS (with Spaces, 0.4.600 or later), give its address and admin password and Languid can"
+  echo "also make an account for each agent there. Leave the address empty to skip that."
+  [ -n "$pds" ] || ask pds "Your own PDS's address (e.g. https://pds.example.com), or Enter to skip"
   pds=${pds%/}
   admin=${LANGUID_PDS_ADMIN_PASSWORD:-}
-  if [ -z "$admin" ] && [ -t 0 ]; then read -r -s -p "PDS admin password (PDS_ADMIN_PASSWORD): " admin; echo; fi
-  [ -n "$admin" ] || die "the PDS admin password is required (or set LANGUID_PDS_ADMIN_PASSWORD)"
+  if [ -n "$pds" ] && [ -z "$admin" ] && [ -t 0 ] && [ "$yes" != 1 ]; then
+    read -r -s -p "Its admin password (PDS_ADMIN_PASSWORD), or Enter to make no accounts there: " admin; echo
+  fi
+  if [ -z "$admin" ]; then
+    [ "$existing" = 0 ] && die "--new-owner makes an account on your PDS, so it needs --pds and LANGUID_PDS_ADMIN_PASSWORD"
+    existing=1
+    echo "Languid will make no accounts: your agents run as your own account, or other accounts you sign in with."
+  fi
   [ -n "$url" ] || ask url "Where you'll open Languid (http://127.0.0.1:<port>, or https:// behind your own proxy)" "http://127.0.0.1:2590"
   url=${url%/}
   case "$url" in
@@ -125,8 +133,8 @@ To use Languid from another computer, keep http://127.0.0.1:2590 and open an SSH
     echo "# service saves. After editing, run ./selfhost/install.sh again. docs/self-hosting.md lists the options."
     echo "LANGUID_ROLE=host"
     echo "LANGUID_SELFHOST=1"
-    echo "LANGUID_PDS=$pds"
-    echo "LANGUID_PDS_ADMIN_PASSWORD=$admin"
+    [ -n "$pds" ] && echo "LANGUID_PDS=$pds"
+    [ -n "$admin" ] && echo "LANGUID_PDS_ADMIN_PASSWORD=$admin"
     echo "LANGUID_URL=$url"
     echo "LANGUID_SERVER_TOKEN=$(hex)"
     echo "LANGUID_SECRET_KEY=$(b64)"

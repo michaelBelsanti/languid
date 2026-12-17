@@ -21,6 +21,7 @@ import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
 import { hostStore } from './host-store.ts'
 import { getEnv, processEnv } from './config.ts'
+import { selfHosted } from './selfhost.ts'
 
 /**
  * Monthly subscriptions: a cloud sandbox, and Familiars. A Familiar is an agent with an account of its own on Languid's PDS
@@ -113,7 +114,8 @@ export const isActive = (s?: Subscription, now = Date.now()) => !!s && ['active'
  * 2026-12-13: paid plans paused). Paused, no plan checkout or seat starts, agent accounts are counted as before they were
  * paid (FREE_HOSTED_AGENTS), and given plans and subscriptions already paid keep working. Credit packs aren't plans.
  */
-export const plansOpen = () => getEnv('LANGUID_PLANS') !== 'paused'
+// Monthly plans (supporter, agent account seats, the cloud sandbox) are languid.ai's own: never on a self-host (src/selfhost.ts).
+export const plansOpen = () => getEnv('LANGUID_PLANS') !== 'paused' && !selfHosted()
 
 /** Plans on sale. A volume comes with the sandbox. */
 export const forSale = (plan: Plan) => plan !== 'volume'

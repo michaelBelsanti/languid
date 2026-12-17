@@ -12,10 +12,10 @@
 // (`State.authorities`, "<owner>-spaces") or, before that, one per agent (`AgentEntry.authority`,
 // skey "self"). `languid admin migrate-authority` moves them (src/migrate.ts).
 
+import { makesAccounts, NO_ADMIN_PASSWORD, pdsAdminPassword } from './pds-admin.ts'
 import crypto from 'node:crypto'
-import fs from 'node:fs'
 import { forgetLogins, refusesPasswordSessions, Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
-import { handleDid } from './atproto/identity.ts'
+import { handleDid, resolveRepo } from './atproto/identity.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, personaMemory, type AgentConfig, type Block } from './records.ts'
 import { fileOfBlock, pathOfLabel, type FileRecord } from './files.ts'
@@ -31,12 +31,9 @@ import { getEnv } from './config.ts'
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
 function adminPassword(): string {
-  const fromEnv = getEnv('LANGUID_PDS_ADMIN_PASSWORD')
-  if (fromEnv) return fromEnv
-  const env = new URL('../.dev/pds.env', import.meta.url)
-  const m = fs.existsSync(env) && fs.readFileSync(env, 'utf8').match(/^PDS_ADMIN_PASSWORD=(\S+)$/m)
-  if (!m) throw new Error('Set LANGUID_PDS_ADMIN_PASSWORD (or run ./dev/stack up for a local PDS)')
-  return m[1]
+  const password = pdsAdminPassword()
+  if (password === undefined) throw new Error(NO_ADMIN_PASSWORD)
+  return password
 }
 
 const adminAuth = () => ({ authorization: 'Basic ' + Buffer.from('admin:' + adminPassword()).toString('base64') })
@@ -326,6 +323,9 @@ export async function bindOwner(state: State, handle: string): Promise<OwnerAcco
     throw new Error(`couldn't look up ${handle}: ${e instanceof Error ? e.message : String(e)}`)
   }))
   if (!did) throw new Error(`${handle} isn't a handle that resolves to an account`)
+  // An install with no PDS of its own (no LANGUID_PDS and no admin password, an owner on Bluesky's, say) works against
+  // the owner's: it makes no accounts there, and only signs in as the accounts their owners give it.
+  if (!getEnv('LANGUID_PDS') && !makesAccounts()) state.pds = (await resolveRepo(did, state.pds)).pds
   state.owner = { handle, did }
   saveState(state)
   return state.owner

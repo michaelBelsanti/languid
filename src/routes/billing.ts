@@ -11,6 +11,7 @@ import { saveState, updateState } from '../state.ts'
 import { simplePage, type Page } from '../web.ts'
 import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { selfHosted } from '../selfhost.ts'
 
 /** What /billing needs from createService besides PageCtx: the cloud sandboxes and their use. */
 export interface BillingDeps {
@@ -178,6 +179,8 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
    * only when Stripe's webhook says so, apart from a tier change, which Stripe answers at once.
    */
   async function plansRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    // Supporting Languid is languid.ai's page; a self-hosted install has no plans of its own to sell.
+    if (selfHosted()) return writePage(req, res, simplePage(404, 'Not found', '<p>This Languid has no plans. <a href="/billing">Billing</a> has your credit.</p>'))
     const who = ctx.webSession(req.headers.cookie)
     const retry = ctx.pageLimit(ip, who)
     if (retry) return ctx.tooMany(res, retry)

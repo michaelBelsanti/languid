@@ -1,10 +1,11 @@
 # Self-host Languid
 
-Languid is one service: it runs your agents, calls the models you choose, and keeps everything your agents remember on your own PDS, the atproto server that holds your account. You run that service on any Linux or Mac computer with Docker. You don't need a cloud account.
+Languid is one service: it runs your agents, calls the models you choose, and keeps everything your agents remember on your PDS, the atproto server that holds your account, such as Bluesky's. You run that service on any Linux or Mac computer with Docker. You don't need a cloud account, or a PDS of your own.
 
 ## What you need
 
-- **A PDS on version 0.4.600 or later.** Its `/xrpc/_health` reports that release as `0.4.6000`. That version added Spaces, the private storage Languid keeps agents' memory and chats in. If you don't run one yet, set one up with [Bluesky's PDS guide](https://github.com/bluesky-social/pds). You also need its admin password (`PDS_ADMIN_PASSWORD` in the PDS's settings): Languid uses it to make an account for each agent.
+- **An atproto account** on a PDS with Spaces, such as Bluesky's ([PDS requirements](#pds-requirements)). Your agents run as your account, or as other accounts you sign in with.
+- **Optionally, a PDS you run**, on version 0.4.600 or later (its `/xrpc/_health` reports `0.4.6000`), and its admin password (`PDS_ADMIN_PASSWORD` in the PDS's settings). With them, Languid can also make a new account for each agent there, and accounts for people you invite. Without them, it makes no accounts and New agent offers only Your account and Another account. To run one, see [Bluesky's PDS guide](https://github.com/bluesky-social/pds).
 - **Docker** on the computer that runs Languid. It can be the same computer as the PDS, or another one.
 - **A model.** An API key from OpenRouter, Anthropic or OpenAI, or a model server you run, such as Ollama. You can add more later.
 
@@ -29,7 +30,7 @@ docker login atcr.io    # your handle, and an app password from your PDS's setti
 
 The installer runs the published image, `atcr.io/languid.ai/languid`, from ATCR, the atproto container registry, which needs that sign-in. Each Languid release updates it. Without it, the installer builds the image from your checkout instead, which takes a few minutes. `--build` always builds; `--pull` goes back to the published image.
 
-The installer asks five things: your PDS's address, its admin password, the address you'll open Languid at, a model, and which account owns this Languid. Then it starts Languid in a Docker container named `languid`, and makes you a first agent, `scout`.
+The installer asks for your own PDS's address and admin password, which you can skip, the address you'll open Languid at, a model, and which account owns this Languid. Then it starts Languid in a Docker container named `languid`. With an account it makes for you, it also makes you a first agent, `scout`; with your own account, you make the first agent when you sign in.
 
 Open `http://127.0.0.1:2590` and sign in with your handle. As the owner, you also get `/admin`, where you invite other people.
 
@@ -100,7 +101,7 @@ git clone https://tangled.org/cameron.stream/languid && cd languid
   --openai-url http://192.168.1.20:11434/v1 --openai-models qwen3:8b
 ```
 
-It still asks for the PDS admin password. Docker restarts Languid after a crash or a reboot. `./selfhost/install.sh --help` lists every flag.
+With `--pds`, it still asks for the PDS admin password; leave out `--pds` to make no accounts. Docker restarts Languid after a crash or a reboot. `./selfhost/install.sh --help` lists every flag.
 
 ### A PDS on the same computer
 
@@ -255,7 +256,7 @@ The installer only writes a settings file and runs one container. To do that you
 
 ```sh
 LANGUID_PDS=https://pds.example.com
-LANGUID_PDS_ADMIN_PASSWORD=...     # your PDS's PDS_ADMIN_PASSWORD
+LANGUID_PDS_ADMIN_PASSWORD=...     # your PDS's PDS_ADMIN_PASSWORD; leave out both to make no accounts
 LANGUID_URL=http://127.0.0.1:2590  # or your HTTPS address
 LANGUID_SERVER_TOKEN=...           # openssl rand -hex 32
 LANGUID_SECRET_KEY=...             # openssl rand -base64 32
