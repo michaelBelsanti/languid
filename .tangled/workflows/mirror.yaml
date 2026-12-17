@@ -1,0 +1,32 @@
+# Mirror main to GitHub so the arm64 image builds can run there.
+when:
+  - event: ["push", "manual"]
+    branch: ["main"]
+
+engine: microvm
+image: nixos
+
+clone:
+  depth: 50
+  tags: false
+
+dependencies:
+  - git
+  - openssh
+
+steps:
+  - name: "Mirror main to GitHub"
+    command: |
+      set -euo pipefail
+      work="$(mktemp -d)"
+      trap 'rm -rf "$work"' EXIT
+      export HOME="$work"
+      key="$work/key"
+      printf '%s\n' "$GH_DEPLOY_KEY" | sed '/^$/d' > "$key"
+      chmod 600 "$key"
+      export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PWD/.tangled/github_known_hosts"
+      if ! git push --force git@github.com:michaelBelsanti/languid.git HEAD:refs/heads/main; then
+        echo "shallow push failed; fetching full history"
+        git fetch --unshallow origin
+        git push --force git@github.com:michaelBelsanti/languid.git HEAD:refs/heads/main
+      fi
