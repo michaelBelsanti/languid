@@ -34,6 +34,10 @@ kill_timeout = "45s"
   # Eval trials run (src/evals.ts trialsPaused): every eval run is held to its scratch space by the layers in
   # docs/context/rules.md "Evals are just evals". Remove this line and deploy to pause them.
   LANGUID_TRIALS = "on"
+  # Agent handles under .languid.ai (src/manager.ts checkHandle), on top of the built-in lists: hosts of ours no
+  # handle may take, and names that could pass for Languid or its staff, which only an admin may give an agent.
+  LANGUID_RESERVED_NAMES = "sites dev test staging"
+  LANGUID_STAFF_NAMES = "languid docs blog status help support about login signup account accounts"
   # Inbox messages (docs/context/inbox.md): every agent account (Cameron, 2026-12-16: "let's ship the inbox. I think that's worth
   # dogfooding for everybody"), with wakes off by default.
   LANGUID_INBOX = "1"

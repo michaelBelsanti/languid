@@ -22,9 +22,23 @@ test('handles can be moved; reserved names are refused', { skip: skipWithoutStac
   checkHandle('scout.languid.ai')
   await assert.rejects(createAccount(pds, 'admin.test'), /reserved/)
   // Staff names are an admin's to give; host names are no one's.
-  assert.throws(() => checkHandle('support.languid.ai'), /only an admin/)
-  checkHandle('support.languid.ai', { admin: true })
+  assert.throws(() => checkHandle('ops.languid.ai'), /only an admin/)
+  checkHandle('ops.languid.ai', { admin: true })
   assert.throws(() => checkHandle('pds.languid.ai', { admin: true }), /host names/)
+  // The installation's own names come from its settings; none are added by default.
+  checkHandle('support.languid.ai')
+  checkHandle('sites.languid.ai')
+  process.env.LANGUID_STAFF_NAMES = 'support, Help'
+  process.env.LANGUID_RESERVED_NAMES = 'sites'
+  try {
+    assert.throws(() => checkHandle('support.languid.ai'), /only an admin/)
+    assert.throws(() => checkHandle('help.languid.ai'), /only an admin/)
+    checkHandle('help.languid.ai', { admin: true })
+    assert.throws(() => checkHandle('sites.languid.ai', { admin: true }), /host names/)
+  } finally {
+    delete process.env.LANGUID_STAFF_NAMES
+    delete process.env.LANGUID_RESERVED_NAMES
+  }
 
   // A full handle names the agent; a bare name or another domain is refused with the handle to use.
   assert.equal(agentNameFromHandle('Design.languid.ai', '.languid.ai'), 'design')

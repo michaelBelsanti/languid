@@ -183,24 +183,28 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
 }
 
 /**
- * Names that can't be handles. With a handle domain like ".languid.ai", a handle is also a hostname
- * beside the PDS and the site, so an account must not be able to take one of theirs: not even an admin's.
+ * Names that can't be handles, on any install. A handle under the PDS's handle domain is also a hostname beside
+ * the PDS, so it must not take a common host name: not even an admin's. LANGUID_RESERVED_NAMES adds more
+ * (hosted languid.ai adds its own hosts, like sites).
  */
-const HOSTS = new Set(
-  ('pds www api app mail smtp imap ftp ns1 ns2 cdn static assets dev test staging plc relay appview xrpc sites auth oauth').split(' '),
-)
+const BUILTIN_HOSTS = 'pds www api app mail smtp imap ftp ns1 ns2 cdn static assets plc relay appview xrpc auth oauth'
 
 /**
- * Names that would pass for Languid itself or its staff (support.languid.ai answering people, say). Only an
- * admin may give one to an agent (Cameron, 2026-12-16: design, support and help agents of his own).
+ * Names only an admin may give an agent, on any install: admin and root, and the service accounts every Languid
+ * makes (ops, training). LANGUID_STAFF_NAMES adds names that could pass for the installation or its staff
+ * (hosted languid.ai: support, help, languid, …; Cameron, 2026-12-16).
  */
-const STAFF = new Set(('admin root languid docs blog status help support about login signup account accounts ops training').split(' '))
+const BUILTIN_STAFF = 'admin root ops training'
+
+const nameSet = (builtin: string, extra: string | undefined) => new Set([...builtin.split(' '), ...(extra ?? '').toLowerCase().split(/[\s,]+/)].filter(Boolean))
 
 /** Refuses a handle whose first label is reserved: a host name always, a staff name unless `admin`. */
 export function checkHandle(handle: string, opts: { admin?: boolean } = {}) {
   const label = handle.split('.')[0].toLowerCase()
-  if (HOSTS.has(label)) throw new Error(`"${label}" is reserved for one of Languid's own host names; choose another`)
-  if (STAFF.has(label) && !opts.admin) throw new Error(`"${label}" is a reserved name: it could pass for Languid or its staff, so only an admin can use it; choose another`)
+  if (nameSet(BUILTIN_HOSTS, getEnv('LANGUID_RESERVED_NAMES')).has(label)) throw new Error(`"${label}" is reserved for one of this installation's host names; choose another`)
+  if (nameSet(BUILTIN_STAFF, getEnv('LANGUID_STAFF_NAMES')).has(label) && !opts.admin) {
+    throw new Error(`"${label}" is a reserved name: it could pass for this installation or its staff, so only an admin can use it; choose another`)
+  }
 }
 
 /**
